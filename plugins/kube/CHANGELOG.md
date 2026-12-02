@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.13.5](https://github.com/this-is-tobi/rta-plugins/compare/plugins/kube/v0.13.4...plugins/kube/v0.13.5) (2026-12-02)
+
+
+### Dependencies
+
+* every plugin builds against rta v0.62.3 ([82d45a3](https://github.com/this-is-tobi/rta-plugins/commit/82d45a385fca6213817ade4f9e108e7623a661c6))
+
 ## [0.13.4](https://github.com/this-is-tobi/rta-plugins/compare/plugins/kube/v0.13.3...plugins/kube/v0.13.4) (2026-11-28)
 
 
