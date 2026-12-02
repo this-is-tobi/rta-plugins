@@ -13,7 +13,7 @@ go 1.27.4
 godebug x509sslcertoverrideplatform=0
 
 require (
-	github.com/this-is-tobi/rta v0.62.2
+	github.com/this-is-tobi/rta v0.62.3
 	github.com/this-is-tobi/rta-plugins/plugins/mysql v0.14.4
 )
 
