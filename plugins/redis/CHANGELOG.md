@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.5](https://github.com/this-is-tobi/rta-plugins/compare/plugins/redis/v0.10.4...plugins/redis/v0.10.5) (2026-12-02)
+
+
+### Dependencies
+
+* every plugin builds against rta v0.62.3 ([82d45a3](https://github.com/this-is-tobi/rta-plugins/commit/82d45a385fca6213817ade4f9e108e7623a661c6))
+
 ## [0.10.4](https://github.com/this-is-tobi/rta-plugins/compare/plugins/redis/v0.10.3...plugins/redis/v0.10.4) (2026-11-28)
 
 
