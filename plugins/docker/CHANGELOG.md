@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.7.12](https://github.com/this-is-tobi/rta-plugins/compare/plugins/docker/v0.7.11...plugins/docker/v0.7.12) (2026-12-11)
+
+
+### Dependencies
+
+* **deps:** update go toolchain to v1.27.5 ([a81a97f](https://github.com/this-is-tobi/rta-plugins/commit/a81a97f23ef2845f0cc0f773dbe94daf179f8908))
+* **deps:** update golang.org/x/net to v0.64.0 ([be5c9d7](https://github.com/this-is-tobi/rta-plugins/commit/be5c9d79acc859b8c08ae19badf46b4e5f71dea9))
+* every plugin builds against rta v0.62.4 ([bd51f9b](https://github.com/this-is-tobi/rta-plugins/commit/bd51f9b44a9296431b31e446e92e628b4cb5d895))
+
 ## [0.7.11](https://github.com/this-is-tobi/rta-plugins/compare/plugins/docker/v0.7.10...plugins/docker/v0.7.11) (2026-12-02)
 
 
