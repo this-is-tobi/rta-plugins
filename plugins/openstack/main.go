@@ -2,18 +2,22 @@
 // operator needs to: what is running and in what state, its networks and
 // volumes, and how much of its quota is spent.
 //
-// # Nothing here changes anything
+// # What it changes
 //
-// Every capability is a read. Starting, stopping, resizing and deleting are
-// writes against infrastructure somebody pays for and depends on, and each is
-// its own design with its own gate, so none of them is here yet.
+// One server's power — openstack.server.start, stop and restart — and one
+// volume's snapshots, each behind a grant naming that server or volume. None
+// of them can lose data. Deleting, resizing and rebuilding a server, and
+// anything that changes a network or a security group, are not here: each
+// reaches past the one thing a grant names, or cannot be taken back.
 //
 // # What it acts as
 //
 // The credentials it is given, exchanged with Keystone for a token on every
 // call and thrown away after: an application credential scoped to one project
 // with the reader role is the shape to give it, since it is revocable on its
-// own and cannot outlive the project. A username and password work too.
+// own and cannot outlive the project; the writes need the member role, which
+// is a credential worth keeping in a profile of its own. A username and
+// password work too.
 //
 // The credentials are settings and never a clouds.yaml: that file holds every
 // cloud's password at a well-known path, and reading it would make this plugin
@@ -57,7 +61,7 @@ var version = "dev"
 func Plugin() plugin.Plugin {
 	return plugin.Plugin{
 		Name:    "openstack",
-		Summary: "OpenStack: servers, networks, security groups, floating addresses, volumes and quota usage of one project",
+		Summary: "OpenStack: servers, networks, security groups, addresses, volumes and quotas; power and snapshots behind a grant",
 		Version: version,
 		Capabilities: []plugin.Capability{
 			overviewCapability(),
@@ -66,6 +70,10 @@ func Plugin() plugin.Plugin {
 			volumeListCapability(),
 			secgroupListCapability(),
 			floatingipListCapability(),
+			serverStartCapability(),
+			serverStopCapability(),
+			serverRestartCapability(),
+			volumeSnapshotCapability(),
 		},
 	}
 }
@@ -80,8 +88,14 @@ func Plugin() plugin.Plugin {
 func cap(c plugin.Capability, own ...plugin.Field) plugin.Capability {
 	c.Inputs = append(own, connFields()...)
 	c.NoPreview = true
-	c.Safety = plugin.Read
-	c.Idempotent = true
+	if c.Safety == "" {
+		c.Safety = plugin.Read
+	}
+	// A read is idempotent by nature; a write states whether it is, since a
+	// reboot is not.
+	if c.Safety == plugin.Read {
+		c.Idempotent = true
+	}
 	return c
 }
 

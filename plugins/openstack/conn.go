@@ -79,21 +79,31 @@ func withSession(ctx context.Context, req plugin.Request,
 	return fn(ctx, s)
 }
 
-func connect(ctx context.Context, req plugin.Request) (*session, *view.Error) {
-	sf := req.Surface()
+// keystoneURL is the auth-url input checked and ending in /v3, without a
+// connection — which is also all a dry run may do.
+func keystoneURL(req plugin.Request) (string, *view.Error) {
 	base := strings.TrimRight(strings.TrimSpace(req.String("auth-url")), "/")
 	if base == "" {
-		return nil, view.Errorf("openstack.auth.url.missing", "no Keystone address").
-			WithHint(sf.SettingName("auth-url") + " — the OS_AUTH_URL of the cloud's openrc, ending in /v3").
+		return "", view.Errorf("openstack.auth.url.missing", "no Keystone address").
+			WithHint(req.Surface().SettingName("auth-url") + " — the OS_AUTH_URL of the cloud's openrc, ending in /v3").
 			WithInput("auth-url")
 	}
 	parsed, err := url.Parse(base)
 	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
-		return nil, view.Errorf("openstack.auth.url.invalid", "%q is not a Keystone address", base).
+		return "", view.Errorf("openstack.auth.url.invalid", "%q is not a Keystone address", base).
 			WithHint("http(s)://host[:port]/v3").WithInput("auth-url")
 	}
 	if !strings.HasSuffix(base, "/v3") {
 		base += "/v3"
+	}
+	return base, nil
+}
+
+func connect(ctx context.Context, req plugin.Request) (*session, *view.Error) {
+	sf := req.Surface()
+	base, verr := keystoneURL(req)
+	if verr != nil {
+		return nil, verr
 	}
 	client, verr := httpClient(req)
 	if verr != nil {
@@ -217,6 +227,21 @@ func (s *session) get(ctx context.Context, types []string, path string, query ur
 	return verr
 }
 
+// post sends one write to a service the catalog names, its body built by the
+// capability from its declared inputs.
+func (s *session) post(ctx context.Context, types []string, path string, body any, out any) *view.Error {
+	base, verr := s.endpoint(types...)
+	if verr != nil {
+		return verr
+	}
+	payload, err := json.Marshal(body)
+	if err != nil {
+		return view.Errorf("openstack.request.invalid", "%v", err)
+	}
+	_, verr = s.call(ctx, http.MethodPost, base+"/"+strings.TrimLeft(path, "/"), payload, out, s.classifyWrite)
+	return verr
+}
+
 func (s *session) call(ctx context.Context, method, u string, body []byte, out any,
 	classify func(string, int, []byte) *view.Error) (http.Header, *view.Error) {
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
@@ -335,6 +360,22 @@ func (s *session) classifyStatus(u string, code int, body []byte) *view.Error {
 	}
 	return view.Errorf("openstack.request.failed", "%s returned %d: %s", s.reached(u), code, detail).
 		WithHint(s.req.Surface().SettingsHint("openstack.overview"))
+}
+
+// classifyWrite is classifyStatus for a write, whose refusals mean something
+// else: a 403 is a role short of member, and a 409 is a server or volume whose
+// state does not allow the act — Nova's own message says which.
+func (s *session) classifyWrite(u string, code int, body []byte) *view.Error {
+	detail := apiMessage(body)
+	switch code {
+	case http.StatusForbidden:
+		return view.Errorf("openstack.denied", "the credentials may not do this: %s", detail).
+			WithHint("acting on a server or a volume needs the member role on the project; reader is not enough")
+	case http.StatusConflict, http.StatusBadRequest:
+		return view.Errorf("openstack.conflict", "%s refused it: %s", s.reached(u), detail).
+			WithHint("its state does not allow it now: openstack.server.list and openstack.volume.list show the state")
+	}
+	return s.classifyStatus(u, code, body)
 }
 
 func (s *session) classifyTransport(u string, err error) *view.Error {

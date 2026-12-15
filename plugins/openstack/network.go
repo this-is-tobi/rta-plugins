@@ -133,7 +133,7 @@ func floatingipListCapability() plugin.Capability {
 	return cap(plugin.Capability{
 		ID:       "openstack.floatingip.list",
 		Summary:  "The project's floating addresses, and which are attached to nothing",
-		Keywords: []string{"public", "ips", "addresses", "neutron"},
+		Keywords: []string{"public", "ips", "neutron"},
 		Description: "Each floating address, the fixed address it points at, and its status. One attached to no " +
 			"port is held — and usually billed — while reaching nothing.",
 		Agent: "Floating IPs: address, fixed address, status, port; unattached ones marked.",
