@@ -5,7 +5,8 @@
 //
 // # Nothing here changes anything
 //
-// Every capability is a read. Commenting, approving, merging and retrying a
+// Every capability is a read; gitlab.log.get is classed write for what a log
+// can disclose, behind a grant naming the project. Commenting, approving, merging and retrying a
 // pipeline are writes with an audience — a note is posted as the token's
 // owner, a merge ships — and each is its own design with its own gate, so none
 // of them is here yet.
@@ -61,6 +62,9 @@ func Plugin() plugin.Plugin {
 			mrListCapability(),
 			mrShowCapability(),
 			pipelineListCapability(),
+			pipelineShowCapability(),
+			logGetCapability(),
+			releaseListCapability(),
 		},
 	}
 }
@@ -75,7 +79,9 @@ func Plugin() plugin.Plugin {
 func cap(c plugin.Capability, own ...plugin.Field) plugin.Capability {
 	c.Inputs = append(own, connFields()...)
 	c.NoPreview = true
-	c.Safety = plugin.Read
+	if c.Safety == "" {
+		c.Safety = plugin.Read
+	}
 	c.Idempotent = true
 	return c
 }
