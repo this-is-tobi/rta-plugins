@@ -275,7 +275,9 @@ func sameHost(req *http.Request, via []*http.Request) error {
 
 type redirectRefused struct{ to string }
 
-func (e redirectRefused) Error() string { return "a redirect to another host (" + e.to + ") is not followed" }
+func (e redirectRefused) Error() string {
+	return "a redirect to another host (" + e.to + ") is not followed"
+}
 
 func httpClient(req plugin.Request) (*http.Client, *view.Error) {
 	t := http.DefaultTransport.(*http.Transport).Clone()
