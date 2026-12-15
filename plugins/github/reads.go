@@ -95,7 +95,7 @@ func repoListCapability() plugin.Capability {
 	return cap(plugin.Capability{
 		ID:       "github.repo.list",
 		Summary:  "An owner's repositories, most recently pushed first",
-		Keywords: []string{"repos", "org", "projects"},
+		Keywords: []string{"org", "projects"},
 		Examples: []plugin.Example{{Title: "an organization's repositories", Inputs: map[string]any{"owner": "kubernetes"}}},
 		Description: "The repositories `owner` holds — an organization's, including the private ones the token " +
 			"can read, or a user's — or, without `owner`, the token's own. Archived repositories are listed " +
