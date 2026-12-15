@@ -108,6 +108,7 @@ func logGetCapability() plugin.Capability {
 		// Write for what it discloses, and scoped so a grant names the one
 		// repository whose logs it opens.
 		Safety:     plugin.Write,
+		Idempotent: true,
 		NeedsGrant: true,
 		Scope:      "repo",
 		Run:        runLogGet,

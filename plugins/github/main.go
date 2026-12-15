@@ -3,19 +3,22 @@
 // owner has, the open issues and pull requests of one, a pull request with its
 // checks, and the Actions runs that went red.
 //
-// # Nothing here changes anything
+// # What it changes
 //
-// Every capability is a read; github.log.get is classed write for what a log
-// can disclose, behind a grant naming the repository. Commenting, labelling, merging and re-running a
-// workflow are writes with an audience — a comment is posted as the token's
-// owner, a merge ships — and each is its own design with its own gate, so none
-// of them is here yet.
+// A run, and only by its id: github.run.retry and github.run.cancel, each
+// behind a grant naming the repository. github.log.get is classed write too,
+// for what a log can disclose. Commenting, labelling, reviewing, merging and
+// dispatching a workflow are not here: the first three publish text an agent
+// chose under the token owner's name, which a grant naming the repository
+// says nothing about, and the last two ship whatever the repository wired to
+// them.
 //
 // # What it acts as
 //
 // The token it is given, and nothing else: a fine-grained personal access
 // token scoped to the repositories it should read, with read-only Metadata,
-// Issues, Pull requests and Actions, is the shape to give it. No token at all
+// Issues and Pull requests, and Actions read-only too unless runs are to be
+// retried or cancelled, which needs it read and write. No token at all
 // reads public repositories, at the sixty requests an hour GitHub allows an
 // address without one.
 //
@@ -54,7 +57,7 @@ var version = "dev"
 func Plugin() plugin.Plugin {
 	return plugin.Plugin{
 		Name:    "github",
-		Summary: "GitHub: repositories, issues, pull requests with their checks, and Actions runs",
+		Summary: "GitHub: repositories, issues, pull requests with their checks, and Actions runs, retried or cancelled behind a grant",
 		Version: version,
 		Capabilities: []plugin.Capability{
 			overviewCapability(),
@@ -66,6 +69,8 @@ func Plugin() plugin.Plugin {
 			runShowCapability(),
 			logGetCapability(),
 			releaseListCapability(),
+			runRetryCapability(),
+			runCancelCapability(),
 		},
 	}
 }
@@ -83,7 +88,11 @@ func cap(c plugin.Capability, own ...plugin.Field) plugin.Capability {
 	if c.Safety == "" {
 		c.Safety = plugin.Read
 	}
-	c.Idempotent = true
+	// A read is idempotent by nature; a write states whether it is, since a
+	// retry that runs a workflow again is not.
+	if c.Safety == plugin.Read {
+		c.Idempotent = true
+	}
 	return c
 }
 

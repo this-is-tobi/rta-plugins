@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/pem"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -37,6 +38,8 @@ func conformanceInputs(dir string) map[string]map[string]any {
 		"github.run.show":     conn(map[string]any{"repo": "o/r", "id": 1}),
 		"github.log.get":      conn(map[string]any{"repo": "o/r", "id": 1}),
 		"github.release.list": conn(map[string]any{"repo": "o/r"}),
+		"github.run.retry":    conn(map[string]any{"repo": "o/r", "id": 1}),
+		"github.run.cancel":   conn(map[string]any{"repo": "o/r", "id": 1}),
 	}
 }
 
@@ -194,5 +197,43 @@ func TestReviewsCountEachReviewersLatestVerdict(t *testing.T) {
 	})
 	if want := "changes requested by cy; approved by ann, bob"; got != want {
 		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// A retry and a cancel are one POST each, to the run's own path, with no body:
+// nothing an agent wrote leaves with them.
+func TestRunActionsPostToTheRunAndCarryNothing(t *testing.T) {
+	var sent []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		sent = append(sent, r.Method+" "+r.URL.Path+" "+string(body))
+		if strings.HasSuffix(r.URL.Path, "/cancel") {
+			w.WriteHeader(http.StatusConflict)
+			_, _ = w.Write([]byte(`{"message":"Cannot cancel a workflow run that is completed."}`))
+			return
+		}
+		w.WriteHeader(http.StatusCreated)
+	}))
+	t.Cleanup(srv.Close)
+	in := func() map[string]any {
+		return map[string]any{"url": srv.URL, "token": fakeToken, "repo": "o/r", "id": 42}
+	}
+	v, err := run(t, "github.run.retry", in())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := v.(view.KeyValue).Pairs[0]; got.Key != "retried" || got.Value != "run 42" {
+		t.Errorf("receipt = %v", got)
+	}
+	_, err = run(t, "github.run.cancel", in())
+	if verr, ok := err.(*view.Error); !ok || verr.Code != "github.conflict" || !strings.Contains(verr.Message, "completed") {
+		t.Errorf("err = %v", err)
+	}
+	want := []string{"POST /repos/o/r/actions/runs/42/rerun-failed-jobs ", "POST /repos/o/r/actions/runs/42/cancel "}
+	if strings.Join(sent, "|") != strings.Join(want, "|") {
+		t.Errorf("sent %q, want %q", sent, want)
+	}
+	if _, err := sdktest.Run(context.Background(), Plugin(), "github.run.retry", in(), true); err != nil || len(sent) != 2 {
+		t.Errorf("a dry run sent a request or failed: %v, %q", err, sent)
 	}
 }

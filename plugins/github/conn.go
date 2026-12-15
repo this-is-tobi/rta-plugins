@@ -30,7 +30,7 @@ func connFields() []plugin.Field {
 			Local: true, Endpoint: plugin.EndpointURL,
 			Help: "the REST API's base URL — https://<host>/api/v3 for a GitHub Enterprise Server"},
 		{Name: "token", Type: plugin.Secret, Local: true, EnvFallback: true,
-			Help: "a token to read with; without one, public repositories at sixty requests an hour"},
+			Help: "a token to act as; without one, public repositories read at sixty requests an hour"},
 		{Name: "ca-file", Type: plugin.String, Default: "", Config: "ca-file",
 			Local: true, Help: "PEM bundle of the CA to verify the server against, in place of this machine's own trust store"},
 	}
@@ -95,7 +95,7 @@ func (s *session) repo() (string, *view.Error) {
 // exists — the difference between "that is all of them" and "there are more"
 // that a count alone cannot tell.
 func (s *session) page(ctx context.Context, path string, query url.Values, out any) (bool, *view.Error) {
-	resp, verr := s.do(ctx, path, query, out)
+	resp, verr := s.do(ctx, http.MethodGet, path, query, out)
 	if verr != nil {
 		return false, verr
 	}
@@ -103,18 +103,25 @@ func (s *session) page(ctx context.Context, path string, query url.Values, out a
 }
 
 func (s *session) get(ctx context.Context, path string, query url.Values, out any) *view.Error {
-	_, verr := s.do(ctx, path, query, out)
+	_, verr := s.do(ctx, http.MethodGet, path, query, out)
 	return verr
 }
 
-func (s *session) do(ctx context.Context, path string, query url.Values, out any) (http.Header, *view.Error) {
+// post is a write with no body, which is every one this plugin makes: the
+// path says what to act on, and nothing an agent wrote travels with it.
+func (s *session) post(ctx context.Context, path string) *view.Error {
+	_, verr := s.do(ctx, http.MethodPost, path, nil, nil)
+	return verr
+}
+
+func (s *session) do(ctx context.Context, method, path string, query url.Values, out any) (http.Header, *view.Error) {
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
 	u := s.base + "/" + path
 	if len(query) > 0 {
 		u += "?" + query.Encode()
 	}
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	httpReq, err := http.NewRequestWithContext(ctx, method, u, nil)
 	if err != nil {
 		return nil, view.Errorf("github.url.invalid", "%v", err).WithInput("url")
 	}
@@ -211,6 +218,13 @@ func (s *session) classifyStatus(resp *http.Response, body []byte) *view.Error {
 		return view.Errorf("github.auth.failed", "%s refused the token: %s", s.reached(), detail).
 			WithHint("the token has expired or been revoked; it is read from " + tokenSources(s.req)).
 			WithInput("token")
+	case code == http.StatusForbidden && resp.Request.Method != http.MethodGet:
+		return view.Errorf("github.denied", "GitHub refused it: %s", detail).
+			WithHint("a fine-grained token needs read and write access to Actions on this repository; " +
+				"GitHub also refuses to re-run a run that has not finished, or one older than a month")
+	case code == http.StatusConflict:
+		return view.Errorf("github.conflict", "GitHub refused it: %s", detail).
+			WithHint("the run's state no longer allows it: " + sf.InputName("id") + " is shown by github.run.list")
 	case code == http.StatusForbidden:
 		return view.Errorf("github.denied", "the token may not read this: %s", detail).
 			WithHint("a fine-grained token needs read access to Metadata, Issues, Pull requests and Actions " +
