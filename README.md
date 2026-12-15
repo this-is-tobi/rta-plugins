@@ -11,6 +11,7 @@ The first-party plugins for [rta](https://github.com/this-is-tobi/rta), and the 
 | [`qdrant`](./plugins/qdrant/) | Qdrant: collections, their configuration and index health | 7 |
 | [`redis`](./plugins/redis/) | Redis: health, memory, persistence, replication, the keyspace and the slow log — over RESP spoken in-package, no client library | 9 |
 | [`s3`](./plugins/s3/) | S3-compatible object storage | 14 |
+| [`terraform`](./plugins/terraform/) | Terraform and OpenTofu: outputs, state and drift, read from a working directory through the binary you already run — never an apply | 5 |
 | [`vault`](./plugins/vault/) | HashiCorp Vault | 20 |
 | [`kube`](./plugins/kube/) | Kubernetes, through the `kubectl` you already have | 19 |
 | [`cnpg`](./plugins/cnpg/) | CloudNativePG: clusters, their health, replication, backups and volumes, and asking for a backup now | 6 |
@@ -73,6 +74,7 @@ rta's [Writing a plugin](https://github.com/this-is-tobi/rta/blob/main/docs/40-p
 | [`mariadb`](./plugins/mariadb/) | Two plugins over one service family without either becoming a fork of the other |
 | [`pg`](./plugins/pg/) | Safety classes doing real work — three dumps graded by what a grant can name, two refusing MCP outright |
 | [`s3`](./plugins/s3/) | Live completion from the service, and a download that refuses any key landing outside the directory you named |
+| [`terraform`](./plugins/terraform/) | A reveal built for piping: one output's raw value behind a grant naming it, and a plan gated for what it runs rather than what it changes |
 | [`vault`](./plugins/vault/) | A plugin where almost everything is a secret, and what that does to every declaration |
 | [`etcd`](./plugins/etcd/) · [`qdrant`](./plugins/qdrant/) | Tree views, and a plugin whose whole subject is a keyspace |
 | [`redis`](./plugins/redis/) | Speaking a wire protocol in-package when the client library would triple the binary |

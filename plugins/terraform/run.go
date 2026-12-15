@@ -1,0 +1,100 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"os"
+	"os/exec"
+	"strings"
+	"time"
+
+	"github.com/this-is-tobi/rta/pkg/format"
+	"github.com/this-is-tobi/rta/pkg/plugin"
+	"github.com/this-is-tobi/rta/pkg/view"
+)
+
+// readTimeout bounds a read: an output or a state list is one backend read.
+// planTimeout bounds a plan, which refreshes every resource against its
+// provider and is minutes on a large configuration.
+const (
+	readTimeout = 2 * time.Minute
+	planTimeout = 15 * time.Minute
+)
+
+// tf runs the chosen binary in the chosen directory and returns its stdout.
+//
+// TF_IN_AUTOMATION trims the advice written for a person at a prompt, and
+// TF_INPUT=0 makes a variable nobody set an error rather than a prompt that
+// would hang until the timeout. Nothing else of the environment is added:
+// what the plugin process has is what rta handed it, and a TF_VAR_ the
+// operator exported does not cross into it.
+func tf(ctx context.Context, req plugin.Request, timeout time.Duration, args ...string) ([]byte, *view.Error) {
+	bin := req.String("binary")
+	if bin != "terraform" && bin != "tofu" {
+		return nil, view.Errorf("terraform.binary.invalid", "%q is not terraform or tofu", bin).WithInput("binary")
+	}
+	dir := plugin.ExpandHome(strings.TrimSpace(req.String("dir")))
+	if dir != "" {
+		if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+			return nil, view.Errorf("terraform.dir.missing", "%s is not a directory here", dir).
+				WithHint(req.Surface().SettingName("dir") + " names the working directory, on this machine").
+				WithInput("dir")
+		}
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, bin, args...) //nolint:gosec // bin is one of two names, checked above
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "TF_IN_AUTOMATION=1", "TF_INPUT=0")
+	var stderr strings.Builder
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err == nil {
+		return out, nil
+	}
+	return out, classify(ctx, req, bin, err, stderr.String())
+}
+
+func classify(ctx context.Context, req plugin.Request, bin string, err error, stderr string) *view.Error {
+	sf := req.Surface()
+	if errors.Is(err, exec.ErrNotFound) {
+		return view.Errorf("terraform.binary.missing", "%s is not on $PATH", bin).
+			WithHint("install it, or " + sf.SettingName("binary") + " names the other of terraform and tofu").
+			WithInput("binary")
+	}
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return view.Errorf("terraform.timeout", "%s did not finish in time", bin).
+			WithHint("a backend that does not answer, or a provider waiting on one, looks exactly like this")
+	}
+	msg := firstError(stderr)
+	switch {
+	case strings.Contains(stderr, "terraform init") || strings.Contains(stderr, "tofu init") ||
+		strings.Contains(stderr, "Backend initialization required"):
+		return view.Errorf("terraform.init.required", "%s", msg).
+			WithHint("the directory has not been initialised: run `" + bin + " init` in it, which downloads " +
+				"providers and modules — a step this plugin does not take for you")
+	case strings.Contains(stderr, "No configuration files"):
+		return view.Errorf("terraform.dir.empty", "the directory holds no Terraform configuration").
+			WithHint(sf.SettingName("dir") + " names the working directory, where the .tf files are").WithInput("dir")
+	case strings.Contains(stderr, "operation not permitted") || strings.Contains(stderr, "permission denied"):
+		return view.Errorf("terraform.denied", "%s", msg).
+			WithHint("a state in S3 or GCS reads that cloud's credentials, which `rta plugin access add terraform` gives")
+	}
+	return view.Errorf("terraform.failed", "%s", msg).WithHint(sf.SettingsHint("terraform.overview"))
+}
+
+// firstError is the line a person would read first from terraform's stderr:
+// the one after "Error:", which is the summary, with its box drawing gone.
+func firstError(stderr string) string {
+	for _, line := range strings.Split(stderr, "\n") {
+		line = strings.TrimSpace(strings.TrimLeft(line, "│╷╵ "))
+		if rest, ok := strings.CutPrefix(line, "Error: "); ok {
+			return format.Clip(rest, 300)
+		}
+	}
+	text := strings.TrimSpace(stderr)
+	if text == "" {
+		return "it exited without saying why"
+	}
+	return format.Clip(text, 300)
+}
