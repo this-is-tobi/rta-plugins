@@ -37,6 +37,7 @@
     "plugins/qdrant": { "component": "plugins/qdrant" },
     "plugins/redis": { "component": "plugins/redis" },
     "plugins/s3": { "component": "plugins/s3" },
+    "plugins/terraform": { "component": "plugins/terraform" },
     "plugins/vault": { "component": "plugins/vault" }
   }
 }

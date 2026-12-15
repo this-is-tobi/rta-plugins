@@ -1,0 +1,365 @@
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"sort"
+	"strconv"
+	"strings"
+
+	"github.com/this-is-tobi/rta/pkg/format"
+	"github.com/this-is-tobi/rta/pkg/plugin"
+	"github.com/this-is-tobi/rta/pkg/view"
+)
+
+type outputRep struct {
+	Sensitive bool            `json:"sensitive"`
+	Type      json.RawMessage `json:"type"`
+	Value     json.RawMessage `json:"value"`
+}
+
+func outputs(ctx context.Context, req plugin.Request) (map[string]outputRep, *view.Error) {
+	raw, verr := tf(ctx, req, readTimeout, "output", "-json", "-no-color")
+	if verr != nil {
+		return nil, verr
+	}
+	out := map[string]outputRep{}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return nil, view.Errorf("terraform.response.malformed", "%s output -json did not answer with JSON", req.String("binary"))
+	}
+	return out, nil
+}
+
+// typeName is an output's type as a person reads it: "string", or the
+// constructor of a structural one, "object", "list" — its full shape is in
+// the value.
+func typeName(raw json.RawMessage) string {
+	var simple string
+	if json.Unmarshal(raw, &simple) == nil {
+		return simple
+	}
+	var structural []json.RawMessage
+	if json.Unmarshal(raw, &structural) == nil && len(structural) > 0 {
+		var ctor string
+		if json.Unmarshal(structural[0], &ctor) == nil {
+			return ctor
+		}
+	}
+	return ""
+}
+
+// plain is a value as it is used: a string without its quotes, anything else
+// as compact JSON, which a YAML reader also takes as it is.
+func plain(raw json.RawMessage) string {
+	var s string
+	if json.Unmarshal(raw, &s) == nil {
+		return s
+	}
+	var buf bytes.Buffer
+	if json.Compact(&buf, raw) == nil {
+		return buf.String()
+	}
+	return string(raw)
+}
+
+// --- outputs ---------------------------------------------------------------
+
+func outputListCapability() plugin.Capability {
+	return cap(plugin.Capability{
+		ID:         "terraform.output.list",
+		Summary:    "The working directory's outputs, with every sensitive value withheld",
+		Keywords:   []string{"values", "tfvars"},
+		Safety:     plugin.Read,
+		Idempotent: true,
+		Description: "Each output's name, type and value. An output the configuration marks sensitive shows " +
+			"no value here: `terraform.output.get` returns one value, behind a grant naming it.",
+		Agent: "Outputs of the working directory: name, type, value; sensitive ones show no value, and terraform.output.get returns one behind a grant.",
+		Run:   runOutputList,
+	})
+}
+
+func runOutputList(ctx context.Context, req plugin.Request) (view.View, error) {
+	outs, verr := outputs(ctx, req)
+	if verr != nil {
+		return nil, verr
+	}
+	names := make([]string, 0, len(outs))
+	for n := range outs {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	t := view.Table{Columns: []view.Column{col("Name"), col("Type"), col("Value")}}
+	for _, n := range names {
+		o := outs[n]
+		value := format.Clip(plain(o.Value), 120)
+		if o.Sensitive {
+			value = "(sensitive)"
+		}
+		t.Add(view.Plain(n), view.Plain(typeName(o.Type)), view.Plain(value))
+	}
+	return finish(t, "no outputs — the configuration declares none, or nothing was applied yet"), nil
+}
+
+func outputGetCapability() plugin.Capability {
+	return cap(plugin.Capability{
+		ID:         "terraform.output.get",
+		Summary:    "One output's value, as it is, sensitive or not, ready to hand to Helm or a values file",
+		Keywords:   []string{"inject", "secret", "reveal"},
+		Safety:     plugin.Write,
+		NeedsGrant: true,
+		Scope:      "name",
+		Idempotent: true,
+		Reveals:    true,
+		Examples:   []plugin.Example{{Title: "the database address", Inputs: map[string]any{"name": "db_host"}}},
+		Description: "The value of one output and nothing else: a string without quotes, any other type as " +
+			"JSON, which is also YAML — so a Helm value set from it, or a values file made of it, takes it " +
+			"as it comes.\n\n" +
+			"**Classified write for what it discloses, not what it changes**: an output marked sensitive " +
+			"comes back as stored, and an agent holding the grant has it in its context from then on. " +
+			"`terraform.output.list` names them without their values.",
+		Agent: "The value of one output by `name`, sensitive ones included: strings unquoted, other types as JSON. Needs a grant naming the output.",
+		Run:   runOutputGet,
+	}, plugin.Field{Name: "name", Type: plugin.String, Positional: true, Required: true, Help: "the output to read"})
+}
+
+func runOutputGet(ctx context.Context, req plugin.Request) (view.View, error) {
+	name := strings.TrimSpace(req.String("name"))
+	outs, verr := outputs(ctx, req)
+	if verr != nil {
+		return nil, verr
+	}
+	o, ok := outs[name]
+	if !ok {
+		names := make([]string, 0, len(outs))
+		for n := range outs {
+			names = append(names, n)
+		}
+		sort.Strings(names)
+		hint := "the configuration has no outputs"
+		if len(names) > 0 {
+			hint = "it has " + strings.Join(names, ", ")
+		}
+		return nil, view.Errorf("terraform.output.unknown", "no output named %q", name).WithHint(hint).WithInput("name")
+	}
+	return view.Text{Body: plain(o.Value)}, nil
+}
+
+// --- state -----------------------------------------------------------------
+
+func stateListCapability() plugin.Capability {
+	return cap(plugin.Capability{
+		ID:          "terraform.state.list",
+		Summary:     "Every resource the state tracks, by address",
+		Keywords:    []string{"resources", "inventory"},
+		Safety:      plugin.Read,
+		Idempotent:  true,
+		Description: "Each resource address the state holds, with its type and module, as `terraform state list` prints them. Names only: no attribute of any resource is read.",
+		Agent:       "Resource addresses in the state, with type and module. No attributes.",
+		Run:         runStateList,
+	}, plugin.Field{Name: "filter", Type: plugin.String, Default: "", Help: "only addresses containing this text"})
+}
+
+func runStateList(ctx context.Context, req plugin.Request) (view.View, error) {
+	raw, verr := tf(ctx, req, readTimeout, "state", "list")
+	if verr != nil {
+		return nil, verr
+	}
+	filter := strings.TrimSpace(req.String("filter"))
+	t := view.Table{Columns: []view.Column{col("Address"), col("Type"), col("Module")}}
+	sc := bufio.NewScanner(bytes.NewReader(raw))
+	for sc.Scan() {
+		addr := strings.TrimSpace(sc.Text())
+		if addr == "" || (filter != "" && !strings.Contains(addr, filter)) {
+			continue
+		}
+		typ, module := split(addr)
+		t.Add(view.Plain(addr), view.Plain(typ), view.Plain(module))
+	}
+	return finish(t, "the state tracks no resources"), nil
+}
+
+// split is an address's resource type and module path: module.a.module.b.
+// aws_instance.web[0] is type aws_instance in module a.b, and a data source
+// is marked so.
+func split(addr string) (string, string) {
+	parts := strings.Split(addr, ".")
+	var modules []string
+	i := 0
+	for i+1 < len(parts) && parts[i] == "module" {
+		modules = append(modules, parts[i+1])
+		i += 2
+	}
+	typ := ""
+	if i < len(parts) {
+		typ = parts[i]
+		if typ == "data" && i+1 < len(parts) {
+			typ = "data." + parts[i+1]
+		}
+	}
+	return typ, strings.Join(modules, ".")
+}
+
+// --- plan ------------------------------------------------------------------
+
+func planCapability() plugin.Capability {
+	return cap(plugin.Capability{
+		ID:         "terraform.plan.show",
+		Summary:    "Whether the infrastructure matches the configuration: what a plan would change, and what drifted",
+		Keywords:   []string{"diff", "changes", "plan"},
+		Safety:     plugin.Write,
+		NeedsGrant: true,
+		Description: "Runs a plan without a lock and without saving it, and lists what it would create, update, " +
+			"replace or destroy, and what changed outside Terraform since the last apply. Nothing is applied, " +
+			"and nothing here can apply it.\n\n" +
+			"**Behind a grant for what it runs, not what it changes**: a plan refreshes every resource " +
+			"through its provider with the credentials this machine holds, and runs whatever external data " +
+			"sources the configuration declares.",
+		Agent: "Plans without locking or saving and lists each resource change (create, update, replace, delete) and drift. Applies nothing. Needs a grant.",
+		Run:   runPlan,
+	})
+}
+
+type planLine struct {
+	Type    string `json:"type"`
+	Message string `json:"@message"`
+	Change  struct {
+		Resource struct {
+			Addr string `json:"addr"`
+		} `json:"resource"`
+		Action string `json:"action"`
+	} `json:"change"`
+	Changes struct {
+		Add    int `json:"add"`
+		Change int `json:"change"`
+		Remove int `json:"remove"`
+		Import int `json:"import"`
+	} `json:"changes"`
+	Diagnostic struct {
+		Severity string `json:"severity"`
+		Summary  string `json:"summary"`
+	} `json:"diagnostic"`
+}
+
+func runPlan(ctx context.Context, req plugin.Request) (view.View, error) {
+	raw, verr := tf(ctx, req, planTimeout, "plan", "-json", "-lock=false", "-input=false", "-no-color")
+	// A failed plan still streamed its diagnostics, which say why better than
+	// stderr does.
+	var rows [][]string
+	var summary string
+	var errs []string
+	sc := bufio.NewScanner(bytes.NewReader(raw))
+	sc.Buffer(make([]byte, 0, 64<<10), 4<<20)
+	for sc.Scan() {
+		var l planLine
+		if json.Unmarshal(sc.Bytes(), &l) != nil {
+			continue
+		}
+		switch l.Type {
+		case "planned_change":
+			rows = append(rows, []string{l.Change.Resource.Addr, l.Change.Action, "planned"})
+		case "resource_drift":
+			rows = append(rows, []string{l.Change.Resource.Addr, l.Change.Action, "drifted"})
+		case "change_summary":
+			c := l.Changes
+			summary = strconv.Itoa(c.Add) + " to add, " + strconv.Itoa(c.Change) + " to change, " +
+				strconv.Itoa(c.Remove) + " to destroy"
+			if c.Import > 0 {
+				summary += ", " + strconv.Itoa(c.Import) + " to import"
+			}
+		case "diagnostic":
+			if l.Diagnostic.Severity == "error" {
+				errs = append(errs, l.Diagnostic.Summary)
+			}
+		}
+	}
+	if len(errs) > 0 {
+		return nil, view.Errorf("terraform.plan.failed", "%s", format.Clip(strings.Join(errs, "; "), 300)).
+			WithHint(req.Surface().SettingsHint("terraform.overview"))
+	}
+	if verr != nil {
+		return nil, verr
+	}
+	t := view.Table{Columns: []view.Column{col("Resource"), {Name: "Action", Kind: view.KindStatus}, col("Why")}}
+	for _, r := range rows {
+		t.Add(view.Plain(r[0]), actionCell(r[1]), view.Plain(r[2]))
+	}
+	if summary != "" {
+		t.Warnings = append(t.Warnings, view.Error{Code: "terraform.plan.summary", Message: "plan: " + summary})
+	}
+	return finish(t, "no changes: the infrastructure matches the configuration"), nil
+}
+
+func actionCell(action string) view.Cell {
+	switch action {
+	case "create":
+		return view.Status(action, "ok")
+	case "update", "move", "import":
+		return view.Status(action, "warn")
+	case "delete", "replace", "remove":
+		return view.Status(action, "fail")
+	}
+	return view.Status(action, "info")
+}
+
+// --- overview --------------------------------------------------------------
+
+func overviewCapability() plugin.Capability {
+	return cap(plugin.Capability{
+		ID:         "terraform.overview",
+		Summary:    "The working directory at a glance: tool version, workspace, resources and outputs",
+		Keywords:   []string{"summary", "status"},
+		Safety:     plugin.Read,
+		Idempotent: true,
+		Description: "The first row, `status`, is the verdict: ok, or warn when a newer release of the tool is out. " +
+			"Then the tool and its version, the workspace, how many resources the state tracks and how many " +
+			"outputs it has, the sensitive ones counted. Drift is `terraform.plan.show`'s question, behind a grant.",
+		Agent: "`status` (ok, or warn when the tool is outdated), tool version, workspace, resource and output counts. Drift is terraform.plan.show.",
+		Run:   runOverview,
+	})
+}
+
+func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
+	raw, verr := tf(ctx, req, readTimeout, "version", "-json")
+	if verr != nil {
+		return nil, verr
+	}
+	var v struct {
+		Version  string `json:"terraform_version"`
+		Platform string `json:"platform"`
+		Outdated bool   `json:"terraform_outdated"`
+	}
+	_ = json.Unmarshal(raw, &v)
+	status := "ok"
+	if v.Outdated {
+		status = "warn — a newer release of " + req.String("binary") + " is out"
+	}
+	rows := []view.Pair{{Key: "status", Value: status}, {Key: "tool", Value: req.String("binary") + " " + v.Version}}
+	if ws, verr := tf(ctx, req, readTimeout, "workspace", "show"); verr == nil {
+		rows = append(rows, view.Pair{Key: "workspace", Value: strings.TrimSpace(string(ws))})
+	}
+	if list, verr := tf(ctx, req, readTimeout, "state", "list"); verr != nil {
+		rows = append(rows, view.Pair{Key: "resources", Value: view.CouldNotRead(verr.Message)})
+	} else {
+		n := 0
+		for _, l := range strings.Split(string(list), "\n") {
+			if strings.TrimSpace(l) != "" {
+				n++
+			}
+		}
+		rows = append(rows, view.Pair{Key: "resources", Value: strconv.Itoa(n)})
+	}
+	if outs, verr := outputs(ctx, req); verr != nil {
+		rows = append(rows, view.Pair{Key: "outputs", Value: view.CouldNotRead(verr.Message)})
+	} else {
+		sensitive := 0
+		for _, o := range outs {
+			if o.Sensitive {
+				sensitive++
+			}
+		}
+		rows = append(rows, view.Pair{Key: "outputs", Value: strconv.Itoa(len(outs)) + ", " + strconv.Itoa(sensitive) + " sensitive"})
+	}
+	return view.KeyValue{Pairs: rows}, nil
+}
