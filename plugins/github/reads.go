@@ -117,8 +117,8 @@ func runRepoList(ctx context.Context, req plugin.Request) (view.View, error) {
 		var more bool
 		var verr *view.Error
 		owner := strings.TrimSpace(req.String("owner"))
-		switch {
-		case owner == "":
+		switch owner {
+		case "":
 			if s.token == "" {
 				return nil, view.Errorf("github.owner.missing", "no owner named, and no token to list its own").
 					WithHint(req.Surface().InputName("owner") + " names an organization or a user; " +
