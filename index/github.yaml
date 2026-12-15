@@ -7,29 +7,29 @@
 #
 # Regenerate with `rta plugin manifest` rather than editing.
 name: github
-version: 0.1.0
+version: 0.1.1
 summary: "GitHub: repositories, issues, pull requests with their checks, and Actions runs, retried or cancelled behind a grant"
 homepage: https://github.com/this-is-tobi/rta-plugins/tree/main/plugins/github
 platforms:
 - os: darwin
   arch: amd64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fgithub%2Fv0.1.0/rta-plugin-github_0.1.0_darwin_amd64.tar.gz
-  sha256: fcbc55bd223ad93281c2d2a463481b74480c9d51bc5fc4bcd5f2c42d9f7f6dad
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fgithub%2Fv0.1.1/rta-plugin-github_0.1.1_darwin_amd64.tar.gz
+  sha256: b7679b9a803607a03d365147f02ec39f804b34f441a07c48c83b25092793cf4f
   bin: rta-plugin-github
 - os: darwin
   arch: arm64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fgithub%2Fv0.1.0/rta-plugin-github_0.1.0_darwin_arm64.tar.gz
-  sha256: 1d83245f237f577b68ae40ba72b67658435ed812513f4101302fdc8914432509
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fgithub%2Fv0.1.1/rta-plugin-github_0.1.1_darwin_arm64.tar.gz
+  sha256: 63b736d12cb8c6b1c45f6ae897d7d730dc2262867e07c0e3b3f62bcd4aa9b3a6
   bin: rta-plugin-github
 - os: linux
   arch: amd64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fgithub%2Fv0.1.0/rta-plugin-github_0.1.0_linux_amd64.tar.gz
-  sha256: 7b0d1b0b8eba84efcdadae390f61618ef358ea39cb979c6348d5f4fc22f09b02
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fgithub%2Fv0.1.1/rta-plugin-github_0.1.1_linux_amd64.tar.gz
+  sha256: adde617052010eb2ab59ef4f8d75fb0ed706c44199e50a94b22281253117cad7
   bin: rta-plugin-github
 - os: linux
   arch: arm64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fgithub%2Fv0.1.0/rta-plugin-github_0.1.0_linux_arm64.tar.gz
-  sha256: a9d8fcf01797be6d4a2c19d4eaac1e1afdca5d5844d34ce23d8db16aad8207fd
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fgithub%2Fv0.1.1/rta-plugin-github_0.1.1_linux_arm64.tar.gz
+  sha256: 3ba938818cf6ba7cd62250d391c88b6da54f54aac62a0801e3ad6e81a476165e
   bin: rta-plugin-github
 capabilities:
 - id: github.overview

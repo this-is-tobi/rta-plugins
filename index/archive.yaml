@@ -1,0 +1,45 @@
+# rta-plugin-archive, as rta read it out of the binary.
+#
+# Everything here except the platform URLs came from the artifact's own
+# declaration, so this file cannot disagree with the plugin it describes.
+# `rta plugin install` derives all of it again from the bytes it downloads
+# and refuses the install if the two differ, naming this index.
+#
+# Regenerate with `rta plugin manifest` rather than editing.
+name: archive
+version: 0.1.0
+summary: "Archives looked into, unpacked and made safely: zip, tar, gzip, zstd, snappy, bzip2, sealed with age"
+homepage: https://github.com/this-is-tobi/rta-plugins/tree/main/plugins/archive
+platforms:
+- os: darwin
+  arch: amd64
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Farchive%2Fv0.1.0/rta-plugin-archive_0.1.0_darwin_amd64.tar.gz
+  sha256: 50cb7639607e533cf2ecf8c4a8f8f7ff661aed4c1609f4c6e70fe9e7ed5f122e
+  bin: rta-plugin-archive
+- os: darwin
+  arch: arm64
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Farchive%2Fv0.1.0/rta-plugin-archive_0.1.0_darwin_arm64.tar.gz
+  sha256: 3106745d763932df8b975740b7d54454d0cc3bac591beb1d8c86300e97e40068
+  bin: rta-plugin-archive
+- os: linux
+  arch: amd64
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Farchive%2Fv0.1.0/rta-plugin-archive_0.1.0_linux_amd64.tar.gz
+  sha256: d1ea7f27345cc2f497f4ed0e1b634fa3908deffed372620290422ce045680e89
+  bin: rta-plugin-archive
+- os: linux
+  arch: arm64
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Farchive%2Fv0.1.0/rta-plugin-archive_0.1.0_linux_arm64.tar.gz
+  sha256: 294865cedb49144da0d6dda2aca09606003dfba00f02cb18858429a90c9fe750
+  bin: rta-plugin-archive
+capabilities:
+- id: archive.list
+  summary: What an archive holds, and what unpacking it would refuse or change
+  safety: read
+- id: archive.unpack
+  summary: Unpack an archive into a folder, refusing anything that would land outside it
+  safety: write
+  grant: true
+- id: archive.pack
+  summary: Pack a file or a folder into an archive, leaving out files named like credentials
+  safety: write
+  grant: true
