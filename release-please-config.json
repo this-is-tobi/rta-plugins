@@ -23,6 +23,7 @@
     { "type": "ci", "section": "Continuous Integration", "hidden": true }
   ],
   "packages": {
+    "plugins/archive": { "component": "plugins/archive" },
     "plugins/cnpg": { "component": "plugins/cnpg" },
     "plugins/docker": { "component": "plugins/docker" },
     "plugins/etcd": { "component": "plugins/etcd" },
