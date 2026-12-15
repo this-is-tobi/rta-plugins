@@ -1,0 +1,134 @@
+// Command rta-plugin-gitlab reads GitLab the way an operator, or an agent
+// working beside one, needs to while debugging a change: the projects a group
+// holds, the open issues and merge requests of one, a merge request with its
+// pipeline, and the pipelines that went red.
+//
+// # Nothing here changes anything
+//
+// Every capability is a read. Commenting, approving, merging and retrying a
+// pipeline are writes with an audience — a note is posted as the token's
+// owner, a merge ships — and each is its own design with its own gate, so none
+// of them is here yet.
+//
+// # What it acts as
+//
+// The token it is given, and nothing else: a personal, group or project access
+// token with the read_api scope is the shape to give it, and nothing wider is
+// needed. No token at all reads public projects.
+//
+// Build it and put it on your $PATH as `rta-plugin-gitlab`:
+//
+//	cd plugins/gitlab && go build -o ~/.local/bin/rta-plugin-gitlab .
+//
+// State the instance and defaults once, in rta's config, under the artifact's
+// own section — `rta explain gitlab.overview` prints the exact heading
+// including the digest:
+//
+//	plugins:
+//	  gitlab@<digest>:
+//	    url: https://gitlab.example.com/api/v4
+//	    project: group/subgroup/name
+//
+// and export RTA_GITLAB_TOKEN, or map it from the store in a profile.
+package main
+
+import (
+	"time"
+
+	"github.com/this-is-tobi/rta/pkg/format"
+	"github.com/this-is-tobi/rta/pkg/plugin"
+	"github.com/this-is-tobi/rta/pkg/sdk"
+	"github.com/this-is-tobi/rta/pkg/view"
+)
+
+func main() { sdk.Serve(Plugin()) }
+
+// version is what this build claims to be, stamped by whatever built it:
+// `-X main.version=`, which is the Makefile's flag and GoReleaser's own
+// default. A build nobody stamped says "dev" rather than claiming a release
+// number that was never cut.
+var version = "dev"
+
+func Plugin() plugin.Plugin {
+	return plugin.Plugin{
+		Name:    "gitlab",
+		Summary: "GitLab: projects, issues, merge requests with their pipelines, and CI pipelines",
+		Version: version,
+		Capabilities: []plugin.Capability{
+			overviewCapability(),
+			projectListCapability(),
+			issueListCapability(),
+			mrListCapability(),
+			mrShowCapability(),
+			pipelineListCapability(),
+		},
+	}
+}
+
+// cap builds a capability with the shared connection inputs appended, so no
+// declaration here can forget one and no two can disagree about a default.
+//
+// NoPreview because every one reaches off the box: the automatic dashboard
+// runs Read capabilities unasked every few seconds, against an instance whose
+// rate limits are its administrator's. An operator who decided otherwise
+// names the tile in dashboard.tiles, which accepts any capability.
+func cap(c plugin.Capability, own ...plugin.Field) plugin.Capability {
+	c.Inputs = append(own, connFields()...)
+	c.NoPreview = true
+	c.Safety = plugin.Read
+	c.Idempotent = true
+	return c
+}
+
+// projectField is the project a call reads, by its full path. Config-backed,
+// so a person working on one project states it once; not Local, since which
+// project to read is the question an agent is asking, and the instance it is
+// read from (url) and the token it is read with stay the operator's.
+func projectField() plugin.Field {
+	return plugin.Field{Name: "project", Short: "P", Type: plugin.String, Config: "project", Default: "",
+		Help: "the project, by its full path: group/subgroup/name"}
+}
+
+// limitField is the bound every listing here carries: one page, which GitLab
+// caps at a hundred.
+func limitField(key string, def int, help string) plugin.Field {
+	return plugin.Field{Name: "limit", Short: "n", Type: plugin.Int, Config: key, Default: def, Min: 1, Max: 100, Help: help}
+}
+
+// partial says a listing was cut off where a reader of the table looks: one
+// that quietly ended at its bound reads exactly like a project with that many
+// in it.
+func partial(t view.Table, limit int, noun string, sf plugin.Surface) view.Table {
+	t.Warnings = append(t.Warnings, view.Error{
+		Code:    "gitlab.list.partial",
+		Message: "stopped at " + format.CountOf(limit, noun) + "; there are more",
+		Hint:    "raise " + sf.InputName("limit") + ", up to 100",
+	})
+	return t
+}
+
+func finish(t view.Table, empty string) view.Table {
+	t.Total = len(t.Rows)
+	if len(t.Rows) == 0 {
+		t.Empty = empty
+	}
+	return t
+}
+
+func col(name string) view.Column { return view.Column{Name: name} }
+
+func timeCol(name string) view.Column { return view.Column{Name: name, Kind: view.KindTimestamp} }
+
+func stampCell(t time.Time) view.Cell {
+	if t.IsZero() {
+		return view.Plain("")
+	}
+	return view.Time(t.UTC().Format(time.RFC3339), t)
+}
+
+func yesNo(b bool) string {
+	if b {
+		return "yes"
+	}
+	return "no"
+}
