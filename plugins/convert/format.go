@@ -134,7 +134,8 @@ func reader(req plugin.Request, file string) (docFormat, *view.Error) {
 	sf := req.Surface()
 	if strings.EqualFold(filepath.Ext(file), ".pdf") {
 		return docFormat{}, view.Errorf("convert.from.pdf", "pandoc does not read PDF").
-			WithHint("a PDF holds placed glyphs, not a document's structure; the source it was made from converts").
+			WithHint("a PDF holds placed glyphs, not a document's structure: pdf.text, of the pdf plugin, reads its text, " +
+				"and the source the PDF was made from converts").
 			WithInput("file")
 	}
 	return docFormat{}, view.Errorf("convert.from.unknown", "%s's extension names no format read here", filepath.Base(file)).
