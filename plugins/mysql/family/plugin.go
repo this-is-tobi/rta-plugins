@@ -48,6 +48,10 @@ func Plugin(e Engine, version string) plugin.Plugin {
 		Name:    e.NS,
 		Summary: e.Summary,
 		Version: version,
+		// The first name of each list only. The others are the legacy
+		// spellings an older MariaDB ships in their place, and declaring them
+		// too would have `rta doctor` warn about a program nothing is missing.
+		Runs: []plugin.Program{{Name: e.dumpTools[0]}, {Name: e.restoreTools[0]}},
 		Capabilities: []plugin.Capability{
 			overviewCapability(),
 			statusCapability(),

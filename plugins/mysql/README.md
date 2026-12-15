@@ -2,6 +2,8 @@
 
 MySQL: connection health, schema, rows, activity and replication
 
+Runs `mysqldump` and `mysql`, looked up on $PATH: `rta doctor` says whether each is found.
+
 ## Capabilities
 
 | Capability               | Safety      | Summary                                                                                     |
