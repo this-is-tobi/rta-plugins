@@ -95,7 +95,7 @@ func repoListCapability() plugin.Capability {
 	return cap(plugin.Capability{
 		ID:       "github.repo.list",
 		Summary:  "An owner's repositories, most recently pushed first",
-		Keywords: []string{"repositories", "org", "projects"},
+		Keywords: []string{"repos", "org", "projects"},
 		Examples: []plugin.Example{{Title: "an organization's repositories", Inputs: map[string]any{"owner": "kubernetes"}}},
 		Description: "The repositories `owner` holds — an organization's, including the private ones the token " +
 			"can read, or a user's — or, without `owner`, the token's own. Archived repositories are listed " +
@@ -138,7 +138,7 @@ func runRepoList(ctx context.Context, req plugin.Request) (view.View, error) {
 			return nil, verr
 		}
 		t := view.Table{Columns: []view.Column{col("Repository"), col("Visibility"), col("Default branch"),
-			col("Language"), {Name: "Open issues", Kind: view.KindNumber}, timeCol("Pushed")}}
+			col("Language"), {Name: "Open issues + PRs", Kind: view.KindNumber}, timeCol("Pushed")}}
 		for _, r := range repos {
 			name := r.FullName
 			if r.Archived {
@@ -172,8 +172,8 @@ func issueListCapability() plugin.Capability {
 		Summary:  "A repository's issues, most recently updated first",
 		Keywords: []string{"bugs", "tickets", "backlog"},
 		Examples: []plugin.Example{{Title: "closed issues labelled bug", Inputs: map[string]any{"state": "closed", "label": "bug"}}},
-		Description: "Issues only: GitHub's issue listing also returns pull requests, which are left out here and " +
-			"listed by `github.pr.list`, so a page can hold fewer rows than `limit` while there are more.",
+		Description: "Issues only, read through GitHub's search, which leaves pull requests out — they are " +
+			"`github.pr.list`'s. Search allows ten requests a minute without a token and thirty with one.",
 		Agent: "Issues of `repo` (owner/name), newest update first, filtered by state and label; pull requests are excluded.",
 		Run:   runIssueList,
 	},
@@ -190,29 +190,46 @@ func runIssueList(ctx context.Context, req plugin.Request) (view.View, error) {
 			return nil, verr
 		}
 		limit := req.Int("limit")
-		q := url.Values{"per_page": {strconv.Itoa(limit)}, "state": {req.String("state")}, "sort": {"updated"}}
-		if label := strings.TrimSpace(req.String("label")); label != "" {
-			q.Set("labels", label)
-		}
-		var issues []issueRep
-		more, verr := s.page(ctx, path+"/issues", q, &issues)
+		issues, more, verr := s.issuesOnly(ctx, path, req.String("state"), strings.TrimSpace(req.String("label")), limit)
 		if verr != nil {
 			return nil, verr
 		}
 		t := view.Table{Columns: []view.Column{{Name: "#", Kind: view.KindNumber}, col("Title"), {Name: "State", Kind: view.KindStatus},
 			col("Author"), col("Labels"), {Name: "Comments", Kind: view.KindNumber}, timeCol("Updated")}}
 		for _, i := range issues {
-			if i.PullRequest != nil {
-				continue
-			}
 			t.Add(view.Count(i.Number), view.Plain(format.Clip(i.Title, 80)), stateCell(i.State),
-				view.Plain(i.User.Login), view.Plain(labels(i.Labels)), view.Count(i.Comments), stampCell(i.UpdatedAt))
+				view.Plain(i.User.Login), view.Plain(format.Clip(labels(i.Labels), 60)), view.Count(i.Comments), stampCell(i.UpdatedAt))
 		}
 		if more {
 			t = partial(t, limit, "issue", req.Surface())
 		}
 		return finish(t, "no "+stateWord(req.String("state"))+"issues"), nil
 	})
+}
+
+// issuesOnly asks the search API, which filters pull requests out on the
+// server: the repository listing returns them among the issues, so a page of
+// limit rows could hold none while issues remained, and "stopped at 30" above
+// a table of three is a sentence about the wrong thing. Its total_count is
+// exact, which is what says whether more remain.
+func (s *session) issuesOnly(ctx context.Context, path, state, label string, limit int) ([]issueRep, bool, *view.Error) {
+	repo, _ := url.PathUnescape(strings.TrimPrefix(path, "repos/"))
+	q := "repo:" + repo + " is:issue"
+	if state != "all" {
+		q += " is:" + state
+	}
+	if label != "" {
+		q += ` label:"` + strings.ReplaceAll(label, `"`, "") + `"`
+	}
+	var found struct {
+		Total int        `json:"total_count"`
+		Items []issueRep `json:"items"`
+	}
+	query := url.Values{"q": {q}, "sort": {"updated"}, "order": {"desc"}, "per_page": {strconv.Itoa(limit)}}
+	if verr := s.get(ctx, "search/issues", query, &found); verr != nil {
+		return nil, false, verr
+	}
+	return found.Items, found.Total > len(found.Items), nil
 }
 
 func labels(ls []labelRep) string {
@@ -303,12 +320,12 @@ func prState(p prRep) string {
 func prShowCapability() plugin.Capability {
 	return cap(plugin.Capability{
 		ID:       "github.pr.show",
-		Summary:  "One pull request: whether it can merge, its size, and how its checks went",
-		Keywords: []string{"pr", "checks", "ci"},
+		Summary:  "One pull request: whether it can merge, its reviews, its size, and how its checks went",
+		Keywords: []string{"ci", "approvals", "mergeable"},
 		Examples: []plugin.Example{{Title: "pull request 42", Inputs: map[string]any{"number": 42}}},
-		Description: "State, author, branches, size, mergeability as GitHub last computed it, and the check runs " +
-			"on its head commit tallied by outcome, with the ones that failed named.",
-		Agent: "One pull request of `repo` by `number`: state, mergeability, size and the check runs on its head commit, failures named.",
+		Description: "State, author, branches, size, mergeability as GitHub last computed it, each reviewer's " +
+			"latest verdict, and the check runs on its head commit tallied by outcome, with the ones that failed named.",
+		Agent: "One pull request of `repo` by `number`: state, mergeability, reviews, size and the check runs on its head commit, failures named.",
 		Run:   runPRShow,
 	},
 		plugin.Field{Name: "number", Type: plugin.Int, Required: true, Positional: true, Min: 1, Help: "the pull request's number"},
@@ -336,6 +353,12 @@ func runPRShow(ctx context.Context, req plugin.Request) (view.View, error) {
 				", +" + strconv.Itoa(p.Additions) + " −" + strconv.Itoa(p.Deletions)},
 			{Key: "created", Value: p.CreatedAt.UTC().Format(time.RFC3339)},
 			{Key: "updated", Value: p.UpdatedAt.UTC().Format(time.RFC3339)},
+		}
+		var reviews []reviewRep
+		if verr := s.get(ctx, path+"/pulls/"+strconv.Itoa(req.Int("number"))+"/reviews", url.Values{"per_page": {"100"}}, &reviews); verr != nil {
+			rows = append(rows, view.Pair{Key: "reviews", Value: view.CouldNotRead(verr.Message)})
+		} else {
+			rows = append(rows, view.Pair{Key: "reviews", Value: reviewSummary(reviews)})
 		}
 		var checks struct {
 			CheckRuns []checkRunRep `json:"check_runs"`
@@ -419,7 +442,7 @@ func runListCapability() plugin.Capability {
 	return cap(plugin.Capability{
 		ID:       "github.run.list",
 		Summary:  "A repository's GitHub Actions workflow runs, newest first",
-		Keywords: []string{"actions", "ci", "workflows", "builds", "pipelines"},
+		Keywords: []string{"ci", "workflows", "builds", "pipelines"},
 		Examples: []plugin.Example{{Title: "failed runs on main", Inputs: map[string]any{"branch": "main", "status": "failure"}}},
 		Description: "Each run's workflow, branch, triggering event, status and outcome. `status` filters by either " +
 			"(queued, in_progress, completed, success, failure, cancelled…), as the API does.",
