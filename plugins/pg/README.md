@@ -2,6 +2,8 @@
 
 PostgreSQL: connection health, replication, schema, rows and activity
 
+Runs `pg_dump`, `pg_restore` and `psql`, looked up on $PATH: `rta doctor` says whether each is found.
+
 ## Capabilities
 
 | Capability            | Safety      | Summary                                                              |

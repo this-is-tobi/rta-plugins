@@ -403,6 +403,7 @@ func Plugin() plugin.Plugin {
 		Name:    "pg",
 		Summary: "PostgreSQL: connection health, replication, schema, rows and activity",
 		Version: version,
+		Runs:    []plugin.Program{{Name: "pg_dump"}, {Name: "pg_restore"}, {Name: "psql"}},
 		Capabilities: []plugin.Capability{
 			cap(plugin.Capability{
 				ID:         "pg.status",
