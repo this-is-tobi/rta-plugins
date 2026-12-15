@@ -4,6 +4,8 @@ Read the state of CloudNativePG PostgreSQL clusters
 
 Asks for `kubeconfig` — granted, or not, with `rta plugin access add cnpg`.
 
+Runs `kubectl`, looked up on $PATH: `rta doctor` says whether it is found.
+
 ## Capabilities
 
 | Capability          | Safety | Summary                                                                                          |

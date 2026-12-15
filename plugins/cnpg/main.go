@@ -296,6 +296,7 @@ func Plugin() plugin.Plugin {
 		// and `rta plugin access add cnpg` is where an operator decides — against
 		// this artifact's digest, so a rebuild asks again.
 		Needs: []plugin.Need{plugin.NeedKubeconfig},
+		Runs:  []plugin.Program{{Name: "kubectl"}},
 		Capabilities: []plugin.Capability{
 			cap(plugin.Capability{
 				ID: "cnpg.list", Summary: "Every CloudNativePG cluster, and whether it is healthy",
