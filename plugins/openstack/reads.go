@@ -69,6 +69,11 @@ type serverRep struct {
 	} `json:"addresses"`
 	Zone    string `json:"OS-EXT-AZ:availability_zone"`
 	Created stamp  `json:"created"`
+	// Fault is what Nova recorded when the server went to ERROR: the one
+	// field that says why, set on exactly the rows that need it.
+	Fault *struct {
+		Message string `json:"message"`
+	} `json:"fault"`
 }
 
 func serverListCapability() plugin.Capability {
@@ -78,9 +83,9 @@ func serverListCapability() plugin.Capability {
 		Keywords: []string{"instances", "vms", "nova", "compute"},
 		Examples: []plugin.Example{{Title: "servers in error", Inputs: map[string]any{"status": "ERROR"}}},
 		Description: "Each server's name, status, flavor, the addresses it has on each network (floating ones " +
-			"marked) and availability zone, newest first. `status` filters as Nova does: ACTIVE, ERROR, " +
-			"SHUTOFF, BUILD…",
-		Agent: "Servers of the project, newest first: name, status, flavor, addresses per network (floating marked), zone; `status` filters (ACTIVE, ERROR, SHUTOFF…).",
+			"marked), availability zone and, for one in ERROR, the fault Nova recorded — which says why. " +
+			"Newest first. `status` filters as Nova does: ACTIVE, ERROR, SHUTOFF, BUILD…",
+		Agent: "Servers of the project, newest first: name, status, flavor, addresses per network (floating marked), zone, Nova's fault for one in ERROR; `status` filters (ACTIVE, ERROR, SHUTOFF…).",
 		Run:   runServerList,
 	},
 		plugin.Field{Name: "status", Type: plugin.String, Default: "", Help: "only servers in this state, such as ERROR or SHUTOFF"},
@@ -107,20 +112,27 @@ func runServerList(ctx context.Context, req plugin.Request) (view.View, error) {
 			return nil, verr
 		}
 		t := view.Table{Columns: []view.Column{col("Name"), {Name: "Status", Kind: view.KindStatus}, col("Flavor"),
-			col("Addresses"), col("Zone"), timeCol("Created"), col("ID")}}
+			col("Addresses"), col("Zone"), timeCol("Created"), col("Fault"), col("ID")}}
 		for _, sv := range answer.Servers {
 			flavor := sv.Flavor.OriginalName
 			if flavor == "" {
 				flavor = sv.Flavor.ID
 			}
 			t.Add(view.Plain(sv.Name), serverCell(sv.Status), view.Plain(flavor), view.Plain(addresses(sv)),
-				view.Plain(sv.Zone), stampCell(time.Time(sv.Created)), view.Plain(sv.ID))
+				view.Plain(sv.Zone), stampCell(time.Time(sv.Created)), view.Plain(fault(sv)), view.Plain(sv.ID))
 		}
 		if hasNext(answer.Links) {
 			t = partial(t, limit, "server", req.Surface())
 		}
 		return finish(t, "no servers"), nil
 	})
+}
+
+func fault(sv serverRep) string {
+	if sv.Fault == nil {
+		return ""
+	}
+	return format.Clip(sv.Fault.Message, 100)
 }
 
 func addresses(sv serverRep) string {

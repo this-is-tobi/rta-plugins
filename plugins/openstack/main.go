@@ -57,13 +57,15 @@ var version = "dev"
 func Plugin() plugin.Plugin {
 	return plugin.Plugin{
 		Name:    "openstack",
-		Summary: "OpenStack: servers, networks, volumes and quota usage of one project",
+		Summary: "OpenStack: servers, networks, security groups, floating addresses, volumes and quota usage of one project",
 		Version: version,
 		Capabilities: []plugin.Capability{
 			overviewCapability(),
 			serverListCapability(),
 			networkListCapability(),
 			volumeListCapability(),
+			secgroupListCapability(),
+			floatingipListCapability(),
 		},
 	}
 }
