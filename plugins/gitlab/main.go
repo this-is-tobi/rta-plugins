@@ -3,19 +3,22 @@
 // holds, the open issues and merge requests of one, a merge request with its
 // pipeline, and the pipelines that went red.
 //
-// # Nothing here changes anything
+// # What it changes
 //
-// Every capability is a read; gitlab.log.get is classed write for what a log
-// can disclose, behind a grant naming the project. Commenting, approving, merging and retrying a
-// pipeline are writes with an audience — a note is posted as the token's
-// owner, a merge ships — and each is its own design with its own gate, so none
-// of them is here yet.
+// A pipeline or a job, and only by its id: gitlab.pipeline.retry,
+// gitlab.pipeline.cancel and gitlab.job.retry, each behind a grant naming the
+// project. gitlab.log.get is classed write too, for what a log can disclose.
+// Commenting, approving, merging, playing a manual job and creating a
+// pipeline are not here: the first two publish text or a verdict under the
+// token owner's name, which a grant naming the project says nothing about, and
+// the rest ship whatever the project wired to them.
 //
 // # What it acts as
 //
 // The token it is given, and nothing else: a personal, group or project access
-// token with the read_api scope is the shape to give it, and nothing wider is
-// needed. No token at all reads public projects.
+// token with the read_api scope is the shape to give it for reading. Retrying
+// and cancelling need the api scope and the Developer role, which is a token
+// worth keeping in a profile of its own. No token at all reads public projects.
 //
 // Build it and put it on your $PATH as `rta-plugin-gitlab`:
 //
@@ -53,7 +56,7 @@ var version = "dev"
 func Plugin() plugin.Plugin {
 	return plugin.Plugin{
 		Name:    "gitlab",
-		Summary: "GitLab: projects, issues, merge requests with their pipelines, and CI pipelines",
+		Summary: "GitLab: projects, issues, merge requests with their pipelines, and CI pipelines, retried or cancelled behind a grant",
 		Version: version,
 		Capabilities: []plugin.Capability{
 			overviewCapability(),
@@ -65,6 +68,9 @@ func Plugin() plugin.Plugin {
 			pipelineShowCapability(),
 			logGetCapability(),
 			releaseListCapability(),
+			pipelineRetryCapability(),
+			pipelineCancelCapability(),
+			jobRetryCapability(),
 		},
 	}
 }
@@ -82,7 +88,11 @@ func cap(c plugin.Capability, own ...plugin.Field) plugin.Capability {
 	if c.Safety == "" {
 		c.Safety = plugin.Read
 	}
-	c.Idempotent = true
+	// A read is idempotent by nature; a write states whether it is, since a
+	// retry that runs a job again is not.
+	if c.Safety == plugin.Read {
+		c.Idempotent = true
+	}
 	return c
 }
 

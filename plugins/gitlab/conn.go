@@ -30,7 +30,7 @@ func connFields() []plugin.Field {
 			Local: true, Endpoint: plugin.EndpointURL,
 			Help: "the REST API's base URL — https://<host>/api/v4 for a self-managed instance"},
 		{Name: "token", Type: plugin.Secret, Local: true, EnvFallback: true,
-			Help: "a token with the read_api scope; without one, public projects only"},
+			Help: "a token with the read_api scope, or api to retry and cancel; without one, public projects only"},
 		{Name: "ca-file", Type: plugin.String, Default: "", Config: "ca-file",
 			Local: true, Help: "PEM bundle of the CA to verify the server against, in place of this machine's own trust store"},
 	}
@@ -108,7 +108,7 @@ func encodePath(p string) string { return strings.ReplaceAll(url.PathEscape(p), 
 // alone cannot tell. X-Next-Page is set on offset pagination, the Link header
 // on keyset pagination; either is a next page.
 func (s *session) page(ctx context.Context, path string, query url.Values, out any) (bool, *view.Error) {
-	resp, verr := s.do(ctx, path, query, out)
+	resp, verr := s.do(ctx, http.MethodGet, path, query, out)
 	if verr != nil {
 		return false, verr
 	}
@@ -116,18 +116,25 @@ func (s *session) page(ctx context.Context, path string, query url.Values, out a
 }
 
 func (s *session) get(ctx context.Context, path string, query url.Values, out any) *view.Error {
-	_, verr := s.do(ctx, path, query, out)
+	_, verr := s.do(ctx, http.MethodGet, path, query, out)
 	return verr
 }
 
-func (s *session) do(ctx context.Context, path string, query url.Values, out any) (http.Header, *view.Error) {
+// post is a write with no body, which is every one this plugin makes: the
+// path says what to act on, and nothing an agent wrote travels with it.
+func (s *session) post(ctx context.Context, path string, out any) *view.Error {
+	_, verr := s.do(ctx, http.MethodPost, path, nil, out)
+	return verr
+}
+
+func (s *session) do(ctx context.Context, method, path string, query url.Values, out any) (http.Header, *view.Error) {
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
 	u := s.base + "/" + path
 	if len(query) > 0 {
 		u += "?" + query.Encode()
 	}
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	httpReq, err := http.NewRequestWithContext(ctx, method, u, nil)
 	if err != nil {
 		return nil, view.Errorf("gitlab.url.invalid", "%v", err).WithInput("url")
 	}
@@ -205,6 +212,14 @@ func httpClient(req plugin.Request) (*http.Client, *view.Error) {
 func (s *session) classifyStatus(resp *http.Response, body []byte) *view.Error {
 	detail := apiMessage(body)
 	sf := s.req.Surface()
+	if resp.Request.Method != http.MethodGet {
+		switch resp.StatusCode {
+		case http.StatusForbidden, http.StatusBadRequest, http.StatusConflict:
+			return view.Errorf("gitlab.refused", "GitLab refused it: %s", detail).
+				WithHint("the token needs the api scope, and its user at least the Developer role on the project; " +
+					"GitLab also refuses to retry a job that cannot be, or to cancel one that has finished")
+		}
+	}
 	switch resp.StatusCode {
 	case http.StatusTooManyRequests:
 		reset := "later"

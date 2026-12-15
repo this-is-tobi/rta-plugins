@@ -88,7 +88,7 @@ func logGetCapability() plugin.Capability {
 	return cap(plugin.Capability{
 		ID:       "gitlab.log.get",
 		Summary:  "The last lines of one CI job's log",
-		Keywords: []string{"trace", "output", "ci", "failure"},
+		Keywords: []string{"trace", "output", "failure"},
 		Examples: []plugin.Example{{Title: "the end of a failed job's log", Inputs: map[string]any{"id": 123456, "lines": 200}}},
 		Description: "The tail of the job's log as the runner wrote it, with its terminal colours removed — where a " +
 			"failure says why. `gitlab.pipeline.show` gives the job ids.\n\n" +
@@ -98,6 +98,7 @@ func logGetCapability() plugin.Capability {
 		// Write for what it discloses, and scoped so a grant names the one
 		// project whose logs it opens.
 		Safety:     plugin.Write,
+		Idempotent: true,
 		NeedsGrant: true,
 		Scope:      "project",
 		Run:        runLogGet,
