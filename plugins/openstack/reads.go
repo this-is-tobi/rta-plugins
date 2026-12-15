@@ -1,0 +1,375 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"net/url"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/this-is-tobi/rta/pkg/format"
+	"github.com/this-is-tobi/rta/pkg/plugin"
+	"github.com/this-is-tobi/rta/pkg/view"
+)
+
+var (
+	computeTypes = []string{"compute"}
+	networkTypes = []string{"network"}
+	volumeTypes  = []string{"block-storage", "volumev3", "volume"}
+)
+
+// stamp is a time as OpenStack writes them: Nova with a zone, Cinder and
+// Neutron often without one, which they mean as UTC.
+type stamp time.Time
+
+func (s *stamp) UnmarshalJSON(b []byte) error {
+	var text string
+	if err := json.Unmarshal(b, &text); err != nil || text == "" {
+		return nil
+	}
+	for _, layout := range []string{time.RFC3339Nano, "2006-01-02T15:04:05.999999", "2006-01-02T15:04:05"} {
+		if t, err := time.Parse(layout, text); err == nil {
+			*s = stamp(t.UTC())
+			return nil
+		}
+	}
+	return nil
+}
+
+type link struct {
+	Rel string `json:"rel"`
+}
+
+func hasNext(links []link) bool {
+	for _, l := range links {
+		if l.Rel == "next" {
+			return true
+		}
+	}
+	return false
+}
+
+// --- servers ---------------------------------------------------------------
+
+type serverRep struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Status string `json:"status"`
+	Flavor struct {
+		OriginalName string `json:"original_name"`
+		ID           string `json:"id"`
+	} `json:"flavor"`
+	Addresses map[string][]struct {
+		Addr string `json:"addr"`
+		Type string `json:"OS-EXT-IPS:type"`
+	} `json:"addresses"`
+	Zone    string `json:"OS-EXT-AZ:availability_zone"`
+	Created stamp  `json:"created"`
+}
+
+func serverListCapability() plugin.Capability {
+	return cap(plugin.Capability{
+		ID:       "openstack.server.list",
+		Summary:  "The project's servers: state, flavor, addresses and zone",
+		Keywords: []string{"instances", "vms", "nova", "compute"},
+		Examples: []plugin.Example{{Title: "servers in error", Inputs: map[string]any{"status": "ERROR"}}},
+		Description: "Each server's name, status, flavor, the addresses it has on each network (floating ones " +
+			"marked) and availability zone, newest first. `status` filters as Nova does: ACTIVE, ERROR, " +
+			"SHUTOFF, BUILD…",
+		Agent: "Servers of the project, newest first: name, status, flavor, addresses per network (floating marked), zone; `status` filters (ACTIVE, ERROR, SHUTOFF…).",
+		Run:   runServerList,
+	},
+		plugin.Field{Name: "status", Type: plugin.String, Default: "", Help: "only servers in this state, such as ERROR or SHUTOFF"},
+		plugin.Field{Name: "name", Type: plugin.String, Default: "", Help: "only servers whose name matches this regular expression, as Nova filters"},
+		limitField("server.list.limit", 100, "how many servers to list"),
+	)
+}
+
+func runServerList(ctx context.Context, req plugin.Request) (view.View, error) {
+	return withSession(ctx, req, func(ctx context.Context, s *session) (view.View, error) {
+		limit := req.Int("limit")
+		q := url.Values{"limit": {strconv.Itoa(limit)}}
+		if st := strings.TrimSpace(req.String("status")); st != "" {
+			q.Set("status", strings.ToUpper(st))
+		}
+		if n := strings.TrimSpace(req.String("name")); n != "" {
+			q.Set("name", n)
+		}
+		var answer struct {
+			Servers []serverRep `json:"servers"`
+			Links   []link      `json:"servers_links"`
+		}
+		if verr := s.get(ctx, computeTypes, "servers/detail", q, &answer); verr != nil {
+			return nil, verr
+		}
+		t := view.Table{Columns: []view.Column{col("Name"), {Name: "Status", Kind: view.KindStatus}, col("Flavor"),
+			col("Addresses"), col("Zone"), timeCol("Created"), col("ID")}}
+		for _, sv := range answer.Servers {
+			flavor := sv.Flavor.OriginalName
+			if flavor == "" {
+				flavor = sv.Flavor.ID
+			}
+			t.Add(view.Plain(sv.Name), serverCell(sv.Status), view.Plain(flavor), view.Plain(addresses(sv)),
+				view.Plain(sv.Zone), stampCell(time.Time(sv.Created)), view.Plain(sv.ID))
+		}
+		if hasNext(answer.Links) {
+			t = partial(t, limit, "server", req.Surface())
+		}
+		return finish(t, "no servers"), nil
+	})
+}
+
+func addresses(sv serverRep) string {
+	nets := make([]string, 0, len(sv.Addresses))
+	for net := range sv.Addresses {
+		nets = append(nets, net)
+	}
+	sort.Strings(nets)
+	var parts []string
+	for _, net := range nets {
+		var addrs []string
+		for _, a := range sv.Addresses[net] {
+			if a.Type == "floating" {
+				addrs = append(addrs, a.Addr+" (floating)")
+			} else {
+				addrs = append(addrs, a.Addr)
+			}
+		}
+		parts = append(parts, net+": "+strings.Join(addrs, ", "))
+	}
+	return strings.Join(parts, "; ")
+}
+
+func serverCell(status string) view.Cell {
+	word := strings.ToLower(status)
+	switch status {
+	case "ACTIVE":
+		return view.Status(word, "ok")
+	case "ERROR":
+		return view.Status(word, "fail")
+	case "SHUTOFF", "SUSPENDED", "PAUSED", "SHELVED", "SHELVED_OFFLOADED":
+		return view.Status(strings.ReplaceAll(word, "_", " "), "off")
+	}
+	return view.Status(strings.ReplaceAll(word, "_", " "), "info")
+}
+
+// --- networks --------------------------------------------------------------
+
+type networkRep struct {
+	ID       string   `json:"id"`
+	Name     string   `json:"name"`
+	Status   string   `json:"status"`
+	Shared   bool     `json:"shared"`
+	External bool     `json:"router:external"`
+	Subnets  []string `json:"subnets"`
+	MTU      int      `json:"mtu"`
+}
+
+func networkListCapability() plugin.Capability {
+	return cap(plugin.Capability{
+		ID:          "openstack.network.list",
+		Summary:     "The networks the project sees: its own, shared ones and external ones",
+		Keywords:    []string{"neutron", "subnets", "networking"},
+		Description: "Each network's name, status, whether it is shared or external (where floating addresses come from), its subnet count and MTU.",
+		Agent:       "Networks visible to the project: name, status, shared, external, subnet count, MTU.",
+		Run:         runNetworkList,
+	},
+		limitField("network.list.limit", 100, "how many networks to list"),
+	)
+}
+
+func runNetworkList(ctx context.Context, req plugin.Request) (view.View, error) {
+	return withSession(ctx, req, func(ctx context.Context, s *session) (view.View, error) {
+		limit := req.Int("limit")
+		var answer struct {
+			Networks []networkRep `json:"networks"`
+			Links    []link       `json:"networks_links"`
+		}
+		if verr := s.get(ctx, networkTypes, s.neutronPath("networks"), url.Values{"limit": {strconv.Itoa(limit)}}, &answer); verr != nil {
+			return nil, verr
+		}
+		t := view.Table{Columns: []view.Column{col("Name"), {Name: "Status", Kind: view.KindStatus}, col("Shared"),
+			col("External"), {Name: "Subnets", Kind: view.KindNumber}, {Name: "MTU", Kind: view.KindNumber}, col("ID")}}
+		for _, n := range answer.Networks {
+			status := view.Status(strings.ToLower(n.Status), "info")
+			if n.Status == "ACTIVE" {
+				status = view.Status("active", "ok")
+			}
+			t.Add(view.Plain(n.Name), status, view.Plain(yesNo(n.Shared)), view.Plain(yesNo(n.External)),
+				view.Count(len(n.Subnets)), view.Count(n.MTU), view.Plain(n.ID))
+		}
+		if hasNext(answer.Links) {
+			t = partial(t, limit, "network", req.Surface())
+		}
+		return finish(t, "no networks"), nil
+	})
+}
+
+// neutronPath is a Neutron resource's path below its endpoint, which some
+// catalogs publish with the API version and most without.
+func (s *session) neutronPath(resource string) string {
+	if base, verr := s.endpoint(networkTypes...); verr == nil && strings.HasSuffix(base, "/v2.0") {
+		return resource
+	}
+	return "v2.0/" + resource
+}
+
+// --- volumes ---------------------------------------------------------------
+
+type volumeRep struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Status      string `json:"status"`
+	Size        int    `json:"size"`
+	VolumeType  string `json:"volume_type"`
+	Bootable    string `json:"bootable"`
+	Attachments []struct {
+		ServerID string `json:"server_id"`
+		Device   string `json:"device"`
+	} `json:"attachments"`
+	Created stamp `json:"created_at"`
+}
+
+func volumeListCapability() plugin.Capability {
+	return cap(plugin.Capability{
+		ID:          "openstack.volume.list",
+		Summary:     "The project's block storage volumes: state, size, type and what they are attached to",
+		Keywords:    []string{"cinder", "disks", "storage"},
+		Examples:    []plugin.Example{{Title: "volumes nothing uses", Inputs: map[string]any{"status": "available"}}},
+		Description: "Each volume's name, status, size, type, whether it boots, and the server and device it is attached to. `status: available` lists the ones attached to nothing.",
+		Agent:       "Volumes of the project: name, status, size in GiB, type, bootable, attachment (server and device); `status: available` is the unattached ones.",
+		Run:         runVolumeList,
+	},
+		plugin.Field{Name: "status", Type: plugin.String, Default: "", Help: "only volumes in this state, such as available or error"},
+		limitField("volume.list.limit", 100, "how many volumes to list"),
+	)
+}
+
+func runVolumeList(ctx context.Context, req plugin.Request) (view.View, error) {
+	return withSession(ctx, req, func(ctx context.Context, s *session) (view.View, error) {
+		limit := req.Int("limit")
+		q := url.Values{"limit": {strconv.Itoa(limit)}}
+		if st := strings.TrimSpace(req.String("status")); st != "" {
+			q.Set("status", strings.ToLower(st))
+		}
+		var answer struct {
+			Volumes []volumeRep `json:"volumes"`
+			Links   []link      `json:"volumes_links"`
+		}
+		if verr := s.get(ctx, volumeTypes, "volumes/detail", q, &answer); verr != nil {
+			return nil, verr
+		}
+		t := view.Table{Columns: []view.Column{col("Name"), {Name: "Status", Kind: view.KindStatus}, {Name: "Size", Kind: view.KindBytes},
+			col("Type"), col("Bootable"), col("Attached to"), timeCol("Created"), col("ID")}}
+		for _, v := range answer.Volumes {
+			var attached []string
+			for _, a := range v.Attachments {
+				attached = append(attached, a.ServerID+" "+a.Device)
+			}
+			t.Add(view.Plain(v.Name), volumeCell(v.Status), view.Size(strconv.Itoa(v.Size)+" GiB", int64(v.Size)<<30),
+				view.Plain(v.VolumeType), view.Plain(v.Bootable), view.Plain(strings.Join(attached, ", ")),
+				stampCell(time.Time(v.Created)), view.Plain(v.ID))
+		}
+		if hasNext(answer.Links) {
+			t = partial(t, limit, "volume", req.Surface())
+		}
+		return finish(t, "no volumes"), nil
+	})
+}
+
+func volumeCell(status string) view.Cell {
+	switch {
+	case status == "in-use" || status == "available":
+		return view.Status(status, "ok")
+	case strings.HasPrefix(status, "error"):
+		return view.Status(strings.ReplaceAll(status, "_", " "), "fail")
+	}
+	return view.Status(strings.ReplaceAll(status, "_", " "), "info")
+}
+
+// --- overview --------------------------------------------------------------
+
+func overviewCapability() plugin.Capability {
+	return cap(plugin.Capability{
+		ID:       "openstack.overview",
+		Summary:  "One project at a glance: servers in error, and how much of each quota is spent",
+		Keywords: []string{"summary", "status", "quota", "limits"},
+		Refresh:  5 * time.Minute,
+		Description: "The first row, `status`, is the verdict: ok, or warn with the reason — a server in ERROR, or " +
+			"a quota nine-tenths spent. Then the project and region, and the instances, cores, RAM and " +
+			"volume storage used against their quotas. A service the cloud does not offer is left out.",
+		Agent: "`status` (ok, or warn for a server in ERROR or a quota at 90%), project, region, then instances, cores, RAM and volume gigabytes used against quota.",
+		Run:   runOverview,
+	})
+}
+
+func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
+	return withSession(ctx, req, func(ctx context.Context, s *session) (view.View, error) {
+		var warns []string
+		rows := []view.Pair{{Key: "project", Value: s.project}}
+		if s.region != "" {
+			rows = append(rows, view.Pair{Key: "region", Value: s.region})
+		}
+		add := func(k, v string) { rows = append(rows, view.Pair{Key: k, Value: v}) }
+		usage := func(key, unit string, used, max int) {
+			if max < 0 {
+				add(key, strconv.Itoa(used)+unit+" of no limit")
+				return
+			}
+			add(key, strconv.Itoa(used)+unit+" of "+strconv.Itoa(max)+unit)
+			if max > 0 && used*10 >= max*9 {
+				warns = append(warns, key+" quota "+strconv.Itoa(used*100/max)+"% spent")
+			}
+		}
+
+		var compute struct {
+			Limits struct {
+				Absolute map[string]int `json:"absolute"`
+			} `json:"limits"`
+		}
+		if _, missing := s.endpoint(computeTypes...); missing == nil {
+			if verr := s.get(ctx, computeTypes, "limits", nil, &compute); verr != nil {
+				add("compute", view.CouldNotRead(verr.Message))
+			} else {
+				a := compute.Limits.Absolute
+				usage("instances", "", a["totalInstancesUsed"], a["maxTotalInstances"])
+				usage("cores", "", a["totalCoresUsed"], a["maxTotalCores"])
+				usage("ram", " MiB", a["totalRAMUsed"], a["maxTotalRAMSize"])
+			}
+			var errored struct {
+				Servers []struct{ Name string } `json:"servers"`
+			}
+			q := url.Values{"status": {"ERROR"}, "limit": {"20"}}
+			if verr := s.get(ctx, computeTypes, "servers", q, &errored); verr == nil && len(errored.Servers) > 0 {
+				names := make([]string, 0, len(errored.Servers))
+				for _, sv := range errored.Servers {
+					names = append(names, sv.Name)
+				}
+				add("in error", format.Clip(strings.Join(names, ", "), 120))
+				warns = append(warns, format.CountOf(len(errored.Servers), "server")+" in ERROR")
+			}
+		}
+		var volume struct {
+			Limits struct {
+				Absolute map[string]int `json:"absolute"`
+			} `json:"limits"`
+		}
+		if _, missing := s.endpoint(volumeTypes...); missing == nil {
+			if verr := s.get(ctx, volumeTypes, "limits", nil, &volume); verr != nil {
+				add("volumes", view.CouldNotRead(verr.Message))
+			} else {
+				a := volume.Limits.Absolute
+				usage("volumes", "", a["totalVolumesUsed"], a["maxTotalVolumes"])
+				usage("volume storage", " GiB", a["totalGigabytesUsed"], a["maxTotalVolumeGigabytes"])
+			}
+		}
+
+		status := "ok"
+		if len(warns) > 0 {
+			status = "warn — " + strings.Join(warns, "; ")
+		}
+		return view.KeyValue{Pairs: append([]view.Pair{{Key: "status", Value: status}}, rows...)}, nil
+	})
+}
