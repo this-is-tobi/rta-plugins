@@ -205,23 +205,23 @@ func httpClient(req plugin.Request) (*http.Client, *view.Error) {
 func (s *session) classifyStatus(resp *http.Response, body []byte) *view.Error {
 	detail := apiMessage(body)
 	sf := s.req.Surface()
-	switch code := resp.StatusCode; {
-	case code == http.StatusTooManyRequests:
+	switch resp.StatusCode {
+	case http.StatusTooManyRequests:
 		reset := "later"
 		if n, err := strconv.ParseInt(resp.Header.Get("RateLimit-Reset"), 10, 64); err == nil {
 			reset = "at " + time.Unix(n, 0).UTC().Format(time.RFC3339)
 		}
 		return view.Errorf("gitlab.rate.limited", "%s is over the instance's rate limit", s.who()).
 			WithHint("requests are accepted again " + reset)
-	case code == http.StatusUnauthorized:
+	case http.StatusUnauthorized:
 		return view.Errorf("gitlab.auth.failed", "%s refused the token: %s", s.reached(), detail).
 			WithHint("the token has expired, been revoked, or lacks the read_api scope; it is read from " + tokenSources(s.req)).
 			WithInput("token")
-	case code == http.StatusForbidden:
+	case http.StatusForbidden:
 		return view.Errorf("gitlab.denied", "the token may not read this: %s", detail).
 			WithHint("the token needs the read_api scope, and its user at least the Reporter role on the project " +
 				"for its merge requests and pipelines")
-	case code == http.StatusNotFound:
+	case http.StatusNotFound:
 		verr := view.Errorf("gitlab.notfound", "%s has nothing at %s", s.reached(), resp.Request.URL.EscapedPath())
 		if s.token == "" {
 			return verr.WithHint("a private project answers 404 to a call without a token: " + tokenSources(s.req))
