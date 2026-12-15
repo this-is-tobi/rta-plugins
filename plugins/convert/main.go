@@ -63,6 +63,7 @@ func Plugin() plugin.Plugin {
 		Name:    "convert",
 		Summary: "Documents converted with pandoc, held to the one file: Word, OpenDocument, EPUB, HTML to Markdown and back",
 		Version: version,
+		Runs:    []plugin.Program{{Name: "pandoc", Setting: "pandoc"}},
 		Capabilities: []plugin.Capability{
 			overviewCapability(),
 			textCapability(),
