@@ -21,6 +21,7 @@ The first-party plugins for [rta](https://github.com/this-is-tobi/rta), and the 
 | [`keycloak`](./plugins/keycloak/) | Keycloak: users, clients, roles, flows, sessions and events, and a realm graded against named controls — stdlib HTTP against the Admin REST API, acting as a service account, never an administrator | 12 |
 | [`github`](./plugins/github/) | GitHub: repositories, issues, pull requests with their reviews and checks, Actions runs and their jobs, retried or cancelled behind a grant, job logs behind a grant, and releases — stdlib HTTP against the REST API, acting as the token it is given | 11 |
 | [`archive`](./plugins/archive/) | Archives looked into, unpacked and made safely: zip, tar, gzip, zstd, snappy and bzip2, sealed with age — every entry judged before a byte is written, and written through the folder opened as a root | 3 |
+| [`convert`](./plugins/convert/) | Documents converted with pandoc: Word, OpenDocument, EPUB, PowerPoint, Excel, HTML and more read as Markdown behind a grant, or written to a new file — pandoc fed one document on standard input, in its sandbox, bounded in size, memory and time | 3 |
 
 Every one draws the same line in the same place: the read tier describes the thing, and anything that returns a value somebody stored is a write. `mysql.schema` tells you a database's shape and `mysql.query` returns its rows. That is what makes read worth granting.
 
@@ -68,7 +69,7 @@ gh attestation verify rta-plugin-pg_*_"${os}"_"${arch}".tar.gz --owner this-is-t
 
 ## Writing your own
 
-rta's [Writing a plugin](https://github.com/this-is-tobi/rta/blob/main/docs/40-plugins/20-writing-a-plugin.md) is the guide; `rta plugin new` scaffolds one that builds and runs. These seventeen are worked examples, each adding one idea, in the order worth reading them (`eol`, the smallest, is built into rta itself and is the one to read first):
+rta's [Writing a plugin](https://github.com/this-is-tobi/rta/blob/main/docs/40-plugins/20-writing-a-plugin.md) is the guide; `rta plugin new` scaffolds one that builds and runs. These eighteen are worked examples, each adding one idea, in the order worth reading them (`eol`, the smallest, is built into rta itself and is the one to read first):
 
 | Read | For |
 | --- | --- |
@@ -88,6 +89,7 @@ rta's [Writing a plugin](https://github.com/this-is-tobi/rta/blob/main/docs/40-p
 | [`docker`](./plugins/docker/) | A local daemon socket rather than a network endpoint |
 | [`gitlab`](./plugins/gitlab/) | A self-managed instance as the default case: nested group paths as one encoded segment, and a redirect followed only where the token already goes |
 | [`archive`](./plugins/archive/) | A plugin that writes where an agent asks: paths rta judges against the MCP roots, a destination opened as an `os.Root`, and bounds only the operator can raise |
+| [`convert`](./plugins/convert/) | Shelling out to a tool that parses untrusted input: every argument the plugin's own, the document on standard input, an empty environment, and bounds the tool cannot outgrow |
 
 Third-party plugins are not yet accepted into this index. Publish your own — an index is a git repository with one directory in it, and `rta plugin index add <name> <repository>` attaches it like any other.
 
