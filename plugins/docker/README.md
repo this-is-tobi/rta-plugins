@@ -2,6 +2,8 @@
 
 Containers and images: what is running, what is stale, and the daily tidy-up
 
+Runs `docker`, looked up on $PATH: `rta doctor` says whether it is found.
+
 ## Capabilities
 
 | Capability               | Safety      | Summary                                                                     |

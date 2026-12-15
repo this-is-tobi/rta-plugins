@@ -92,6 +92,7 @@ func Plugin() plugin.Plugin {
 		Name:    "docker",
 		Summary: "Containers and images: what is running, what is stale, and the daily tidy-up",
 		Version: version,
+		Runs:    []plugin.Program{{Name: "docker"}},
 		Capabilities: []plugin.Capability{
 			cap(plugin.Capability{
 				ID:       "docker.container.list",
