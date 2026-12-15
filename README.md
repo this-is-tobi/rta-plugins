@@ -16,7 +16,7 @@ The first-party plugins for [rta](https://github.com/this-is-tobi/rta), and the 
 | [`cnpg`](./plugins/cnpg/) | CloudNativePG: clusters, their health, replication, backups and volumes, and asking for a backup now | 6 |
 | [`docker`](./plugins/docker/) | Containers and images over the local daemon socket | 8 |
 | [`keycloak`](./plugins/keycloak/) | Keycloak: users, clients, roles, flows, sessions and events, and a realm graded against named controls — stdlib HTTP against the Admin REST API, acting as a service account, never an administrator | 12 |
-| [`github`](./plugins/github/) | GitHub: repositories, issues, pull requests with their checks, and Actions runs — stdlib HTTP against the REST API, reading with the token it is given | 6 |
+| [`github`](./plugins/github/) | GitHub: repositories, issues, pull requests with their reviews and checks, Actions runs and their jobs, job logs behind a grant, and releases — stdlib HTTP against the REST API, reading with the token it is given | 9 |
 
 Every one draws the same line in the same place: the read tier describes the thing, and anything that returns a value somebody stored is a write. `mysql.schema` tells you a database's shape and `mysql.query` returns its rows. That is what makes read worth granting.
 

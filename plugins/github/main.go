@@ -5,7 +5,8 @@
 //
 // # Nothing here changes anything
 //
-// Every capability is a read. Commenting, labelling, merging and re-running a
+// Every capability is a read; github.log.get is classed write for what a log
+// can disclose, behind a grant naming the repository. Commenting, labelling, merging and re-running a
 // workflow are writes with an audience — a comment is posted as the token's
 // owner, a merge ships — and each is its own design with its own gate, so none
 // of them is here yet.
@@ -62,6 +63,9 @@ func Plugin() plugin.Plugin {
 			prListCapability(),
 			prShowCapability(),
 			runListCapability(),
+			runShowCapability(),
+			logGetCapability(),
+			releaseListCapability(),
 		},
 	}
 }
@@ -76,7 +80,9 @@ func Plugin() plugin.Plugin {
 func cap(c plugin.Capability, own ...plugin.Field) plugin.Capability {
 	c.Inputs = append(own, connFields()...)
 	c.NoPreview = true
-	c.Safety = plugin.Read
+	if c.Safety == "" {
+		c.Safety = plugin.Read
+	}
 	c.Idempotent = true
 	return c
 }

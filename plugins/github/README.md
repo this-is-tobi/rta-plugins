@@ -4,33 +4,38 @@ GitHub: repositories, issues, pull requests with their checks, and Actions runs
 
 ## Capabilities
 
-| Capability        | Safety | Summary                                                                                 |
-|-------------------|--------|-----------------------------------------------------------------------------------------|
-| github.issue.list | read   | A repository's issues, most recently updated first                                      |
-| github.overview   | read   | Who the token is, how much of its hourly budget is left, and the repository at a glance |
-| github.pr.list    | read   | A repository's pull requests, most recently updated first                               |
-| github.pr.show    | read   | One pull request: whether it can merge, its size, and how its checks went               |
-| github.repo.list  | read   | An owner's repositories, most recently pushed first                                     |
-| github.run.list   | read   | A repository's GitHub Actions workflow runs, newest first                               |
+| Capability          | Safety | Summary                                                                                 |
+|---------------------|--------|-----------------------------------------------------------------------------------------|
+| github.issue.list   | read   | A repository's issues, most recently updated first                                      |
+| github.log.get      | write  | The last lines of one Actions job's log                                                 |
+| github.overview     | read   | Who the token is, how much of its hourly budget is left, and the repository at a glance |
+| github.pr.list      | read   | A repository's pull requests, most recently updated first                               |
+| github.pr.show      | read   | One pull request: whether it can merge, its reviews, its size, and how its checks went  |
+| github.release.list | read   | A repository's releases, newest first                                                   |
+| github.repo.list    | read   | An owner's repositories, most recently pushed first                                     |
+| github.run.list     | read   | A repository's GitHub Actions workflow runs, newest first                               |
+| github.run.show     | read   | One Actions run's jobs: how each ended, how long it took, and the step that failed      |
 
 ## Configuration
 
 Under `plugins: github@<digest>:` in rta's configuration, or in a profile's `set:`. An installed plugin's section is pinned to the artifact it is for, and `rta doctor` prints the exact line. The caller always wins, so a configured value is a default, never a lock. A profile can state a lock where it matters: its `only:` list fences an input to the values that connection reaches, and a call outside it is refused.
 
-| Key              | Read By                                                                                               | Help                                                                                          |
-|------------------|-------------------------------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------------|
-| ca-file          | github.issue.list, github.overview, github.pr.list, github.pr.show, github.repo.list, github.run.list | PEM bundle of the CA to verify the server against, in place of this machine's own trust store |
-| issue.list.limit | github.issue.list                                                                                     | how many issues to ask for                                                                    |
-| owner            | github.repo.list                                                                                      | the organization or user whose repositories to list — the token's own when omitted            |
-| pr.list.limit    | github.pr.list                                                                                        | how many pull requests to list                                                                |
-| repo             | github.issue.list, github.overview, github.pr.list, github.pr.show, github.run.list                   | the repository, as owner/name                                                                 |
-| repo.list.limit  | github.repo.list                                                                                      | how many repositories to list                                                                 |
-| run.list.limit   | github.run.list                                                                                       | how many runs to list                                                                         |
-| url              | github.issue.list, github.overview, github.pr.list, github.pr.show, github.repo.list, github.run.list | the REST API's base URL — https://\<host>/api/v3 for a GitHub Enterprise Server               |
+| Key                | Read By                                                                                                                                                     | Help                                                                                          |
+|--------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------------|
+| ca-file            | github.issue.list, github.log.get, github.overview, github.pr.list, github.pr.show, github.release.list, github.repo.list, github.run.list, github.run.show | PEM bundle of the CA to verify the server against, in place of this machine's own trust store |
+| issue.list.limit   | github.issue.list                                                                                                                                           | how many issues to ask for                                                                    |
+| log.get.lines      | github.log.get                                                                                                                                              | how many lines from the end                                                                   |
+| owner              | github.repo.list                                                                                                                                            | the organization or user whose repositories to list — the token's own when omitted            |
+| pr.list.limit      | github.pr.list                                                                                                                                              | how many pull requests to list                                                                |
+| release.list.limit | github.release.list                                                                                                                                         | how many releases to list                                                                     |
+| repo               | github.issue.list, github.log.get, github.overview, github.pr.list, github.pr.show, github.release.list, github.run.list, github.run.show                   | the repository, as owner/name                                                                 |
+| repo.list.limit    | github.repo.list                                                                                                                                            | how many repositories to list                                                                 |
+| run.list.limit     | github.run.list                                                                                                                                             | how many runs to list                                                                         |
+| url                | github.issue.list, github.log.get, github.overview, github.pr.list, github.pr.show, github.release.list, github.repo.list, github.run.list, github.run.show | the REST API's base URL — https://\<host>/api/v3 for a GitHub Enterprise Server               |
 
 ## github.issue.list
 
-Issues only: GitHub's issue listing also returns pull requests, which are left out here and listed by `github.pr.list`, so a page can hold fewer rows than `limit` while there are more.
+Issues only, read through GitHub's search, which leaves pull requests out — they are `github.pr.list`'s. Search allows ten requests a minute without a token and thirty with one.
 
 | Field         | Value                                                                                                                                                                                                                                                           |
 |---------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
@@ -51,6 +56,32 @@ Issues only: GitHub's issue listing also returns pull requests, which are left o
 | input:ca-file | string, group tls, local (never offered to MCP callers), from config plugins.github.ca-file — PEM bundle of the CA to verify the server against, in place of this machine's own trust store                                                                     |
 | set a key     | rta config set plugins.github.repo                                                                                                                                                                                                                              |
 | dashboard     | not on the automatic dashboard — it declines to run unasked; \`rta dashboard add github.issue.list\`, or + on it in the TUI, puts it there, re-run every 30s                                                                                                    |
+
+## github.log.get
+
+The tail of the job's log, as the runner wrote it, timestamps included — where a failure says why. `github.run.show` gives the job ids.
+
+**Behind a grant naming the repository, for what it discloses**: a log holds whatever the job printed, and GitHub masks only the secrets it was told about.
+
+| Field                | Value                                                                                                                                                                                                                                                           |
+|----------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| id                   | github.log.get                                                                                                                                                                                                                                                  |
+| summary              | The last lines of one Actions job's log                                                                                                                                                                                                                         |
+| safety               | write                                                                                                                                                                                                                                                           |
+| idempotent           | true                                                                                                                                                                                                                                                            |
+| cli                  | rta github log get \<id> \[--lines \<int>\] \[--repo \<string>\] \[--url \<string>\] \[--token \<secret>\] \[--ca-file \<string>\]                                                                                                                              |
+| mcp-tool             | github_log_get                                                                                                                                                                                                                                                  |
+| grant required (mcp) | yes — a person must run \`rta grant allow github.log.get\`, optionally naming one repo                                                                                                                                                                          |
+| profiles             | --profile \<name> runs this against a configured connection; over MCP that always needs \`rta grant allow github --profile \<name>\`; \`only:\` in a profile's entry fences an input to the values it reaches                                                   |
+| example              | rta github log get 1234567890 --lines 200   # the end of a failed job's log                                                                                                                                                                                     |
+| input:id             | int, required, a value of at least 1 — the job's id, from github.run.show                                                                                                                                                                                       |
+| input:lines          | int, default 100, a value from 1 to 5000, from config plugins.github.log.get.lines — how many lines from the end                                                                                                                                                |
+| input:repo           | string, from config plugins.github.repo, the scope — a call names it, and a profile's \`set:\` never fills it — the repository, as owner/name                                                                                                                   |
+| input:url            | string, group network, default https://api.github.com, local (never offered to MCP callers), from config plugins.github.url, filled by a profile's tunnel (the forward's url) — the REST API's base URL — https://\<host>/api/v3 for a GitHub Enterprise Server |
+| input:token          | secret, group credentials, local (never offered to MCP callers), from $RTA_GITHUB_TOKEN — a token to read with; without one, public repositories at sixty requests an hour                                                                                      |
+| input:ca-file        | string, group tls, local (never offered to MCP callers), from config plugins.github.ca-file — PEM bundle of the CA to verify the server against, in place of this machine's own trust store                                                                     |
+| set a key            | rta config set plugins.github.log.get.lines 100                                                                                                                                                                                                                 |
+| dashboard            | never a tile — a tile runs on a timer with no confirmation, and this mutates                                                                                                                                                                                    |
 
 ## github.overview
 
@@ -98,12 +129,12 @@ Each pull request's number, title, author, branches and whether it is a draft. `
 
 ## github.pr.show
 
-State, author, branches, size, mergeability as GitHub last computed it, and the check runs on its head commit tallied by outcome, with the ones that failed named.
+State, author, branches, size, mergeability as GitHub last computed it, each reviewer's latest verdict, and the check runs on its head commit tallied by outcome, with the ones that failed named.
 
 | Field         | Value                                                                                                                                                                                                                                                           |
 |---------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | id            | github.pr.show                                                                                                                                                                                                                                                  |
-| summary       | One pull request: whether it can merge, its size, and how its checks went                                                                                                                                                                                       |
+| summary       | One pull request: whether it can merge, its reviews, its size, and how its checks went                                                                                                                                                                          |
 | safety        | read                                                                                                                                                                                                                                                            |
 | idempotent    | true                                                                                                                                                                                                                                                            |
 | cli           | rta github pr show \<number> \[--repo \<string>\] \[--url \<string>\] \[--token \<secret>\] \[--ca-file \<string>\]                                                                                                                                             |
@@ -117,6 +148,27 @@ State, author, branches, size, mergeability as GitHub last computed it, and the 
 | input:ca-file | string, group tls, local (never offered to MCP callers), from config plugins.github.ca-file — PEM bundle of the CA to verify the server against, in place of this machine's own trust store                                                                     |
 | set a key     | rta config set plugins.github.repo                                                                                                                                                                                                                              |
 | dashboard     | not on the automatic dashboard — it declines to run unasked; \`rta dashboard add github.pr.show --with number=…\` puts it there, re-run every 30s                                                                                                               |
+
+## github.release.list
+
+Each release's tag, title, whether it is a draft or a pre-release, who published it and when.
+
+| Field         | Value                                                                                                                                                                                                                                                           |
+|---------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| id            | github.release.list                                                                                                                                                                                                                                             |
+| summary       | A repository's releases, newest first                                                                                                                                                                                                                           |
+| safety        | read                                                                                                                                                                                                                                                            |
+| idempotent    | true                                                                                                                                                                                                                                                            |
+| cli           | rta github release list \[--repo \<string>\] \[--limit \<int>\] \[--url \<string>\] \[--token \<secret>\] \[--ca-file \<string>\]                                                                                                                               |
+| mcp-tool      | github_release_list                                                                                                                                                                                                                                             |
+| profiles      | --profile \<name> runs this against a configured connection; over MCP that always needs \`rta grant allow github --profile \<name>\`; \`only:\` in a profile's entry fences an input to the values it reaches                                                   |
+| input:repo    | string, from config plugins.github.repo — the repository, as owner/name                                                                                                                                                                                         |
+| input:limit   | int, default 20, a value from 1 to 100, from config plugins.github.release.list.limit — how many releases to list                                                                                                                                               |
+| input:url     | string, group network, default https://api.github.com, local (never offered to MCP callers), from config plugins.github.url, filled by a profile's tunnel (the forward's url) — the REST API's base URL — https://\<host>/api/v3 for a GitHub Enterprise Server |
+| input:token   | secret, group credentials, local (never offered to MCP callers), from $RTA_GITHUB_TOKEN — a token to read with; without one, public repositories at sixty requests an hour                                                                                      |
+| input:ca-file | string, group tls, local (never offered to MCP callers), from config plugins.github.ca-file — PEM bundle of the CA to verify the server against, in place of this machine's own trust store                                                                     |
+| set a key     | rta config set plugins.github.repo                                                                                                                                                                                                                              |
+| dashboard     | not on the automatic dashboard — it declines to run unasked; \`rta dashboard add github.release.list\`, or + on it in the TUI, puts it there, re-run every 30s                                                                                                  |
 
 ## github.repo.list
 
@@ -163,3 +215,25 @@ Each run's workflow, branch, triggering event, status and outcome. `status` filt
 | input:ca-file | string, group tls, local (never offered to MCP callers), from config plugins.github.ca-file — PEM bundle of the CA to verify the server against, in place of this machine's own trust store                                                                     |
 | set a key     | rta config set plugins.github.repo                                                                                                                                                                                                                              |
 | dashboard     | not on the automatic dashboard — it declines to run unasked; \`rta dashboard add github.run.list\`, or + on it in the TUI, puts it there, re-run every 30s                                                                                                      |
+
+## github.run.show
+
+Each job of the run (its latest attempt), its outcome and duration, and for a job that failed the step it failed at — the place to start reading. The job's id is what `github.log.get` takes.
+
+| Field         | Value                                                                                                                                                                                                                                                           |
+|---------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| id            | github.run.show                                                                                                                                                                                                                                                 |
+| summary       | One Actions run's jobs: how each ended, how long it took, and the step that failed                                                                                                                                                                              |
+| safety        | read                                                                                                                                                                                                                                                            |
+| idempotent    | true                                                                                                                                                                                                                                                            |
+| cli           | rta github run show \<id> \[--repo \<string>\] \[--url \<string>\] \[--token \<secret>\] \[--ca-file \<string>\]                                                                                                                                                |
+| mcp-tool      | github_run_show                                                                                                                                                                                                                                                 |
+| profiles      | --profile \<name> runs this against a configured connection; over MCP that always needs \`rta grant allow github --profile \<name>\`; \`only:\` in a profile's entry fences an input to the values it reaches                                                   |
+| example       | rta github run show 1234567890   # the jobs of a run                                                                                                                                                                                                            |
+| input:id      | int, required, a value of at least 1 — the run's id, from github.run.list                                                                                                                                                                                       |
+| input:repo    | string, from config plugins.github.repo — the repository, as owner/name                                                                                                                                                                                         |
+| input:url     | string, group network, default https://api.github.com, local (never offered to MCP callers), from config plugins.github.url, filled by a profile's tunnel (the forward's url) — the REST API's base URL — https://\<host>/api/v3 for a GitHub Enterprise Server |
+| input:token   | secret, group credentials, local (never offered to MCP callers), from $RTA_GITHUB_TOKEN — a token to read with; without one, public repositories at sixty requests an hour                                                                                      |
+| input:ca-file | string, group tls, local (never offered to MCP callers), from config plugins.github.ca-file — PEM bundle of the CA to verify the server against, in place of this machine's own trust store                                                                     |
+| set a key     | rta config set plugins.github.repo                                                                                                                                                                                                                              |
+| dashboard     | not on the automatic dashboard — it declines to run unasked; \`rta dashboard add github.run.show --with id=…\` puts it there, re-run every 30s                                                                                                                  |

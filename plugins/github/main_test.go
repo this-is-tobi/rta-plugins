@@ -2,8 +2,12 @@ package main
 
 import (
 	"context"
+	"encoding/pem"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -12,7 +16,9 @@ import (
 )
 
 func TestConformance(t *testing.T) {
-	sdktest.Check(t, Plugin(), sdktest.WithInputs(conformanceInputs), sdktest.WithSource("."))
+	sdktest.Check(t, Plugin(), sdktest.WithInputs(conformanceInputs), sdktest.WithSource("."),
+		sdktest.Skip(sdktest.RuleRedaction, "github.log.get",
+			"it returns the log itself, which is why it is behind a grant; there is no credential beside it to mask"))
 }
 
 func conformanceInputs(dir string) map[string]map[string]any {
@@ -22,12 +28,15 @@ func conformanceInputs(dir string) map[string]map[string]any {
 		return m
 	}
 	return map[string]map[string]any{
-		"github.overview":   conn(map[string]any{}),
-		"github.repo.list":  conn(map[string]any{}),
-		"github.issue.list": conn(map[string]any{"repo": "o/r"}),
-		"github.pr.list":    conn(map[string]any{"repo": "o/r"}),
-		"github.pr.show":    conn(map[string]any{"repo": "o/r", "number": 1}),
-		"github.run.list":   conn(map[string]any{"repo": "o/r"}),
+		"github.overview":     conn(map[string]any{}),
+		"github.repo.list":    conn(map[string]any{}),
+		"github.issue.list":   conn(map[string]any{"repo": "o/r"}),
+		"github.pr.list":      conn(map[string]any{"repo": "o/r"}),
+		"github.pr.show":      conn(map[string]any{"repo": "o/r", "number": 1}),
+		"github.run.list":     conn(map[string]any{"repo": "o/r"}),
+		"github.run.show":     conn(map[string]any{"repo": "o/r", "id": 1}),
+		"github.log.get":      conn(map[string]any{"repo": "o/r", "id": 1}),
+		"github.release.list": conn(map[string]any{"repo": "o/r"}),
 	}
 }
 
@@ -58,18 +67,26 @@ func run(t *testing.T, id string, inputs map[string]any) (view.View, error) {
 	return sdktest.Run(context.Background(), Plugin(), id, inputs, false)
 }
 
-func TestIssueListLeavesPullRequestsOut(t *testing.T) {
-	srv := fakeGitHub(t, map[string]string{
-		"/repos/o/r/issues": `[{"number":1,"title":"a bug","state":"open","user":{"login":"ann"}},
-			{"number":2,"title":"a fix","state":"open","user":{"login":"bob"},"pull_request":{}}]`,
-	})
-	v, err := run(t, "github.issue.list", map[string]any{"url": srv.URL, "token": fakeToken, "repo": "o/r"})
+func TestIssueListReadsIssuesThroughSearch(t *testing.T) {
+	var asked string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/search/issues" {
+			t.Errorf("read %s, want the search API", r.URL.Path)
+		}
+		asked = r.URL.Query().Get("q")
+		_, _ = w.Write([]byte(`{"total_count":4,"items":[{"number":1,"title":"a bug","state":"open","user":{"login":"ann"}}]}`))
+	}))
+	t.Cleanup(srv.Close)
+	v, err := run(t, "github.issue.list", map[string]any{"url": srv.URL, "token": fakeToken, "repo": "o/r", "label": "bug", "limit": 1})
 	if err != nil {
 		t.Fatal(err)
 	}
+	if want := `repo:o/r is:issue is:open label:"bug"`; asked != want {
+		t.Errorf("q = %q, want %q", asked, want)
+	}
 	tbl := v.(view.Table)
-	if len(tbl.Rows) != 1 || tbl.Rows[0][1] != "a bug" {
-		t.Errorf("rows = %v, want the issue alone", tbl.Rows)
+	if len(tbl.Rows) != 1 || tbl.Rows[0][1] != "a bug" || len(tbl.Warnings) != 1 {
+		t.Errorf("rows = %v, warnings = %v: one issue, and the three more said", tbl.Rows, tbl.Warnings)
 	}
 }
 
@@ -117,5 +134,65 @@ func TestARepoThatIsNotOwnerNameIsRefused(t *testing.T) {
 		if verr, ok := err.(*view.Error); !ok || verr.Code != "github.repo.invalid" {
 			t.Errorf("repo %q: err = %v, want github.repo.invalid", repo, err)
 		}
+	}
+}
+
+// A log is served by a redirect to storage on another host: it is followed
+// over https, the token is not carried there, and the tail comes back.
+func TestAJobLogIsFetchedWithoutCarryingTheToken(t *testing.T) {
+	var lines []string
+	for i := 1; i <= 50; i++ {
+		lines = append(lines, "line "+strconv.Itoa(i))
+	}
+	storage := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if got := r.Header.Get("Authorization"); got != "" {
+			t.Errorf("the storage host was sent Authorization %q", got)
+		}
+		_, _ = w.Write([]byte(strings.Join(lines, "\n") + "\n"))
+	}))
+	t.Cleanup(storage.Close)
+	ca := filepath.Join(t.TempDir(), "ca.pem")
+	if err := os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: storage.Certificate().Raw}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, storage.URL+"/signed", http.StatusFound)
+	}))
+	t.Cleanup(api.Close)
+	v, err := run(t, "github.log.get", map[string]any{"url": api.URL, "token": fakeToken, "ca-file": ca, "repo": "o/r", "id": 9, "lines": 3})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := v.(view.Text).Body; got != "line 48\nline 49\nline 50" {
+		t.Errorf("tail = %q", got)
+	}
+}
+
+// The same redirect to plain http is refused: a log never crosses in the clear.
+func TestAJobLogIsNotFetchedOverPlainHTTP(t *testing.T) {
+	storage := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Error("the plain-http storage host was reached")
+	}))
+	t.Cleanup(storage.Close)
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, storage.URL+"/signed", http.StatusFound)
+	}))
+	t.Cleanup(api.Close)
+	_, err := run(t, "github.log.get", map[string]any{"url": api.URL, "token": fakeToken, "repo": "o/r", "id": 9})
+	if verr, ok := err.(*view.Error); !ok || verr.Code != "github.redirect.refused" {
+		t.Errorf("err = %v, want github.redirect.refused", err)
+	}
+}
+
+func TestReviewsCountEachReviewersLatestVerdict(t *testing.T) {
+	got := reviewSummary([]reviewRep{
+		{User: userRep{Login: "ann"}, State: "CHANGES_REQUESTED"},
+		{User: userRep{Login: "bob"}, State: "APPROVED"},
+		{User: userRep{Login: "ann"}, State: "COMMENTED"},
+		{User: userRep{Login: "ann"}, State: "APPROVED"},
+		{User: userRep{Login: "cy"}, State: "CHANGES_REQUESTED"},
+	})
+	if want := "changes requested by cy; approved by ann, bob"; got != want {
+		t.Errorf("got %q, want %q", got, want)
 	}
 }
