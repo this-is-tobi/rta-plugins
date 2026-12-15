@@ -250,7 +250,7 @@ func volumeListCapability() plugin.Capability {
 	return cap(plugin.Capability{
 		ID:          "openstack.volume.list",
 		Summary:     "The project's block storage volumes: state, size, type and what they are attached to",
-		Keywords:    []string{"cinder", "disks", "storage"},
+		Keywords:    []string{"cinder", "disks"},
 		Examples:    []plugin.Example{{Title: "volumes nothing uses", Inputs: map[string]any{"status": "available"}}},
 		Description: "Each volume's name, status, size, type, whether it boots, and the server and device it is attached to. `status: available` lists the ones attached to nothing.",
 		Agent:       "Volumes of the project: name, status, size in GiB, type, bootable, attachment (server and device); `status: available` is the unattached ones.",
@@ -309,7 +309,7 @@ func overviewCapability() plugin.Capability {
 	return cap(plugin.Capability{
 		ID:       "openstack.overview",
 		Summary:  "One project at a glance: servers in error, and how much of each quota is spent",
-		Keywords: []string{"summary", "status", "quota", "limits"},
+		Keywords: []string{"summary", "status", "limits"},
 		Refresh:  5 * time.Minute,
 		Description: "The first row, `status`, is the verdict: ok, or warn with the reason — a server in ERROR, or " +
 			"a quota nine-tenths spent. Then the project and region, and the instances, cores, RAM and " +

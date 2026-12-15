@@ -12,7 +12,7 @@ The first-party plugins for [rta](https://github.com/this-is-tobi/rta), and the 
 | [`redis`](./plugins/redis/) | Redis: health, memory, persistence, replication, the keyspace and the slow log — over RESP spoken in-package, no client library | 9 |
 | [`s3`](./plugins/s3/) | S3-compatible object storage | 14 |
 | [`vault`](./plugins/vault/) | HashiCorp Vault | 20 |
-| [`openstack`](./plugins/openstack/) | OpenStack: servers, networks, security groups, floating addresses, volumes and quota usage of one project — stdlib HTTP against the catalog Keystone returns, with an application credential | 6 |
+| [`openstack`](./plugins/openstack/) | OpenStack: servers, networks, security groups, floating addresses, volumes and quota usage of one project, with servers powered and volumes snapshotted behind a grant — stdlib HTTP against the catalog Keystone returns, with an application credential | 10 |
 | [`kube`](./plugins/kube/) | Kubernetes, through the `kubectl` you already have | 19 |
 | [`cnpg`](./plugins/cnpg/) | CloudNativePG: clusters, their health, replication, backups and volumes, and asking for a backup now | 6 |
 | [`docker`](./plugins/docker/) | Containers and images over the local daemon socket | 8 |

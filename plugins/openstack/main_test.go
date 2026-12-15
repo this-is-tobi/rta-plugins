@@ -29,7 +29,16 @@ func conformanceInputs(dir string) map[string]map[string]any {
 		"openstack.volume.list":     conn(),
 		"openstack.secgroup.list":   conn(),
 		"openstack.floatingip.list": conn(),
+		"openstack.server.start":    with(conn(), "server", "web-1"),
+		"openstack.server.stop":     with(conn(), "server", "web-1"),
+		"openstack.server.restart":  with(conn(), "server", "web-1"),
+		"openstack.volume.snapshot": with(conn(), "volume", "db-data"),
 	}
+}
+
+func with(m map[string]any, k string, v any) map[string]any {
+	m[k] = v
+	return m
 }
 
 const fakeToken = "fake-token"
@@ -41,6 +50,7 @@ type fakeCloud struct {
 	*httptest.Server
 	auth   map[string]any
 	routes map[string]string
+	sent   []string
 }
 
 func newFakeCloud(t *testing.T, routes map[string]string) *fakeCloud {
@@ -61,6 +71,10 @@ func newFakeCloud(t *testing.T, routes map[string]string) *fakeCloud {
 		}
 		if got := r.Header.Get("X-Auth-Token"); got != fakeToken {
 			t.Errorf("%s arrived with X-Auth-Token %q", r.URL.Path, got)
+		}
+		if r.Method != http.MethodGet {
+			body, _ := io.ReadAll(r.Body)
+			f.sent = append(f.sent, r.Method+" "+r.URL.Path+" "+string(body))
 		}
 		body, ok := f.routes[r.URL.Path]
 		if !ok {
@@ -201,5 +215,71 @@ func TestAServerInErrorSaysWhy(t *testing.T) {
 	}
 	if got := v.(view.Table).Rows[0][1]; got != "unattached" {
 		t.Errorf("status = %q, want unattached", got)
+	}
+}
+
+// A server named rather than given by id is looked up, then acted on by id;
+// a hard reboot says so in the one body sent.
+func TestAServerIsActedOnByTheIDItsNameResolvesTo(t *testing.T) {
+	f := newFakeCloud(t, map[string]string{
+		"/compute/v2.1/servers/detail":    `{"servers":[{"id":"s1","name":"web-1","status":"ACTIVE"},{"id":"s2","name":"web-10","status":"ACTIVE"}]}`,
+		"/compute/v2.1/servers/s1/action": ``,
+	})
+	in := appCred(f)
+	in["server"], in["hard"] = "web-1", true
+	v, err := run(t, "openstack.server.restart", in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := v.(view.KeyValue).Pairs[1].Value; got != "s1" {
+		t.Errorf("acted on %q", got)
+	}
+	if len(f.sent) != 1 || f.sent[0] != `POST /compute/v2.1/servers/s1/action {"reboot":{"type":"HARD"}}` {
+		t.Errorf("sent %q", f.sent)
+	}
+	in["server"] = "web"
+	if _, err := run(t, "openstack.server.stop", in); err == nil || err.(*view.Error).Code != "openstack.server.unknown" {
+		t.Errorf("a name matching none exactly: err = %v", err)
+	}
+}
+
+func TestANameTwoServersShareIsRefused(t *testing.T) {
+	f := newFakeCloud(t, map[string]string{
+		"/compute/v2.1/servers/detail": `{"servers":[{"id":"s1","name":"web"},{"id":"s2","name":"web"}]}`,
+	})
+	in := appCred(f)
+	in["server"] = "web"
+	_, err := run(t, "openstack.server.stop", in)
+	if verr, ok := err.(*view.Error); !ok || verr.Code != "openstack.server.ambiguous" || !strings.Contains(verr.Hint, "s1, s2") {
+		t.Errorf("err = %v", err)
+	}
+	if len(f.sent) != 0 {
+		t.Errorf("sent %q", f.sent)
+	}
+}
+
+func TestASnapshotSendsForceOnlyWhenAskedAndADryRunAuthenticatesNot(t *testing.T) {
+	f := newFakeCloud(t, map[string]string{
+		"/volume/v3/p1/volumes/detail": `{"volumes":[{"id":"v1","name":"db-data","status":"in-use"}]}`,
+		"/volume/v3/p1/snapshots":      `{"snapshot":{"id":"snap1","name":"before","status":"creating"}}`,
+	})
+	in := appCred(f)
+	in["volume"], in["name"] = "db-data", "before"
+	if _, err := run(t, "openstack.volume.snapshot", in); err != nil {
+		t.Fatal(err)
+	}
+	in["attached"] = true
+	if _, err := run(t, "openstack.volume.snapshot", in); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{`POST /volume/v3/p1/snapshots {"snapshot":{"name":"before","volume_id":"v1"}}`,
+		`POST /volume/v3/p1/snapshots {"snapshot":{"force":true,"name":"before","volume_id":"v1"}}`}
+	if strings.Join(f.sent, "|") != strings.Join(want, "|") {
+		t.Errorf("sent %q", f.sent)
+	}
+	f.auth = nil
+	v, err := sdktest.Run(context.Background(), Plugin(), "openstack.volume.snapshot", in, true)
+	if err != nil || f.auth != nil || len(f.sent) != 2 || !strings.HasPrefix(v.(view.Text).Body, "would snapshot volume db-data") {
+		t.Errorf("dry run: %v, %v, auth %v, sent %d", v, err, f.auth, len(f.sent))
 	}
 }
