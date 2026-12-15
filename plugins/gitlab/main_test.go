@@ -12,7 +12,9 @@ import (
 )
 
 func TestConformance(t *testing.T) {
-	sdktest.Check(t, Plugin(), sdktest.WithInputs(conformanceInputs), sdktest.WithSource("."))
+	sdktest.Check(t, Plugin(), sdktest.WithInputs(conformanceInputs), sdktest.WithSource("."),
+		sdktest.Skip(sdktest.RuleRedaction, "gitlab.log.get",
+			"it returns the log itself, which is why it is behind a grant; there is no credential beside it to mask"))
 }
 
 func conformanceInputs(dir string) map[string]map[string]any {
@@ -28,6 +30,9 @@ func conformanceInputs(dir string) map[string]map[string]any {
 		"gitlab.mr.list":       conn(map[string]any{"project": "g/p"}),
 		"gitlab.mr.show":       conn(map[string]any{"project": "g/p", "number": 1}),
 		"gitlab.pipeline.list": conn(map[string]any{"project": "g/p"}),
+		"gitlab.pipeline.show": conn(map[string]any{"project": "g/p", "id": 1}),
+		"gitlab.log.get":       conn(map[string]any{"project": "g/p", "id": 1}),
+		"gitlab.release.list":  conn(map[string]any{"project": "g/p"}),
 	}
 }
 
@@ -122,5 +127,44 @@ func TestAProjectThatIsNotAPathIsRefused(t *testing.T) {
 		if verr, ok := err.(*view.Error); !ok || verr.Code != "gitlab.project.invalid" {
 			t.Errorf("project %q: err = %v, want gitlab.project.invalid", project, err)
 		}
+	}
+}
+
+// A log reads as the terminal left it: colours gone, a section's heading
+// kept, its end marker dropped, and a progress bar at its last state.
+func TestALogReadsAsTheTerminalLeftIt(t *testing.T) {
+	raw := "section_start:1700000000:prepare\r\x1b[0K\x1b[36;1mPreparing the executor\x1b[0;m\n" +
+		"Downloading 10%\rDownloading 100%\n" +
+		"\x1b[31;1mERROR: tests failed\x1b[0;m\n" +
+		"section_end:1700000001:prepare\r\x1b[0K\n"
+	want := "Preparing the executor\nDownloading 100%\nERROR: tests failed\n"
+	if got := plainLog(raw); got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+func TestPipelineJobsReadInStageOrderWithTheirReason(t *testing.T) {
+	srv := fakeGitLab(t, map[string]string{
+		"/projects/g%2Fp/pipelines/5/jobs": `[{"id":3,"name":"deploy","stage":"deploy","status":"skipped"},
+			{"id":2,"name":"unit","stage":"test","status":"failed","failure_reason":"script_failure","duration":61.4},
+			{"id":1,"name":"build","stage":"build","status":"success","duration":30}]`,
+	})
+	v, err := run(t, "gitlab.pipeline.show", map[string]any{"url": srv.URL, "token": fakeToken, "project": "g/p", "id": 5})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := v.(view.Table).Rows
+	if len(rows) != 3 || rows[0][1] != "build" || rows[1][4] != "script failure" || rows[1][3] != "1m1s" {
+		t.Errorf("rows = %v", rows)
+	}
+}
+
+func TestApprovalsSayWhoAndHowManyMore(t *testing.T) {
+	a := approvalsRep{ApprovalsLeft: 1}
+	a.ApprovedBy = append(a.ApprovedBy, struct {
+		User userRep `json:"user"`
+	}{User: userRep{Username: "ann"}})
+	if got := approvalSummary(a); got != "approved by ann; 1 more approval needed" {
+		t.Errorf("got %q", got)
 	}
 }

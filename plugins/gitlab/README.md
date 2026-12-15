@@ -4,29 +4,34 @@ GitLab: projects, issues, merge requests with their pipelines, and CI pipelines
 
 ## Capabilities
 
-| Capability           | Safety | Summary                                                                      |
-|----------------------|--------|------------------------------------------------------------------------------|
-| gitlab.issue.list    | read   | A project's issues, most recently updated first                              |
-| gitlab.mr.list       | read   | A project's merge requests, most recently updated first                      |
-| gitlab.mr.show       | read   | One merge request: whether it can merge, its size, and how its pipeline went |
-| gitlab.overview      | read   | Who the token is, the instance's version, and the project at a glance        |
-| gitlab.pipeline.list | read   | A project's CI pipelines, newest first                                       |
-| gitlab.project.list  | read   | A group's projects, or the token's own, most recently active first           |
+| Capability           | Safety | Summary                                                                                     |
+|----------------------|--------|---------------------------------------------------------------------------------------------|
+| gitlab.issue.list    | read   | A project's issues, most recently updated first                                             |
+| gitlab.log.get       | write  | The last lines of one CI job's log                                                          |
+| gitlab.mr.list       | read   | A project's merge requests, most recently updated first                                     |
+| gitlab.mr.show       | read   | One merge request: whether it can merge, its approvals, its size, and how its pipeline went |
+| gitlab.overview      | read   | Who the token is, the instance's version, and the project at a glance                       |
+| gitlab.pipeline.list | read   | A project's CI pipelines, newest first                                                      |
+| gitlab.pipeline.show | read   | One pipeline's jobs: stage, status, duration, and why the failed ones failed                |
+| gitlab.project.list  | read   | A group's projects, or the token's own, most recently active first                          |
+| gitlab.release.list  | read   | A project's releases, newest first                                                          |
 
 ## Configuration
 
 Under `plugins: gitlab@<digest>:` in rta's configuration, or in a profile's `set:`. An installed plugin's section is pinned to the artifact it is for, and `rta doctor` prints the exact line. The caller always wins, so a configured value is a default, never a lock. A profile can state a lock where it matters: its `only:` list fences an input to the values that connection reaches, and a call outside it is refused.
 
-| Key                 | Read By                                                                                                       | Help                                                                                           |
-|---------------------|---------------------------------------------------------------------------------------------------------------|------------------------------------------------------------------------------------------------|
-| ca-file             | gitlab.issue.list, gitlab.mr.list, gitlab.mr.show, gitlab.overview, gitlab.pipeline.list, gitlab.project.list | PEM bundle of the CA to verify the server against, in place of this machine's own trust store  |
-| group               | gitlab.project.list                                                                                           | the group whose projects to list, by its full path — the token user's memberships when omitted |
-| issue.list.limit    | gitlab.issue.list                                                                                             | how many issues to list                                                                        |
-| mr.list.limit       | gitlab.mr.list                                                                                                | how many merge requests to list                                                                |
-| pipeline.list.limit | gitlab.pipeline.list                                                                                          | how many pipelines to list                                                                     |
-| project             | gitlab.issue.list, gitlab.mr.list, gitlab.mr.show, gitlab.overview, gitlab.pipeline.list                      | the project, by its full path: group/subgroup/name                                             |
-| project.list.limit  | gitlab.project.list                                                                                           | how many projects to list                                                                      |
-| url                 | gitlab.issue.list, gitlab.mr.list, gitlab.mr.show, gitlab.overview, gitlab.pipeline.list, gitlab.project.list | the REST API's base URL — https://\<host>/api/v4 for a self-managed instance                   |
+| Key                 | Read By                                                                                                                                                                  | Help                                                                                           |
+|---------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------|------------------------------------------------------------------------------------------------|
+| ca-file             | gitlab.issue.list, gitlab.log.get, gitlab.mr.list, gitlab.mr.show, gitlab.overview, gitlab.pipeline.list, gitlab.pipeline.show, gitlab.project.list, gitlab.release.list | PEM bundle of the CA to verify the server against, in place of this machine's own trust store  |
+| group               | gitlab.project.list                                                                                                                                                      | the group whose projects to list, by its full path — the token user's memberships when omitted |
+| issue.list.limit    | gitlab.issue.list                                                                                                                                                        | how many issues to list                                                                        |
+| log.get.lines       | gitlab.log.get                                                                                                                                                           | how many lines from the end                                                                    |
+| mr.list.limit       | gitlab.mr.list                                                                                                                                                           | how many merge requests to list                                                                |
+| pipeline.list.limit | gitlab.pipeline.list                                                                                                                                                     | how many pipelines to list                                                                     |
+| project             | gitlab.issue.list, gitlab.log.get, gitlab.mr.list, gitlab.mr.show, gitlab.overview, gitlab.pipeline.list, gitlab.pipeline.show, gitlab.release.list                      | the project, by its full path: group/subgroup/name                                             |
+| project.list.limit  | gitlab.project.list                                                                                                                                                      | how many projects to list                                                                      |
+| release.list.limit  | gitlab.release.list                                                                                                                                                      | how many releases to list                                                                      |
+| url                 | gitlab.issue.list, gitlab.log.get, gitlab.mr.list, gitlab.mr.show, gitlab.overview, gitlab.pipeline.list, gitlab.pipeline.show, gitlab.project.list, gitlab.release.list | the REST API's base URL — https://\<host>/api/v4 for a self-managed instance                   |
 
 ## gitlab.issue.list
 
@@ -51,6 +56,32 @@ Each issue's number within the project, title, state, author, labels and how man
 | input:ca-file | string, group tls, local (never offered to MCP callers), from config plugins.gitlab.ca-file — PEM bundle of the CA to verify the server against, in place of this machine's own trust store                                                                     |
 | set a key     | rta config set plugins.gitlab.project                                                                                                                                                                                                                           |
 | dashboard     | not on the automatic dashboard — it declines to run unasked; \`rta dashboard add gitlab.issue.list\`, or + on it in the TUI, puts it there, re-run every 30s                                                                                                    |
+
+## gitlab.log.get
+
+The tail of the job's log as the runner wrote it, with its terminal colours removed — where a failure says why. `gitlab.pipeline.show` gives the job ids.
+
+**Behind a grant naming the project, for what it discloses**: a log holds whatever the job printed, and GitLab masks only the variables marked masked.
+
+| Field                | Value                                                                                                                                                                                                                                                           |
+|----------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| id                   | gitlab.log.get                                                                                                                                                                                                                                                  |
+| summary              | The last lines of one CI job's log                                                                                                                                                                                                                              |
+| safety               | write                                                                                                                                                                                                                                                           |
+| idempotent           | true                                                                                                                                                                                                                                                            |
+| cli                  | rta gitlab log get \<id> \[--lines \<int>\] \[--project \<string>\] \[--url \<string>\] \[--token \<secret>\] \[--ca-file \<string>\]                                                                                                                           |
+| mcp-tool             | gitlab_log_get                                                                                                                                                                                                                                                  |
+| grant required (mcp) | yes — a person must run \`rta grant allow gitlab.log.get\`, optionally naming one project                                                                                                                                                                       |
+| profiles             | --profile \<name> runs this against a configured connection; over MCP that always needs \`rta grant allow gitlab --profile \<name>\`; \`only:\` in a profile's entry fences an input to the values it reaches                                                   |
+| example              | rta gitlab log get 123456 --lines 200   # the end of a failed job's log                                                                                                                                                                                         |
+| input:id             | int, required, a value of at least 1 — the job's id, from gitlab.pipeline.show                                                                                                                                                                                  |
+| input:lines          | int, default 100, a value from 1 to 5000, from config plugins.gitlab.log.get.lines — how many lines from the end                                                                                                                                                |
+| input:project        | string, from config plugins.gitlab.project, the scope — a call names it, and a profile's \`set:\` never fills it — the project, by its full path: group/subgroup/name                                                                                           |
+| input:url            | string, group network, default https://gitlab.com/api/v4, local (never offered to MCP callers), from config plugins.gitlab.url, filled by a profile's tunnel (the forward's url) — the REST API's base URL — https://\<host>/api/v4 for a self-managed instance |
+| input:token          | secret, group credentials, local (never offered to MCP callers), from $RTA_GITLAB_TOKEN — a token with the read_api scope; without one, public projects only                                                                                                    |
+| input:ca-file        | string, group tls, local (never offered to MCP callers), from config plugins.gitlab.ca-file — PEM bundle of the CA to verify the server against, in place of this machine's own trust store                                                                     |
+| set a key            | rta config set plugins.gitlab.log.get.lines 100                                                                                                                                                                                                                 |
+| dashboard            | never a tile — a tile runs on a timer with no confirmation, and this mutates                                                                                                                                                                                    |
 
 ## gitlab.mr.list
 
@@ -78,12 +109,12 @@ Each merge request's number, title, state, author, branches and whether it is a 
 
 ## gitlab.mr.show
 
-State, author, branches, size, GitLab's own merge status, and the head pipeline's status with the jobs that failed named.
+State, author, branches, size, GitLab's own merge status, who approved and how many approvals are still needed, and the head pipeline's status with the jobs that failed named.
 
 | Field         | Value                                                                                                                                                                                                                                                           |
 |---------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | id            | gitlab.mr.show                                                                                                                                                                                                                                                  |
-| summary       | One merge request: whether it can merge, its size, and how its pipeline went                                                                                                                                                                                    |
+| summary       | One merge request: whether it can merge, its approvals, its size, and how its pipeline went                                                                                                                                                                     |
 | safety        | read                                                                                                                                                                                                                                                            |
 | idempotent    | true                                                                                                                                                                                                                                                            |
 | cli           | rta gitlab mr show \<number> \[--project \<string>\] \[--url \<string>\] \[--token \<secret>\] \[--ca-file \<string>\]                                                                                                                                          |
@@ -142,6 +173,28 @@ Each pipeline's ref, what started it, its status and when. `status` filters as t
 | set a key     | rta config set plugins.gitlab.project                                                                                                                                                                                                                           |
 | dashboard     | not on the automatic dashboard — it declines to run unasked; \`rta dashboard add gitlab.pipeline.list\`, or + on it in the TUI, puts it there, re-run every 30s                                                                                                 |
 
+## gitlab.pipeline.show
+
+Each job of the pipeline (its latest try), in stage order, with its status, how long it ran and GitLab's reason for a failure; a job allowed to fail says so. The job's id is what `gitlab.log.get` takes.
+
+| Field         | Value                                                                                                                                                                                                                                                           |
+|---------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| id            | gitlab.pipeline.show                                                                                                                                                                                                                                            |
+| summary       | One pipeline's jobs: stage, status, duration, and why the failed ones failed                                                                                                                                                                                    |
+| safety        | read                                                                                                                                                                                                                                                            |
+| idempotent    | true                                                                                                                                                                                                                                                            |
+| cli           | rta gitlab pipeline show \<id> \[--project \<string>\] \[--url \<string>\] \[--token \<secret>\] \[--ca-file \<string>\]                                                                                                                                        |
+| mcp-tool      | gitlab_pipeline_show                                                                                                                                                                                                                                            |
+| profiles      | --profile \<name> runs this against a configured connection; over MCP that always needs \`rta grant allow gitlab --profile \<name>\`; \`only:\` in a profile's entry fences an input to the values it reaches                                                   |
+| example       | rta gitlab pipeline show 123456   # the jobs of a pipeline                                                                                                                                                                                                      |
+| input:id      | int, required, a value of at least 1 — the pipeline's id, from gitlab.pipeline.list                                                                                                                                                                             |
+| input:project | string, from config plugins.gitlab.project — the project, by its full path: group/subgroup/name                                                                                                                                                                 |
+| input:url     | string, group network, default https://gitlab.com/api/v4, local (never offered to MCP callers), from config plugins.gitlab.url, filled by a profile's tunnel (the forward's url) — the REST API's base URL — https://\<host>/api/v4 for a self-managed instance |
+| input:token   | secret, group credentials, local (never offered to MCP callers), from $RTA_GITLAB_TOKEN — a token with the read_api scope; without one, public projects only                                                                                                    |
+| input:ca-file | string, group tls, local (never offered to MCP callers), from config plugins.gitlab.ca-file — PEM bundle of the CA to verify the server against, in place of this machine's own trust store                                                                     |
+| set a key     | rta config set plugins.gitlab.project                                                                                                                                                                                                                           |
+| dashboard     | not on the automatic dashboard — it declines to run unasked; \`rta dashboard add gitlab.pipeline.show --with id=…\` puts it there, re-run every 30s                                                                                                             |
+
 ## gitlab.project.list
 
 The projects `group` holds, its subgroups' included, or — without `group` — those the token's user is a member of. Archived projects are listed and say so.
@@ -163,3 +216,24 @@ The projects `group` holds, its subgroups' included, or — without `group` — 
 | input:ca-file | string, group tls, local (never offered to MCP callers), from config plugins.gitlab.ca-file — PEM bundle of the CA to verify the server against, in place of this machine's own trust store                                                                     |
 | set a key     | rta config set plugins.gitlab.group                                                                                                                                                                                                                             |
 | dashboard     | not on the automatic dashboard — it declines to run unasked; \`rta dashboard add gitlab.project.list\`, or + on it in the TUI, puts it there, re-run every 30s                                                                                                  |
+
+## gitlab.release.list
+
+Each release's tag, title, who made it and when it was released — or will be, for an upcoming one.
+
+| Field         | Value                                                                                                                                                                                                                                                           |
+|---------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| id            | gitlab.release.list                                                                                                                                                                                                                                             |
+| summary       | A project's releases, newest first                                                                                                                                                                                                                              |
+| safety        | read                                                                                                                                                                                                                                                            |
+| idempotent    | true                                                                                                                                                                                                                                                            |
+| cli           | rta gitlab release list \[--project \<string>\] \[--limit \<int>\] \[--url \<string>\] \[--token \<secret>\] \[--ca-file \<string>\]                                                                                                                            |
+| mcp-tool      | gitlab_release_list                                                                                                                                                                                                                                             |
+| profiles      | --profile \<name> runs this against a configured connection; over MCP that always needs \`rta grant allow gitlab --profile \<name>\`; \`only:\` in a profile's entry fences an input to the values it reaches                                                   |
+| input:project | string, from config plugins.gitlab.project — the project, by its full path: group/subgroup/name                                                                                                                                                                 |
+| input:limit   | int, default 20, a value from 1 to 100, from config plugins.gitlab.release.list.limit — how many releases to list                                                                                                                                               |
+| input:url     | string, group network, default https://gitlab.com/api/v4, local (never offered to MCP callers), from config plugins.gitlab.url, filled by a profile's tunnel (the forward's url) — the REST API's base URL — https://\<host>/api/v4 for a self-managed instance |
+| input:token   | secret, group credentials, local (never offered to MCP callers), from $RTA_GITLAB_TOKEN — a token with the read_api scope; without one, public projects only                                                                                                    |
+| input:ca-file | string, group tls, local (never offered to MCP callers), from config plugins.gitlab.ca-file — PEM bundle of the CA to verify the server against, in place of this machine's own trust store                                                                     |
+| set a key     | rta config set plugins.gitlab.project                                                                                                                                                                                                                           |
+| dashboard     | not on the automatic dashboard — it declines to run unasked; \`rta dashboard add gitlab.release.list\`, or + on it in the TUI, puts it there, re-run every 30s                                                                                                  |

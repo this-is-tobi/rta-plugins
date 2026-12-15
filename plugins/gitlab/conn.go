@@ -214,6 +214,10 @@ func (s *session) classifyStatus(resp *http.Response, body []byte) *view.Error {
 		return view.Errorf("gitlab.rate.limited", "%s is over the instance's rate limit", s.who()).
 			WithHint("requests are accepted again " + reset)
 	case http.StatusUnauthorized:
+		if s.token == "" {
+			return view.Errorf("gitlab.token.required", "%s answers this only to a caller with a token", s.reached()).
+				WithHint("it is read from " + tokenSources(s.req)).WithInput("token")
+		}
 		return view.Errorf("gitlab.auth.failed", "%s refused the token: %s", s.reached(), detail).
 			WithHint("the token has expired, been revoked, or lacks the read_api scope; it is read from " + tokenSources(s.req)).
 			WithInput("token")

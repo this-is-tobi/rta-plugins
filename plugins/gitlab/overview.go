@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -66,10 +65,18 @@ func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 			add("project", p.PathWithNamespace)
 			add("visibility", p.Visibility)
 			add("default branch", p.DefaultBranch)
-			if mrs, verr := s.count(ctx, path+"/merge_requests", url.Values{"state": {"opened"}}); verr != nil {
+			// Both counted from the listings: open_issues_count is left out of the
+			// project for a caller who may not read its issues, anonymous on
+			// gitlab.com among them, and decodes as a confident zero.
+			issues, verr := s.count(ctx, path+"/issues", url.Values{"state": {"opened"}})
+			mrs, verr2 := s.count(ctx, path+"/merge_requests", url.Values{"state": {"opened"}})
+			switch {
+			case verr != nil:
 				add("open", view.CouldNotRead(verr.Message))
-			} else {
-				add("open", format.CountOf(p.OpenIssues, "issue")+", "+mrs+" merge requests")
+			case verr2 != nil:
+				add("open", view.CouldNotRead(verr2.Message))
+			default:
+				add("open", issues+" issues, "+mrs+" merge requests")
 			}
 			if p.DefaultBranch != "" {
 				var latest []pipelineRep

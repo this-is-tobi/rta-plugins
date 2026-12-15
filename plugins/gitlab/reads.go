@@ -207,7 +207,7 @@ func runIssueList(ctx context.Context, req plugin.Request) (view.View, error) {
 			col("Author"), col("Labels"), {Name: "Comments", Kind: view.KindNumber}, timeCol("Updated")}}
 		for _, i := range issues {
 			t.Add(view.Count(i.IID), view.Plain(format.Clip(i.Title, 80)), stateCell(i.State),
-				view.Plain(i.Author.Username), view.Plain(strings.Join(i.Labels, ", ")), view.Count(i.UserNotesCount),
+				view.Plain(i.Author.Username), view.Plain(format.Clip(strings.Join(i.Labels, ", "), 60)), view.Count(i.UserNotesCount),
 				stampCell(i.UpdatedAt))
 		}
 		if more {
@@ -269,12 +269,12 @@ func runMRList(ctx context.Context, req plugin.Request) (view.View, error) {
 func mrShowCapability() plugin.Capability {
 	return cap(plugin.Capability{
 		ID:       "gitlab.mr.show",
-		Summary:  "One merge request: whether it can merge, its size, and how its pipeline went",
+		Summary:  "One merge request: whether it can merge, its approvals, its size, and how its pipeline went",
 		Keywords: []string{"mr", "pipeline", "ci", "review"},
 		Examples: []plugin.Example{{Title: "merge request 42", Inputs: map[string]any{"number": 42}}},
-		Description: "State, author, branches, size, GitLab's own merge status, and the head pipeline's status " +
-			"with the jobs that failed named.",
-		Agent: "One merge request of `project` by `number` (its !iid): state, merge status, size and the head pipeline, failed jobs named.",
+		Description: "State, author, branches, size, GitLab's own merge status, who approved and how many " +
+			"approvals are still needed, and the head pipeline's status with the jobs that failed named.",
+		Agent: "One merge request of `project` by `number` (its !iid): state, merge status, approvals, size and the head pipeline, failed jobs named.",
 		Run:   runMRShow,
 	},
 		plugin.Field{Name: "number", Type: plugin.Int, Required: true, Positional: true, Min: 1, Help: "the merge request's number, its !iid"},
@@ -308,6 +308,12 @@ func runMRShow(ctx context.Context, req plugin.Request) (view.View, error) {
 			{Key: "changes", Value: firstOf(m.ChangesCount, "0") + " files, " + format.CountOf(m.UserNotesCount, "comment")},
 			{Key: "created", Value: m.CreatedAt.UTC().Format(time.RFC3339)},
 			{Key: "updated", Value: m.UpdatedAt.UTC().Format(time.RFC3339)},
+		}
+		var approvals approvalsRep
+		if verr := s.get(ctx, path+"/merge_requests/"+strconv.Itoa(req.Int("number"))+"/approvals", nil, &approvals); verr != nil {
+			rows = append(rows, view.Pair{Key: "approvals", Value: view.CouldNotRead(verr.Message)})
+		} else {
+			rows = append(rows, view.Pair{Key: "approvals", Value: approvalSummary(approvals)})
 		}
 		if p := m.HeadPipeline; p != nil {
 			rows = append(rows, view.Pair{Key: "pipeline", Value: p.Status + " (#" + strconv.FormatInt(p.ID, 10) + ")"})
