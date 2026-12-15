@@ -25,6 +25,7 @@
   "packages": {
     "plugins/archive": { "component": "plugins/archive" },
     "plugins/cnpg": { "component": "plugins/cnpg" },
+    "plugins/convert": { "component": "plugins/convert" },
     "plugins/docker": { "component": "plugins/docker" },
     "plugins/etcd": { "component": "plugins/etcd" },
     "plugins/github": { "component": "plugins/github" },
