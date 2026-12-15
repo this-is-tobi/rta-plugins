@@ -1,0 +1,70 @@
+# rta-plugin-github, as rta read it out of the binary.
+#
+# Everything here except the platform URLs came from the artifact's own
+# declaration, so this file cannot disagree with the plugin it describes.
+# `rta plugin install` derives all of it again from the bytes it downloads
+# and refuses the install if the two differ, naming this index.
+#
+# Regenerate with `rta plugin manifest` rather than editing.
+name: github
+version: 0.1.0
+summary: "GitHub: repositories, issues, pull requests with their checks, and Actions runs, retried or cancelled behind a grant"
+homepage: https://github.com/this-is-tobi/rta-plugins/tree/main/plugins/github
+platforms:
+- os: darwin
+  arch: amd64
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fgithub%2Fv0.1.0/rta-plugin-github_0.1.0_darwin_amd64.tar.gz
+  sha256: fcbc55bd223ad93281c2d2a463481b74480c9d51bc5fc4bcd5f2c42d9f7f6dad
+  bin: rta-plugin-github
+- os: darwin
+  arch: arm64
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fgithub%2Fv0.1.0/rta-plugin-github_0.1.0_darwin_arm64.tar.gz
+  sha256: 1d83245f237f577b68ae40ba72b67658435ed812513f4101302fdc8914432509
+  bin: rta-plugin-github
+- os: linux
+  arch: amd64
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fgithub%2Fv0.1.0/rta-plugin-github_0.1.0_linux_amd64.tar.gz
+  sha256: 7b0d1b0b8eba84efcdadae390f61618ef358ea39cb979c6348d5f4fc22f09b02
+  bin: rta-plugin-github
+- os: linux
+  arch: arm64
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fgithub%2Fv0.1.0/rta-plugin-github_0.1.0_linux_arm64.tar.gz
+  sha256: a9d8fcf01797be6d4a2c19d4eaac1e1afdca5d5844d34ce23d8db16aad8207fd
+  bin: rta-plugin-github
+capabilities:
+- id: github.overview
+  summary: Who the token is, how much of its hourly budget is left, and the repository at a glance
+  safety: read
+- id: github.repo.list
+  summary: An owner's repositories, most recently pushed first
+  safety: read
+- id: github.issue.list
+  summary: A repository's issues, most recently updated first
+  safety: read
+- id: github.pr.list
+  summary: A repository's pull requests, most recently updated first
+  safety: read
+- id: github.pr.show
+  summary: "One pull request: whether it can merge, its reviews, its size, and how its checks went"
+  safety: read
+- id: github.run.list
+  summary: A repository's GitHub Actions workflow runs, newest first
+  safety: read
+- id: github.run.show
+  summary: "One Actions run's jobs: how each ended, how long it took, and the step that failed"
+  safety: read
+- id: github.log.get
+  summary: The last lines of one Actions job's log
+  safety: write
+  grant: true
+- id: github.release.list
+  summary: A repository's releases, newest first
+  safety: read
+- id: github.run.retry
+  summary: Run an Actions run's failed jobs again
+  safety: write
+  grant: true
+- id: github.run.cancel
+  summary: Cancel an Actions run that has not finished
+  safety: write
+  grant: true

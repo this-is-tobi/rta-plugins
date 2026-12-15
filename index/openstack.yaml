@@ -1,0 +1,68 @@
+# rta-plugin-openstack, as rta read it out of the binary.
+#
+# Everything here except the platform URLs came from the artifact's own
+# declaration, so this file cannot disagree with the plugin it describes.
+# `rta plugin install` derives all of it again from the bytes it downloads
+# and refuses the install if the two differ, naming this index.
+#
+# Regenerate with `rta plugin manifest` rather than editing.
+name: openstack
+version: 0.1.0
+summary: "OpenStack: servers, networks, security groups, addresses, volumes and quotas; power and snapshots behind a grant"
+homepage: https://github.com/this-is-tobi/rta-plugins/tree/main/plugins/openstack
+platforms:
+- os: darwin
+  arch: amd64
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fopenstack%2Fv0.1.0/rta-plugin-openstack_0.1.0_darwin_amd64.tar.gz
+  sha256: 7a50a030494e018fc1406b89b424b90ef16b02a373144fe20e3bf9bc4f12efc5
+  bin: rta-plugin-openstack
+- os: darwin
+  arch: arm64
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fopenstack%2Fv0.1.0/rta-plugin-openstack_0.1.0_darwin_arm64.tar.gz
+  sha256: 1ae02aae8970d2cc885055ea3e66c23380b15c60bf8d3ced023353cb3d46c7e6
+  bin: rta-plugin-openstack
+- os: linux
+  arch: amd64
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fopenstack%2Fv0.1.0/rta-plugin-openstack_0.1.0_linux_amd64.tar.gz
+  sha256: edd5b37729a3fc877bce4ee28c4641a2a24dee3f64f34f6e96710dfe9c9cb7f3
+  bin: rta-plugin-openstack
+- os: linux
+  arch: arm64
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fopenstack%2Fv0.1.0/rta-plugin-openstack_0.1.0_linux_arm64.tar.gz
+  sha256: f7c4cbfec6994b07b516415fec0e4cbc116c9897c71b67507667f17b6ed0d7d0
+  bin: rta-plugin-openstack
+capabilities:
+- id: openstack.overview
+  summary: "One project at a glance: servers in error, and how much of each quota is spent"
+  safety: read
+- id: openstack.server.list
+  summary: "The project's servers: state, flavor, addresses and zone"
+  safety: read
+- id: openstack.network.list
+  summary: "The networks the project sees: its own, shared ones and external ones"
+  safety: read
+- id: openstack.volume.list
+  summary: "The project's block storage volumes: state, size, type and what they are attached to"
+  safety: read
+- id: openstack.secgroup.list
+  summary: "The project's security groups, one row per rule: what each lets in and out"
+  safety: read
+- id: openstack.floatingip.list
+  summary: The project's floating addresses, and which are attached to nothing
+  safety: read
+- id: openstack.server.start
+  summary: Start a stopped server
+  safety: write
+  grant: true
+- id: openstack.server.stop
+  summary: Stop a running server
+  safety: write
+  grant: true
+- id: openstack.server.restart
+  summary: Reboot a server
+  safety: write
+  grant: true
+- id: openstack.volume.snapshot
+  summary: Take a snapshot of one volume, before a change that might need undoing
+  safety: write
+  grant: true

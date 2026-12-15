@@ -1,0 +1,74 @@
+# rta-plugin-gitlab, as rta read it out of the binary.
+#
+# Everything here except the platform URLs came from the artifact's own
+# declaration, so this file cannot disagree with the plugin it describes.
+# `rta plugin install` derives all of it again from the bytes it downloads
+# and refuses the install if the two differ, naming this index.
+#
+# Regenerate with `rta plugin manifest` rather than editing.
+name: gitlab
+version: 0.1.0
+summary: "GitLab: projects, issues, merge requests with their pipelines, and CI pipelines, retried or cancelled behind a grant"
+homepage: https://github.com/this-is-tobi/rta-plugins/tree/main/plugins/gitlab
+platforms:
+- os: darwin
+  arch: amd64
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fgitlab%2Fv0.1.0/rta-plugin-gitlab_0.1.0_darwin_amd64.tar.gz
+  sha256: fc1afde8c78c3ecf07b0a571d47539906ef4dd90d22638da2625256115bff05e
+  bin: rta-plugin-gitlab
+- os: darwin
+  arch: arm64
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fgitlab%2Fv0.1.0/rta-plugin-gitlab_0.1.0_darwin_arm64.tar.gz
+  sha256: addff02ee236f727568533dd3349cece60a8fe56bac833b8eb19b25558e87d45
+  bin: rta-plugin-gitlab
+- os: linux
+  arch: amd64
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fgitlab%2Fv0.1.0/rta-plugin-gitlab_0.1.0_linux_amd64.tar.gz
+  sha256: b503ed33166ce7897ca4974010d2ea87f8a89af777bde3184729d889072af1b3
+  bin: rta-plugin-gitlab
+- os: linux
+  arch: arm64
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fgitlab%2Fv0.1.0/rta-plugin-gitlab_0.1.0_linux_arm64.tar.gz
+  sha256: 702bd6f46b5a9adc742669f8c9279efba065e84c9d262eca240924150c817c91
+  bin: rta-plugin-gitlab
+capabilities:
+- id: gitlab.overview
+  summary: Who the token is, the instance's version, and the project at a glance
+  safety: read
+- id: gitlab.project.list
+  summary: A group's projects, or the token's own, most recently active first
+  safety: read
+- id: gitlab.issue.list
+  summary: A project's issues, most recently updated first
+  safety: read
+- id: gitlab.mr.list
+  summary: A project's merge requests, most recently updated first
+  safety: read
+- id: gitlab.mr.show
+  summary: "One merge request: whether it can merge, its approvals, its size, and how its pipeline went"
+  safety: read
+- id: gitlab.pipeline.list
+  summary: A project's CI pipelines, newest first
+  safety: read
+- id: gitlab.pipeline.show
+  summary: "One pipeline's jobs: stage, status, duration, and why the failed ones failed"
+  safety: read
+- id: gitlab.log.get
+  summary: The last lines of one CI job's log
+  safety: write
+  grant: true
+- id: gitlab.release.list
+  summary: A project's releases, newest first
+  safety: read
+- id: gitlab.pipeline.retry
+  summary: Run a pipeline's failed and cancelled jobs again
+  safety: write
+  grant: true
+- id: gitlab.pipeline.cancel
+  summary: Cancel a pipeline's jobs that have not finished
+  safety: write
+  grant: true
+- id: gitlab.job.retry
+  summary: Run one CI job again
+  safety: write
+  grant: true
