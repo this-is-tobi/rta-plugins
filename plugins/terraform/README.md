@@ -6,22 +6,23 @@ Asks for `aws`, `gcloud` — granted, or not, with `rta plugin access add terraf
 
 ## Capabilities
 
-| Capability            | Safety | Summary                                                                                          |
-|-----------------------|--------|--------------------------------------------------------------------------------------------------|
-| terraform.output.get  | write  | One output's value, as it is, sensitive or not, ready to hand to Helm or a values file           |
-| terraform.output.list | read   | The working directory's outputs, with every sensitive value withheld                             |
-| terraform.overview    | read   | The working directory at a glance: tool version, workspace, resources and outputs                |
-| terraform.plan.show   | write  | Whether the infrastructure matches the configuration: what a plan would change, and what drifted |
-| terraform.state.list  | read   | Every resource the state tracks, by address                                                      |
+| Capability               | Safety | Summary                                                                                          |
+|--------------------------|--------|--------------------------------------------------------------------------------------------------|
+| terraform.output.get     | write  | One output's value, as it is, sensitive or not, ready to hand to Helm or a values file           |
+| terraform.output.list    | read   | The working directory's outputs, with every sensitive value withheld                             |
+| terraform.overview       | read   | The working directory at a glance: tool version, workspace, resources and outputs                |
+| terraform.plan.show      | write  | Whether the infrastructure matches the configuration: what a plan would change, and what drifted |
+| terraform.state.list     | read   | Every resource the state tracks, by address                                                      |
+| terraform.workspace.list | read   | The workspaces of the working directory, and which one is selected                               |
 
 ## Configuration
 
 Under `plugins: terraform@<digest>:` in rta's configuration, or in a profile's `set:`. An installed plugin's section is pinned to the artifact it is for, and `rta doctor` prints the exact line. The caller always wins, so a configured value is a default, never a lock. A profile can state a lock where it matters: its `only:` list fences an input to the values that connection reaches, and a call outside it is refused.
 
-| Key    | Read By                                                                                                    | Help                                                                               |
-|--------|------------------------------------------------------------------------------------------------------------|------------------------------------------------------------------------------------|
-| binary | terraform.output.get, terraform.output.list, terraform.overview, terraform.plan.show, terraform.state.list | which tool to run: terraform or tofu, found on $PATH                               |
-| dir    | terraform.output.get, terraform.output.list, terraform.overview, terraform.plan.show, terraform.state.list | the working directory — where terraform init was run; the current one when omitted |
+| Key    | Read By                                                                                                                              | Help                                                                               |
+|--------|--------------------------------------------------------------------------------------------------------------------------------------|------------------------------------------------------------------------------------|
+| binary | terraform.output.get, terraform.output.list, terraform.overview, terraform.plan.show, terraform.state.list, terraform.workspace.list | which tool to run: terraform or tofu, found on $PATH                               |
+| dir    | terraform.output.get, terraform.output.list, terraform.overview, terraform.plan.show, terraform.state.list, terraform.workspace.list | the working directory — where terraform init was run; the current one when omitted |
 
 ## terraform.output.get
 
@@ -122,3 +123,21 @@ Each resource address the state holds, with its type and module, as `terraform s
 | input:binary | string, group target, default terraform, one of: terraform\|tofu, local (never offered to MCP callers), from config plugins.terraform.binary — which tool to run: terraform or tofu, found on $PATH              |
 | set a key    | rta config set plugins.terraform.dir                                                                                                                                                                             |
 | dashboard    | not on the automatic dashboard — it declines to run unasked; \`rta dashboard add terraform.state.list\`, or + on it in the TUI, puts it there, re-run every 30s                                                  |
+
+## terraform.workspace.list
+
+Each workspace the backend holds, with the selected one marked: every other read here is of the selected workspace's state, so this is how to tell which environment an answer came from.
+
+| Field        | Value                                                                                                                                                                                                            |
+|--------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| id           | terraform.workspace.list                                                                                                                                                                                         |
+| summary      | The workspaces of the working directory, and which one is selected                                                                                                                                               |
+| safety       | read                                                                                                                                                                                                             |
+| idempotent   | true                                                                                                                                                                                                             |
+| cli          | rta terraform workspace list \[--dir \<path>\] \[--binary \<string>\]                                                                                                                                            |
+| mcp-tool     | terraform_workspace_list                                                                                                                                                                                         |
+| profiles     | --profile \<name> runs this against a configured connection; over MCP that always needs \`rta grant allow terraform --profile \<name>\`; \`only:\` in a profile's entry fences an input to the values it reaches |
+| input:dir    | path, local (never offered to MCP callers), from config plugins.terraform.dir — the working directory — where terraform init was run; the current one when omitted                                               |
+| input:binary | string, group target, default terraform, one of: terraform\|tofu, local (never offered to MCP callers), from config plugins.terraform.binary — which tool to run: terraform or tofu, found on $PATH              |
+| set a key    | rta config set plugins.terraform.dir                                                                                                                                                                             |
+| dashboard    | not on the automatic dashboard — it declines to run unasked; \`rta dashboard add terraform.workspace.list\`, or + on it in the TUI, puts it there, re-run every 30s                                              |
