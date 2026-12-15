@@ -1,0 +1,588 @@
+package main
+
+import (
+	"archive/tar"
+	"archive/zip"
+	"bufio"
+	"compress/bzip2"
+	"compress/gzip"
+	"errors"
+	"io"
+	"io/fs"
+	"math"
+	"os"
+	"path"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"filippo.io/age"
+	"github.com/klauspost/compress/s2"
+	"github.com/klauspost/compress/zstd"
+	"github.com/this-is-tobi/rta/pkg/format"
+	"github.com/this-is-tobi/rta/pkg/plugin"
+	"github.com/this-is-tobi/rta/pkg/view"
+)
+
+// format is what a file name says an archive is: a container (tar, zip, or
+// none for one compressed file), the compression around it, and whether age
+// sealed the lot. The name decides, never the content: what a file is called
+// is what a person reading the folder will take it for, and an archive whose
+// name says one thing and whose bytes say another is refused rather than
+// read as whichever the bytes claim.
+type archiveFormat struct {
+	container string // "tar", "zip", or "" for a single compressed file
+	codec     string // "gzip", "zstd", "snappy", "bzip2", or ""
+	sealed    bool
+	suffix    string // as matched, ".age" included
+}
+
+var suffixes = []struct {
+	ext       string
+	container string
+	codec     string
+}{
+	{".tar.gz", "tar", "gzip"}, {".tgz", "tar", "gzip"},
+	{".tar.zst", "tar", "zstd"}, {".tzst", "tar", "zstd"},
+	{".tar.sz", "tar", "snappy"},
+	{".tar.bz2", "tar", "bzip2"}, {".tbz2", "tar", "bzip2"}, {".tbz", "tar", "bzip2"},
+	{".tar", "tar", ""},
+	{".zip", "zip", ""},
+	{".gz", "", "gzip"},
+	{".zst", "", "zstd"},
+	{".sz", "", "snappy"},
+	{".bz2", "", "bzip2"},
+}
+
+const knownNames = ".zip, .tar, .tar.gz (.tgz), .tar.zst (.tzst), .tar.sz, .tar.bz2, or one file as .gz, .zst, .sz or .bz2 — any of them followed by .age when sealed"
+
+func detect(input, p string) (archiveFormat, *view.Error) {
+	base := strings.ToLower(filepath.Base(p))
+	var f archiveFormat
+	if strings.HasSuffix(base, ".age") {
+		f.sealed, base = true, strings.TrimSuffix(base, ".age")
+	}
+	for _, s := range suffixes {
+		if strings.HasSuffix(base, s.ext) && len(base) > len(s.ext) {
+			f.container, f.codec, f.suffix = s.container, s.codec, s.ext
+			if f.sealed {
+				f.suffix += ".age"
+			}
+			return f, nil
+		}
+	}
+	return f, view.Errorf("archive.format.unknown", "%s is not named as an archive this reads or writes", filepath.Base(p)).
+		WithHint("the name says the format: " + knownNames).WithInput(input)
+}
+
+func (f archiveFormat) String() string { return strings.TrimPrefix(f.suffix, ".") }
+
+// stem is the name of the one file a single compressed file holds: its own
+// name without the suffix, as gunzip names what it writes.
+func stem(p string, f archiveFormat) string {
+	base := filepath.Base(p)
+	return base[:len(base)-len(f.suffix)]
+}
+
+// --- what is inside --------------------------------------------------------
+
+type kind int
+
+const (
+	kindFile kind = iota
+	kindDir
+	kindSymlink
+	kindHardlink
+	kindOther
+)
+
+func (k kind) String() string {
+	return [...]string{"file", "folder", "link", "hard link", "special"}[k]
+}
+
+// entry is one member of an archive as the archive describes it. Nothing in
+// it has been checked: judge does that.
+type entry struct {
+	name   string
+	kind   kind
+	mode   fs.FileMode
+	size   int64 // as declared; -1 when the format does not say
+	packed int64 // a zip member's compressed size; -1 elsewhere
+	link   string
+	mtime  time.Time
+	what   string // for kindOther: device, pipe, socket
+}
+
+// budget is what an archive may still unpack to. Every decompressed byte is
+// counted against it as it is read — a tar's headers and the data a listing
+// skips included, since skipping a tar member is decompressing it — so a bomb
+// is stopped where it crosses the line, not after it has been inflated.
+type budget struct {
+	left  int64
+	limit int64
+	why   string // which bound set limit, for the refusal
+}
+
+var errOverBudget = errors.New("over budget")
+
+type counted struct {
+	r io.Reader
+	b *budget
+}
+
+func (c counted) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	c.b.left -= int64(n)
+	if c.b.left < 0 {
+		return n, errOverBudget
+	}
+	return n, err
+}
+
+// ratioFloor is what any archive may unpack to whatever its size, so the
+// ratio bound is about bombs and not about a small file of repetitive text.
+const ratioFloor = 16 << 20
+
+func newBudget(req plugin.Request, archiveSize int64) *budget {
+	maxBytes := int64(req.Int("max-mib")) << 20
+	b := &budget{limit: maxBytes, why: format.Bytes(maxBytes) + ", the most an archive may unpack to (max-mib)"}
+	if byRatio := archiveSize * int64(req.Int("max-ratio")); byRatio < maxBytes && byRatio > ratioFloor {
+		b.limit = byRatio
+		b.why = format.Bytes(byRatio) + ", " + format.Bytes(archiveSize) + " times " +
+			itoa(req.Int("max-ratio")) + " (max-ratio)"
+	}
+	b.left = b.limit
+	return b
+}
+
+func (b *budget) used() int64 { return b.limit - b.left }
+
+// --- opening one -----------------------------------------------------------
+
+// source is an archive file, open, and what it is.
+type source struct {
+	req  plugin.Request
+	path string
+	f    archiveFormat
+	file *os.File
+	size int64
+	ids  []age.Identity
+}
+
+func openSource(req plugin.Request, input string) (*source, *view.Error) {
+	p := plugin.ExpandHome(strings.TrimSpace(req.String(input)))
+	if p == "" {
+		return nil, view.Errorf("archive.file.missing", "no archive named").WithInput(input)
+	}
+	f, verr := detect(input, p)
+	if verr != nil {
+		return nil, verr
+	}
+	file, err := os.Open(p)
+	if err != nil {
+		return nil, view.Errorf("archive.file.unreadable", "%s cannot be opened: %v", p, unwrapPath(err)).WithInput(input)
+	}
+	info, err := file.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		_ = file.Close()
+		return nil, view.Errorf("archive.file.notfile", "%s is not a file", p).WithInput(input)
+	}
+	s := &source{req: req, path: p, f: f, file: file, size: info.Size()}
+	if f.sealed {
+		if s.ids, verr = identities(req); verr != nil {
+			_ = file.Close()
+			return nil, verr
+		}
+	}
+	return s, nil
+}
+
+func (s *source) Close() { _ = s.file.Close() }
+
+// identities are what opens a sealed archive: the passphrase, or the keys in
+// the identity file. Both are the operator's (see openFields).
+func identities(req plugin.Request) ([]age.Identity, *view.Error) {
+	sf := req.Surface()
+	var ids []age.Identity
+	if pass := req.String("passphrase"); pass != "" {
+		id, err := age.NewScryptIdentity(pass)
+		if err != nil {
+			return nil, view.Errorf("archive.passphrase.invalid", "the passphrase cannot be used: %v", err).WithInput("passphrase")
+		}
+		ids = append(ids, id)
+	}
+	if p := plugin.ExpandHome(strings.TrimSpace(req.String("identity"))); p != "" {
+		file, err := os.Open(p)
+		if err != nil {
+			return nil, view.Errorf("archive.identity.unreadable", "the identity file %s cannot be opened: %v", p, unwrapPath(err)).
+				WithInput("identity")
+		}
+		defer func() { _ = file.Close() }()
+		keys, err := age.ParseIdentities(file)
+		if err != nil {
+			return nil, view.Errorf("archive.identity.invalid", "%s holds no age identity: %v", p, err).WithInput("identity")
+		}
+		ids = append(ids, keys...)
+	}
+	if len(ids) == 0 {
+		return nil, view.Errorf("archive.sealed.nokey", "the archive is sealed with age, and nothing to open it was given").
+			WithHint(sf.SettingName("passphrase") + " or " + sf.SettingName("identity") +
+				" — the operator's to give, since whoever names them can open what they protect")
+	}
+	return ids, nil
+}
+
+// zipReader is a zip archive opened for reading. A zip is read from its end,
+// so a sealed one is opened through age's random access rather than held in
+// memory whole.
+func (s *source) zipReader() (*zip.Reader, *view.Error) {
+	var ra io.ReaderAt = s.file
+	size := s.size
+	if s.f.sealed {
+		dec, n, err := age.DecryptReaderAt(s.file, s.size, s.ids...)
+		if err != nil {
+			return nil, s.openRefused(err)
+		}
+		ra, size = dec, n
+	}
+	zr, err := zip.NewReader(ra, size)
+	if err != nil {
+		return nil, s.corrupt(err)
+	}
+	return zr, nil
+}
+
+// stream is the archive's bytes decrypted and decompressed, counted against b.
+func (s *source) stream(b *budget) (io.Reader, *view.Error) {
+	// From the start every time: unpack reads the archive twice, and a
+	// second pass that began where the first ended would read an empty tar,
+	// which is not an error, and unpack nothing while saying it had.
+	if _, err := s.file.Seek(0, io.SeekStart); err != nil {
+		return nil, s.corrupt(err)
+	}
+	var r io.Reader = bufio.NewReaderSize(s.file, 1<<16)
+	if s.f.sealed {
+		dec, err := age.Decrypt(r, s.ids...)
+		if err != nil {
+			return nil, s.openRefused(err)
+		}
+		r = dec
+	}
+	switch s.f.codec {
+	case "gzip":
+		zr, err := gzip.NewReader(r)
+		if err != nil {
+			return nil, s.corrupt(err)
+		}
+		r = zr
+	case "zstd":
+		// The window is what a zstd stream makes its reader allocate, and the
+		// format lets it ask for terabytes. 128 MiB is what `zstd --long`
+		// writes by default; a stream asking for more is refused, not met.
+		zr, err := zstd.NewReader(r, zstd.WithDecoderMaxWindow(128<<20), zstd.WithDecoderConcurrency(1))
+		if err != nil {
+			return nil, s.corrupt(err)
+		}
+		r = zr.IOReadCloser()
+	case "snappy":
+		r = s2.NewReader(r)
+	case "bzip2":
+		r = bzip2.NewReader(r)
+	}
+	return counted{r: r, b: b}, nil
+}
+
+func (s *source) openRefused(err error) *view.Error {
+	var nomatch *age.NoIdentityMatchError
+	if errors.As(err, &nomatch) {
+		return view.Errorf("archive.sealed.refused", "nothing given opens %s", filepath.Base(s.path)).
+			WithHint("it was sealed to other keys, or with another passphrase")
+	}
+	return view.Errorf("archive.sealed.unreadable", "%s cannot be opened as an age file: %v", filepath.Base(s.path), err).
+		WithHint("its name ends in .age, and its content is not an age file")
+}
+
+func (s *source) corrupt(err error) *view.Error {
+	return view.Errorf("archive.corrupt", "%s is not a readable %s: %v", filepath.Base(s.path), s.f, err).
+		WithHint("its name says " + s.f.String() + "; a file named for one format and holding another is refused, not guessed at")
+}
+
+// walk calls fn with every entry of the archive, and for a file a reader of
+// its content, counted against b. fn may leave the content unread. A zip's
+// members are listed from its directory; a tar's and a single file's come
+// from the stream itself.
+func (s *source) walk(b *budget, fn func(entry, io.Reader) error) error {
+	switch s.f.container {
+	case "zip":
+		zr, verr := s.zipReader()
+		if verr != nil {
+			return verr
+		}
+		for _, zf := range zr.File {
+			e := zipEntry(zf)
+			var content io.Reader
+			if e.kind == kindFile || e.kind == kindSymlink {
+				rc, err := zf.Open()
+				if err != nil {
+					return s.corrupt(err)
+				}
+				content = counted{r: rc, b: b}
+				if e.kind == kindSymlink {
+					target, err := io.ReadAll(io.LimitReader(content, 4096))
+					if err != nil {
+						_ = rc.Close()
+						return s.readErr(err)
+					}
+					e.link, content = string(target), nil
+				}
+				err = fn(e, content)
+				_ = rc.Close()
+				if err != nil {
+					return err
+				}
+				continue
+			}
+			if err := fn(e, nil); err != nil {
+				return err
+			}
+		}
+		return nil
+	case "tar":
+		r, verr := s.stream(b)
+		if verr != nil {
+			return verr
+		}
+		tr := tar.NewReader(r)
+		for {
+			h, err := tr.Next()
+			if errors.Is(err, io.EOF) {
+				return nil
+			}
+			if err != nil {
+				return s.readErr(err)
+			}
+			e := tarEntry(h)
+			var content io.Reader
+			if e.kind == kindFile {
+				content = tr
+			}
+			if err := fn(e, content); err != nil {
+				return err
+			}
+		}
+	default:
+		r, verr := s.stream(b)
+		if verr != nil {
+			return verr
+		}
+		info, _ := s.file.Stat()
+		return fn(entry{name: stem(s.path, s.f), kind: kindFile, mode: 0o644, size: -1, packed: -1, mtime: info.ModTime()}, r)
+	}
+}
+
+// readErr names what stopped a read: the budget, or the archive itself.
+func (s *source) readErr(err error) error {
+	if errors.Is(err, errOverBudget) {
+		return err
+	}
+	return s.corrupt(err)
+}
+
+func zipEntry(zf *zip.File) entry {
+	m := zf.Mode()
+	// A zip made without Unix modes — by Windows, or a library left to its
+	// defaults — has none, and Go reports 0666 for its files then. That mode
+	// is made up, and a note that it was world-writable would be about
+	// nothing; only a mode a Unix tool recorded is taken as the archive's.
+	if creator := zf.CreatorVersion >> 8; creator != 3 && creator != 19 {
+		m = m.Type() | 0o644
+		if m.IsDir() {
+			m |= 0o111
+		}
+	}
+	e := entry{name: zf.Name, mode: m, size: clamp(zf.UncompressedSize64), packed: clamp(zf.CompressedSize64), mtime: zf.Modified}
+	switch {
+	case m.IsDir() || strings.HasSuffix(zf.Name, "/"):
+		e.kind = kindDir
+	case m&fs.ModeSymlink != 0:
+		e.kind = kindSymlink
+	case m.IsRegular():
+		e.kind = kindFile
+	default:
+		e.kind, e.what = kindOther, specialName(m)
+	}
+	return e
+}
+
+func tarEntry(h *tar.Header) entry {
+	e := entry{name: h.Name, mode: fs.FileMode(h.Mode&0o777) | tarSpecial(h.Mode), size: h.Size, packed: -1, mtime: h.ModTime, link: h.Linkname}
+	switch h.Typeflag {
+	case tar.TypeReg, tar.TypeRegA, tar.TypeCont, tar.TypeGNUSparse: //nolint:staticcheck // TypeRegA is what old tars still say
+		e.kind = kindFile
+	case tar.TypeDir:
+		e.kind, e.mode = kindDir, e.mode|fs.ModeDir
+	case tar.TypeSymlink:
+		e.kind = kindSymlink
+	case tar.TypeLink:
+		e.kind = kindHardlink
+	case tar.TypeChar, tar.TypeBlock:
+		e.kind, e.what = kindOther, "device"
+	case tar.TypeFifo:
+		e.kind, e.what = kindOther, "pipe"
+	default:
+		e.kind, e.what = kindOther, "entry of type "+string(h.Typeflag)
+	}
+	return e
+}
+
+// clamp is a zip's 64-bit size as the int64 everything else counts in. A
+// size past that is a lie, and the budget refuses it on the first read.
+func clamp(n uint64) int64 {
+	if n > math.MaxInt64 {
+		return math.MaxInt64
+	}
+	return int64(n)
+}
+
+// tarSpecial is a tar mode's setuid, setgid and sticky bits as fs.FileMode's.
+func tarSpecial(mode int64) fs.FileMode {
+	var m fs.FileMode
+	if mode&0o4000 != 0 {
+		m |= fs.ModeSetuid
+	}
+	if mode&0o2000 != 0 {
+		m |= fs.ModeSetgid
+	}
+	if mode&0o1000 != 0 {
+		m |= fs.ModeSticky
+	}
+	return m
+}
+
+func specialName(m fs.FileMode) string {
+	switch {
+	case m&(fs.ModeDevice|fs.ModeCharDevice) != 0:
+		return "device"
+	case m&fs.ModeNamedPipe != 0:
+		return "pipe"
+	case m&fs.ModeSocket != 0:
+		return "socket"
+	}
+	return "special file"
+}
+
+// --- judging ---------------------------------------------------------------
+
+// judge decides, entry by entry, whether an archive may be unpacked into a
+// folder. It sees entries in the order the archive gives them and remembers
+// what it has seen, since the tricks it exists for are pairs: a link and then
+// a file written through it, a name and then the same name again.
+type judge struct {
+	seen  map[string]kind
+	links map[string]bool
+	count int
+}
+
+func newJudge() *judge { return &judge{seen: map[string]kind{}, links: map[string]bool{}} }
+
+// problem is what judge found wrong with one entry. A fatal one refuses the
+// archive; a note is something unpacking changes, and says so.
+type problem struct {
+	fatal bool
+	text  string
+}
+
+// check judges e and returns its clean name ("" for an entry that unpacks to
+// nothing, as a tar's "./" does) and what is wrong with it.
+func (j *judge) check(e entry) (string, []problem) {
+	j.count++
+	var out []problem
+	fatal := func(s string) { out = append(out, problem{fatal: true, text: s}) }
+	name := e.name
+	switch {
+	case strings.ContainsRune(name, 0):
+		fatal("a NUL in its name")
+		return "", out
+	case strings.ContainsRune(name, '\\'):
+		fatal("a backslash in its name, which a Windows tool meant as a folder separator")
+		return "", out
+	case strings.HasPrefix(name, "/"):
+		fatal("an absolute path")
+		return "", out
+	}
+	clean := path.Clean(strings.TrimSuffix(name, "/"))
+	if clean == "." && e.kind == kindDir {
+		return "", nil
+	}
+	if !filepath.IsLocal(clean) {
+		fatal("climbs out of the folder")
+		return "", out
+	}
+	if prior, ok := j.seen[clean]; ok && (prior != kindDir || e.kind != kindDir) {
+		fatal("a second entry for the same path")
+	}
+	for dir := path.Dir(clean); dir != "."; dir = path.Dir(dir) {
+		if j.links[dir] {
+			fatal("written through " + dir + ", a link the same archive made")
+			break
+		}
+		if k, ok := j.seen[dir]; ok && k != kindDir {
+			fatal("below " + dir + ", which the archive made a " + k.String())
+			break
+		}
+	}
+	switch e.kind {
+	case kindSymlink:
+		switch target := e.link; {
+		case target == "" || strings.ContainsRune(target, 0) || strings.ContainsRune(target, '\\'):
+			fatal("a link with no usable target")
+		case strings.HasPrefix(target, "/"):
+			fatal("a link to an absolute path, " + format.Clip(target, 60))
+		case !filepath.IsLocal(path.Join(path.Dir(clean), target)):
+			fatal("a link that leads out of the folder, to " + format.Clip(target, 60))
+		}
+		j.links[clean] = true
+	case kindHardlink:
+		target := path.Clean(e.link)
+		if k, ok := j.seen[target]; !ok || k != kindFile || !filepath.IsLocal(target) {
+			fatal("a hard link to something that is not a file earlier in the archive")
+		}
+	case kindOther:
+		fatal("a " + e.what + ", which unpacking does not make")
+	}
+	if e.mode&(fs.ModeSetuid|fs.ModeSetgid|fs.ModeSticky) != 0 && e.kind != kindSymlink {
+		out = append(out, problem{text: "setuid, setgid or sticky bit dropped"})
+	}
+	if e.mode.Perm()&0o002 != 0 && e.kind != kindSymlink {
+		out = append(out, problem{text: "world-writable bit dropped"})
+	}
+	j.seen[clean] = e.kind
+	return clean, out
+}
+
+func fatalOf(ps []problem) bool {
+	for _, p := range ps {
+		if p.fatal {
+			return true
+		}
+	}
+	return false
+}
+
+func texts(ps []problem) string {
+	s := make([]string, len(ps))
+	for i, p := range ps {
+		s[i] = p.text
+	}
+	return strings.Join(s, "; ")
+}
+
+// unwrapPath is an *fs.PathError's reason without the path, which the message
+// around it already names.
+func unwrapPath(err error) error {
+	var pe *fs.PathError
+	if errors.As(err, &pe) {
+		return pe.Err
+	}
+	return err
+}
