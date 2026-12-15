@@ -53,24 +53,24 @@ type refRep struct {
 }
 
 type prRep struct {
-	Number         int       `json:"number"`
-	Title          string    `json:"title"`
-	State          string    `json:"state"`
-	Draft          bool      `json:"draft"`
+	Number         int        `json:"number"`
+	Title          string     `json:"title"`
+	State          string     `json:"state"`
+	Draft          bool       `json:"draft"`
 	Merged         bool       `json:"merged"`
 	MergedAt       *time.Time `json:"merged_at"`
-	Mergeable      *bool     `json:"mergeable"`
-	MergeableState string    `json:"mergeable_state"`
-	User           userRep   `json:"user"`
-	Head           refRep    `json:"head"`
-	Base           refRep    `json:"base"`
-	Commits        int       `json:"commits"`
-	ChangedFiles   int       `json:"changed_files"`
-	Additions      int       `json:"additions"`
-	Deletions      int       `json:"deletions"`
-	CreatedAt      time.Time `json:"created_at"`
-	UpdatedAt      time.Time `json:"updated_at"`
-	HTMLURL        string    `json:"html_url"`
+	Mergeable      *bool      `json:"mergeable"`
+	MergeableState string     `json:"mergeable_state"`
+	User           userRep    `json:"user"`
+	Head           refRep     `json:"head"`
+	Base           refRep     `json:"base"`
+	Commits        int        `json:"commits"`
+	ChangedFiles   int        `json:"changed_files"`
+	Additions      int        `json:"additions"`
+	Deletions      int        `json:"deletions"`
+	CreatedAt      time.Time  `json:"created_at"`
+	UpdatedAt      time.Time  `json:"updated_at"`
+	HTMLURL        string     `json:"html_url"`
 }
 
 type checkRunRep struct {
