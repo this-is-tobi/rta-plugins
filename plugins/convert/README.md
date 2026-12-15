@@ -2,6 +2,8 @@
 
 Documents converted with pandoc, held to the one file: Word, OpenDocument, EPUB, HTML to Markdown and back
 
+Runs `pandoc` (or the program the `pandoc` setting names), looked up on $PATH: `rta doctor` says whether it is found.
+
 ## Capabilities
 
 | Capability       | Safety | Summary                                                                                                 |
