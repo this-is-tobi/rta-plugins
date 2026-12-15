@@ -26,8 +26,10 @@ type stamp time.Time
 
 func (s *stamp) UnmarshalJSON(b []byte) error {
 	var text string
+	// A time in a shape not recognised is left zero rather than failing the
+	// whole listing it is one cell of.
 	if err := json.Unmarshal(b, &text); err != nil || text == "" {
-		return nil
+		return nil //nolint:nilerr // see above
 	}
 	for _, layout := range []string{time.RFC3339Nano, "2006-01-02T15:04:05.999999", "2006-01-02T15:04:05"} {
 		if t, err := time.Parse(layout, text); err == nil {
@@ -127,7 +129,7 @@ func addresses(sv serverRep) string {
 		nets = append(nets, net)
 	}
 	sort.Strings(nets)
-	var parts []string
+	parts := make([]string, 0, len(nets))
 	for _, net := range nets {
 		var addrs []string
 		for _, a := range sv.Addresses[net] {
