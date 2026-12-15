@@ -29,17 +29,9 @@ const (
 // what the plugin process has is what rta handed it, and a TF_VAR_ the
 // operator exported does not cross into it.
 func tf(ctx context.Context, req plugin.Request, timeout time.Duration, args ...string) ([]byte, *view.Error) {
-	bin := req.String("binary")
-	if bin != "terraform" && bin != "tofu" {
-		return nil, view.Errorf("terraform.binary.invalid", "%q is not terraform or tofu", bin).WithInput("binary")
-	}
-	dir := plugin.ExpandHome(strings.TrimSpace(req.String("dir")))
-	if dir != "" {
-		if info, err := os.Stat(dir); err != nil || !info.IsDir() {
-			return nil, view.Errorf("terraform.dir.missing", "%s is not a directory here", dir).
-				WithHint(req.Surface().SettingName("dir") + " names the working directory, on this machine").
-				WithInput("dir")
-		}
+	bin, dir, verr := workdir(req)
+	if verr != nil {
+		return nil, verr
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -53,6 +45,39 @@ func tf(ctx context.Context, req plugin.Request, timeout time.Duration, args ...
 		return out, nil
 	}
 	return out, classify(ctx, req, bin, err, stderr.String())
+}
+
+// workdir is the binary and directory a run would use, checked without
+// running anything — which is also all a dry run may do.
+func workdir(req plugin.Request) (string, string, *view.Error) {
+	bin := req.String("binary")
+	if bin != "terraform" && bin != "tofu" {
+		return "", "", view.Errorf("terraform.binary.invalid", "%q is not terraform or tofu", bin).WithInput("binary")
+	}
+	dir := plugin.ExpandHome(strings.TrimSpace(req.String("dir")))
+	if dir != "" {
+		if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+			return "", "", view.Errorf("terraform.dir.missing", "%s is not a directory here", dir).
+				WithHint(req.Surface().SettingName("dir") + " names the working directory, on this machine").
+				WithInput("dir")
+		}
+	}
+	return bin, dir, nil
+}
+
+// preview is what a dry run of a granted capability answers: the checks a
+// real run would make first, and what it would then run, without running it.
+// Both granted ones execute the operator's providers or read a remote state,
+// so a dry run that ran terraform would be the real thing.
+func preview(req plugin.Request, what string) (view.View, error) {
+	bin, dir, verr := workdir(req)
+	if verr != nil {
+		return nil, verr
+	}
+	if dir == "" {
+		dir = "the current directory"
+	}
+	return view.Text{Body: "would run " + bin + " " + what + " in " + dir}, nil
 }
 
 func classify(ctx context.Context, req plugin.Request, bin string, err error, stderr string) *view.Error {

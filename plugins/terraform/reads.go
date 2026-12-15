@@ -126,6 +126,9 @@ func outputGetCapability() plugin.Capability {
 
 func runOutputGet(ctx context.Context, req plugin.Request) (view.View, error) {
 	name := strings.TrimSpace(req.String("name"))
+	if req.DryRun {
+		return preview(req, "output -json and return "+strconv.Quote(name)+"'s value")
+	}
 	outs, verr := outputs(ctx, req)
 	if verr != nil {
 		return nil, verr
@@ -201,6 +204,41 @@ func split(addr string) (string, string) {
 	return typ, strings.Join(modules, ".")
 }
 
+// --- workspaces ------------------------------------------------------------
+
+func workspaceListCapability() plugin.Capability {
+	return cap(plugin.Capability{
+		ID:          "terraform.workspace.list",
+		Summary:     "The workspaces of the working directory, and which one is selected",
+		Keywords:    []string{"environments", "selected"},
+		Safety:      plugin.Read,
+		Idempotent:  true,
+		Description: "Each workspace the backend holds, with the selected one marked: every other read here is of the selected workspace's state, so this is how to tell which environment an answer came from.",
+		Agent:       "Workspaces, the selected one marked; every other read is of the selected one.",
+		Run:         runWorkspaceList,
+	})
+}
+
+func runWorkspaceList(ctx context.Context, req plugin.Request) (view.View, error) {
+	raw, verr := tf(ctx, req, readTimeout, "workspace", "list")
+	if verr != nil {
+		return nil, verr
+	}
+	t := view.Table{Columns: []view.Column{col("Workspace"), {Name: "Selected", Kind: view.KindStatus}}}
+	for _, l := range strings.Split(string(raw), "\n") {
+		name, selected := strings.CutPrefix(strings.TrimSpace(l), "* ")
+		if name = strings.TrimSpace(name); name == "" {
+			continue
+		}
+		mark := view.Plain("")
+		if selected {
+			mark = view.Status("selected", "ok")
+		}
+		t.Add(view.Plain(name), mark)
+	}
+	return finish(t, "no workspaces"), nil
+}
+
 // --- plan ------------------------------------------------------------------
 
 func planCapability() plugin.Capability {
@@ -243,6 +281,9 @@ type planLine struct {
 }
 
 func runPlan(ctx context.Context, req plugin.Request) (view.View, error) {
+	if req.DryRun {
+		return preview(req, "plan -json -lock=false, saving nothing")
+	}
 	raw, verr := tf(ctx, req, planTimeout, "plan", "-json", "-lock=false", "-input=false", "-no-color")
 	// A failed plan still streamed its diagnostics, which say why better than
 	// stderr does.

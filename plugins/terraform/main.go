@@ -63,6 +63,7 @@ func Plugin() plugin.Plugin {
 			outputListCapability(),
 			outputGetCapability(),
 			stateListCapability(),
+			workspaceListCapability(),
 			planCapability(),
 		},
 	}

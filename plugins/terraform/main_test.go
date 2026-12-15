@@ -21,7 +21,7 @@ func fakeTerraform(t *testing.T) string {
 echo "$@" >> ` + calls + `
 case "$1" in
 version) echo '{"terraform_version":"1.9.0","terraform_outdated":true}' ;;
-workspace) echo default ;;
+workspace) if [ "$2" = list ]; then printf '  default\n* prod\n'; else echo prod; fi ;;
 state) printf 'aws_instance.web\nmodule.net.module.vpc.aws_vpc.main\ndata.aws_ami.ubuntu\n' ;;
 output) echo '{"db_host":{"sensitive":false,"type":"string","value":"db.internal"},
   "db_password":{"sensitive":true,"type":"string","value":"hunter2"},
@@ -116,6 +116,39 @@ func TestThePlanNeitherLocksNorSaves(t *testing.T) {
 	recorded, _ := os.ReadFile(calls)
 	if !strings.Contains(string(recorded), "plan -json -lock=false") || strings.Contains(string(recorded), "-out") {
 		t.Errorf("plan ran as %q", recorded)
+	}
+}
+
+// A dry run of either granted capability runs nothing: both would reach the
+// backend or the providers with the operator's credentials.
+func TestADryRunRunsNothing(t *testing.T) {
+	calls := fakeTerraform(t)
+	for id, inputs := range map[string]map[string]any{
+		"terraform.plan.show":  {},
+		"terraform.output.get": {"name": "db_password"},
+	} {
+		v, err := sdktest.Run(context.Background(), Plugin(), id, inputs, true)
+		if err != nil {
+			t.Fatal(id, err)
+		}
+		if body := v.(view.Text).Body; !strings.HasPrefix(body, "would run terraform") || strings.Contains(body, "hunter2") {
+			t.Errorf("%s preview = %q", id, body)
+		}
+	}
+	if recorded, _ := os.ReadFile(calls); len(recorded) != 0 {
+		t.Errorf("a dry run ran %q", recorded)
+	}
+}
+
+func TestTheSelectedWorkspaceIsMarked(t *testing.T) {
+	fakeTerraform(t)
+	v, err := run(t, "terraform.workspace.list", map[string]any{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := v.(view.Table).Rows
+	if len(rows) != 2 || rows[0][0] != "default" || rows[0][1] != "" || rows[1][0] != "prod" || rows[1][1] != "selected" {
+		t.Errorf("rows = %v", rows)
 	}
 }
 
