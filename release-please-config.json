@@ -35,6 +35,7 @@
     "plugins/mariadb": { "component": "plugins/mariadb" },
     "plugins/mysql": { "component": "plugins/mysql" },
     "plugins/openstack": { "component": "plugins/openstack" },
+    "plugins/pdf": { "component": "plugins/pdf" },
     "plugins/pg": { "component": "plugins/pg" },
     "plugins/qdrant": { "component": "plugins/qdrant" },
     "plugins/redis": { "component": "plugins/redis" },
