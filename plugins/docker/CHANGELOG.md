@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.8.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/docker/v0.7.13...plugins/docker/v0.8.0) (2026-12-15)
+
+
+### Features
+
+* **docker:** the declaration names docker, the program every call runs ([700ae39](https://github.com/this-is-tobi/rta-plugins/commit/700ae391817ba07795461be6dd10bb1ba0344b3f))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.64.0 ([64b0dff](https://github.com/this-is-tobi/rta-plugins/commit/64b0dff0bae435ace35f344a95d84fd14367442a))
+* every plugin builds against rta v0.64.1 ([c7735e5](https://github.com/this-is-tobi/rta-plugins/commit/c7735e5b2a2d72ef3f3bd49c189e79a59fdf8cb2))
+
 ## [0.7.13](https://github.com/this-is-tobi/rta-plugins/compare/plugins/docker/v0.7.12...plugins/docker/v0.7.13) (2026-12-15)
 
 

@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.15.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/mysql/v0.14.7...plugins/mysql/v0.15.0) (2026-12-15)
+
+
+### Features
+
+* **mysql:** the declaration names the dump and restore clients, for mysql and mariadb alike ([ac4d6de](https://github.com/this-is-tobi/rta-plugins/commit/ac4d6debb010705e0fc68ef7e03d1ddd156f7259))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.64.0 ([64b0dff](https://github.com/this-is-tobi/rta-plugins/commit/64b0dff0bae435ace35f344a95d84fd14367442a))
+* every plugin builds against rta v0.64.1 ([c7735e5](https://github.com/this-is-tobi/rta-plugins/commit/c7735e5b2a2d72ef3f3bd49c189e79a59fdf8cb2))
+
 ## [0.14.7](https://github.com/this-is-tobi/rta-plugins/compare/plugins/mysql/v0.14.6...plugins/mysql/v0.14.7) (2026-12-15)
 
 
