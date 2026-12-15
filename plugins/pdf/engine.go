@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"runtime/debug"
 	"strings"
 	"sync"
 
@@ -79,6 +80,14 @@ func engine(heapMiB int) (pdfium.Pool, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Compiling PDFium's six megabytes of WebAssembly draws some 300 MB from
+	// the system, and the ten that stay in use are all of it that is not
+	// garbage the moment the compile ends. The runtime returns the rest only
+	// gradually, so a plugin process that stays up for days would hold it
+	// from its first call: measured on macOS, 297 MB of physical footprint
+	// kept, 60 MB once returned. ps reports the same either way there, since
+	// memory handed back stays counted as resident until the system wants it.
+	debug.FreeOSMemory()
 	engines.pools[heapMiB] = pool
 	return pool, nil
 }
