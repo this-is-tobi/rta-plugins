@@ -58,6 +58,7 @@ func Plugin() plugin.Plugin {
 		// The two remote state backends whose credentials live at a well-known
 		// path. Declaring is asking; a local or HTTP backend needs neither.
 		Needs: []plugin.Need{plugin.NeedAWS, plugin.NeedGCloud},
+		Runs:  []plugin.Program{{Name: "terraform", Setting: "binary"}},
 		Capabilities: []plugin.Capability{
 			overviewCapability(),
 			outputListCapability(),

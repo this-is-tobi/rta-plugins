@@ -4,6 +4,8 @@ Terraform and OpenTofu: outputs, state, and drift, read from a working directory
 
 Asks for `aws`, `gcloud` — granted, or not, with `rta plugin access add terraform`.
 
+Runs `terraform` (or the program the `binary` setting names), looked up on $PATH: `rta doctor` says whether it is found.
+
 ## Capabilities
 
 | Capability               | Safety | Summary                                                                                          |
