@@ -23,10 +23,12 @@ func conformanceInputs(dir string) map[string]map[string]any {
 			"application-credential-id": "conformance", "application-credential-secret": "conformance"}
 	}
 	return map[string]map[string]any{
-		"openstack.overview":     conn(),
-		"openstack.server.list":  conn(),
-		"openstack.network.list": conn(),
-		"openstack.volume.list":  conn(),
+		"openstack.overview":        conn(),
+		"openstack.server.list":     conn(),
+		"openstack.network.list":    conn(),
+		"openstack.volume.list":     conn(),
+		"openstack.secgroup.list":   conn(),
+		"openstack.floatingip.list": conn(),
 	}
 }
 
@@ -157,5 +159,47 @@ func TestNoCredentialsIsRefusedBeforeAnyRequest(t *testing.T) {
 	_, err := run(t, "openstack.server.list", map[string]any{"auth-url": "http://127.0.0.1:1/v3"})
 	if verr, ok := err.(*view.Error); !ok || verr.Code != "openstack.credentials.missing" {
 		t.Errorf("err = %v, want openstack.credentials.missing", err)
+	}
+}
+
+func TestSecurityGroupRulesNameTheirRemoteAndPorts(t *testing.T) {
+	f := newFakeCloud(t, map[string]string{
+		"/network/v2.0/security-groups": `{"security_groups":[
+			{"id":"g1","name":"web","security_group_rules":[
+				{"direction":"egress","ethertype":"IPv4"},
+				{"direction":"ingress","ethertype":"IPv4","protocol":"tcp","port_range_min":443,"port_range_max":443},
+				{"direction":"ingress","ethertype":"IPv4","protocol":"tcp","port_range_min":5432,"port_range_max":5432,"remote_group_id":"g2"}]},
+			{"id":"g2","name":"db","security_group_rules":[]}]}`,
+	})
+	v, err := run(t, "openstack.secgroup.list", appCred(f))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := v.(view.Table).Rows
+	if len(rows) != 3 || rows[0][1] != "ingress" || rows[0][4] != "443" || rows[0][5] != "0.0.0.0/0" ||
+		rows[1][5] != "group db" || rows[2][1] != "egress" || rows[2][3] != "any" {
+		t.Errorf("rows = %v", rows)
+	}
+}
+
+func TestAServerInErrorSaysWhy(t *testing.T) {
+	f := newFakeCloud(t, map[string]string{
+		"/compute/v2.1/servers/detail": `{"servers":[{"id":"1","name":"db","status":"ERROR","flavor":{"original_name":"m1"},
+			"fault":{"message":"No valid host was found. There are not enough hosts available."}}]}`,
+		"/network/v2.0/floatingips": `{"floatingips":[{"id":"f","floating_ip_address":"203.0.113.7","status":"DOWN"}]}`,
+	})
+	v, err := run(t, "openstack.server.list", appCred(f))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := v.(view.Table).Rows[0][6]; !strings.HasPrefix(got, "No valid host was found") {
+		t.Errorf("fault = %q", got)
+	}
+	v, err = run(t, "openstack.floatingip.list", appCred(f))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := v.(view.Table).Rows[0][1]; got != "unattached" {
+		t.Errorf("status = %q, want unattached", got)
 	}
 }
