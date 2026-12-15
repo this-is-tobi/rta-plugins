@@ -204,6 +204,9 @@ func (s *session) classifyStatus(resp *http.Response, body []byte) *view.Error {
 			hint += "; a token raises it from sixty requests an hour to thousands: " + tokenSources(s.req)
 		}
 		return view.Errorf("github.rate.limited", "%s has spent this hour's request budget", s.who()).WithHint(hint)
+	case code == http.StatusUnauthorized && s.token == "":
+		return view.Errorf("github.token.required", "%s answers this only to a caller with a token", s.reached()).
+			WithHint("it is read from " + tokenSources(s.req)).WithInput("token")
 	case code == http.StatusUnauthorized:
 		return view.Errorf("github.auth.failed", "%s refused the token: %s", s.reached(), detail).
 			WithHint("the token has expired or been revoked; it is read from " + tokenSources(s.req)).
