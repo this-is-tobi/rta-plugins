@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -24,15 +25,18 @@ func conformanceInputs(dir string) map[string]map[string]any {
 		return m
 	}
 	return map[string]map[string]any{
-		"gitlab.overview":      conn(map[string]any{}),
-		"gitlab.project.list":  conn(map[string]any{}),
-		"gitlab.issue.list":    conn(map[string]any{"project": "g/p"}),
-		"gitlab.mr.list":       conn(map[string]any{"project": "g/p"}),
-		"gitlab.mr.show":       conn(map[string]any{"project": "g/p", "number": 1}),
-		"gitlab.pipeline.list": conn(map[string]any{"project": "g/p"}),
-		"gitlab.pipeline.show": conn(map[string]any{"project": "g/p", "id": 1}),
-		"gitlab.log.get":       conn(map[string]any{"project": "g/p", "id": 1}),
-		"gitlab.release.list":  conn(map[string]any{"project": "g/p"}),
+		"gitlab.overview":        conn(map[string]any{}),
+		"gitlab.project.list":    conn(map[string]any{}),
+		"gitlab.issue.list":      conn(map[string]any{"project": "g/p"}),
+		"gitlab.mr.list":         conn(map[string]any{"project": "g/p"}),
+		"gitlab.mr.show":         conn(map[string]any{"project": "g/p", "number": 1}),
+		"gitlab.pipeline.list":   conn(map[string]any{"project": "g/p"}),
+		"gitlab.pipeline.show":   conn(map[string]any{"project": "g/p", "id": 1}),
+		"gitlab.log.get":         conn(map[string]any{"project": "g/p", "id": 1}),
+		"gitlab.release.list":    conn(map[string]any{"project": "g/p"}),
+		"gitlab.pipeline.retry":  conn(map[string]any{"project": "g/p", "id": 1}),
+		"gitlab.pipeline.cancel": conn(map[string]any{"project": "g/p", "id": 1}),
+		"gitlab.job.retry":       conn(map[string]any{"project": "g/p", "id": 1}),
 	}
 }
 
@@ -166,5 +170,56 @@ func TestApprovalsSayWhoAndHowManyMore(t *testing.T) {
 	}{User: userRep{Username: "ann"}})
 	if got := approvalSummary(a); got != "approved by ann; 1 more approval needed" {
 		t.Errorf("got %q", got)
+	}
+}
+
+// Each action is one POST, to the project's own path, with no body: nothing
+// an agent wrote leaves with it.
+func TestPipelineAndJobActionsPostAndCarryNothing(t *testing.T) {
+	var sent []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		sent = append(sent, r.Method+" "+r.URL.EscapedPath()+" "+string(body))
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/jobs/7/retry"):
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"id":8,"status":"pending","web_url":"https://gl.example/g/p/-/jobs/8"}`))
+		case strings.HasSuffix(r.URL.Path, "/cancel"):
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte(`{"message":"403 Forbidden"}`))
+		default:
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"id":5,"status":"running"}`))
+		}
+	}))
+	t.Cleanup(srv.Close)
+	in := func(id int) map[string]any {
+		return map[string]any{"url": srv.URL, "token": fakeToken, "project": "g/p", "id": id}
+	}
+	v, err := run(t, "gitlab.job.retry", in(7))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, p := range v.(view.KeyValue).Pairs {
+		got[p.Key] = p.Value
+	}
+	if got["retried job"] != "7" || got["new job"] != "8" || got["status"] != "pending" {
+		t.Errorf("receipt = %v", got)
+	}
+	if _, err := run(t, "gitlab.pipeline.retry", in(5)); err != nil {
+		t.Fatal(err)
+	}
+	_, err = run(t, "gitlab.pipeline.cancel", in(5))
+	if verr, ok := err.(*view.Error); !ok || verr.Code != "gitlab.refused" || !strings.Contains(verr.Hint, "api scope") {
+		t.Errorf("err = %v", err)
+	}
+	want := []string{"POST /projects/g%2Fp/jobs/7/retry ", "POST /projects/g%2Fp/pipelines/5/retry ",
+		"POST /projects/g%2Fp/pipelines/5/cancel "}
+	if strings.Join(sent, "|") != strings.Join(want, "|") {
+		t.Errorf("sent %q, want %q", sent, want)
+	}
+	if _, err := sdktest.Run(context.Background(), Plugin(), "gitlab.job.retry", in(7), true); err != nil || len(sent) != 3 {
+		t.Errorf("a dry run sent a request or failed: %v, %q", err, sent)
 	}
 }

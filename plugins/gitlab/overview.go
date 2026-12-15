@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
@@ -15,7 +16,7 @@ func overviewCapability() plugin.Capability {
 	return cap(plugin.Capability{
 		ID:       "gitlab.overview",
 		Summary:  "Who the token is, the instance's version, and the project at a glance",
-		Keywords: []string{"summary", "status", "whoami", "version"},
+		Keywords: []string{"summary", "status", "whoami"},
 		Refresh:  5 * time.Minute,
 		Description: "The first row, `status`, is the verdict: ok, or warn with the reason — an archived project, " +
 			"or a default branch whose latest pipeline failed. Then the account the token belongs to " +
@@ -112,7 +113,7 @@ func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 // than 10000" rather than a number it does not have.
 func (s *session) count(ctx context.Context, path string, q url.Values) (string, *view.Error) {
 	q.Set("per_page", "1")
-	h, verr := s.do(ctx, path, q, nil)
+	h, verr := s.do(ctx, http.MethodGet, path, q, nil)
 	if verr != nil {
 		return "", verr
 	}

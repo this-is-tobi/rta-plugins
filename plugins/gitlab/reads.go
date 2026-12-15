@@ -270,7 +270,7 @@ func mrShowCapability() plugin.Capability {
 	return cap(plugin.Capability{
 		ID:       "gitlab.mr.show",
 		Summary:  "One merge request: whether it can merge, its approvals, its size, and how its pipeline went",
-		Keywords: []string{"mr", "pipeline", "ci", "review"},
+		Keywords: []string{"review", "approve"},
 		Examples: []plugin.Example{{Title: "merge request 42", Inputs: map[string]any{"number": 42}}},
 		Description: "State, author, branches, size, GitLab's own merge status, who approved and how many " +
 			"approvals are still needed, and the head pipeline's status with the jobs that failed named.",
@@ -367,7 +367,7 @@ func pipelineListCapability() plugin.Capability {
 	return cap(plugin.Capability{
 		ID:       "gitlab.pipeline.list",
 		Summary:  "A project's CI pipelines, newest first",
-		Keywords: []string{"ci", "builds", "jobs", "pipelines"},
+		Keywords: []string{"builds", "jobs"},
 		Examples: []plugin.Example{{Title: "failed pipelines on main", Inputs: map[string]any{"ref": "main", "status": "failed"}}},
 		Description: "Each pipeline's ref, what started it, its status and when. `status` filters as the API does " +
 			"(running, pending, success, failed, canceled, skipped, manual…).",
