@@ -280,7 +280,7 @@ func tlsConfig(req plugin.Request) (*tls.Config, *view.Error) {
 		// x509.UnknownAuthorityError that classify names as untrusted.
 		// VerifyConnection rather than VerifyPeerCertificate, because it runs
 		// on a resumed session too, which the other would let through.
-		cfg.InsecureSkipVerify = true
+		cfg.InsecureSkipVerify = true //nolint:gosec // verify-ca: VerifyConnection below checks the chain against ca-file
 		cfg.VerifyConnection = verifyChain(pool)
 	}
 	return cfg, nil
