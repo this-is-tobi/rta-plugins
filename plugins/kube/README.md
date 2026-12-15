@@ -4,6 +4,8 @@ Read-first Kubernetes: contexts, namespaces, pods, deployments
 
 Asks for `kubeconfig` — granted, or not, with `rta plugin access add kube`.
 
+Runs `kubectl`, looked up on $PATH: `rta doctor` says whether it is found.
+
 ## Capabilities
 
 | Capability                    | Safety      | Summary                                                                            |

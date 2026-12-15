@@ -580,6 +580,7 @@ func Plugin() plugin.Plugin {
 		// and `rta plugin access add kube` is where an operator decides — against
 		// this artifact's digest, so a rebuild asks again.
 		Needs:        []plugin.Need{plugin.NeedKubeconfig},
+		Runs:         []plugin.Program{{Name: "kubectl"}},
 		Capabilities: capabilities,
 	}
 }
