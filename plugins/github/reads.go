@@ -1,0 +1,482 @@
+package main
+
+import (
+	"context"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/this-is-tobi/rta/pkg/format"
+	"github.com/this-is-tobi/rta/pkg/plugin"
+	"github.com/this-is-tobi/rta/pkg/view"
+)
+
+// The shapes decoded here are cut down to what a row shows. A field left out
+// is a field the plugin never holds, which is also how a body of text an
+// issue's author wrote stays out of a listing: only pr.show reads one.
+
+type userRep struct {
+	Login string `json:"login"`
+}
+
+type repoRep struct {
+	FullName      string    `json:"full_name"`
+	Private       bool      `json:"private"`
+	Visibility    string    `json:"visibility"`
+	Archived      bool      `json:"archived"`
+	Fork          bool      `json:"fork"`
+	DefaultBranch string    `json:"default_branch"`
+	OpenIssues    int       `json:"open_issues_count"`
+	Language      string    `json:"language"`
+	PushedAt      time.Time `json:"pushed_at"`
+}
+
+type labelRep struct {
+	Name string `json:"name"`
+}
+
+type issueRep struct {
+	Number      int        `json:"number"`
+	Title       string     `json:"title"`
+	State       string     `json:"state"`
+	User        userRep    `json:"user"`
+	Labels      []labelRep `json:"labels"`
+	Comments    int        `json:"comments"`
+	UpdatedAt   time.Time  `json:"updated_at"`
+	PullRequest *struct{}  `json:"pull_request"`
+}
+
+type refRep struct {
+	Ref string `json:"ref"`
+	SHA string `json:"sha"`
+}
+
+type prRep struct {
+	Number         int       `json:"number"`
+	Title          string    `json:"title"`
+	State          string    `json:"state"`
+	Draft          bool      `json:"draft"`
+	Merged         bool       `json:"merged"`
+	MergedAt       *time.Time `json:"merged_at"`
+	Mergeable      *bool     `json:"mergeable"`
+	MergeableState string    `json:"mergeable_state"`
+	User           userRep   `json:"user"`
+	Head           refRep    `json:"head"`
+	Base           refRep    `json:"base"`
+	Commits        int       `json:"commits"`
+	ChangedFiles   int       `json:"changed_files"`
+	Additions      int       `json:"additions"`
+	Deletions      int       `json:"deletions"`
+	CreatedAt      time.Time `json:"created_at"`
+	UpdatedAt      time.Time `json:"updated_at"`
+	HTMLURL        string    `json:"html_url"`
+}
+
+type checkRunRep struct {
+	Name       string `json:"name"`
+	Status     string `json:"status"`
+	Conclusion string `json:"conclusion"`
+}
+
+type runRep struct {
+	ID         int64     `json:"id"`
+	Name       string    `json:"name"`
+	HeadBranch string    `json:"head_branch"`
+	Event      string    `json:"event"`
+	Status     string    `json:"status"`
+	Conclusion string    `json:"conclusion"`
+	CreatedAt  time.Time `json:"created_at"`
+}
+
+// --- repositories ---------------------------------------------------------
+
+func repoListCapability() plugin.Capability {
+	return cap(plugin.Capability{
+		ID:       "github.repo.list",
+		Summary:  "An owner's repositories, most recently pushed first",
+		Keywords: []string{"repositories", "org", "projects"},
+		Examples: []plugin.Example{{Title: "an organization's repositories", Inputs: map[string]any{"owner": "kubernetes"}}},
+		Description: "The repositories `owner` holds — an organization's, including the private ones the token " +
+			"can read, or a user's — or, without `owner`, the token's own. Archived repositories are listed " +
+			"and say so.",
+		Agent: "Repositories of `owner` (an org or a user), or of the token's user when omitted, newest push first.",
+		Run:   runRepoList,
+	},
+		plugin.Field{Name: "owner", Type: plugin.String, Config: "owner", Default: "",
+			Help: "the organization or user whose repositories to list — the token's own when omitted"},
+		limitField("repo.list.limit", 30, "how many repositories to list"),
+	)
+}
+
+func runRepoList(ctx context.Context, req plugin.Request) (view.View, error) {
+	return withSession(ctx, req, func(ctx context.Context, s *session) (view.View, error) {
+		limit := req.Int("limit")
+		q := url.Values{"per_page": {strconv.Itoa(limit)}, "sort": {"pushed"}}
+		var repos []repoRep
+		var more bool
+		var verr *view.Error
+		owner := strings.TrimSpace(req.String("owner"))
+		switch {
+		case owner == "":
+			if s.token == "" {
+				return nil, view.Errorf("github.owner.missing", "no owner named, and no token to list its own").
+					WithHint(req.Surface().InputName("owner") + " names an organization or a user; " +
+						"without it, the token's own repositories are listed: " + tokenSources(req)).
+					WithInput("owner")
+			}
+			more, verr = s.page(ctx, "user/repos", q, &repos)
+		default:
+			// An organization first, since only that endpoint lists its private
+			// repositories; a user answers it with 404, and has their own.
+			more, verr = s.page(ctx, "orgs/"+url.PathEscape(owner)+"/repos", q, &repos)
+			if verr != nil && verr.Code == "github.notfound" {
+				more, verr = s.page(ctx, "users/"+url.PathEscape(owner)+"/repos", q, &repos)
+			}
+		}
+		if verr != nil {
+			return nil, verr
+		}
+		t := view.Table{Columns: []view.Column{col("Repository"), col("Visibility"), col("Default branch"),
+			col("Language"), {Name: "Open issues", Kind: view.KindNumber}, timeCol("Pushed")}}
+		for _, r := range repos {
+			name := r.FullName
+			if r.Archived {
+				name += " (archived)"
+			}
+			t.Add(view.Plain(name), view.Plain(visibility(r)), view.Plain(r.DefaultBranch), view.Plain(r.Language),
+				view.Count(r.OpenIssues), stampCell(r.PushedAt))
+		}
+		if more {
+			t = partial(t, limit, "repository", req.Surface())
+		}
+		return finish(t, "no repositories"), nil
+	})
+}
+
+func visibility(r repoRep) string {
+	switch {
+	case r.Visibility != "":
+		return r.Visibility
+	case r.Private:
+		return "private"
+	}
+	return "public"
+}
+
+// --- issues ----------------------------------------------------------------
+
+func issueListCapability() plugin.Capability {
+	return cap(plugin.Capability{
+		ID:       "github.issue.list",
+		Summary:  "A repository's issues, most recently updated first",
+		Keywords: []string{"bugs", "tickets", "backlog"},
+		Examples: []plugin.Example{{Title: "closed issues labelled bug", Inputs: map[string]any{"state": "closed", "label": "bug"}}},
+		Description: "Issues only: GitHub's issue listing also returns pull requests, which are left out here and " +
+			"listed by `github.pr.list`, so a page can hold fewer rows than `limit` while there are more.",
+		Agent: "Issues of `repo` (owner/name), newest update first, filtered by state and label; pull requests are excluded.",
+		Run:   runIssueList,
+	},
+		repoField(), stateField(),
+		plugin.Field{Name: "label", Short: "l", Type: plugin.String, Default: "", Help: "only issues carrying this label"},
+		limitField("issue.list.limit", 30, "how many issues to ask for"),
+	)
+}
+
+func runIssueList(ctx context.Context, req plugin.Request) (view.View, error) {
+	return withSession(ctx, req, func(ctx context.Context, s *session) (view.View, error) {
+		path, verr := s.repo()
+		if verr != nil {
+			return nil, verr
+		}
+		limit := req.Int("limit")
+		q := url.Values{"per_page": {strconv.Itoa(limit)}, "state": {req.String("state")}, "sort": {"updated"}}
+		if label := strings.TrimSpace(req.String("label")); label != "" {
+			q.Set("labels", label)
+		}
+		var issues []issueRep
+		more, verr := s.page(ctx, path+"/issues", q, &issues)
+		if verr != nil {
+			return nil, verr
+		}
+		t := view.Table{Columns: []view.Column{{Name: "#", Kind: view.KindNumber}, col("Title"), {Name: "State", Kind: view.KindStatus},
+			col("Author"), col("Labels"), {Name: "Comments", Kind: view.KindNumber}, timeCol("Updated")}}
+		for _, i := range issues {
+			if i.PullRequest != nil {
+				continue
+			}
+			t.Add(view.Count(i.Number), view.Plain(format.Clip(i.Title, 80)), stateCell(i.State),
+				view.Plain(i.User.Login), view.Plain(labels(i.Labels)), view.Count(i.Comments), stampCell(i.UpdatedAt))
+		}
+		if more {
+			t = partial(t, limit, "issue", req.Surface())
+		}
+		return finish(t, "no "+stateWord(req.String("state"))+"issues"), nil
+	})
+}
+
+func labels(ls []labelRep) string {
+	names := make([]string, 0, len(ls))
+	for _, l := range ls {
+		names = append(names, l.Name)
+	}
+	return strings.Join(names, ", ")
+}
+
+func stateWord(state string) string {
+	if state == "all" {
+		return ""
+	}
+	return state + " "
+}
+
+// stateCell grades open, merged and closed the way a reader scans for them:
+// open is work in flight, and closed without a merge is work dropped.
+func stateCell(state string) view.Cell {
+	switch state {
+	case "open":
+		return view.Status(state, "ok")
+	case "merged":
+		return view.Status(state, "info")
+	}
+	return view.Status(state, "off")
+}
+
+// --- pull requests ---------------------------------------------------------
+
+func prListCapability() plugin.Capability {
+	return cap(plugin.Capability{
+		ID:       "github.pr.list",
+		Summary:  "A repository's pull requests, most recently updated first",
+		Keywords: []string{"pulls", "prs", "review"},
+		Examples: []plugin.Example{{Title: "open pull requests into main", Inputs: map[string]any{"base": "main"}}},
+		Description: "Each pull request's number, title, author, branches and whether it is a draft. " +
+			"`github.pr.show` adds whether it can merge and how its checks went.",
+		Agent: "Pull requests of `repo` (owner/name), newest update first, filtered by state and base branch. Checks are in github.pr.show.",
+		Run:   runPRList,
+	},
+		repoField(), stateField(),
+		plugin.Field{Name: "base", Short: "b", Type: plugin.String, Default: "", Help: "only pull requests into this branch"},
+		limitField("pr.list.limit", 30, "how many pull requests to list"),
+	)
+}
+
+func runPRList(ctx context.Context, req plugin.Request) (view.View, error) {
+	return withSession(ctx, req, func(ctx context.Context, s *session) (view.View, error) {
+		path, verr := s.repo()
+		if verr != nil {
+			return nil, verr
+		}
+		limit := req.Int("limit")
+		q := url.Values{"per_page": {strconv.Itoa(limit)}, "state": {req.String("state")},
+			"sort": {"updated"}, "direction": {"desc"}}
+		if base := strings.TrimSpace(req.String("base")); base != "" {
+			q.Set("base", base)
+		}
+		var prs []prRep
+		more, verr := s.page(ctx, path+"/pulls", q, &prs)
+		if verr != nil {
+			return nil, verr
+		}
+		t := view.Table{Columns: []view.Column{{Name: "#", Kind: view.KindNumber}, col("Title"), {Name: "State", Kind: view.KindStatus},
+			col("Author"), col("Head"), col("Base"), col("Draft"), timeCol("Updated")}}
+		for _, p := range prs {
+			t.Add(view.Count(p.Number), view.Plain(format.Clip(p.Title, 80)), stateCell(prState(p)), view.Plain(p.User.Login),
+				view.Plain(p.Head.Ref), view.Plain(p.Base.Ref), view.Plain(yesNo(p.Draft)), stampCell(p.UpdatedAt))
+		}
+		if more {
+			t = partial(t, limit, "pull request", req.Surface())
+		}
+		return finish(t, "no "+stateWord(req.String("state"))+"pull requests"), nil
+	})
+}
+
+// prState is the state a person means: the API says closed for a merged pull
+// request too, and merged_at is the difference.
+func prState(p prRep) string {
+	if p.Merged || p.MergedAt != nil {
+		return "merged"
+	}
+	return p.State
+}
+
+func prShowCapability() plugin.Capability {
+	return cap(plugin.Capability{
+		ID:       "github.pr.show",
+		Summary:  "One pull request: whether it can merge, its size, and how its checks went",
+		Keywords: []string{"pr", "checks", "ci"},
+		Examples: []plugin.Example{{Title: "pull request 42", Inputs: map[string]any{"number": 42}}},
+		Description: "State, author, branches, size, mergeability as GitHub last computed it, and the check runs " +
+			"on its head commit tallied by outcome, with the ones that failed named.",
+		Agent: "One pull request of `repo` by `number`: state, mergeability, size and the check runs on its head commit, failures named.",
+		Run:   runPRShow,
+	},
+		plugin.Field{Name: "number", Type: plugin.Int, Required: true, Positional: true, Min: 1, Help: "the pull request's number"},
+		repoField(),
+	)
+}
+
+func runPRShow(ctx context.Context, req plugin.Request) (view.View, error) {
+	return withSession(ctx, req, func(ctx context.Context, s *session) (view.View, error) {
+		path, verr := s.repo()
+		if verr != nil {
+			return nil, verr
+		}
+		var p prRep
+		if verr := s.get(ctx, path+"/pulls/"+strconv.Itoa(req.Int("number")), nil, &p); verr != nil {
+			return nil, verr
+		}
+		rows := []view.Pair{
+			{Key: "title", Value: p.Title},
+			{Key: "state", Value: prState(p) + draftNote(p)},
+			{Key: "author", Value: p.User.Login},
+			{Key: "branches", Value: p.Head.Ref + " → " + p.Base.Ref},
+			{Key: "mergeable", Value: mergeable(p)},
+			{Key: "size", Value: format.CountOf(p.Commits, "commit") + ", " + format.CountOf(p.ChangedFiles, "file") +
+				", +" + strconv.Itoa(p.Additions) + " −" + strconv.Itoa(p.Deletions)},
+			{Key: "created", Value: p.CreatedAt.UTC().Format(time.RFC3339)},
+			{Key: "updated", Value: p.UpdatedAt.UTC().Format(time.RFC3339)},
+		}
+		var checks struct {
+			CheckRuns []checkRunRep `json:"check_runs"`
+		}
+		if p.Head.SHA != "" {
+			q := url.Values{"per_page": {"100"}}
+			if verr := s.get(ctx, path+"/commits/"+url.PathEscape(p.Head.SHA)+"/check-runs", q, &checks); verr != nil {
+				rows = append(rows, view.Pair{Key: "checks", Value: view.CouldNotRead(verr.Message)})
+			} else {
+				rows = append(rows, view.Pair{Key: "checks", Value: checkTally(checks.CheckRuns)})
+				if failed := failedChecks(checks.CheckRuns); failed != "" {
+					rows = append(rows, view.Pair{Key: "failed", Value: failed})
+				}
+			}
+		}
+		rows = append(rows, view.Pair{Key: "url", Value: p.HTMLURL})
+		return view.KeyValue{Pairs: rows}, nil
+	})
+}
+
+func draftNote(p prRep) string {
+	if p.Draft {
+		return " (draft)"
+	}
+	return ""
+}
+
+func mergeable(p prRep) string {
+	switch {
+	case p.Merged || p.State == "closed":
+		return "—"
+	case p.Mergeable == nil:
+		return "not computed yet; ask again in a moment"
+	case !*p.Mergeable:
+		return "no — conflicts with " + p.Base.Ref
+	case p.MergeableState != "" && p.MergeableState != "clean":
+		return "yes, " + p.MergeableState
+	}
+	return "yes"
+}
+
+// checkTally counts the runs by outcome: a run still going has no conclusion
+// and counts by its status instead.
+func checkTally(runs []checkRunRep) string {
+	if len(runs) == 0 {
+		return "none"
+	}
+	counts := map[string]int{}
+	var order []string
+	for _, r := range runs {
+		k := r.Conclusion
+		if k == "" {
+			k = r.Status
+		}
+		if counts[k] == 0 {
+			order = append(order, k)
+		}
+		counts[k]++
+	}
+	parts := make([]string, 0, len(order))
+	for _, k := range order {
+		parts = append(parts, strconv.Itoa(counts[k])+" "+strings.ReplaceAll(k, "_", " "))
+	}
+	return strings.Join(parts, ", ")
+}
+
+func failedChecks(runs []checkRunRep) string {
+	var names []string
+	for _, r := range runs {
+		switch r.Conclusion {
+		case "failure", "timed_out", "action_required", "startup_failure":
+			names = append(names, r.Name)
+		}
+	}
+	return strings.Join(names, ", ")
+}
+
+// --- Actions runs ----------------------------------------------------------
+
+func runListCapability() plugin.Capability {
+	return cap(plugin.Capability{
+		ID:       "github.run.list",
+		Summary:  "A repository's GitHub Actions workflow runs, newest first",
+		Keywords: []string{"actions", "ci", "workflows", "builds", "pipelines"},
+		Examples: []plugin.Example{{Title: "failed runs on main", Inputs: map[string]any{"branch": "main", "status": "failure"}}},
+		Description: "Each run's workflow, branch, triggering event, status and outcome. `status` filters by either " +
+			"(queued, in_progress, completed, success, failure, cancelled…), as the API does.",
+		Agent: "Actions runs of `repo` (owner/name), newest first, filtered by branch and status/conclusion.",
+		Run:   runRunList,
+	},
+		repoField(),
+		plugin.Field{Name: "branch", Short: "b", Type: plugin.String, Default: "", Help: "only runs on this branch"},
+		plugin.Field{Name: "status", Type: plugin.String, Default: "",
+			Help: "only runs with this status or conclusion, such as failure or in_progress"},
+		limitField("run.list.limit", 20, "how many runs to list"),
+	)
+}
+
+func runRunList(ctx context.Context, req plugin.Request) (view.View, error) {
+	return withSession(ctx, req, func(ctx context.Context, s *session) (view.View, error) {
+		path, verr := s.repo()
+		if verr != nil {
+			return nil, verr
+		}
+		limit := req.Int("limit")
+		q := url.Values{"per_page": {strconv.Itoa(limit)}}
+		if b := strings.TrimSpace(req.String("branch")); b != "" {
+			q.Set("branch", b)
+		}
+		if st := strings.TrimSpace(req.String("status")); st != "" {
+			q.Set("status", st)
+		}
+		var runs struct {
+			Total int      `json:"total_count"`
+			Runs  []runRep `json:"workflow_runs"`
+		}
+		if verr := s.get(ctx, path+"/actions/runs", q, &runs); verr != nil {
+			return nil, verr
+		}
+		t := view.Table{Columns: []view.Column{col("Workflow"), col("Branch"), col("Event"),
+			{Name: "Result", Kind: view.KindStatus}, timeCol("Started"), col("ID")}}
+		for _, r := range runs.Runs {
+			t.Add(view.Plain(r.Name), view.Plain(r.HeadBranch), view.Plain(r.Event), runCell(r),
+				stampCell(r.CreatedAt), view.Plain(strconv.FormatInt(r.ID, 10)))
+		}
+		if runs.Total > len(runs.Runs) && len(runs.Runs) == limit {
+			t = partial(t, limit, "run", req.Surface())
+		}
+		return finish(t, "no workflow runs"), nil
+	})
+}
+
+func runCell(r runRep) view.Cell {
+	if r.Status != "completed" {
+		return view.Status(strings.ReplaceAll(r.Status, "_", " "), "info")
+	}
+	switch r.Conclusion {
+	case "success":
+		return view.Status(r.Conclusion, "ok")
+	case "failure", "timed_out", "startup_failure":
+		return view.Status(strings.ReplaceAll(r.Conclusion, "_", " "), "fail")
+	}
+	return view.Status(strings.ReplaceAll(r.Conclusion, "_", " "), "warn")
+}

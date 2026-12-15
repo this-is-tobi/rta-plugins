@@ -1,0 +1,142 @@
+// Command rta-plugin-github reads GitHub the way an operator, or an agent
+// working beside one, needs to while debugging a change: the repositories an
+// owner has, the open issues and pull requests of one, a pull request with its
+// checks, and the Actions runs that went red.
+//
+// # Nothing here changes anything
+//
+// Every capability is a read. Commenting, labelling, merging and re-running a
+// workflow are writes with an audience — a comment is posted as the token's
+// owner, a merge ships — and each is its own design with its own gate, so none
+// of them is here yet.
+//
+// # What it acts as
+//
+// The token it is given, and nothing else: a fine-grained personal access
+// token scoped to the repositories it should read, with read-only Metadata,
+// Issues, Pull requests and Actions, is the shape to give it. No token at all
+// reads public repositories, at the sixty requests an hour GitHub allows an
+// address without one.
+//
+// Build it and put it on your $PATH as `rta-plugin-github`:
+//
+//	cd plugins/github && go build -o ~/.local/bin/rta-plugin-github .
+//
+// State the defaults once, in rta's config, under the artifact's own section —
+// `rta explain github.overview` prints the exact heading including the digest:
+//
+//	plugins:
+//	  github@<digest>:
+//	    repo: owner/name
+//
+// and export RTA_GITHUB_TOKEN, or map it from the store in a profile. A GitHub
+// Enterprise Server is the same plugin with url: https://<host>/api/v3.
+package main
+
+import (
+	"time"
+
+	"github.com/this-is-tobi/rta/pkg/format"
+	"github.com/this-is-tobi/rta/pkg/plugin"
+	"github.com/this-is-tobi/rta/pkg/sdk"
+	"github.com/this-is-tobi/rta/pkg/view"
+)
+
+func main() { sdk.Serve(Plugin()) }
+
+// version is what this build claims to be, stamped by whatever built it:
+// `-X main.version=`, which is the Makefile's flag and GoReleaser's own
+// default. A build nobody stamped says "dev" rather than claiming a release
+// number that was never cut.
+var version = "dev"
+
+func Plugin() plugin.Plugin {
+	return plugin.Plugin{
+		Name:    "github",
+		Summary: "GitHub: repositories, issues, pull requests with their checks, and Actions runs",
+		Version: version,
+		Capabilities: []plugin.Capability{
+			overviewCapability(),
+			repoListCapability(),
+			issueListCapability(),
+			prListCapability(),
+			prShowCapability(),
+			runListCapability(),
+		},
+	}
+}
+
+// cap builds a capability with the shared connection inputs appended, so no
+// declaration here can forget one and no two can disagree about a default.
+//
+// NoPreview because every one reaches off the box: the automatic dashboard
+// runs Read capabilities unasked every few seconds, and each would spend the
+// token's hourly budget — sixty an hour without one. An operator who decided
+// otherwise names the tile in dashboard.tiles, which accepts any capability.
+func cap(c plugin.Capability, own ...plugin.Field) plugin.Capability {
+	c.Inputs = append(own, connFields()...)
+	c.NoPreview = true
+	c.Safety = plugin.Read
+	c.Idempotent = true
+	return c
+}
+
+// repoField is the repository a call reads, as owner/name. Config-backed, so a
+// person working on one repository states it once; not Local, since which
+// repository to read is the question an agent is asking, and the host it is
+// read from (url) and the token it is read with stay the operator's.
+func repoField() plugin.Field {
+	return plugin.Field{Name: "repo", Short: "R", Type: plugin.String, Config: "repo", Default: "",
+		Help: "the repository, as owner/name"}
+}
+
+// limitField is the bound every listing here carries: one page, which GitHub
+// caps at a hundred.
+func limitField(key string, def int, help string) plugin.Field {
+	return plugin.Field{Name: "limit", Short: "n", Type: plugin.Int, Config: key, Default: def, Min: 1, Max: 100, Help: help}
+}
+
+// stateField is the open/closed/all filter issues, pull requests and their
+// listings share.
+func stateField() plugin.Field {
+	return plugin.Field{Name: "state", Short: "s", Type: plugin.String, Default: "open",
+		Options: []string{"open", "closed", "all"}, Help: "which to list"}
+}
+
+// partial says a listing was cut off where a reader of the table looks: one
+// that quietly ended at its bound reads exactly like a repository with that
+// many in it.
+func partial(t view.Table, limit int, noun string, sf plugin.Surface) view.Table {
+	t.Warnings = append(t.Warnings, view.Error{
+		Code:    "github.list.partial",
+		Message: "stopped at " + format.CountOf(limit, noun) + "; there are more",
+		Hint:    "raise " + sf.InputName("limit") + ", up to 100",
+	})
+	return t
+}
+
+func finish(t view.Table, empty string) view.Table {
+	t.Total = len(t.Rows)
+	if len(t.Rows) == 0 {
+		t.Empty = empty
+	}
+	return t
+}
+
+func col(name string) view.Column { return view.Column{Name: name} }
+
+func timeCol(name string) view.Column { return view.Column{Name: name, Kind: view.KindTimestamp} }
+
+func stampCell(t time.Time) view.Cell {
+	if t.IsZero() {
+		return view.Plain("")
+	}
+	return view.Time(t.UTC().Format(time.RFC3339), t)
+}
+
+func yesNo(b bool) string {
+	if b {
+		return "yes"
+	}
+	return "no"
+}
