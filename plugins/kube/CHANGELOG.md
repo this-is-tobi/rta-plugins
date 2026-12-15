@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.14.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/kube/v0.13.7...plugins/kube/v0.14.0) (2026-12-15)
+
+
+### Features
+
+* **kube:** the declaration names kubectl, the program every call runs ([5317d47](https://github.com/this-is-tobi/rta-plugins/commit/5317d47841db2193e17fd9857399da76678befe6))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.64.0 ([64b0dff](https://github.com/this-is-tobi/rta-plugins/commit/64b0dff0bae435ace35f344a95d84fd14367442a))
+* every plugin builds against rta v0.64.1 ([c7735e5](https://github.com/this-is-tobi/rta-plugins/commit/c7735e5b2a2d72ef3f3bd49c189e79a59fdf8cb2))
+
 ## [0.13.7](https://github.com/this-is-tobi/rta-plugins/compare/plugins/kube/v0.13.6...plugins/kube/v0.13.7) (2026-12-15)
 
 

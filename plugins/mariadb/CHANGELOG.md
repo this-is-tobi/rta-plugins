@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.13.9](https://github.com/this-is-tobi/rta-plugins/compare/plugins/mariadb/v0.13.8...plugins/mariadb/v0.13.9) (2026-12-15)
+
+
+### Dependencies
+
+* **deps:** update github.com/this-is-tobi/rta-plugins/plugins/mysql to v0.14.7 ([cd33930](https://github.com/this-is-tobi/rta-plugins/commit/cd33930d82f99ac219957ae79ae69b019a7bb3ed))
+* every plugin builds against rta v0.64.0 ([64b0dff](https://github.com/this-is-tobi/rta-plugins/commit/64b0dff0bae435ace35f344a95d84fd14367442a))
+* every plugin builds against rta v0.64.1 ([c7735e5](https://github.com/this-is-tobi/rta-plugins/commit/c7735e5b2a2d72ef3f3bd49c189e79a59fdf8cb2))
+
 ## [0.13.8](https://github.com/this-is-tobi/rta-plugins/compare/plugins/mariadb/v0.13.7...plugins/mariadb/v0.13.8) (2026-12-15)
 
 
