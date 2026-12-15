@@ -12,6 +12,7 @@ The first-party plugins for [rta](https://github.com/this-is-tobi/rta), and the 
 | [`redis`](./plugins/redis/) | Redis: health, memory, persistence, replication, the keyspace and the slow log — over RESP spoken in-package, no client library | 9 |
 | [`s3`](./plugins/s3/) | S3-compatible object storage | 14 |
 | [`vault`](./plugins/vault/) | HashiCorp Vault | 20 |
+| [`openstack`](./plugins/openstack/) | OpenStack: servers, networks, volumes and quota usage of one project — stdlib HTTP against the catalog Keystone returns, with an application credential | 4 |
 | [`kube`](./plugins/kube/) | Kubernetes, through the `kubectl` you already have | 19 |
 | [`cnpg`](./plugins/cnpg/) | CloudNativePG: clusters, their health, replication, backups and volumes, and asking for a backup now | 6 |
 | [`docker`](./plugins/docker/) | Containers and images over the local daemon socket | 8 |
@@ -76,6 +77,7 @@ rta's [Writing a plugin](https://github.com/this-is-tobi/rta/blob/main/docs/40-p
 | [`pg`](./plugins/pg/) | Safety classes doing real work — three dumps graded by what a grant can name, two refusing MCP outright |
 | [`s3`](./plugins/s3/) | Live completion from the service, and a download that refuses any key landing outside the directory you named |
 | [`vault`](./plugins/vault/) | A plugin where almost everything is a secret, and what that does to every declaration |
+| [`openstack`](./plugins/openstack/) | A service catalog as the source of every address, and credentials taken as settings rather than read out of a file holding every cloud's |
 | [`etcd`](./plugins/etcd/) · [`qdrant`](./plugins/qdrant/) | Tree views, and a plugin whose whole subject is a keyspace |
 | [`redis`](./plugins/redis/) | Speaking a wire protocol in-package when the client library would triple the binary |
 | [`keycloak`](./plugins/keycloak/) | A plugin whose whole reason to exist is an audit: `pkg/findings` from a plugin, a representation decoded into a shape that has no field for the secret it carries, and a credential exchanged for a five-minute token on every call |

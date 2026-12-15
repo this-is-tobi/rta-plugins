@@ -1,0 +1,161 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/this-is-tobi/rta/pkg/sdk/sdktest"
+	"github.com/this-is-tobi/rta/pkg/view"
+)
+
+func TestConformance(t *testing.T) {
+	sdktest.Check(t, Plugin(), sdktest.WithInputs(conformanceInputs), sdktest.WithSource("."))
+}
+
+func conformanceInputs(dir string) map[string]map[string]any {
+	conn := func() map[string]any {
+		return map[string]any{"auth-url": "http://" + sdktest.Nowhere(dir) + "/v3",
+			"application-credential-id": "conformance", "application-credential-secret": "conformance"}
+	}
+	return map[string]map[string]any{
+		"openstack.overview":     conn(),
+		"openstack.server.list":  conn(),
+		"openstack.network.list": conn(),
+		"openstack.volume.list":  conn(),
+	}
+}
+
+const fakeToken = "fake-token"
+
+// fakeCloud is Keystone and the services its catalog names, on one server.
+// It records the auth request it was sent, and refuses any other request
+// without the token.
+type fakeCloud struct {
+	*httptest.Server
+	auth   map[string]any
+	routes map[string]string
+}
+
+func newFakeCloud(t *testing.T, routes map[string]string) *fakeCloud {
+	t.Helper()
+	f := &fakeCloud{routes: routes}
+	f.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v3/auth/tokens" && r.Method == http.MethodPost {
+			body, _ := io.ReadAll(r.Body)
+			_ = json.Unmarshal(body, &f.auth)
+			w.Header().Set("X-Subject-Token", fakeToken)
+			w.WriteHeader(http.StatusCreated)
+			base := "http://" + r.Host
+			_, _ = w.Write([]byte(`{"token":{"project":{"name":"demo"},"catalog":[
+				{"type":"compute","endpoints":[{"interface":"public","region_id":"RegionOne","url":"` + base + `/compute/v2.1"}]},
+				{"type":"network","endpoints":[{"interface":"public","region_id":"RegionOne","url":"` + base + `/network"}]},
+				{"type":"volumev3","endpoints":[{"interface":"public","region_id":"RegionOne","url":"` + base + `/volume/v3/p1"}]}]}}`))
+			return
+		}
+		if got := r.Header.Get("X-Auth-Token"); got != fakeToken {
+			t.Errorf("%s arrived with X-Auth-Token %q", r.URL.Path, got)
+		}
+		body, ok := f.routes[r.URL.Path]
+		if !ok {
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`{"itemNotFound":{"message":"not here"}}`))
+			return
+		}
+		_, _ = w.Write([]byte(body))
+	}))
+	t.Cleanup(f.Close)
+	return f
+}
+
+func run(t *testing.T, id string, inputs map[string]any) (view.View, error) {
+	t.Helper()
+	return sdktest.Run(context.Background(), Plugin(), id, inputs, false)
+}
+
+func appCred(f *fakeCloud) map[string]any {
+	return map[string]any{"auth-url": f.URL + "/v3", "application-credential-id": "ac", "application-credential-secret": "s3cret"}
+}
+
+func TestServersComeFromTheCatalogsComputeEndpoint(t *testing.T) {
+	f := newFakeCloud(t, map[string]string{
+		"/compute/v2.1/servers/detail": `{"servers":[{"id":"1","name":"web","status":"ACTIVE","flavor":{"original_name":"m1.small"},
+			"addresses":{"net":[{"addr":"10.0.0.5","OS-EXT-IPS:type":"fixed"},{"addr":"203.0.113.9","OS-EXT-IPS:type":"floating"}]},
+			"created":"2026-01-02T03:04:05Z"}]}`,
+	})
+	v, err := run(t, "openstack.server.list", appCred(f))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := v.(view.Table).Rows
+	if len(rows) != 1 || rows[0][2] != "m1.small" || rows[0][3] != "net: 10.0.0.5, 203.0.113.9 (floating)" {
+		t.Errorf("rows = %v", rows)
+	}
+	cred, _ := f.auth["auth"].(map[string]any)["identity"].(map[string]any)["application_credential"].(map[string]any)
+	if cred["id"] != "ac" || cred["secret"] != "s3cret" {
+		t.Errorf("the application credential was not what authenticated: %v", f.auth)
+	}
+	if _, scoped := f.auth["auth"].(map[string]any)["scope"]; scoped {
+		t.Error("an application credential was sent with a scope, which Keystone refuses")
+	}
+}
+
+func TestNetworksAreReadBelowV2(t *testing.T) {
+	f := newFakeCloud(t, map[string]string{
+		"/network/v2.0/networks": `{"networks":[{"id":"n","name":"public","status":"ACTIVE","router:external":true,"subnets":["a","b"],"mtu":1500}]}`,
+	})
+	v, err := run(t, "openstack.network.list", appCred(f))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := v.(view.Table).Rows
+	if len(rows) != 1 || rows[0][3] != "yes" || rows[0][4] != "2" {
+		t.Errorf("rows = %v", rows)
+	}
+}
+
+func TestTheOverviewWarnsOnASpentQuotaAndAServerInError(t *testing.T) {
+	f := newFakeCloud(t, map[string]string{
+		"/compute/v2.1/limits": `{"limits":{"absolute":{"maxTotalInstances":10,"totalInstancesUsed":9,
+			"maxTotalCores":20,"totalCoresUsed":4,"maxTotalRAMSize":-1,"totalRAMUsed":2048}}}`,
+		"/compute/v2.1/servers": `{"servers":[{"name":"db"}]}`,
+		"/volume/v3/p1/limits":  `{"limits":{"absolute":{"maxTotalVolumes":10,"totalVolumesUsed":1,"maxTotalVolumeGigabytes":1000,"totalGigabytesUsed":10}}}`,
+	})
+	v, err := run(t, "openstack.overview", appCred(f))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, p := range v.(view.KeyValue).Pairs {
+		got[p.Key] = p.Value
+	}
+	if !strings.Contains(got["status"], "instances quota 90% spent") || !strings.Contains(got["status"], "1 server in ERROR") {
+		t.Errorf("status = %q", got["status"])
+	}
+	if got["ram"] != "2048 MiB of no limit" || got["project"] != "demo" || got["volume storage"] != "10 GiB of 1000 GiB" {
+		t.Errorf("pairs = %v", got)
+	}
+}
+
+func TestPasswordAuthIsScopedToTheProject(t *testing.T) {
+	f := newFakeCloud(t, map[string]string{"/volume/v3/p1/volumes/detail": `{"volumes":[]}`})
+	_, err := run(t, "openstack.volume.list", map[string]any{"auth-url": f.URL, "username": "ann", "password": "pw", "project": "demo"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	scope, _ := f.auth["auth"].(map[string]any)["scope"].(map[string]any)["project"].(map[string]any)
+	if scope["name"] != "demo" {
+		t.Errorf("the token was not scoped to the project: %v", f.auth)
+	}
+}
+
+func TestNoCredentialsIsRefusedBeforeAnyRequest(t *testing.T) {
+	_, err := run(t, "openstack.server.list", map[string]any{"auth-url": "http://127.0.0.1:1/v3"})
+	if verr, ok := err.(*view.Error); !ok || verr.Code != "openstack.credentials.missing" {
+		t.Errorf("err = %v, want openstack.credentials.missing", err)
+	}
+}
