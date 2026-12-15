@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.14.7](https://github.com/this-is-tobi/rta-plugins/compare/plugins/mysql/v0.14.6...plugins/mysql/v0.14.7) (2026-12-15)
+
+
+### Bug Fixes
+
+* **mysql:** mark the verify-ca InsecureSkipVerify for gosec ([30dc375](https://github.com/this-is-tobi/rta-plugins/commit/30dc37569cbeb1623c0207a6d22c4ec615e77934))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.63.0 ([3d1dc8d](https://github.com/this-is-tobi/rta-plugins/commit/3d1dc8d994b4c8fd334b0ff1399408f5218087f1))
+
 ## [0.14.6](https://github.com/this-is-tobi/rta-plugins/compare/plugins/mysql/v0.14.5...plugins/mysql/v0.14.6) (2026-12-11)
 
 

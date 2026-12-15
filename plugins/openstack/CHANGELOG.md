@@ -1,0 +1,20 @@
+# Changelog
+
+## 0.1.0 (2026-12-15)
+
+
+### Features
+
+* **openstack:** security group rules, floating addresses and nova's fault on errored servers ([28c2728](https://github.com/this-is-tobi/rta-plugins/commit/28c27284f5937414c668fdb037fdadb473218ffc))
+* **openstack:** servers, networks, volumes and quota usage of one project ([cc2ce87](https://github.com/this-is-tobi/rta-plugins/commit/cc2ce87cfe7d4c5a8df6638568ddc8e47e0757ad))
+* **openstack:** start, stop and reboot servers and snapshot volumes behind a grant ([2448ae8](https://github.com/this-is-tobi/rta-plugins/commit/2448ae82234b28c925b6afba5c53859fceade28e))
+
+
+### Bug Fixes
+
+* **openstack:** lint findings ([77f0c1b](https://github.com/this-is-tobi/rta-plugins/commit/77f0c1b7ec5735e63c53ec8b7728204e5a117dba))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.63.0 ([3d1dc8d](https://github.com/this-is-tobi/rta-plugins/commit/3d1dc8d994b4c8fd334b0ff1399408f5218087f1))
