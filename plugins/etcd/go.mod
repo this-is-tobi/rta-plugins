@@ -8,7 +8,7 @@ go 1.27.5
 godebug x509sslcertoverrideplatform=0
 
 require (
-	github.com/this-is-tobi/rta v0.62.4
+	github.com/this-is-tobi/rta v0.63.0
 	go.etcd.io/etcd/api/v3 v3.7.4
 	go.etcd.io/etcd/client/v3 v3.7.4
 	google.golang.org/grpc v1.86.0

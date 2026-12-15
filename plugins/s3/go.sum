@@ -176,8 +176,8 @@ github.com/stretchr/testify v1.8.4/go.mod h1:sz/lmYIOXD/1dqDmKjjqLyZ2RngseejIcXl
 github.com/stretchr/testify v1.11.1/go.mod h1:wZwfW3scLgRK+23gO65QZefKpKQRnfz6sD981Nm4B6U=
 github.com/stretchr/testify v1.12.1 h1:EuwCh5fleGS7H32xRwO3wRGT7DxrDhLAT6FF8MpWDWE=
 github.com/stretchr/testify v1.12.1/go.mod h1:MDEgiDPPsNp5cuIrHPPCyornHKgEVbtFUmoNlxoYthg=
-github.com/this-is-tobi/rta v0.62.4 h1:5TanwdMGFDTrjQA51jVe/YNt3hI1MhrZPmdWVqni9sc=
-github.com/this-is-tobi/rta v0.62.4/go.mod h1:jdcPfMEVtmrfbcS38IbIyf5fFOMzbCgmr8tGzzDVqOA=
+github.com/this-is-tobi/rta v0.63.0 h1:/wdrtqVTwA5nS3PDB9NmZOMhh9ywbBmyRp+M5bInS+s=
+github.com/this-is-tobi/rta v0.63.0/go.mod h1:VVLGOsGavE4wJTbbjudUxUJTTQi6JxfwpLmZhBruo0Y=
 github.com/tinylib/msgp v1.6.4 h1:mOwYbyYDLPj35mkA2BjjYejgJk9BuHxDdvRnb6v2ZcQ=
 github.com/tinylib/msgp v1.6.4/go.mod h1:RSp0LW9oSxFut3KzESt5Voq4GVWyS+PSulT77roAqEA=
 github.com/tklauser/go-sysconf v0.4.0 h1:7H0uAN+7RkwWRaxhYXDLqa5V3LPrJeV8wmD9dRUgPQU=
