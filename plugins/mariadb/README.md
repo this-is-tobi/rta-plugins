@@ -2,6 +2,8 @@
 
 MariaDB: connection health, schema, rows, activity, replication and cluster state
 
+Runs `mariadb-dump` and `mariadb`, looked up on $PATH: `rta doctor` says whether each is found.
+
 ## Capabilities
 
 | Capability                 | Safety      | Summary                                                                            |
