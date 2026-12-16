@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.11.9](https://github.com/this-is-tobi/rta-plugins/compare/plugins/etcd/v0.11.8...plugins/etcd/v0.11.9) (2026-12-16)
+
+
+### Dependencies
+
+* **deps:** update go modules to v3.7.5 ([de5d687](https://github.com/this-is-tobi/rta-plugins/commit/de5d68771619e79ba2fc6e9dbce0b9830010f366))
+
 ## [0.11.8](https://github.com/this-is-tobi/rta-plugins/compare/plugins/etcd/v0.11.7...plugins/etcd/v0.11.8) (2026-12-15)
 
 
