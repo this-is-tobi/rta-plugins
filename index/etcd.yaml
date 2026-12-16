@@ -7,29 +7,29 @@
 #
 # Regenerate with `rta plugin manifest` rather than editing.
 name: etcd
-version: 0.11.8
+version: 0.11.9
 summary: "etcd v3: cluster health, members, leases and the keyspace"
 homepage: https://github.com/this-is-tobi/rta-plugins/tree/main/plugins/etcd
 platforms:
 - os: darwin
   arch: amd64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fetcd%2Fv0.11.8/rta-plugin-etcd_0.11.8_darwin_amd64.tar.gz
-  sha256: 15ce551ab19f8061a66cd56a6a28b2d8e312284a447d59875d98744c0f90a10b
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fetcd%2Fv0.11.9/rta-plugin-etcd_0.11.9_darwin_amd64.tar.gz
+  sha256: d31d3513059a313e57655c9b0a2535338a0d5dd1d0d9bfa309280b3db7ae89b6
   bin: rta-plugin-etcd
 - os: darwin
   arch: arm64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fetcd%2Fv0.11.8/rta-plugin-etcd_0.11.8_darwin_arm64.tar.gz
-  sha256: 5aa174c9aa29d3eae57ff1e2a58e93258c959c909fe126ce286e562a9c547219
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fetcd%2Fv0.11.9/rta-plugin-etcd_0.11.9_darwin_arm64.tar.gz
+  sha256: 7bf7c4694edf9ecb3270502b6e29eab77223c7fc308b3a542c42a80f434c66f0
   bin: rta-plugin-etcd
 - os: linux
   arch: amd64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fetcd%2Fv0.11.8/rta-plugin-etcd_0.11.8_linux_amd64.tar.gz
-  sha256: e2d7af5075464d169b44973df56c9d97cc8abd05878519d399588146addd33b9
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fetcd%2Fv0.11.9/rta-plugin-etcd_0.11.9_linux_amd64.tar.gz
+  sha256: cf3126992ab8e4a2c1e27d218e127d38cbaa8d7dd7618aebaa87de2ad4f64449
   bin: rta-plugin-etcd
 - os: linux
   arch: arm64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fetcd%2Fv0.11.8/rta-plugin-etcd_0.11.8_linux_arm64.tar.gz
-  sha256: ef83928943b4062c731db10b4f440af574d85d199ec44ebc78c04e3d7322a2b5
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fetcd%2Fv0.11.9/rta-plugin-etcd_0.11.9_linux_arm64.tar.gz
+  sha256: 6f6769e4830a55b9a2b7a33b52dd606326ae5d2477f0f0293ad56ffcce8e8e57
   bin: rta-plugin-etcd
 capabilities:
 - id: etcd.overview
