@@ -108,11 +108,10 @@ func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 // openPRs counts a repository's open pull requests from the search API's
 // total, which answers in one request what listing them would take pages for.
 func (s *session) openPRs(ctx context.Context, path string) (int, *view.Error) {
-	repo := strings.TrimPrefix(path, "repos/")
 	var found struct {
 		Total int `json:"total_count"`
 	}
-	q := url.Values{"q": {"repo:" + unescape(repo) + " is:pr is:open"}, "per_page": {"1"}}
+	q := url.Values{"q": {"repo:" + listedRepo(path) + " is:pr is:open"}, "per_page": {"1"}}
 	if verr := s.get(ctx, "search/issues", q, &found); verr != nil {
 		return 0, verr
 	}
