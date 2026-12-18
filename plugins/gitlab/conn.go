@@ -85,18 +85,24 @@ func (s *session) project() (string, *view.Error) {
 				"a read run inside a clone of a project on this instance reads that one, and a write names its own").
 			WithInput("project")
 	}
+	return projectPath(p, "project")
+}
+
+// projectPath is the API path of the project whose full path is p, refused
+// unless p is one; input is the input p was given as, which the refusal names.
+func projectPath(p, input string) (string, *view.Error) {
 	parts := strings.Split(p, "/")
 	for _, part := range parts {
 		if part == "" || part == "." || part == ".." {
 			return "", view.Errorf("gitlab.project.invalid", "%q is not a project's path", p).
 				WithHint("the part of the project's address after the host, such as group/subgroup/name").
-				WithInput("project")
+				WithInput(input)
 		}
 	}
 	if len(parts) < 2 {
 		return "", view.Errorf("gitlab.project.invalid", "%q names no group", p).
 			WithHint("a project's full path starts with its group or user: group/name").
-			WithInput("project")
+			WithInput(input)
 	}
 	return "projects/" + encodePath(p), nil
 }
@@ -129,9 +135,60 @@ func (s *session) post(ctx context.Context, path string, out any) *view.Error {
 }
 
 func (s *session) do(ctx context.Context, method, path string, query url.Values, out any) (http.Header, *view.Error) {
+	return s.send(ctx, method, s.base+"/"+path, query, out)
+}
+
+// graphqlURL is the instance's GraphQL API, beside the REST API the url input
+// names: https://<host>/api/v4 has it at https://<host>/api/graphql, under
+// any relative root the host serves GitLab at. A base that does not end in
+// /api/v4 says nothing of where it is, and is not guessed at.
+func (s *session) graphqlURL() (string, bool) {
+	root, ok := strings.CutSuffix(s.base, "/api/v4")
+	if !ok {
+		return "", false
+	}
+	return root + "/api/graphql", true
+}
+
+// graphql asks the GraphQL API one query, by GET: GitLab refuses a mutation
+// sent that way, so a read cannot turn into a write whatever the query says,
+// and no body travels with it, as with every request this plugin makes. out
+// receives the answer's data. An answer carrying errors is a failure, its
+// first message the error's: an instance that does not know a field or an
+// argument refuses the whole query rather than answering part of it.
+func (s *session) graphql(ctx context.Context, query string, variables map[string]any, out any) *view.Error {
+	endpoint, ok := s.graphqlURL()
+	if !ok {
+		return view.Errorf("gitlab.graphql.unplaced", "%s does not end in /api/v4, beside which the GraphQL API answers",
+			s.reached())
+	}
+	vars, err := json.Marshal(variables)
+	if err != nil {
+		return view.Errorf("gitlab.graphql.failed", "%v", err)
+	}
+	var answer struct {
+		Data   json.RawMessage `json:"data"`
+		Errors []struct {
+			Message string `json:"message"`
+		} `json:"errors"`
+	}
+	q := url.Values{"query": {query}, "variables": {string(vars)}}
+	if _, verr := s.send(ctx, http.MethodGet, endpoint, q, &answer); verr != nil {
+		return verr
+	}
+	if len(answer.Errors) > 0 {
+		return view.Errorf("gitlab.graphql.failed", "%s", format.Clip(answer.Errors[0].Message, 300))
+	}
+	if err := json.Unmarshal(answer.Data, out); err != nil {
+		return view.Errorf("gitlab.response.malformed", "%s did not answer with the JSON expected", s.reached())
+	}
+	return nil
+}
+
+// send is one request to u, the query given, its JSON answer decoded into out.
+func (s *session) send(ctx context.Context, method, u string, query url.Values, out any) (http.Header, *view.Error) {
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
-	u := s.base + "/" + path
 	if len(query) > 0 {
 		u += "?" + query.Encode()
 	}
