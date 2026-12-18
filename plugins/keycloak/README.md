@@ -83,6 +83,7 @@ One row per registered client, built-in ones included: its kind (public, confide
 | input:ca-file         | string, group tls, local (never offered to MCP callers), from config plugins.keycloak.ca-file — PEM bundle of the CA to verify the server against, in place of this machine's own trust store                                |
 | input:tls-server-name | string, group tls, local (never offered to MCP callers), from config plugins.keycloak.tls-server-name — name to check the server's certificate for, in place of the URL's host                                               |
 | set a key             | rta config set plugins.keycloak.url http://127.0.0.1:8080                                                                                                                                                                    |
+| action:enter          | show → keycloak.client.show, from the row, without a form                                                                                                                                                                    |
 | dashboard             | not on the automatic dashboard — it declines to run unasked; \`rta dashboard add keycloak.client.list\`, or + on it in the TUI, puts it there, re-run every 30s                                                              |
 
 ## keycloak.client.show
@@ -189,6 +190,7 @@ Every top-level flow, built-in or custom, with the binding that puts it in force
 | input:ca-file         | string, group tls, local (never offered to MCP callers), from config plugins.keycloak.ca-file — PEM bundle of the CA to verify the server against, in place of this machine's own trust store                                |
 | input:tls-server-name | string, group tls, local (never offered to MCP callers), from config plugins.keycloak.tls-server-name — name to check the server's certificate for, in place of the URL's host                                               |
 | set a key             | rta config set plugins.keycloak.url http://127.0.0.1:8080                                                                                                                                                                    |
+| action:enter          | show → keycloak.flow.show, from the row, without a form                                                                                                                                                                      |
 | dashboard             | not on the automatic dashboard — it declines to run unasked; \`rta dashboard add keycloak.flow.list\`, or + on it in the TUI, puts it there, re-run every 30s                                                                |
 
 ## keycloak.flow.show
@@ -322,6 +324,7 @@ One row per user: username, email, enabled, email verified, whether an OTP is co
 | input:ca-file         | string, group tls, local (never offered to MCP callers), from config plugins.keycloak.ca-file — PEM bundle of the CA to verify the server against, in place of this machine's own trust store                                             |
 | input:tls-server-name | string, group tls, local (never offered to MCP callers), from config plugins.keycloak.tls-server-name — name to check the server's certificate for, in place of the URL's host                                                            |
 | set a key             | rta config set plugins.keycloak.user.list.limit 100                                                                                                                                                                                       |
+| action:enter          | show → keycloak.user.show, from the row, without a form, user read from "Username"                                                                                                                                                        |
 | dashboard             | never a tile — a tile runs on a timer with no confirmation, and this mutates                                                                                                                                                              |
 
 ## keycloak.user.show

@@ -1,9 +1,12 @@
 package main
 
 import (
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -160,6 +163,35 @@ func TestCredentialsAreTypesNeverValues(t *testing.T) {
 	}
 	if out := rendered(t, v); strings.Contains(out, "credentialData") || strings.Contains(out, "secretData") || strings.Contains(out, "HmacSHA1") {
 		t.Error("the page carries credential data")
+	}
+}
+
+// enter on a row of a list opens the row's own page, its identity read from a
+// column the list draws. The conformance suite reaches no server, so it never
+// sees a page to hold the column to: an action naming a column the list does
+// not draw opened nothing, and this is where that is caught.
+func TestEveryListOpensItsRowsDetail(t *testing.T) {
+	f := newFakeKeycloak(t)
+	for _, tc := range []struct {
+		list, column string
+		want         plugin.Action
+	}{
+		{"keycloak.client.list", "Client",
+			plugin.Action{Key: "enter", Label: "show", Target: "keycloak.client.show", Source: plugin.ActionRow, Bare: true}},
+		{"keycloak.flow.list", "Flow",
+			plugin.Action{Key: "enter", Label: "show", Target: "keycloak.flow.show", Source: plugin.ActionRow, Bare: true}},
+		{"keycloak.user.list", "Username",
+			plugin.Action{Key: "enter", Label: "show", Target: "keycloak.user.show", Source: plugin.ActionRow, Bare: true,
+				Seed: map[string]string{"user": "Username"}}},
+	} {
+		if got := capability(t, tc.list).Actions; len(got) != 1 || !reflect.DeepEqual(got[0], tc.want) {
+			t.Errorf("%s actions = %+v, want %+v", tc.list, got, tc.want)
+		}
+		tbl := table(t, run(t, f, tc.list, map[string]any{}))
+		if !slices.ContainsFunc(tbl.Columns, func(c view.Column) bool { return c.Name == tc.column }) || len(tbl.Rows) == 0 {
+			t.Errorf("%s: the row's identity is read from %q, and the page draws %d rows under %v",
+				tc.list, tc.column, len(tbl.Rows), tbl.Columns)
+		}
 	}
 }
 
