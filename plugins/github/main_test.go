@@ -136,8 +136,11 @@ func TestARedirectToAnotherHostIsRefused(t *testing.T) {
 	}
 }
 
+// A space or a colon is no part of a GitHub name, and reached the search API's
+// query as a qualifier of its own: "o/r user:x" widened a listing to x's
+// repositories and labelled their rows o/r user:x.
 func TestARepoThatIsNotOwnerNameIsRefused(t *testing.T) {
-	for _, repo := range []string{"just-a-name", "o/r/extra", "/r"} {
+	for _, repo := range []string{"just-a-name", "o/r/extra", "/r", "o/r user:x", "o/r x", "o:x/r", "o/..", "o/."} {
 		_, err := run(t, "github.pr.list", map[string]any{"url": "http://127.0.0.1:1", "token": fakeToken, "repo": repo})
 		if verr, ok := err.(*view.Error); !ok || verr.Code != "github.repo.invalid" {
 			t.Errorf("repo %q: err = %v, want github.repo.invalid", repo, err)
