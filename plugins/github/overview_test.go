@@ -1,0 +1,615 @@
+package main
+
+import (
+	"encoding/json"
+	"maps"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"reflect"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/this-is-tobi/rta/pkg/plugin"
+	"github.com/this-is-tobi/rta/pkg/view"
+)
+
+// The searches the overview makes of a GitHub holding o/r, word for word: a
+// list is what its query asks, so a test names the query it means.
+const (
+	reviewQ    = "is:pr is:open review-requested:@me archived:false"
+	assignedQ  = "is:issue is:open assignee:@me archived:false"
+	incidentsQ = `repo:o/r is:issue is:open label:"incident"`
+	issuesQ    = `repo:o/r is:issue is:open -label:"incident"`
+	openPRsQ   = "repo:o/r is:pr is:open"
+)
+
+// morningGitHub is a GitHub holding o/r, whose default branch is main, on a
+// morning with one red workflow, one open incident, two pull requests waiting
+// on ann's review and one issue assigned to her. A search is answered by its
+// q, and one nobody prepared fails the test, so every search a page makes is
+// one a test states; a refused search answers 403, as GitHub answers a
+// fine-grained token without access to what it reads.
+type morningGitHub struct {
+	t        *testing.T
+	token    string
+	routes   map[string]string
+	searches map[string]string
+	refused  map[string]bool
+
+	mu    sync.Mutex
+	asked []url.Values
+	runs  url.Values
+}
+
+func newMorningGitHub(t *testing.T) *morningGitHub {
+	t.Helper()
+	return &morningGitHub{
+		t:     t,
+		token: fakeToken,
+		routes: map[string]string{
+			"/user":       `{"login":"ann"}`,
+			"/rate_limit": `{"resources":{"core":{"limit":5000,"remaining":4990,"reset":1800000000}}}`,
+			"/repos/o/r": `{"full_name":"o/r","visibility":"public","default_branch":"main",` +
+				`"open_issues_count":5,"pushed_at":"2026-12-18T07:00:00Z"}`,
+			"/repos/o/r/actions/runs": runsBody(
+				ghRun(31, 1, "ci", "failure", "2026-12-18T08:00:00Z"),
+				ghRun(30, 1, "ci", "success", "2026-12-17T08:00:00Z"),
+				ghRun(21, 2, "lint", "success", "2026-12-18T08:00:00Z"),
+				ghRun(20, 2, "lint", "failure", "2026-12-17T08:00:00Z")),
+		},
+		searches: map[string]string{
+			reviewQ:    searchBody(2, ghIssue(7, "o/r", "fix the probe"), drafted(ghIssue(12, "x/y", "bump the chart"))),
+			assignedQ:  searchBody(1, ghIssue(3, "x/y", "a flaky test")),
+			incidentsQ: searchBody(1, ghIssue(9, "o/r", "the database is down")),
+			issuesQ:    searchBody(6, ghIssue(4, "o/r", "a typo"), ghIssue(5, "o/r", "a slow start")),
+			openPRsQ:   searchBody(2),
+		},
+		refused: map[string]bool{},
+	}
+}
+
+func (g *morningGitHub) serve() *httptest.Server {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		want := ""
+		if g.token != "" {
+			want = "Bearer " + g.token
+		}
+		if got := r.Header.Get("Authorization"); got != want {
+			g.t.Errorf("%s arrived with Authorization %q, want %q", r.URL.Path, got, want)
+		}
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		switch r.URL.Path {
+		case "/search/issues":
+			q := r.URL.Query().Get("q")
+			g.asked = append(g.asked, r.URL.Query())
+			if g.refused[q] {
+				w.WriteHeader(http.StatusForbidden)
+				_, _ = w.Write([]byte(`{"message":"Resource not accessible by personal access token"}`))
+				return
+			}
+			body, ok := g.searches[q]
+			if !ok {
+				g.t.Errorf("a search nobody prepared: %q", q)
+				w.WriteHeader(http.StatusUnprocessableEntity)
+				_, _ = w.Write([]byte(`{"message":"Validation Failed"}`))
+				return
+			}
+			_, _ = w.Write([]byte(body))
+			return
+		case "/repos/o/r/actions/runs":
+			g.runs = r.URL.Query()
+		}
+		body, ok := g.routes[r.URL.Path]
+		if !ok {
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`{"message":"Not Found"}`))
+			return
+		}
+		_, _ = w.Write([]byte(body))
+	}))
+	g.t.Cleanup(srv.Close)
+	return srv
+}
+
+// page runs the overview of o/r with ann's token, the inputs given laid over
+// those; a test leaves the repository or the token out by giving "".
+func (g *morningGitHub) page(inputs map[string]any) view.Sections {
+	g.t.Helper()
+	in := map[string]any{"url": g.serve().URL, "token": g.token, "repo": "o/r"}
+	maps.Copy(in, inputs)
+	v, err := run(g.t, "github.overview", in)
+	if err != nil {
+		g.t.Fatal(err)
+	}
+	page, ok := v.(view.Sections)
+	if !ok {
+		g.t.Fatalf("the overview answered a %T, want a page of sections", v)
+	}
+	return page
+}
+
+// searched is each search's q, in the order the page asked them.
+func (g *morningGitHub) searched() []string {
+	qs := []string{}
+	for _, q := range g.queries() {
+		qs = append(qs, q.Get("q"))
+	}
+	return qs
+}
+
+// queries is each search's whole query, and runs the runs request's, read
+// under the lock the handler wrote them under.
+func (g *morningGitHub) queries() []url.Values {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return slices.Clone(g.asked)
+}
+
+func (g *morningGitHub) runsAsked() url.Values {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.runs
+}
+
+func ghRun(id, workflow int, name, conclusion, created string) map[string]any {
+	return map[string]any{"id": id, "workflow_id": workflow, "name": name, "head_branch": "main", "event": "push",
+		"status": "completed", "conclusion": conclusion, "created_at": created,
+		"head_repository": map[string]any{"full_name": "o/r"}}
+}
+
+func ghIssue(number int, repo, title string) map[string]any {
+	return map[string]any{"number": number, "title": title, "state": "open", "user": map[string]any{"login": "bob"},
+		"labels": []any{map[string]any{"name": "bug"}}, "comments": 4, "draft": false,
+		"repository_url": "https://api.github.com/repos/" + repo,
+		"created_at":     "2026-12-16T09:00:00Z", "updated_at": "2026-12-18T09:00:00Z"}
+}
+
+func drafted(issue map[string]any) map[string]any {
+	issue["draft"] = true
+	return issue
+}
+
+func runsBody(runs ...map[string]any) string {
+	return mustJSON(map[string]any{"total_count": len(runs), "workflow_runs": runs})
+}
+
+func searchBody(total int, items ...map[string]any) string {
+	if items == nil {
+		items = []map[string]any{}
+	}
+	return mustJSON(map[string]any{"total_count": total, "incomplete_results": false, "items": items})
+}
+
+func mustJSON(v any) string {
+	b, err := json.Marshal(v)
+	if err != nil {
+		panic(err)
+	}
+	return string(b)
+}
+
+func sectionIDs(p view.Sections) []string {
+	ids := make([]string, 0, len(p.Items))
+	for _, s := range p.Items {
+		ids = append(ids, s.Key())
+	}
+	return ids
+}
+
+func sectionOf(t *testing.T, p view.Sections, id string) view.Section {
+	t.Helper()
+	at := slices.IndexFunc(p.Items, func(s view.Section) bool { return s.Key() == id })
+	if at < 0 {
+		t.Fatalf("no section %q on the page: %v", id, sectionIDs(p))
+	}
+	return p.Items[at]
+}
+
+func listOf(t *testing.T, p view.Sections, id string) view.Table {
+	t.Helper()
+	tbl, ok := sectionOf(t, p, id).View.(view.Table)
+	if !ok {
+		t.Fatalf("section %q holds a %T, want a list", id, sectionOf(t, p, id).View)
+	}
+	return tbl
+}
+
+// cells is one column of a list, by its name.
+func cells(t *testing.T, tbl view.Table, name string) []string {
+	t.Helper()
+	at := slices.IndexFunc(tbl.Columns, func(c view.Column) bool { return c.Name == name })
+	if at < 0 {
+		t.Fatalf("no column %q among %v", name, tbl.Columns)
+	}
+	out := make([]string, 0, len(tbl.Rows))
+	for _, row := range tbl.Rows {
+		out = append(out, row[at])
+	}
+	return out
+}
+
+func factsOf(t *testing.T, p view.Sections, id string) map[string]string {
+	t.Helper()
+	kv, ok := sectionOf(t, p, id).View.(view.KeyValue)
+	if !ok {
+		t.Fatalf("section %q holds a %T, want facts", id, sectionOf(t, p, id).View)
+	}
+	got := map[string]string{}
+	for _, pair := range kv.Pairs {
+		got[pair.Key] = pair.Value
+	}
+	return got
+}
+
+func statusOf(t *testing.T, p view.Sections) string {
+	t.Helper()
+	return factsOf(t, p, "summary")["status"]
+}
+
+func TestTheOverviewIsTheMorningPage(t *testing.T) {
+	page := newMorningGitHub(t).page(nil)
+	if got, want := sectionIDs(page), []string{"summary", "review", "assigned", "branch", "incidents", "issues", "repository"}; !slices.Equal(got, want) {
+		t.Fatalf("sections = %v, want %v", got, want)
+	}
+	titles := map[string]string{"summary": "Summary", "review": "Waiting on your review", "assigned": "Assigned to you",
+		"branch": "Failing on main", "incidents": "Open incidents", "issues": "Recent issues", "repository": "Repository"}
+	for _, s := range page.Items {
+		if s.Title != titles[s.ID] {
+			t.Errorf("section %s is titled %q, want %q", s.ID, s.Title, titles[s.ID])
+		}
+	}
+	if got, want := statusOf(t, page), "fail — main is red in 1 workflow · 1 open incident · "+
+		"2 pull requests wait on your review · 1 issue assigned to you"; got != want {
+		t.Errorf("status = %q\nwant     %q", got, want)
+	}
+	summary := factsOf(t, page, "summary")
+	if summary["account"] != "ann" || !strings.HasPrefix(summary["requests left"], "4990 of 5000") {
+		t.Errorf("summary = %v: the account and the budget, as before", summary)
+	}
+	if facts := factsOf(t, page, "repository"); facts["open"] != "3 issues, 2 pull requests" || facts["default branch"] != "main" {
+		t.Errorf("repository = %v", facts)
+	}
+	if len(page.Warnings) != 0 {
+		t.Errorf("warnings = %v, want none on a page that read everything", page.Warnings)
+	}
+}
+
+// Each list shows what it was asked: the red workflow and nothing that went
+// green, the incident, the five latest issues, a review's draft said.
+func TestEachListHoldsWhatItsSearchFound(t *testing.T) {
+	page := newMorningGitHub(t).page(nil)
+	for _, tc := range []struct {
+		section, column string
+		want            []string
+	}{
+		{"review", "#", []string{"7", "12"}},
+		{"review", "Draft", []string{"no", "yes"}},
+		{"review", "Author", []string{"bob", "bob"}},
+		{"assigned", "#", []string{"3"}},
+		{"assigned", "Labels", []string{"bug"}},
+		{"branch", "Workflow", []string{"ci"}},
+		{"branch", "ID", []string{"31"}},
+		{"incidents", "#", []string{"9"}},
+		{"incidents", "Comments", []string{"4"}},
+		{"issues", "Title", []string{"a typo", "a slow start"}},
+	} {
+		if got := cells(t, listOf(t, page, tc.section), tc.column); !slices.Equal(got, tc.want) {
+			t.Errorf("%s %s = %v, want %v", tc.section, tc.column, got, tc.want)
+		}
+	}
+	// A top-N list is the whole of what it claims to be, and its total says
+	// the rest is there: a warning would turn the tile amber over nothing a
+	// person can act on.
+	issues := listOf(t, page, "issues")
+	if issues.Total != 6 || len(issues.Warnings) != 0 {
+		t.Errorf("issues total = %d, warnings = %v: want 6 and none", issues.Total, issues.Warnings)
+	}
+}
+
+// Five searches a refresh, one after another: the search budget is thirty a
+// minute with a token, and a tile refreshes every five.
+func TestThePageSpendsFiveSearches(t *testing.T) {
+	g := newMorningGitHub(t)
+	g.page(map[string]any{"limit": 7})
+	if got := g.searched(); len(got) != 5 {
+		t.Errorf("searched %d times: %q", len(got), got)
+	}
+	for _, q := range g.queries() {
+		want := map[string]string{reviewQ: "updated", assignedQ: "updated", incidentsQ: "created", issuesQ: "updated"}[q.Get("q")]
+		if want != "" && (q.Get("sort") != want || q.Get("order") != "desc") {
+			t.Errorf("%q sorted by %q %q, want %s desc", q.Get("q"), q.Get("sort"), q.Get("order"), want)
+		}
+		perPage := map[string]string{reviewQ: "7", assignedQ: "7", incidentsQ: "7", issuesQ: "5", openPRsQ: "1"}[q.Get("q")]
+		if q.Get("per_page") != perPage {
+			t.Errorf("%q asked for %s rows, want %s", q.Get("q"), q.Get("per_page"), perPage)
+		}
+	}
+	if runs := g.runsAsked(); runs.Get("branch") != "main" || runs.Get("per_page") != "50" || runs.Get("exclude_pull_requests") != "true" {
+		t.Errorf("runs asked with %v", runs)
+	}
+}
+
+// enter on a row opens its page, in the repository the row is in: the
+// lists about you cross repositories, and a tile's rows carry nothing of
+// the page they came from but what their cells hold.
+func TestEveryListOnThePageOpensItsRow(t *testing.T) {
+	show := func(target, section string, seed map[string]string) plugin.Action {
+		return plugin.Action{Key: "enter", Label: "show", Target: target, Source: plugin.ActionRow, Bare: true,
+			Seed: seed, Section: section}
+	}
+	number := map[string]string{"number": "#"}
+	want := []plugin.Action{
+		show("github.pr.show", "review", number),
+		show("github.issue.show", "assigned", number),
+		show("github.run.show", "branch", nil),
+		show("github.issue.show", "incidents", number),
+		show("github.issue.show", "issues", number),
+	}
+	c := overviewCapability()
+	if !reflect.DeepEqual(c.Actions, want) {
+		t.Fatalf("actions = %+v\nwant      %+v", c.Actions, want)
+	}
+	page := newMorningGitHub(t).page(nil)
+	repos := map[string][]string{"review": {"o/r", "x/y"}, "assigned": {"x/y"}, "branch": {"o/r"},
+		"incidents": {"o/r"}, "issues": {"o/r", "o/r"}}
+	for _, a := range c.Actions {
+		tbl := listOf(t, page, a.Section)
+		if got := cells(t, tbl, "Repo"); !slices.Equal(got, repos[a.Section]) {
+			t.Errorf("%s: Repo = %v, want %v", a.Section, got, repos[a.Section])
+		}
+		// The key the target is opened by: the seed's column, or the one named
+		// for the target's own key, which run.show's id is.
+		key := "ID"
+		if column, seeded := a.Seed["number"]; seeded {
+			key = column
+		}
+		if len(cells(t, tbl, key)) == 0 {
+			t.Errorf("%s: no %s to open a row by", a.Section, key)
+		}
+	}
+}
+
+func TestANewerGreenRunClearsTheWorkflow(t *testing.T) {
+	g := newMorningGitHub(t)
+	g.routes["/repos/o/r/actions/runs"] = runsBody(
+		ghRun(32, 1, "ci", "success", "2026-12-18T09:00:00Z"),
+		ghRun(31, 1, "ci", "failure", "2026-12-18T08:00:00Z"))
+	page := g.page(nil)
+	branch := listOf(t, page, "branch")
+	if len(branch.Rows) != 0 || branch.Empty == "" {
+		t.Errorf("branch = %v, empty %q: want no rows and a sentence saying main passed", branch.Rows, branch.Empty)
+	}
+	if status := statusOf(t, page); !strings.HasPrefix(status, "warn — 1 open incident") {
+		t.Errorf("status = %q: an incident, and main no longer red", status)
+	}
+}
+
+// Only a finished run says whether the branch works. One still going, or one
+// a newer push cancelled, says nothing yet: read as the newest, it hid a red
+// branch for as long as the next run took, or for good on a busy branch
+// whose runs cancel each other.
+func TestARunWithoutAVerdictKeepsTheLastOne(t *testing.T) {
+	for _, newest := range []map[string]any{
+		{"status": "in_progress", "conclusion": nil},
+		{"status": "completed", "conclusion": "cancelled"},
+		{"status": "completed", "conclusion": "skipped"},
+	} {
+		g := newMorningGitHub(t)
+		run := ghRun(32, 1, "ci", "", "2026-12-18T09:00:00Z")
+		maps.Copy(run, newest)
+		g.routes["/repos/o/r/actions/runs"] = runsBody(run, ghRun(31, 1, "ci", "failure", "2026-12-18T08:00:00Z"))
+		if got := cells(t, listOf(t, g.page(nil), "branch"), "ID"); !slices.Equal(got, []string{"31"}) {
+			t.Errorf("newest %v: branch IDs = %v, want the failed run 31", newest, got)
+		}
+	}
+}
+
+// A run about a pull request is not the branch: one merging main into a
+// release branch runs with head_branch main, and so does a workflow_run that
+// follows a fork's pull request from its own main; neither says what main
+// itself does.
+func TestARunAboutAPullRequestIsNotTheBranch(t *testing.T) {
+	g := newMorningGitHub(t)
+	fromAPullRequest := ghRun(33, 3, "e2e", "failure", "2026-12-18T10:00:00Z")
+	fromAPullRequest["event"] = "pull_request"
+	afterAFork := ghRun(34, 4, "report", "failure", "2026-12-18T10:00:00Z")
+	afterAFork["event"] = "workflow_run"
+	afterAFork["head_repository"] = map[string]any{"full_name": "fork/r"}
+	g.routes["/repos/o/r/actions/runs"] = runsBody(fromAPullRequest, afterAFork,
+		ghRun(32, 1, "ci", "success", "2026-12-18T09:00:00Z"))
+	if branch := listOf(t, g.page(nil), "branch"); len(branch.Rows) != 0 {
+		t.Errorf("branch = %v, want none of the pull request's runs", branch.Rows)
+	}
+}
+
+// A GitHub Enterprise Server's search answers its own address, with the API
+// under /api/v3: the Repo column still reads owner/name, or enter opens the
+// wrong repository. An owner may be named repos, which a reading after the
+// last "/repos/" took for the path's own segment.
+func TestTheRepoColumnReadsAnEnterpriseServersURL(t *testing.T) {
+	for in, want := range map[string]string{
+		"https://ghe.example/api/v3/repos/acme/api.js": "acme/api.js",
+		"https://api.github.com/repos/o/r":             "o/r",
+		"https://api.github.com/repos/repos/x":         "repos/x",
+		"https://api.github.com/repos/o/r/":            "o/r",
+		"https://api.github.com/users/o":               "",
+	} {
+		if got := repoFromAPIURL(in); got != want {
+			t.Errorf("repoFromAPIURL(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// One list refused while the rest answer: the page stands, the refused list
+// keeps its place with the error and what to change, and the line says it
+// could not be read, so the tile turns yellow for something a person can act
+// on.
+func TestAListThatCouldNotBeReadKeepsItsPlace(t *testing.T) {
+	g := newMorningGitHub(t)
+	g.refused[reviewQ] = true
+	page := g.page(nil)
+	if got := sectionIDs(page); !slices.Equal(got, []string{"summary", "review", "assigned", "branch", "incidents", "issues", "repository"}) {
+		t.Fatalf("sections = %v", got)
+	}
+	review := listOf(t, page, "review")
+	if len(review.Rows) != 0 || len(review.Warnings) != 1 || review.Warnings[0].Advisory || review.Warnings[0].Code != "github.denied" {
+		t.Fatalf("review = %+v: want no rows and the refusal, not advisory", review)
+	}
+	if review.Warnings[0].Hint == "" {
+		t.Errorf("the refusal says nothing of what to change")
+	}
+	if len(cells(t, listOf(t, page, "assigned"), "#")) != 1 {
+		t.Errorf("the other lists are read")
+	}
+	if status := statusOf(t, page); !strings.Contains(status, "could not read the reviews waiting on you") ||
+		strings.Contains(status, "wait on your review") {
+		t.Errorf("status = %q: want the unread list named, and no count read from it", status)
+	}
+}
+
+// Without a token, GitHub cannot say who you are: the lists about you are
+// left out, and a note says a token shows them. Advisory, so the tile keeps
+// its colour over a page missing nothing it could have read.
+func TestWithoutATokenTheListsAboutYouAreLeftOut(t *testing.T) {
+	g := newMorningGitHub(t)
+	g.token = ""
+	page := g.page(map[string]any{"token": ""})
+	if got := sectionIDs(page); !slices.Equal(got, []string{"summary", "branch", "incidents", "issues", "repository"}) {
+		t.Errorf("sections = %v", got)
+	}
+	if len(page.Warnings) != 1 || !page.Warnings[0].Advisory || page.Warnings[0].Hint == "" {
+		t.Errorf("warnings = %+v, want one advisory note saying where a token goes", page.Warnings)
+	}
+	if got := g.searched(); slices.Contains(got, reviewQ) || slices.Contains(got, assignedQ) {
+		t.Errorf("searched %q without a token", got)
+	}
+	if account := factsOf(t, page, "summary")["account"]; !strings.HasPrefix(account, "anonymous") {
+		t.Errorf("account = %q", account)
+	}
+}
+
+func TestWithoutARepositoryOnlyTheListsAboutYouAreShown(t *testing.T) {
+	g := newMorningGitHub(t)
+	page := g.page(map[string]any{"repo": ""})
+	if got := sectionIDs(page); !slices.Equal(got, []string{"summary", "review", "assigned"}) {
+		t.Errorf("sections = %v", got)
+	}
+	if got := g.searched(); !slices.Equal(got, []string{reviewQ, assignedQ}) {
+		t.Errorf("searched %q", got)
+	}
+	if status := statusOf(t, page); status != "ok — 2 pull requests wait on your review · 1 issue assigned to you" {
+		t.Errorf("status = %q", status)
+	}
+}
+
+// A repository the token cannot see, as the checkout's often is for a
+// fine-grained token scoped to others: the lists about you still stand, and
+// the page says what it could not read and why.
+func TestARepositoryThatCouldNotBeReadLeavesTheListsAboutYou(t *testing.T) {
+	g := newMorningGitHub(t)
+	delete(g.routes, "/repos/o/r")
+	page := g.page(nil)
+	if got := sectionIDs(page); !slices.Equal(got, []string{"summary", "review", "assigned"}) {
+		t.Errorf("sections = %v", got)
+	}
+	if len(page.Warnings) != 1 || page.Warnings[0].Advisory || page.Warnings[0].Code != "github.notfound" {
+		t.Errorf("warnings = %+v, want the repository's 404, not advisory", page.Warnings)
+	}
+	if got := g.searched(); !slices.Equal(got, []string{reviewQ, assignedQ}) {
+		t.Errorf("searched %q: nothing about a repository it could not read", got)
+	}
+	if status := statusOf(t, page); !strings.HasPrefix(status, "warn — could not read o/r") {
+		t.Errorf("status = %q", status)
+	}
+}
+
+// Incidents filed in a tracker of their own are read from it, under the label
+// they carry there, whether or not a repository is in view.
+func TestIncidentsAreReadFromTheTrackerWhenOneIsNamed(t *testing.T) {
+	tracker := `repo:o/incidents is:issue is:open label:"sev 1"`
+	for _, repo := range []string{"o/r", ""} {
+		g := newMorningGitHub(t)
+		g.searches[tracker] = searchBody(1, ghIssue(2, "o/incidents", "the queue is stuck"))
+		g.searches[`repo:o/r is:issue is:open -label:"sev 1"`] = searchBody(0)
+		page := g.page(map[string]any{"repo": repo, "incident-repo": "o/incidents", "incident-label": `sev" 1`})
+		if searched := g.searched(); !slices.Contains(searched, tracker) || slices.Contains(searched, incidentsQ) {
+			t.Errorf("repo %q: searched %q, want the tracker's incidents and not the repository's", repo, searched)
+		}
+		if got := cells(t, listOf(t, page, "incidents"), "Repo"); !slices.Equal(got, []string{"o/incidents"}) {
+			t.Errorf("repo %q: incidents in %v", repo, got)
+		}
+	}
+}
+
+// A label with nothing in it marks nothing as an incident: there is no list of
+// them, and the recent issues leave nothing out.
+func TestWithoutAnIncidentLabelThereIsNoIncidentList(t *testing.T) {
+	g := newMorningGitHub(t)
+	g.searches["repo:o/r is:issue is:open"] = searchBody(1, ghIssue(4, "o/r", "a typo"))
+	page := g.page(map[string]any{"incident-label": ` " `})
+	if got := sectionIDs(page); slices.Contains(got, "incidents") {
+		t.Errorf("sections = %v, want no incidents", got)
+	}
+	if got := g.searched(); !slices.Contains(got, "repo:o/r is:issue is:open") || slices.Contains(got, issuesQ) {
+		t.Errorf("searched %q, want the recent issues with nothing left out", got)
+	}
+}
+
+// The tracker reaches the search's query, where a space or a colon starts a
+// qualifier of its own, exactly as repo does.
+func TestAnIncidentTrackerThatIsNotOwnerNameIsRefused(t *testing.T) {
+	for _, tracker := range []string{"o/x user:evil", "just-a-name", "o/r/extra"} {
+		_, err := run(t, "github.overview", map[string]any{"url": "http://127.0.0.1:1", "token": fakeToken,
+			"incident-repo": tracker})
+		if verr, ok := err.(*view.Error); !ok || verr.Code != "github.repo.invalid" || verr.Input != "incident-repo" {
+			t.Errorf("incident-repo %q: err = %v, want github.repo.invalid on incident-repo", tracker, err)
+		}
+	}
+}
+
+// The line leads with what grades it — the red branch, then an incident, a
+// list it could not read, the budget — and counts what is waiting on you
+// after, which changes no colour.
+func TestTheStatusLineLeadsWithWhatGradesIt(t *testing.T) {
+	for _, tc := range []struct {
+		m    morning
+		want string
+	}{
+		{morning{}, "ok"},
+		{morning{branch: "main"}, "ok"},
+		{morning{waiting: 1}, "ok — 1 pull request waits on your review"},
+		{morning{assigned: 2}, "ok — 2 issues assigned to you"},
+		{morning{incidents: 2, waiting: 1}, "warn — 2 open incidents · 1 pull request waits on your review"},
+		{morning{branch: "trunk", red: 2, incidents: 1}, "fail — trunk is red in 2 workflows · 1 open incident"},
+		{morning{unread: []string{"the incidents", "the recent issues"}, assigned: 1},
+			"warn — could not read the incidents and the recent issues · 1 issue assigned to you"},
+		{morning{warns: []string{"archived"}, waiting: 3}, "warn — archived · 3 pull requests wait on your review"},
+	} {
+		if got := tc.m.status(); got != tc.want {
+			t.Errorf("%+v: status = %q, want %q", tc.m, got, tc.want)
+		}
+	}
+}
+
+// The search budget is a minute's, not the hour's the core budget is, and
+// the page spends five of it a refresh: a person told the hour's was spent
+// waits an hour for what comes back in a minute.
+func TestASpentSearchBudgetIsTheMinutes(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-RateLimit-Remaining", "0")
+		w.Header().Set("X-RateLimit-Resource", "search")
+		w.Header().Set("X-RateLimit-Reset", "1800000000")
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"message":"API rate limit exceeded"}`))
+	}))
+	t.Cleanup(srv.Close)
+	_, err := run(t, "github.issue.list", map[string]any{"url": srv.URL, "token": fakeToken, "repo": "o/r"})
+	verr, ok := err.(*view.Error)
+	if !ok || verr.Code != "github.rate.limited" || !strings.Contains(verr.Message, "this minute's search budget") {
+		t.Errorf("err = %v, want github.rate.limited for the minute's searches", err)
+	}
+}
