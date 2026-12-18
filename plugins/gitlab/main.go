@@ -100,9 +100,14 @@ func cap(c plugin.Capability, own ...plugin.Field) plugin.Capability {
 // so a person working on one project states it once; not Local, since which
 // project to read is the question an agent is asking, and the instance it is
 // read from (url) and the token it is read with stay the operator's.
+//
+// Filled from the checkout rta runs in when nobody names one, so a call made
+// inside a clone reads that clone's project: the host fills it only from a
+// remote on the instance url points at, and never on the retries, the cancel
+// or log.get, whose grant names the project the call does.
 func projectField() plugin.Field {
 	return plugin.Field{Name: "project", Short: "P", Type: plugin.String, Config: "project", Default: "",
-		Help: "the project, by its full path: group/subgroup/name"}
+		Checkout: plugin.CheckoutRepo, Help: "the project, by its full path: group/subgroup/name"}
 }
 
 // limitField is the bound every listing here carries: one page, which GitLab
