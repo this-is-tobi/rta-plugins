@@ -3,15 +3,19 @@ package main
 import (
 	"context"
 	"encoding/pem"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/sdk/sdktest"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -32,6 +36,7 @@ func conformanceInputs(dir string) map[string]map[string]any {
 		"github.overview":     conn(map[string]any{}),
 		"github.repo.list":    conn(map[string]any{}),
 		"github.issue.list":   conn(map[string]any{"repo": "o/r"}),
+		"github.issue.show":   conn(map[string]any{"repo": "o/r", "number": 1}),
 		"github.pr.list":      conn(map[string]any{"repo": "o/r"}),
 		"github.pr.show":      conn(map[string]any{"repo": "o/r", "number": 1}),
 		"github.run.list":     conn(map[string]any{"repo": "o/r"}),
@@ -235,5 +240,315 @@ func TestRunActionsPostToTheRunAndCarryNothing(t *testing.T) {
 	}
 	if _, err := sdktest.Run(context.Background(), Plugin(), "github.run.retry", in(), true); err != nil || len(sent) != 2 {
 		t.Errorf("a dry run sent a request or failed: %v, %q", err, sent)
+	}
+}
+
+// GitHub lists an issue's comments oldest first, so the latest five are the
+// last page by the comment count, and when that page holds fewer than five,
+// the page before it too: seven comments are pages 2 and 1 of five.
+func TestIssueShowReadsTheIssueAndItsLatestFiveComments(t *testing.T) {
+	long := strings.Repeat("a", 5000)
+	var pages []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/repos/o/r/issues/7":
+			_, _ = w.Write([]byte(`{"number":7,"title":"a crash","state":"closed","state_reason":"not_planned",
+				"user":{"login":"ann"},"assignees":[{"login":"bob"},{"login":"cy"}],"labels":[{"name":"bug"}],
+				"milestone":{"title":"v1"},"comments":7,"created_at":"2026-12-01T10:00:00Z",
+				"updated_at":"2026-12-02T10:00:00Z","closed_at":"2026-12-03T10:00:00Z",
+				"html_url":"https://github.com/o/r/issues/7","body":"` + long + `"}`))
+		case "/repos/o/r/issues/7/comments":
+			if got := r.URL.Query().Get("per_page"); got != "5" {
+				t.Errorf("per_page = %q, want 5", got)
+			}
+			page := r.URL.Query().Get("page")
+			pages = append(pages, page)
+			from, to := map[string]int{"1": 1, "2": 6}[page], map[string]int{"1": 5, "2": 7}[page]
+			var items []string
+			for n := from; from > 0 && n <= to; n++ {
+				items = append(items, fmt.Sprintf(`{"user":{"login":"u%d"},"body":"comment %d\nsecond line",`+
+					`"created_at":"2026-12-0%dT10:00:00Z"}`, n, n, n))
+			}
+			_, _ = w.Write([]byte("[" + strings.Join(items, ",") + "]"))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	v, err := run(t, "github.issue.show", map[string]any{"url": srv.URL, "token": fakeToken, "repo": "o/r", "number": 7})
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := v.(view.Sections)
+	var ids []string
+	for _, s := range page.Items {
+		ids = append(ids, s.ID)
+	}
+	if want := []string{"issue", "description", "comments"}; !slices.Equal(ids, want) {
+		t.Fatalf("sections = %v, want %v", ids, want)
+	}
+	facts := map[string]string{}
+	for _, p := range page.Items[0].View.(view.KeyValue).Pairs {
+		facts[p.Key] = p.Value
+	}
+	if facts["state"] != "closed — not planned" || facts["assignees"] != "bob, cy" || facts["milestone"] != "v1" ||
+		facts["comments"] != "7" || facts["url"] != "https://github.com/o/r/issues/7" {
+		t.Errorf("facts = %v", facts)
+	}
+	desc := page.Items[1].View.(view.Text)
+	if !desc.Markdown || !strings.HasPrefix(desc.Body, strings.Repeat("a", 4000)) ||
+		strings.HasPrefix(desc.Body, strings.Repeat("a", 4001)) || !strings.Contains(desc.Body[4000:], "4000") {
+		t.Errorf("description: markdown %v, %d bytes ending %q; want the first 4000 characters and a line saying "+
+			"it was cut there", desc.Markdown, len(desc.Body), desc.Body[max(0, len(desc.Body)-80):])
+	}
+	comments := page.Items[2].View.(view.Table)
+	var authors []string
+	for _, row := range comments.Rows {
+		authors = append(authors, row[0])
+	}
+	if want := []string{"u3", "u4", "u5", "u6", "u7"}; !slices.Equal(authors, want) {
+		t.Errorf("comments by %v, want the latest five oldest first, %v", authors, want)
+	}
+	if len(comments.Rows) > 0 && comments.Rows[0][2] != "comment 3 second line" {
+		t.Errorf("comment = %q, want its lines folded into one", comments.Rows[0][2])
+	}
+	if !slices.Equal(pages, []string{"2", "1"}) {
+		t.Errorf("comment pages read = %v, want the last, then the one before it", pages)
+	}
+}
+
+// A description cut inside a code block, a pasted log most often, closes the
+// block before the line saying where it was cut: left open, the renderer drew
+// that line as more of the log.
+func TestADescriptionCutInsideACodeBlockClosesItFirst(t *testing.T) {
+	body := "It crashes:\n\n```\n" + strings.Repeat("panic line\n", 600) + "```\n"
+	srv := fakeGitHub(t, map[string]string{
+		"/repos/o/r/issues/7": `{"number":7,"title":"t","state":"open","user":{"login":"ann"},"comments":0,"body":` +
+			strconv.Quote(body) + `}`,
+	})
+	v, err := run(t, "github.issue.show", map[string]any{"url": srv.URL, "token": fakeToken, "repo": "o/r", "number": 7})
+	if err != nil {
+		t.Fatal(err)
+	}
+	desc := v.(view.Sections).Items[1].View.(view.Text).Body
+	at := strings.Index(desc, "*cut at")
+	if at < 0 || strings.Count(desc[:at], "```")%2 != 0 {
+		t.Errorf("the line saying where the description was cut is inside its code block: %q", desc[max(0, len(desc)-120):])
+	}
+}
+
+// The thread is the page's last part, and a refusal reading it — a token
+// without Issues access to it, the budget spent — leaves the issue standing
+// with the reason where the comments would be.
+func TestAThreadThatCouldNotBeReadLeavesThePageStanding(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/repos/o/r/issues/7/comments" {
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte(`{"message":"Resource not accessible by personal access token"}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"number":7,"title":"t","state":"open","user":{"login":"ann"},"comments":2,"body":"b"}`))
+	}))
+	t.Cleanup(srv.Close)
+	v, err := run(t, "github.issue.show", map[string]any{"url": srv.URL, "token": fakeToken, "repo": "o/r", "number": 7})
+	if err != nil {
+		t.Fatal(err)
+	}
+	comments := v.(view.Sections).Items[2].View.(view.Table)
+	if len(comments.Rows) != 0 || len(comments.Warnings) != 1 || !strings.Contains(comments.Empty, "could not be read") {
+		t.Errorf("comments = %d rows, warnings %v, empty %q; want none, the refusal, and a sentence saying so",
+			len(comments.Rows), comments.Warnings, comments.Empty)
+	}
+}
+
+// An issue nobody commented on costs its one request: without a token the
+// budget is sixty an hour, and a page of no comments is no answer to spend one on.
+func TestAnIssueWithoutCommentsIsOneRequest(t *testing.T) {
+	var asked []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked = append(asked, r.URL.Path)
+		_, _ = w.Write([]byte(`{"number":7,"title":"t","state":"open","user":{"login":"ann"},"comments":0,"body":""}`))
+	}))
+	t.Cleanup(srv.Close)
+	v, err := run(t, "github.issue.show", map[string]any{"url": srv.URL, "token": fakeToken, "repo": "o/r", "number": 7})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(asked) != 1 {
+		t.Errorf("read %v, want the issue alone", asked)
+	}
+	if got := v.(view.Sections).Items[2].View.(view.Table).Empty; got != "no comments" {
+		t.Errorf("comments empty = %q, want no comments", got)
+	}
+}
+
+func TestIssueShowRefusesAPullRequest(t *testing.T) {
+	srv := fakeGitHub(t, map[string]string{
+		"/repos/o/r/issues/7": `{"number":7,"title":"t","state":"open","user":{"login":"ann"},"pull_request":{}}`,
+	})
+	_, err := run(t, "github.issue.show", map[string]any{"url": srv.URL, "token": fakeToken, "repo": "o/r", "number": 7})
+	verr, ok := err.(*view.Error)
+	if !ok || verr.Code != "github.issue.pullrequest" || !strings.Contains(verr.Hint, "github pr show 7") {
+		t.Errorf("err = %v, want github.issue.pullrequest with a hint naming github pr show 7", err)
+	}
+}
+
+func TestEveryListOpensItsRowsDetail(t *testing.T) {
+	want := map[string]plugin.Action{
+		"github.issue.list": {Key: "enter", Label: "show", Target: "github.issue.show", Source: plugin.ActionRow, Bare: true,
+			Seed: map[string]string{"number": "#"}},
+		"github.pr.list": {Key: "enter", Label: "show", Target: "github.pr.show", Source: plugin.ActionRow, Bare: true,
+			Seed: map[string]string{"number": "#"}},
+		"github.run.list": {Key: "enter", Label: "show", Target: "github.run.show", Source: plugin.ActionRow, Bare: true},
+	}
+	for _, c := range Plugin().Capabilities {
+		w, listed := want[c.ID]
+		if !listed {
+			continue
+		}
+		delete(want, c.ID)
+		if len(c.Actions) != 1 || !reflect.DeepEqual(c.Actions[0], w) {
+			t.Errorf("%s actions = %+v, want %+v", c.ID, c.Actions, w)
+		}
+	}
+	if len(want) > 0 {
+		t.Errorf("no such capabilities: %v", want)
+	}
+}
+
+// A row's enter runs with what the row holds and nothing of the listing it
+// came from, and the TUI fills an input from the column named for it. So each
+// list names its rows' repository: without that column, enter on a list read
+// with --repo other/x opened the record of that number in the repository the
+// checkout or the config names. A narrow screen gives the column up first,
+// since every row of one listing says the same, and the row still holds it.
+func TestEveryListNamesItsRowsRepository(t *testing.T) {
+	srv := fakeGitHub(t, map[string]string{
+		"/search/issues":   `{"total_count":1,"items":[{"number":1,"title":"t","state":"open","user":{"login":"ann"}}]}`,
+		"/repos/o/r/pulls": `[{"number":2,"title":"t","state":"open","user":{"login":"ann"},"head":{"ref":"f"},"base":{"ref":"main"}}]`,
+		"/repos/o/r/actions/runs": `{"total_count":1,"workflow_runs":[{"id":3,"name":"ci","status":"completed",` +
+			`"conclusion":"success"}]}`,
+	})
+	for _, id := range []string{"github.issue.list", "github.pr.list", "github.run.list"} {
+		v, err := run(t, id, map[string]any{"url": srv.URL, "token": fakeToken, "repo": "o/r"})
+		if err != nil {
+			t.Fatalf("%s: %v", id, err)
+		}
+		tbl := v.(view.Table)
+		at := slices.IndexFunc(tbl.Columns, func(c view.Column) bool { return strings.EqualFold(c.Name, "repo") })
+		if at < 0 || len(tbl.Rows) == 0 {
+			t.Errorf("%s: no column named for the repo input, or no rows: %v", id, tbl.Columns)
+			continue
+		}
+		if tbl.Columns[at].Priority == 0 {
+			t.Errorf("%s: the repository column is never given up for width", id)
+		}
+		for _, row := range tbl.Rows {
+			if row[at] != "o/r" {
+				t.Errorf("%s: a row names repository %q, want o/r", id, row[at])
+			}
+		}
+	}
+}
+
+// The description is drawn by rta's renderer and, through -o markdown or a
+// client rendering the JSON, by others: a code block it leaves open, cut or
+// not, is closed by the run that opened it, and a cut falls between
+// characters, never inside one. A block is what a CommonMark reader takes for
+// one, and the line closing it is indented as the one that opened it: a
+// closing line that reader does not take as one opens a block of its own,
+// which swallows the line saying where the description was cut and, in a
+// document, everything after it.
+func TestTheDescriptionClosesTheBlockItLeavesOpen(t *testing.T) {
+	cutLine := func(n int) string {
+		return "\n\n*cut at 4000 of " + strconv.Itoa(n) + " characters; the issue's page has the rest*"
+	}
+	for _, tc := range []struct{ name, body, want string }{
+		{"a closed block", "a\n```\nx\n```\nb", "a\n```\nx\n```\nb"},
+		{"an open block", "a\n```\nx\n", "a\n```\nx\n```"},
+		{"an info string", "```go\nx", "```go\nx\n```"},
+		{"an indented fence", "  ```\nx", "  ```\nx\n  ```"},
+		{"a block in a list item", "1. Run:\n   ```sh\n   make", "1. Run:\n   ```sh\n   make\n   ```"},
+		{"a code span opening a line", "```npm i``` fails\nmore", "```npm i``` fails\nmore"},
+		{"four backticks", "````\nx", "````\nx\n````"},
+		{"three backticks inside four", "````\n```\nx", "````\n```\nx\n````"},
+		{"a fence with words after it", "```\nx\n``` y\nz", "```\nx\n``` y\nz\n```"},
+		{"a closing fence with spaces after it", "```\nx\n```  \ny", "```\nx\n```  \ny"},
+		{"four spaces in", "a\n\n    ```\n    x", "a\n\n    ```\n    x"},
+		{"a tab in", "\t```\nx", "\t```\nx"},
+		{"CRLF line ends", "```\r\nx\r\n", "```\r\nx\r\n```"},
+		{"tildes holding backticks", "~~~\n```\nx", "~~~\n```\nx\n~~~"},
+		{"a cut inside a block", "```\n" + strings.Repeat("x", 5000), "```\n" + strings.Repeat("x", 3996) + "\n```" + cutLine(5004)},
+		{"a cut after a closed block", "```\nx\n```\n" + strings.Repeat("a", 5000),
+			"```\nx\n```\n" + strings.Repeat("a", 3990) + cutLine(5010)},
+		{"a cut in multi-byte text", strings.Repeat("日", 4100), strings.Repeat("日", 4000) + cutLine(4100)},
+	} {
+		if got := cutDescription(tc.body); got != tc.want {
+			t.Errorf("%s: got …%q, want …%q", tc.name, got[max(0, len(got)-90):], tc.want[max(0, len(tc.want)-90):])
+		}
+	}
+}
+
+// GitHub answers 410 for an issue that was deleted and for every issue of a
+// repository whose issues are turned off: neither is a connection problem,
+// which is what the answer read as.
+func TestAGoneIssueSaysWhy(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusGone)
+		_, _ = w.Write([]byte(`{"message":"Issues are disabled for this repo"}`))
+	}))
+	t.Cleanup(srv.Close)
+	_, err := run(t, "github.issue.show", map[string]any{"url": srv.URL, "token": fakeToken, "repo": "o/r", "number": 7})
+	verr, ok := err.(*view.Error)
+	if !ok || verr.Code != "github.gone" || !strings.Contains(verr.Message, "Issues are disabled") ||
+		!strings.Contains(verr.Hint, "turned off") {
+		t.Errorf("err = %v, want github.gone with GitHub's words and a hint saying why", err)
+	}
+}
+
+// The latest five can span two pages, and the second read failing — the
+// budget spent between the two — keeps what the first one read.
+func TestAThreadReadInPartKeepsWhatItRead(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/repos/o/r/issues/7":
+			_, _ = w.Write([]byte(`{"number":7,"title":"t","state":"open","user":{"login":"ann"},"comments":6,"body":"b"}`))
+		case r.URL.Query().Get("page") == "2":
+			_, _ = w.Write([]byte(`[{"user":{"login":"u6"},"body":"six","created_at":"2026-12-06T10:00:00Z"}]`))
+		default:
+			w.Header().Set("X-RateLimit-Remaining", "0")
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte(`{"message":"API rate limit exceeded"}`))
+		}
+	}))
+	t.Cleanup(srv.Close)
+	v, err := run(t, "github.issue.show", map[string]any{"url": srv.URL, "token": fakeToken, "repo": "o/r", "number": 7})
+	if err != nil {
+		t.Fatal(err)
+	}
+	comments := v.(view.Sections).Items[2].View.(view.Table)
+	if len(comments.Rows) != 1 || comments.Rows[0][0] != "u6" || len(comments.Warnings) != 1 ||
+		comments.Warnings[0].Code != "github.rate.limited" {
+		t.Errorf("comments = %v, warnings %v; want u6's, and the refusal of the page before it", comments.Rows, comments.Warnings)
+	}
+}
+
+// A count can promise comments the thread does not hand back, and the page
+// says so rather than that there are none.
+func TestACountAheadOfItsThreadSaysSo(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/repos/o/r/issues/7" {
+			_, _ = w.Write([]byte(`{"number":7,"title":"t","state":"open","user":{"login":"ann"},"comments":7,"body":"b"}`))
+			return
+		}
+		_, _ = w.Write([]byte(`[]`))
+	}))
+	t.Cleanup(srv.Close)
+	v, err := run(t, "github.issue.show", map[string]any{"url": srv.URL, "token": fakeToken, "repo": "o/r", "number": 7})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := v.(view.Sections).Items[2].View.(view.Table).Empty; !strings.Contains(got, "7 comments") {
+		t.Errorf("comments empty = %q, want it to say the 7 the issue counts did not come back", got)
 	}
 }

@@ -230,6 +230,10 @@ func (s *session) classifyStatus(resp *http.Response, body []byte) *view.Error {
 		return view.Errorf("github.denied", "the token may not read this: %s", detail).
 			WithHint("a fine-grained token needs read access to Metadata, Issues, Pull requests and Actions " +
 				"on this repository; an organization may also require it to be approved")
+	case code == http.StatusGone:
+		return view.Errorf("github.gone", "%s says it is gone: %s", s.reached(), detail).
+			WithHint("GitHub answers 410 for an issue that was deleted, and for any issue of a repository " +
+				"whose issues are turned off")
 	case code == http.StatusNotFound:
 		verr := view.Errorf("github.notfound", "%s has nothing at %s", s.reached(), resp.Request.URL.Path)
 		if s.token == "" {

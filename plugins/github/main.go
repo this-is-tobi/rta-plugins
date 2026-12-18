@@ -1,7 +1,8 @@
 // Command rta-plugin-github reads GitHub the way an operator, or an agent
 // working beside one, needs to while debugging a change: the repositories an
-// owner has, the open issues and pull requests of one, a pull request with its
-// checks, and the Actions runs that went red.
+// owner has, the open issues and pull requests of one, an issue with its
+// latest comments, a pull request with its checks, and the Actions runs that
+// went red.
 //
 // # What it changes
 //
@@ -38,6 +39,7 @@
 package main
 
 import (
+	"strings"
 	"time"
 
 	"github.com/this-is-tobi/rta/pkg/format"
@@ -63,6 +65,7 @@ func Plugin() plugin.Plugin {
 			overviewCapability(),
 			repoListCapability(),
 			issueListCapability(),
+			issueShowCapability(),
 			prListCapability(),
 			prShowCapability(),
 			runListCapability(),
@@ -146,6 +149,18 @@ func finish(t view.Table, empty string) view.Table {
 func col(name string) view.Column { return view.Column{Name: name} }
 
 func timeCol(name string) view.Column { return view.Column{Name: name, Kind: view.KindTimestamp} }
+
+// repoCol names the repository each row of a listing is in, as owner/name.
+// enter on a row runs with what the row holds and nothing of the listing it
+// came from, and the TUI fills an input from the column named for it: without
+// this column, enter on a list read with --repo other/x opened the record of
+// that number in the repository the checkout or the config names. Every row
+// of one listing says the same, so a narrow screen gives the column up first,
+// and the row still holds it.
+func repoCol() view.Column { return view.Column{Name: "Repo", Priority: 1} }
+
+// listedRepo is the owner/name a request path is for, as a person writes it.
+func listedRepo(path string) string { return unescape(strings.TrimPrefix(path, "repos/")) }
 
 func stampCell(t time.Time) view.Cell {
 	if t.IsZero() {
