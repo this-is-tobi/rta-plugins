@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -334,5 +336,47 @@ func TestATokenWithNoPoliciesSaysSo(t *testing.T) {
 				t.Errorf("token policies = %q in %v, want none said", got["token policies"], got)
 			}
 		})
+	}
+}
+
+// enter on a policy opens its own rules, from the list and from the policies
+// the overview lists. The conformance suite reaches no server, so it never
+// sees a page to hold the column to: an action naming a column the page does
+// not draw, or a section the page does not name, opened nothing, and this is
+// where that is caught.
+func TestEveryListOfPoliciesOpensThePolicy(t *testing.T) {
+	want := plugin.Action{Key: "enter", Label: "show", Target: "vault.policy.get", Source: plugin.ActionRow, Bare: true}
+	onOverview := want
+	onOverview.Section = "policies"
+	for id, w := range map[string]plugin.Action{"vault.policy.list": want, "vault.overview": onOverview} {
+		if got := capabilityByID(t, id).Actions; len(got) != 1 || !reflect.DeepEqual(got[0], w) {
+			t.Errorf("%s actions = %+v, want %+v", id, got, w)
+		}
+	}
+
+	srv, _ := recordingVault(t, map[string]string{
+		policiesRoute:                policyListBody(t),
+		"/v1/sys/seal-status":        `{"sealed":false,"initialized":true,"version":"1.0.0"}`,
+		"/v1/auth/token/lookup-self": `{"data":{"policies":["default"],"ttl":3600}}`,
+	})
+	list, err := runPolicyList(t.Context(), mountReq(t, "vault.policy.list", srv.URL, map[string]any{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, err := overviewOf(t, srv, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var listed view.View
+	for _, s := range page.(view.Sections).Items {
+		if s.ID == onOverview.Section {
+			listed = s.View
+		}
+	}
+	for where, v := range map[string]view.View{"vault.policy.list": list, "the overview's policies": listed} {
+		tbl, ok := v.(view.Table)
+		if !ok || len(tbl.Rows) == 0 || !slices.ContainsFunc(tbl.Columns, func(c view.Column) bool { return c.Name == "Name" }) {
+			t.Errorf("%s: a policy is read from its Name column, and the page is %#v", where, v)
+		}
 	}
 }

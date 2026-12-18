@@ -71,6 +71,8 @@ func overviewCapability() plugin.Capability {
 			"expires and its policies, and counts of secret engines, auth methods and policies. A row the " +
 			"token may not read says so. Sealed is one row. Reading the token spends one use. `detail` adds " +
 			"the policy names.",
+		Actions: []plugin.Action{{Key: "enter", Label: "show", Target: "vault.policy.get", Source: plugin.ActionRow,
+			Bare: true, Section: "policies"}},
 		Run: runOverview,
 	})
 }
@@ -102,7 +104,7 @@ func overviewPage(ctx context.Context, client *vaultapi.Client, req plugin.Reque
 		// request's URL, in a place that is a line.
 		p.Warn(r.policiesErr)
 	default:
-		p.Put("policies", policyTable(r.policies))
+		p.PutAs("policies", "policies", policyTable(r.policies))
 	}
 	return p.View(), nil
 }
