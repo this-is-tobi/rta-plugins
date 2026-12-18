@@ -7,39 +7,42 @@
 #
 # Regenerate with `rta plugin manifest` rather than editing.
 name: gitlab
-version: 0.1.1
+version: 0.2.0
 summary: "GitLab: projects, issues, merge requests with their pipelines, and CI pipelines, retried or cancelled behind a grant"
 homepage: https://github.com/this-is-tobi/rta-plugins/tree/main/plugins/gitlab
 platforms:
 - os: darwin
   arch: amd64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fgitlab%2Fv0.1.1/rta-plugin-gitlab_0.1.1_darwin_amd64.tar.gz
-  sha256: dd4c765aed426060f9d0ec349f7543a83d4568edf7b5bb7cc121d0525b02d39f
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fgitlab%2Fv0.2.0/rta-plugin-gitlab_0.2.0_darwin_amd64.tar.gz
+  sha256: 53c1a814d68f1c0a7e9c9941f13aab3944138eee420bde67490535cb48ef9a0e
   bin: rta-plugin-gitlab
 - os: darwin
   arch: arm64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fgitlab%2Fv0.1.1/rta-plugin-gitlab_0.1.1_darwin_arm64.tar.gz
-  sha256: fe44b771fe0514ad404da87d26f7cc701a02409f4d8b0de6e5e5df69a13ca7fb
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fgitlab%2Fv0.2.0/rta-plugin-gitlab_0.2.0_darwin_arm64.tar.gz
+  sha256: 90fe6ca13c9b825c8a195094f14aeb685ee3addd19f9f05b096dbe313cecc75d
   bin: rta-plugin-gitlab
 - os: linux
   arch: amd64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fgitlab%2Fv0.1.1/rta-plugin-gitlab_0.1.1_linux_amd64.tar.gz
-  sha256: 01d63f90b39ed0aedf1cb82b976c7aa3371f929bcd81fe094677eab7fd046fcb
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fgitlab%2Fv0.2.0/rta-plugin-gitlab_0.2.0_linux_amd64.tar.gz
+  sha256: c5dfdf163d67fea9ad597f7720e8d746aeb40c9158f2bc0e9e67cc9de7bf9b59
   bin: rta-plugin-gitlab
 - os: linux
   arch: arm64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fgitlab%2Fv0.1.1/rta-plugin-gitlab_0.1.1_linux_arm64.tar.gz
-  sha256: c34e962e0c9abe2eb54875e88799a0e2fcdee3708c00846b55f8cbe18e6b4ee8
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fgitlab%2Fv0.2.0/rta-plugin-gitlab_0.2.0_linux_arm64.tar.gz
+  sha256: 12cc915f7b83144770a4d54d3049fc4c67ad035dc123f2a98f8cebb03a0a551a
   bin: rta-plugin-gitlab
 capabilities:
 - id: gitlab.overview
-  summary: Who the token is, the instance's version, and the project at a glance
+  summary: Reviews waiting on you, issues assigned to you, and the project's red pipeline, incidents and recent issues
   safety: read
 - id: gitlab.project.list
   summary: A group's projects, or the token's own, most recently active first
   safety: read
 - id: gitlab.issue.list
   summary: A project's issues, most recently updated first
+  safety: read
+- id: gitlab.issue.show
+  summary: "One issue: its state, who it is on, its description and the latest comments"
   safety: read
 - id: gitlab.mr.list
   summary: A project's merge requests, most recently updated first
