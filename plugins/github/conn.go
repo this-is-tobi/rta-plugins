@@ -75,6 +75,9 @@ func withSession(ctx context.Context, req plugin.Request,
 
 // repo splits the repo input, refusing anything that is not owner/name: the
 // two segments are put into a path, and a third would address something else.
+// Each holds what a GitHub name can, and nothing more: the pair also reaches
+// the search API's query, where a space or a colon starts a qualifier of its
+// own, and "o/r user:x" widened a listing to x's repositories.
 func (s *session) repo() (string, *view.Error) {
 	r := strings.Trim(strings.TrimSpace(s.req.String("repo")), "/")
 	owner, name, ok := strings.Cut(r, "/")
@@ -84,12 +87,31 @@ func (s *session) repo() (string, *view.Error) {
 				"a read run inside a clone of a repository on this server reads that one, and a write names its own").
 			WithInput("repo")
 	}
-	if !ok || owner == "" || name == "" || strings.Contains(name, "/") {
+	if !ok || !isRepoName(owner) || !isRepoName(name) {
 		return "", view.Errorf("github.repo.invalid", "%q is not owner/name", r).
-			WithHint("the part of the repository's address after the host, such as octocat/hello-world").
+			WithHint("the part of the repository's address after the host, such as octocat/hello-world; " +
+				"a name holds letters, digits, '-', '_' and '.'").
 			WithInput("repo")
 	}
 	return "repos/" + url.PathEscape(owner) + "/" + url.PathEscape(name), nil
+}
+
+// isRepoName reports whether p can be an owner's or a repository's name on
+// GitHub: letters, digits, '-', '_' and '.', as GitHub allows (an
+// enterprise-managed user's login carries an underscore), and not a dot
+// segment, which a path would read as a step.
+func isRepoName(p string) bool {
+	if p == "" || p == "." || p == ".." {
+		return false
+	}
+	for _, c := range p {
+		switch {
+		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9', c == '-', c == '_', c == '.':
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 // page is one GET, and whether the answer's Link header says a next page
