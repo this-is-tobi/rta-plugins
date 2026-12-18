@@ -45,8 +45,14 @@ type issueRep struct {
 	User        userRep    `json:"user"`
 	Labels      []labelRep `json:"labels"`
 	Comments    int        `json:"comments"`
+	CreatedAt   time.Time  `json:"created_at"`
 	UpdatedAt   time.Time  `json:"updated_at"`
 	PullRequest *struct{}  `json:"pull_request"`
+	// Draft is a pull request's, as a search answers one among the issues.
+	Draft bool `json:"draft"`
+	// RepositoryURL is the API address of the repository the issue is in,
+	// which a search across repositories is the only place to read it from.
+	RepositoryURL string `json:"repository_url"`
 }
 
 // issueDetailRep is one issue as issue.show reads it: what a row shows, and
@@ -59,9 +65,8 @@ type issueDetailRep struct {
 	Milestone   *struct {
 		Title string `json:"title"`
 	} `json:"milestone"`
-	CreatedAt time.Time  `json:"created_at"`
-	ClosedAt  *time.Time `json:"closed_at"`
-	HTMLURL   string     `json:"html_url"`
+	ClosedAt *time.Time `json:"closed_at"`
+	HTMLURL  string     `json:"html_url"`
 }
 
 type commentRep struct {
@@ -104,12 +109,18 @@ type checkRunRep struct {
 
 type runRep struct {
 	ID         int64     `json:"id"`
+	WorkflowID int64     `json:"workflow_id"`
 	Name       string    `json:"name"`
 	HeadBranch string    `json:"head_branch"`
 	Event      string    `json:"event"`
 	Status     string    `json:"status"`
 	Conclusion string    `json:"conclusion"`
 	CreatedAt  time.Time `json:"created_at"`
+	// HeadRepository is the repository the run's commit came from: a fork's,
+	// for a run its pull request set off.
+	HeadRepository struct {
+		FullName string `json:"full_name"`
+	} `json:"head_repository"`
 }
 
 // --- repositories ---------------------------------------------------------
@@ -245,17 +256,35 @@ func (s *session) issuesOnly(ctx context.Context, path, state, label string, lim
 		q += " is:" + state
 	}
 	if label != "" {
-		q += ` label:"` + strings.ReplaceAll(label, `"`, "") + `"`
+		q += " " + labelQualifier(label)
 	}
+	issues, total, verr := s.search(ctx, q, "updated", limit)
+	return issues, total > len(issues), verr
+}
+
+// search is one page of the issue search, newest first by sort when one is
+// given, and how many the search found in all.
+func (s *session) search(ctx context.Context, q, sort string, limit int) ([]issueRep, int, *view.Error) {
 	var found struct {
 		Total int        `json:"total_count"`
 		Items []issueRep `json:"items"`
 	}
-	query := url.Values{"q": {q}, "sort": {"updated"}, "order": {"desc"}, "per_page": {strconv.Itoa(limit)}}
-	if verr := s.get(ctx, "search/issues", query, &found); verr != nil {
-		return nil, false, verr
+	query := url.Values{"q": {q}, "per_page": {strconv.Itoa(limit)}}
+	if sort != "" {
+		query.Set("sort", sort)
+		query.Set("order", "desc")
 	}
-	return found.Items, found.Total > len(found.Items), nil
+	if verr := s.get(ctx, "search/issues", query, &found); verr != nil {
+		return nil, 0, verr
+	}
+	return found.Items, found.Total, nil
+}
+
+// labelQualifier is the search qualifier for one label, quoted so a label
+// with a space in it is one label; a quote inside it would end the quoting
+// and start a qualifier of its own, so it is dropped.
+func labelQualifier(label string) string {
+	return `label:"` + strings.ReplaceAll(label, `"`, "") + `"`
 }
 
 func labels(ls []labelRep) string {

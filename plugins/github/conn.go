@@ -80,18 +80,24 @@ func withSession(ctx context.Context, req plugin.Request,
 // own, and "o/r user:x" widened a listing to x's repositories.
 func (s *session) repo() (string, *view.Error) {
 	r := strings.Trim(strings.TrimSpace(s.req.String("repo")), "/")
-	owner, name, ok := strings.Cut(r, "/")
 	if r == "" {
 		return "", view.Errorf("github.repo.missing", "no repository named").
 			WithHint(s.req.Surface().InputName("repo") + " owner/name, or `repo:` under this plugin's section in rta's config; " +
 				"a read run inside a clone of a repository on this server reads that one, and a write names its own").
 			WithInput("repo")
 	}
+	return repoPath(r, "repo")
+}
+
+// repoPath is the request path of r, refused unless r is owner/name; input is
+// the input r was given as, which the refusal names.
+func repoPath(r, input string) (string, *view.Error) {
+	owner, name, ok := strings.Cut(r, "/")
 	if !ok || !isRepoName(owner) || !isRepoName(name) {
 		return "", view.Errorf("github.repo.invalid", "%q is not owner/name", r).
 			WithHint("the part of the repository's address after the host, such as octocat/hello-world; " +
 				"a name holds letters, digits, '-', '_' and '.'").
-			WithInput("repo")
+			WithInput(input)
 	}
 	return "repos/" + url.PathEscape(owner) + "/" + url.PathEscape(name), nil
 }
@@ -229,11 +235,17 @@ func (s *session) classifyStatus(resp *http.Response, body []byte) *view.Error {
 		if n, err := strconv.ParseInt(resp.Header.Get("X-RateLimit-Reset"), 10, 64); err == nil {
 			reset = "at " + time.Unix(n, 0).UTC().Format(time.RFC3339)
 		}
+		// Search has a budget of its own, a minute's: told the hour's was spent,
+		// a person waited an hour for what comes back in one.
+		budget, raised := "this hour's request budget", "sixty requests an hour to thousands"
+		if resp.Header.Get("X-RateLimit-Resource") == "search" {
+			budget, raised = "this minute's search budget", "ten searches a minute to thirty"
+		}
 		hint := "the budget comes back " + reset
 		if s.token == "" {
-			hint += "; a token raises it from sixty requests an hour to thousands: " + tokenSources(s.req)
+			hint += "; a token raises it from " + raised + ": " + tokenSources(s.req)
 		}
-		return view.Errorf("github.rate.limited", "%s has spent this hour's request budget", s.who()).WithHint(hint)
+		return view.Errorf("github.rate.limited", "%s has spent %s", s.who(), budget).WithHint(hint)
 	case code == http.StatusUnauthorized && s.token == "":
 		return view.Errorf("github.token.required", "%s answers this only to a caller with a token", s.reached()).
 			WithHint("it is read from " + tokenSources(s.req)).WithInput("token")
