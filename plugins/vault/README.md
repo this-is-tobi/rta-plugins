@@ -280,23 +280,24 @@ A sealed or uninitialized Vault is its state alone: nothing else it could be ask
 
 The rows are seven requests: the seal status, the leader, the token, the raft state, the mounts, the auth methods and the policy list. `detail` adds the policy names, from the same request that counts them.
 
-| Field                 | Value                                                                                                                                                                                                        |
-|-----------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| id                    | vault.overview                                                                                                                                                                                               |
-| summary               | Whether this Vault serves, and what the token can do                                                                                                                                                         |
-| safety                | read                                                                                                                                                                                                         |
-| idempotent            | true                                                                                                                                                                                                         |
-| cli                   | rta vault overview \[--url \<string>\] \[--namespace \<string>\] \[--token \<secret>\] \[--ca-file \<string>\] \[--tls-server-name \<string>\] \[--detail\]                                                  |
-| mcp-tool              | vault_overview                                                                                                                                                                                               |
-| profiles              | --profile \<name> runs this against a configured connection; over MCP that always needs \`rta grant allow vault --profile \<name>\`; \`only:\` in a profile's entry fences an input to the values it reaches |
-| input:url             | string, group network, default http://127.0.0.1:8200, local (never offered to MCP callers), from config plugins.vault.url, filled by a profile's tunnel (the forward's url) — Vault server URL               |
-| input:namespace       | string, group target, local (never offered to MCP callers), from config plugins.vault.namespace — Vault Enterprise namespace — empty for OSS or the root namespace                                           |
-| input:token           | secret, group credentials, local (never offered to MCP callers), from $RTA_VAULT_TOKEN — Vault token                                                                                                         |
-| input:ca-file         | string, group tls, local (never offered to MCP callers), from config plugins.vault.ca-file — PEM bundle of the CA to verify the server against, in place of this machine's own trust store                   |
-| input:tls-server-name | string, group tls, local (never offered to MCP callers), from config plugins.vault.tls-server-name — name to check the server's certificate for, in place of the URL's host                                  |
-| set a key             | rta config set plugins.vault.url http://127.0.0.1:8200                                                                                                                                                       |
-| dashboard             | not on the automatic dashboard — it declines to run unasked; \`rta dashboard add vault.overview\`, or + on it in the TUI, puts it there, re-run every 1m                                                     |
-| input:detail          | bool, default false — full detailed view                                                                                                                                                                     |
+| Field                   | Value                                                                                                                                                                                                        |
+|-------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| id                      | vault.overview                                                                                                                                                                                               |
+| summary                 | Whether this Vault serves, and what the token can do                                                                                                                                                         |
+| safety                  | read                                                                                                                                                                                                         |
+| idempotent              | true                                                                                                                                                                                                         |
+| cli                     | rta vault overview \[--url \<string>\] \[--namespace \<string>\] \[--token \<secret>\] \[--ca-file \<string>\] \[--tls-server-name \<string>\] \[--detail\]                                                  |
+| mcp-tool                | vault_overview                                                                                                                                                                                               |
+| profiles                | --profile \<name> runs this against a configured connection; over MCP that always needs \`rta grant allow vault --profile \<name>\`; \`only:\` in a profile's entry fences an input to the values it reaches |
+| input:url               | string, group network, default http://127.0.0.1:8200, local (never offered to MCP callers), from config plugins.vault.url, filled by a profile's tunnel (the forward's url) — Vault server URL               |
+| input:namespace         | string, group target, local (never offered to MCP callers), from config plugins.vault.namespace — Vault Enterprise namespace — empty for OSS or the root namespace                                           |
+| input:token             | secret, group credentials, local (never offered to MCP callers), from $RTA_VAULT_TOKEN — Vault token                                                                                                         |
+| input:ca-file           | string, group tls, local (never offered to MCP callers), from config plugins.vault.ca-file — PEM bundle of the CA to verify the server against, in place of this machine's own trust store                   |
+| input:tls-server-name   | string, group tls, local (never offered to MCP callers), from config plugins.vault.tls-server-name — name to check the server's certificate for, in place of the URL's host                                  |
+| set a key               | rta config set plugins.vault.url http://127.0.0.1:8200                                                                                                                                                       |
+| action:enter (policies) | show → vault.policy.get, from a row of section policies, without a form                                                                                                                                      |
+| dashboard               | not on the automatic dashboard — it declines to run unasked; \`rta dashboard add vault.overview\`, or + on it in the TUI, puts it there, re-run every 1m                                                     |
+| input:detail            | bool, default false — full detailed view                                                                                                                                                                     |
 
 ## vault.policy.get
 
@@ -337,6 +338,7 @@ Names, not rules — vault.policy.get shows one policy's own document. A policy 
 | input:ca-file         | string, group tls, local (never offered to MCP callers), from config plugins.vault.ca-file — PEM bundle of the CA to verify the server against, in place of this machine's own trust store                   |
 | input:tls-server-name | string, group tls, local (never offered to MCP callers), from config plugins.vault.tls-server-name — name to check the server's certificate for, in place of the URL's host                                  |
 | set a key             | rta config set plugins.vault.url http://127.0.0.1:8200                                                                                                                                                       |
+| action:enter          | show → vault.policy.get, from the row, without a form                                                                                                                                                        |
 | dashboard             | not on the automatic dashboard — it declines to run unasked; \`rta dashboard add vault.policy.list\`, or + on it in the TUI, puts it there, re-run every 30s                                                 |
 
 ## vault.restore

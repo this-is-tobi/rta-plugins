@@ -21,6 +21,8 @@ func policyListCapability() plugin.Capability {
 		Idempotent: true,
 		Description: "Names, not rules — vault.policy.get shows one policy's own document. A " +
 			"policy names paths and capabilities, not secret values, so neither call needs a grant.",
+		Actions: []plugin.Action{{Key: "enter", Label: "show", Target: "vault.policy.get", Source: plugin.ActionRow,
+			Bare: true}},
 		Run: runPolicyList,
 	})
 }
