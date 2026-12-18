@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.12.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/keycloak/v0.11.8...plugins/keycloak/v0.12.0) (2026-12-18)
+
+
+### Features
+
+* **keycloak:** enter on a list opens the row's own page ([003c048](https://github.com/this-is-tobi/rta-plugins/commit/003c04889aba5dc3c91bd1f0196d3a80d6022381))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.65.0 ([a0238ed](https://github.com/this-is-tobi/rta-plugins/commit/a0238edb2833969ba141dd13a57b0d20fb9e7e11))
+* every plugin builds against rta v0.65.1 ([7f279e7](https://github.com/this-is-tobi/rta-plugins/commit/7f279e72b1a1b34eb61750c5cac3f0092157cd20))
+
 ## [0.11.8](https://github.com/this-is-tobi/rta-plugins/compare/plugins/keycloak/v0.11.7...plugins/keycloak/v0.11.8) (2026-12-15)
 
 

@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.2.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/gitlab/v0.1.1...plugins/gitlab/v0.2.0) (2026-12-18)
+
+
+### Features
+
+* **gitlab:** a read inside a clone reads that clone's project ([792ed4f](https://github.com/this-is-tobi/rta-plugins/commit/792ed4ffd5915c2acf016b2e51489108fe1cd6d5))
+* **gitlab:** issue.show, and enter on a list opens the row's own page ([95acb2d](https://github.com/this-is-tobi/rta-plugins/commit/95acb2d7d475a66a8a245f53f484458041311201))
+* **gitlab:** the overview is the morning page, each list opening its rows ([b72109b](https://github.com/this-is-tobi/rta-plugins/commit/b72109b9b06cd78ab8873be318198b2aea9e3a5d))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.65.0 ([a0238ed](https://github.com/this-is-tobi/rta-plugins/commit/a0238edb2833969ba141dd13a57b0d20fb9e7e11))
+* every plugin builds against rta v0.65.1 ([7f279e7](https://github.com/this-is-tobi/rta-plugins/commit/7f279e72b1a1b34eb61750c5cac3f0092157cd20))
+
 ## [0.1.1](https://github.com/this-is-tobi/rta-plugins/compare/plugins/gitlab/v0.1.0...plugins/gitlab/v0.1.1) (2026-12-15)
 
 

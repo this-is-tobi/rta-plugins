@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.9.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/docker/v0.8.0...plugins/docker/v0.9.0) (2026-12-18)
+
+
+### Features
+
+* **docker:** i on a container opens inspect for it ([ef05b9b](https://github.com/this-is-tobi/rta-plugins/commit/ef05b9b50c2c715f7a30564749fc680e450d6a7e))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.65.0 ([a0238ed](https://github.com/this-is-tobi/rta-plugins/commit/a0238edb2833969ba141dd13a57b0d20fb9e7e11))
+* every plugin builds against rta v0.65.1 ([7f279e7](https://github.com/this-is-tobi/rta-plugins/commit/7f279e72b1a1b34eb61750c5cac3f0092157cd20))
+
 ## [0.8.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/docker/v0.7.13...plugins/docker/v0.8.0) (2026-12-15)
 
 

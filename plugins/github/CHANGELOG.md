@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.2.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/github/v0.1.1...plugins/github/v0.2.0) (2026-12-18)
+
+
+### Features
+
+* **github:** a read inside a clone reads that clone's repository ([6cabb18](https://github.com/this-is-tobi/rta-plugins/commit/6cabb18ab430aa9bf7ce22bc5b52c53ef725e7c0))
+* **github:** issue.show, and enter on a list opens the row's own page ([a5dcf02](https://github.com/this-is-tobi/rta-plugins/commit/a5dcf0221f9693a8aa5322fe4f6d3e7dacd8222b))
+* **github:** the overview is the morning page, each list opening its rows ([6ae133f](https://github.com/this-is-tobi/rta-plugins/commit/6ae133f9256fdfc9062a6e09233f10ea60b5f848))
+
+
+### Bug Fixes
+
+* **github:** a repository name with a space or a colon is refused ([5600ebc](https://github.com/this-is-tobi/rta-plugins/commit/5600ebc6229fdd111afb5fad056b0f7169c6433c))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.65.0 ([a0238ed](https://github.com/this-is-tobi/rta-plugins/commit/a0238edb2833969ba141dd13a57b0d20fb9e7e11))
+* every plugin builds against rta v0.65.1 ([7f279e7](https://github.com/this-is-tobi/rta-plugins/commit/7f279e72b1a1b34eb61750c5cac3f0092157cd20))
+
 ## [0.1.1](https://github.com/this-is-tobi/rta-plugins/compare/plugins/github/v0.1.0...plugins/github/v0.1.1) (2026-12-15)
 
 
