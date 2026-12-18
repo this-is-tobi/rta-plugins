@@ -40,7 +40,16 @@ type issueRep struct {
 	Author         userRep   `json:"author"`
 	Labels         []string  `json:"labels"`
 	UserNotesCount int       `json:"user_notes_count"`
+	CreatedAt      time.Time `json:"created_at"`
 	UpdatedAt      time.Time `json:"updated_at"`
+	References     refsRep   `json:"references"`
+}
+
+// refsRep is how GitLab refers to an issue or a merge request. Full is the
+// project's path and the number after its mark, group/name#3 or group/name!7:
+// the one place a listing across projects says which project a row is in.
+type refsRep struct {
+	Full string `json:"full"`
 }
 
 // issueDetailRep is one issue as issue.show reads it: what a row shows, and
@@ -53,9 +62,8 @@ type issueDetailRep struct {
 	Milestone   *struct {
 		Title string `json:"title"`
 	} `json:"milestone"`
-	CreatedAt time.Time  `json:"created_at"`
-	ClosedAt  *time.Time `json:"closed_at"`
-	WebURL    string     `json:"web_url"`
+	ClosedAt *time.Time `json:"closed_at"`
+	WebURL   string     `json:"web_url"`
 }
 
 // noteRep is one note on an issue: a comment, or with System set, GitLab's
@@ -95,6 +103,7 @@ type mrRep struct {
 	CreatedAt           time.Time    `json:"created_at"`
 	UpdatedAt           time.Time    `json:"updated_at"`
 	WebURL              string       `json:"web_url"`
+	References          refsRep      `json:"references"`
 }
 
 type jobRep struct {
