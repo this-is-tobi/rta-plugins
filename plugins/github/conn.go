@@ -80,7 +80,8 @@ func (s *session) repo() (string, *view.Error) {
 	owner, name, ok := strings.Cut(r, "/")
 	if r == "" {
 		return "", view.Errorf("github.repo.missing", "no repository named").
-			WithHint(s.req.Surface().InputName("repo") + " owner/name, or `repo:` under this plugin's section in rta's config").
+			WithHint(s.req.Surface().InputName("repo") + " owner/name, or `repo:` under this plugin's section in rta's config; " +
+				"a read run inside a clone of a repository on this server reads that one, and a write names its own").
 			WithInput("repo")
 	}
 	if !ok || owner == "" || name == "" || strings.Contains(name, "/") {

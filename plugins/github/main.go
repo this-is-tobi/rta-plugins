@@ -100,9 +100,14 @@ func cap(c plugin.Capability, own ...plugin.Field) plugin.Capability {
 // person working on one repository states it once; not Local, since which
 // repository to read is the question an agent is asking, and the host it is
 // read from (url) and the token it is read with stay the operator's.
+//
+// Filled from the checkout rta runs in when nobody names one, so a call made
+// inside a clone reads that clone's repository: the host fills it only from a
+// remote on the server url points at, and never on run.retry, run.cancel or
+// log.get, whose grant names the repository the call does.
 func repoField() plugin.Field {
 	return plugin.Field{Name: "repo", Short: "R", Type: plugin.String, Config: "repo", Default: "",
-		Help: "the repository, as owner/name"}
+		Checkout: plugin.CheckoutRepo, Help: "the repository, as owner/name"}
 }
 
 // limitField is the bound every listing here carries: one page, which GitHub
