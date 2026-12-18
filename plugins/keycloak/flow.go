@@ -27,6 +27,8 @@ func flowListCapability() plugin.Capability {
 			"force: browser, direct grant, registration, reset credentials, client authentication. " +
 			"A custom flow that is bound nowhere is defined but does nothing. `keycloak.flow.show` " +
 			"opens one.",
+		Actions: []plugin.Action{{Key: "enter", Label: "show", Target: "keycloak.flow.show", Source: plugin.ActionRow,
+			Bare: true}},
 		Run: runFlowList,
 	})
 }

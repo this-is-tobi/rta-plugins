@@ -45,6 +45,8 @@ func userListCapability() plugin.Capability {
 		Agent: "One row per user: username, email, enabled, email verified, whether an OTP is configured and " +
 			"when the account was created. `search` narrows by username, email or name; `limit` bounds the rows " +
 			"and the answer says when it stopped. Needs a grant, which can name one `search`.",
+		Actions: []plugin.Action{{Key: "enter", Label: "show", Target: "keycloak.user.show", Source: plugin.ActionRow,
+			Bare: true, Seed: map[string]string{"user": "Username"}}},
 		Run: runUserList,
 	},
 		plugin.Field{Name: "search", Type: plugin.String, Positional: true, Default: "",

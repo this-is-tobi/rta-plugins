@@ -29,6 +29,8 @@ func clientListCapability() plugin.Capability {
 			"confidential, bearer-only), the flows enabled on it, the PKCE method it enforces, " +
 			"whether every role lands in its tokens (full scope), and whether it is enabled. " +
 			"Never a secret.",
+		Actions: []plugin.Action{{Key: "enter", Label: "show", Target: "keycloak.client.show", Source: plugin.ActionRow,
+			Bare: true}},
 		Run: runClientList,
 	})
 }
