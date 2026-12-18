@@ -80,6 +80,17 @@ func nameInput(help string) plugin.Field {
 	}
 }
 
+// inspectRow opens docker.container.inspect on the container a row names, in
+// the list or in the section of a page named section. It opens a form, not
+// the page: inspect is classified write for the command line it shows, and a
+// key on a row that put that in front of whoever stands at the screen, with
+// nothing between, is the reveal kv's `v` stops on a form for too. It is `i`
+// and not enter for the same reason: enter opens without a form.
+func inspectRow(section string) plugin.Action {
+	return plugin.Action{Key: "i", Label: "inspect", Target: "docker.container.inspect", Source: plugin.ActionRow,
+		Seed: map[string]string{"container": "name"}, Section: section}
+}
+
 // version is what this build claims to be, stamped by whatever built it:
 // `-X main.version=`, which is the Makefile's flag and GoReleaser's own
 // default. A build nobody stamped says "dev" rather than claiming a release
@@ -106,6 +117,7 @@ func Plugin() plugin.Plugin {
 					"from state because a container can be up and failing its own healthcheck.",
 				Safety:     plugin.Read,
 				Idempotent: true,
+				Actions:    []plugin.Action{inspectRow("")},
 				Run:        runContainerList,
 			}, plugin.Field{Name: "all", Short: "a", Type: plugin.Bool, Config: "all",
 				Help: "include stopped containers"}),
@@ -151,6 +163,7 @@ func Plugin() plugin.Plugin {
 				Idempotent: true,
 				Detailed:   true,
 				Refresh:    overviewRefresh,
+				Actions:    []plugin.Action{inspectRow("containers")},
 				Run:        runOverview,
 			}),
 			cap(plugin.Capability{
