@@ -81,7 +81,8 @@ func (s *session) project() (string, *view.Error) {
 	p := strings.Trim(strings.TrimSpace(s.req.String("project")), "/")
 	if p == "" {
 		return "", view.Errorf("gitlab.project.missing", "no project named").
-			WithHint(s.req.Surface().InputName("project") + " group/name, or `project:` under this plugin's section in rta's config").
+			WithHint(s.req.Surface().InputName("project") + " group/name, or `project:` under this plugin's section in rta's config; " +
+				"a read run inside a clone of a project on this instance reads that one, and a write names its own").
 			WithInput("project")
 	}
 	parts := strings.Split(p, "/")
