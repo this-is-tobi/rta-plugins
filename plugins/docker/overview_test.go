@@ -3,6 +3,8 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -121,5 +123,58 @@ func TestTheDetailedOverviewWarnsAboutTheImageQuery(t *testing.T) {
 	}
 	if !strings.Contains(s.Warnings[1].Message, "permission denied") {
 		t.Errorf("the image query's refusal is not a warning: %v", s.Warnings)
+	}
+}
+
+// i on a container opens inspect on a form the row has filled, from the list
+// and from the containers the detailed overview names. inspect is classified
+// write for the command line it shows, so the form is the step between a row
+// and what it discloses, the way kv's reveal is one. The conformance suite
+// reaches no daemon, so it never sees a page to hold the column to: an action
+// reading a column the page does not draw, or a section the page does not
+// name, filled nothing, and this is where that is caught.
+func TestEveryListOfContainersInspectsTheContainer(t *testing.T) {
+	want := plugin.Action{Key: "i", Label: "inspect", Target: "docker.container.inspect", Source: plugin.ActionRow,
+		Seed: map[string]string{"container": "name"}}
+	onOverview := want
+	onOverview.Section = "containers"
+	for id, w := range map[string]plugin.Action{"docker.container.list": want, "docker.overview": onOverview} {
+		var got []plugin.Action
+		for _, c := range Plugin().Capabilities {
+			if c.ID == id {
+				got = c.Actions
+			}
+		}
+		if len(got) != 1 || !reflect.DeepEqual(got[0], w) {
+			t.Errorf("%s actions = %+v, want %+v", id, got, w)
+		}
+	}
+
+	scriptedDocker(t, "case \"$*\" in\n"+
+		"  *ps*) echo '{\"Names\":\"web\",\"ID\":\"0123456789abcdef\",\"State\":\"exited\",\"Status\":\"Exited (1) 2 hours ago\"}' ;;\n"+
+		"esac\n")
+	list, err := runContainerList(t.Context(), capReq(t, "docker.container.list", map[string]any{"all": true}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, err := runOverview(t.Context(), capReq(t, "docker.overview", map[string]any{"detail": true}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var listed view.View
+	for _, s := range page.(view.Sections).Items {
+		if s.ID == onOverview.Section {
+			listed = s.View
+		}
+	}
+	for where, v := range map[string]view.View{"docker.container.list": list, "the overview's containers": listed} {
+		tbl, ok := v.(view.Table)
+		col := -1
+		if ok {
+			col = slices.IndexFunc(tbl.Columns, func(c view.Column) bool { return c.Name == want.Seed["container"] })
+		}
+		if col < 0 || len(tbl.Rows) == 0 || tbl.Rows[0][col] != "web" {
+			t.Errorf("%s: a container is read from its %s column, and the page is %#v", where, want.Seed["container"], v)
+		}
 	}
 }
