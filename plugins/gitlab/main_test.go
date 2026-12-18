@@ -2,12 +2,18 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"reflect"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/sdk/sdktest"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -28,6 +34,7 @@ func conformanceInputs(dir string) map[string]map[string]any {
 		"gitlab.overview":        conn(map[string]any{}),
 		"gitlab.project.list":    conn(map[string]any{}),
 		"gitlab.issue.list":      conn(map[string]any{"project": "g/p"}),
+		"gitlab.issue.show":      conn(map[string]any{"project": "g/p", "number": 1}),
 		"gitlab.mr.list":         conn(map[string]any{"project": "g/p"}),
 		"gitlab.mr.show":         conn(map[string]any{"project": "g/p", "number": 1}),
 		"gitlab.pipeline.list":   conn(map[string]any{"project": "g/p"}),
@@ -221,5 +228,358 @@ func TestPipelineAndJobActionsPostAndCarryNothing(t *testing.T) {
 	}
 	if _, err := sdktest.Run(context.Background(), Plugin(), "gitlab.job.retry", in(7), true); err != nil || len(sent) != 3 {
 		t.Errorf("a dry run sent a request or failed: %v, %q", err, sent)
+	}
+}
+
+// issueFacts is an issue page's first section, by key.
+func issueFacts(t *testing.T, v view.View) map[string]string {
+	t.Helper()
+	got := map[string]string{}
+	for _, p := range v.(view.Sections).Items[0].View.(view.KeyValue).Pairs {
+		got[p.Key] = p.Value
+	}
+	return got
+}
+
+func showIssue(t *testing.T, srv *httptest.Server) view.View {
+	t.Helper()
+	v, err := run(t, "gitlab.issue.show", map[string]any{"url": srv.URL, "token": fakeToken, "project": "g/p", "number": 7})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return v
+}
+
+func TestIssueShowReadsTheIssue(t *testing.T) {
+	long := strings.Repeat("a", 5000)
+	srv := fakeGitLab(t, map[string]string{
+		"/projects/g%2Fp/issues/7": `{"iid":7,"title":"a crash","state":"closed","issue_type":"incident",
+			"confidential":true,"author":{"username":"ann"},"assignees":[{"username":"bob"},{"username":"cy"}],
+			"labels":["bug","p1"],"milestone":{"title":"v1"},"user_notes_count":0,
+			"created_at":"2026-12-01T10:00:00Z","updated_at":"2026-12-02T10:00:00Z","closed_at":"2026-12-03T10:00:00Z",
+			"web_url":"https://gitlab.example/g/p/-/issues/7","description":"` + long + `"}`,
+	})
+	v := showIssue(t, srv)
+	page := v.(view.Sections)
+	var ids []string
+	for _, s := range page.Items {
+		ids = append(ids, s.ID)
+	}
+	if want := []string{"issue", "description", "comments"}; !slices.Equal(ids, want) {
+		t.Fatalf("sections = %v, want %v", ids, want)
+	}
+	got := issueFacts(t, v)
+	want := map[string]string{"title": "a crash", "state": "closed", "type": "incident", "author": "ann",
+		"assignees": "bob, cy", "labels": "bug, p1", "milestone": "v1", "created": "2026-12-01T10:00:00Z",
+		"updated": "2026-12-02T10:00:00Z", "closed": "2026-12-03T10:00:00Z", "comments": "0",
+		"url": "https://gitlab.example/g/p/-/issues/7"}
+	for k, w := range want {
+		if got[k] != w {
+			t.Errorf("%s = %q, want %q", k, got[k], w)
+		}
+	}
+	if !strings.HasPrefix(got["confidential"], "yes") {
+		t.Errorf("confidential = %q, want it said", got["confidential"])
+	}
+	desc := page.Items[1].View.(view.Text)
+	if !desc.Markdown || !strings.HasPrefix(desc.Body, strings.Repeat("a", 4000)) ||
+		strings.HasPrefix(desc.Body, strings.Repeat("a", 4001)) || !strings.Contains(desc.Body[4000:], "4000") {
+		t.Errorf("description: markdown %v, %d bytes ending %q; want the first 4000 characters and a line saying "+
+			"it was cut there", desc.Markdown, len(desc.Body), desc.Body[max(0, len(desc.Body)-80):])
+	}
+}
+
+// An open issue says open, as the other forge plugins do and GitLab does not,
+// and the page has no line for what the issue has not got.
+func TestAPlainIssueSaysOnlyWhatItIs(t *testing.T) {
+	srv := fakeGitLab(t, map[string]string{
+		"/projects/g%2Fp/issues/7": `{"iid":7,"title":"t","state":"opened","issue_type":"issue",
+			"author":{"username":"ann"},"user_notes_count":0}`,
+	})
+	v := showIssue(t, srv)
+	got := issueFacts(t, v)
+	if got["state"] != "open" || got["assignees"] != "nobody" || got["labels"] != "none" {
+		t.Errorf("facts = %v", got)
+	}
+	for _, k := range []string{"type", "confidential", "milestone", "closed"} {
+		if _, said := got[k]; said {
+			t.Errorf("a plain open issue says %s: %q", k, got[k])
+		}
+	}
+	if desc := v.(view.Sections).Items[1].View.(view.Text); desc.Body != "" || desc.Empty != "no description" {
+		t.Errorf("description = %+v, want none, saying so", desc)
+	}
+}
+
+// GitLab records each change to an issue — a label added, an assignee set —
+// as a note of its own, a system note, among the comments people wrote. The
+// page's comments are the people's: the five latest, oldest of them first,
+// asked of GitLab as comments only and sifted again for an instance that
+// ignores the asking.
+func TestIssueShowLeavesSystemNotesOut(t *testing.T) {
+	var asked url.Values
+	notes := make([]string, 0, 9)
+	for n := 9; n >= 1; n-- { // newest first, as asked; 8, 5 and 2 are system notes
+		notes = append(notes, fmt.Sprintf(`{"author":{"username":"u%d"},"body":"note %d\nsecond line",`+
+			`"system":%t,"created_at":"2026-12-0%dT10:00:00Z"}`, n, n, n%3 == 2, n))
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.EscapedPath() {
+		case "/projects/g%2Fp/issues/7":
+			_, _ = w.Write([]byte(`{"iid":7,"title":"t","state":"opened","author":{"username":"ann"},"user_notes_count":6}`))
+		case "/projects/g%2Fp/issues/7/notes":
+			asked = r.URL.Query()
+			_, _ = w.Write([]byte("[" + strings.Join(notes, ",") + "]"))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	comments := showIssue(t, srv).(view.Sections).Items[2].View.(view.Table)
+	var authors []string
+	for _, row := range comments.Rows {
+		authors = append(authors, row[0])
+	}
+	if want := []string{"u3", "u4", "u6", "u7", "u9"}; !slices.Equal(authors, want) {
+		t.Errorf("comments by %v, want the five latest people's, oldest first: %v", authors, want)
+	}
+	if len(comments.Rows) > 0 && comments.Rows[0][2] != "note 3 second line" {
+		t.Errorf("comment = %q, want its lines folded into one", comments.Rows[0][2])
+	}
+	for k, w := range map[string]string{"sort": "desc", "order_by": "created_at", "per_page": "20",
+		"activity_filter": "only_comments"} {
+		if got := asked.Get(k); got != w {
+			t.Errorf("notes asked with %s=%q, want %q", k, got, w)
+		}
+	}
+}
+
+// An internal comment is for the project's members, and a page can be pasted
+// anywhere: its row says what it is, under the field's name before GitLab 15
+// as well as after.
+func TestAnInternalCommentSaysSo(t *testing.T) {
+	srv := fakeGitLab(t, map[string]string{
+		"/projects/g%2Fp/issues/7": `{"iid":7,"title":"t","state":"opened","author":{"username":"ann"},"user_notes_count":3}`,
+		"/projects/g%2Fp/issues/7/notes": `[{"author":{"username":"bob"},"body":"the host is db-3","internal":true},
+			{"author":{"username":"cy"},"body":"and db-4","confidential":true},
+			{"author":{"username":"ann"},"body":"seen it too"}]`,
+	})
+	rows := showIssue(t, srv).(view.Sections).Items[2].View.(view.Table).Rows
+	if len(rows) != 3 || rows[0][2] != "seen it too" || rows[1][2] != "(internal) and db-4" ||
+		rows[2][2] != "(internal) the host is db-3" {
+		t.Errorf("rows = %v", rows)
+	}
+}
+
+// A confidential issue's title is often the part that matters ("XSS in the
+// login form"), and the listing says what it is, as the issue's page does.
+func TestAConfidentialIssueSaysSoInItsRow(t *testing.T) {
+	srv := fakeGitLab(t, map[string]string{
+		"/projects/g%2Fp/issues?state=opened": `[{"iid":2,"title":"XSS in the login form","state":"opened","confidential":true,
+			"author":{"username":"ann"}},{"iid":1,"title":"a typo","state":"opened","author":{"username":"bob"}}]`,
+	})
+	v, err := run(t, "gitlab.issue.list", map[string]any{"url": srv.URL, "token": fakeToken, "project": "g/p"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := v.(view.Table).Rows
+	if len(rows) != 2 || rows[0][1] != "XSS in the login form (confidential)" || rows[1][1] != "a typo" {
+		t.Errorf("rows = %v", rows)
+	}
+}
+
+// A count can promise comments the thread does not hand back — notes the
+// token may not see, or on an instance older than the comments-only filter,
+// twenty records of changes — and the page says so rather than that there are
+// none.
+func TestACountAheadOfItsThreadSaysSo(t *testing.T) {
+	system := make([]string, 0, 20)
+	for range 20 {
+		system = append(system, `{"author":{"username":"bot"},"body":"added ~bug label","system":true}`)
+	}
+	srv := fakeGitLab(t, map[string]string{
+		"/projects/g%2Fp/issues/7":       `{"iid":7,"title":"t","state":"opened","author":{"username":"ann"},"user_notes_count":3}`,
+		"/projects/g%2Fp/issues/7/notes": "[" + strings.Join(system, ",") + "]",
+	})
+	if got := showIssue(t, srv).(view.Sections).Items[2].View.(view.Table).Empty; !strings.Contains(got, "3 comments") {
+		t.Errorf("comments empty = %q, want it to say the 3 the issue counts did not come back", got)
+	}
+}
+
+// A description cut inside a code block, a pasted log most often, closes the
+// block before the line saying where it was cut: left open, the renderer drew
+// that line as more of the log.
+func TestADescriptionCutInsideACodeBlockClosesItFirst(t *testing.T) {
+	body := "It crashes:\n\n```\n" + strings.Repeat("panic line\n", 600) + "```\n"
+	srv := fakeGitLab(t, map[string]string{
+		"/projects/g%2Fp/issues/7": `{"iid":7,"title":"t","state":"opened","author":{"username":"ann"},` +
+			`"user_notes_count":0,"description":` + strconv.Quote(body) + `}`,
+	})
+	desc := showIssue(t, srv).(view.Sections).Items[1].View.(view.Text).Body
+	at := strings.Index(desc, "*cut at")
+	if at < 0 || strings.Count(desc[:at], "```")%2 != 0 {
+		t.Errorf("the line saying where the description was cut is inside its code block: %q", desc[max(0, len(desc)-120):])
+	}
+}
+
+// The thread is the page's last part, and a refusal reading it leaves the
+// issue standing with the reason where the comments would be.
+func TestAThreadThatCouldNotBeReadLeavesThePageStanding(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/notes") {
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte(`{"message":"403 Forbidden"}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"iid":7,"title":"t","state":"opened","author":{"username":"ann"},"user_notes_count":2}`))
+	}))
+	t.Cleanup(srv.Close)
+	comments := showIssue(t, srv).(view.Sections).Items[2].View.(view.Table)
+	if len(comments.Rows) != 0 || len(comments.Warnings) != 1 || !strings.Contains(comments.Empty, "could not be read") {
+		t.Errorf("comments = %d rows, warnings %v, empty %q; want none, the refusal, and a sentence saying so",
+			len(comments.Rows), comments.Warnings, comments.Empty)
+	}
+}
+
+// GitLab answers an issue's notes only to a caller with a token, on every
+// instance and for a public project too: without one, the page asks for the
+// issue alone, and its comments say where a token is read from.
+func TestCommentsWithoutATokenAreNotAskedFor(t *testing.T) {
+	var asked []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked = append(asked, r.URL.EscapedPath())
+		if strings.HasSuffix(r.URL.Path, "/notes") {
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = w.Write([]byte(`{"message":"401 Unauthorized"}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"iid":7,"title":"t","state":"opened","author":{"username":"ann"},"user_notes_count":3}`))
+	}))
+	t.Cleanup(srv.Close)
+	v, err := run(t, "gitlab.issue.show", map[string]any{"url": srv.URL, "project": "g/p", "number": 7})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(asked) != 1 {
+		t.Errorf("read %v, want the issue alone", asked)
+	}
+	comments := v.(view.Sections).Items[2].View.(view.Table)
+	if len(comments.Warnings) != 1 || comments.Warnings[0].Code != "gitlab.token.required" ||
+		!strings.Contains(comments.Warnings[0].Hint, "RTA_GITLAB_TOKEN") {
+		t.Errorf("comments warnings = %v, want gitlab.token.required naming where a token is read from", comments.Warnings)
+	}
+}
+
+// An issue nobody commented on costs its one request: the thread's count is
+// on the issue, and a page of no comments is no answer to spend one on.
+func TestAnIssueWithoutCommentsIsOneRequest(t *testing.T) {
+	var asked []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked = append(asked, r.URL.EscapedPath())
+		_, _ = w.Write([]byte(`{"iid":7,"title":"t","state":"opened","author":{"username":"ann"},"user_notes_count":0}`))
+	}))
+	t.Cleanup(srv.Close)
+	v := showIssue(t, srv)
+	if len(asked) != 1 {
+		t.Errorf("read %v, want the issue alone", asked)
+	}
+	if got := v.(view.Sections).Items[2].View.(view.Table).Empty; got != "no comments" {
+		t.Errorf("comments empty = %q, want no comments", got)
+	}
+}
+
+func TestEveryListOpensItsRowsDetail(t *testing.T) {
+	want := map[string]plugin.Action{
+		"gitlab.issue.list": {Key: "enter", Label: "show", Target: "gitlab.issue.show", Source: plugin.ActionRow, Bare: true,
+			Seed: map[string]string{"number": "#"}},
+		"gitlab.mr.list": {Key: "enter", Label: "show", Target: "gitlab.mr.show", Source: plugin.ActionRow, Bare: true,
+			Seed: map[string]string{"number": "!"}},
+		"gitlab.pipeline.list": {Key: "enter", Label: "show", Target: "gitlab.pipeline.show", Source: plugin.ActionRow,
+			Bare: true},
+	}
+	for _, c := range Plugin().Capabilities {
+		w, listed := want[c.ID]
+		if !listed {
+			continue
+		}
+		delete(want, c.ID)
+		if len(c.Actions) != 1 || !reflect.DeepEqual(c.Actions[0], w) {
+			t.Errorf("%s actions = %+v, want %+v", c.ID, c.Actions, w)
+		}
+	}
+	if len(want) > 0 {
+		t.Errorf("no such capabilities: %v", want)
+	}
+}
+
+// A row's enter runs with what the row holds and nothing of the listing it
+// came from, and the TUI fills an input from the column named for it. So each
+// list names its rows' project: without that column, enter on a list read with
+// --project other/x opened the record of that number in the project the
+// checkout or the config names. A narrow screen gives the column up first,
+// since every row of one listing says the same, and the row still holds it.
+func TestEveryListNamesItsRowsProject(t *testing.T) {
+	srv := fakeGitLab(t, map[string]string{
+		"/projects/g%2Fsub%2Fp/issues?state=opened":         `[{"iid":1,"title":"t","state":"opened","author":{"username":"ann"}}]`,
+		"/projects/g%2Fsub%2Fp/merge_requests?state=opened": `[{"iid":2,"title":"t","state":"opened","author":{"username":"ann"}}]`,
+		"/projects/g%2Fsub%2Fp/pipelines":                   `[{"id":3,"ref":"main","status":"success"}]`,
+	})
+	for _, id := range []string{"gitlab.issue.list", "gitlab.mr.list", "gitlab.pipeline.list"} {
+		v, err := run(t, id, map[string]any{"url": srv.URL, "token": fakeToken, "project": "g/sub/p"})
+		if err != nil {
+			t.Fatalf("%s: %v", id, err)
+		}
+		tbl := v.(view.Table)
+		at := slices.IndexFunc(tbl.Columns, func(c view.Column) bool { return strings.EqualFold(c.Name, "project") })
+		if at < 0 || len(tbl.Rows) == 0 {
+			t.Errorf("%s: no column named for the project input, or no rows: %v", id, tbl.Columns)
+			continue
+		}
+		if tbl.Columns[at].Priority == 0 {
+			t.Errorf("%s: the project column is never given up for width", id)
+		}
+		for _, row := range tbl.Rows {
+			if row[at] != "g/sub/p" {
+				t.Errorf("%s: a row names project %q, want g/sub/p", id, row[at])
+			}
+		}
+	}
+}
+
+// The description is drawn by rta's renderer and, through -o markdown or a
+// client rendering the JSON, by others: a code block it leaves open, cut or
+// not, is closed by the run that opened it, and a cut falls between
+// characters, never inside one. A block is what a CommonMark reader takes for
+// one, and the line closing it is indented as the one that opened it: a
+// closing line that reader does not take as one opens a block of its own,
+// which swallows the line saying where the description was cut and, in a
+// document, everything after it.
+func TestTheDescriptionClosesTheBlockItLeavesOpen(t *testing.T) {
+	cutLine := func(n int) string {
+		return "\n\n*cut at 4000 of " + strconv.Itoa(n) + " characters; the issue's page has the rest*"
+	}
+	for _, tc := range []struct{ name, body, want string }{
+		{"a closed block", "a\n```\nx\n```\nb", "a\n```\nx\n```\nb"},
+		{"an open block", "a\n```\nx\n", "a\n```\nx\n```"},
+		{"an info string", "```go\nx", "```go\nx\n```"},
+		{"an indented fence", "  ```\nx", "  ```\nx\n  ```"},
+		{"a block in a list item", "1. Run:\n   ```sh\n   make", "1. Run:\n   ```sh\n   make\n   ```"},
+		{"a code span opening a line", "```npm i``` fails\nmore", "```npm i``` fails\nmore"},
+		{"four backticks", "````\nx", "````\nx\n````"},
+		{"three backticks inside four", "````\n```\nx", "````\n```\nx\n````"},
+		{"a fence with words after it", "```\nx\n``` y\nz", "```\nx\n``` y\nz\n```"},
+		{"a closing fence with spaces after it", "```\nx\n```  \ny", "```\nx\n```  \ny"},
+		{"four spaces in", "a\n\n    ```\n    x", "a\n\n    ```\n    x"},
+		{"a tab in", "\t```\nx", "\t```\nx"},
+		{"CRLF line ends", "```\r\nx\r\n", "```\r\nx\r\n```"},
+		{"tildes holding backticks", "~~~\n```\nx", "~~~\n```\nx\n~~~"},
+		{"a cut inside a block", "```\n" + strings.Repeat("x", 5000), "```\n" + strings.Repeat("x", 3996) + "\n```" + cutLine(5004)},
+		{"a cut after a closed block", "```\nx\n```\n" + strings.Repeat("a", 5000),
+			"```\nx\n```\n" + strings.Repeat("a", 3990) + cutLine(5010)},
+		{"a cut in multi-byte text", strings.Repeat("日", 4100), strings.Repeat("日", 4000) + cutLine(4100)},
+	} {
+		if got := cutDescription(tc.body); got != tc.want {
+			t.Errorf("%s: got …%q, want …%q", tc.name, got[max(0, len(got)-90):], tc.want[max(0, len(tc.want)-90):])
+		}
 	}
 }

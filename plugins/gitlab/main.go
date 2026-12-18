@@ -1,7 +1,7 @@
 // Command rta-plugin-gitlab reads GitLab the way an operator, or an agent
 // working beside one, needs to while debugging a change: the projects a group
-// holds, the open issues and merge requests of one, a merge request with its
-// pipeline, and the pipelines that went red.
+// holds, the open issues and merge requests of one, an issue with its latest
+// comments, a merge request with its pipeline, and the pipelines that went red.
 //
 // # What it changes
 //
@@ -37,6 +37,8 @@
 package main
 
 import (
+	"net/url"
+	"strings"
 	"time"
 
 	"github.com/this-is-tobi/rta/pkg/format"
@@ -62,6 +64,7 @@ func Plugin() plugin.Plugin {
 			overviewCapability(),
 			projectListCapability(),
 			issueListCapability(),
+			issueShowCapability(),
 			mrListCapability(),
 			mrShowCapability(),
 			pipelineListCapability(),
@@ -139,6 +142,24 @@ func finish(t view.Table, empty string) view.Table {
 func col(name string) view.Column { return view.Column{Name: name} }
 
 func timeCol(name string) view.Column { return view.Column{Name: name, Kind: view.KindTimestamp} }
+
+// projectCol names the project each row of a listing is in, by its full path.
+// enter on a row runs with what the row holds and nothing of the listing it
+// came from, and the TUI fills an input from the column named for it: without
+// this column, enter on a list read with --project other/x opened the record
+// of that number in the project the checkout or the config names. Every row of
+// one listing says the same, so a narrow screen gives the column up first, and
+// the row still holds it.
+func projectCol() view.Column { return view.Column{Name: "Project", Priority: 1} }
+
+// listedProject is the full path a request path is for, as a person writes it.
+func listedProject(path string) string {
+	p := strings.TrimPrefix(path, "projects/")
+	if u, err := url.PathUnescape(p); err == nil {
+		return u
+	}
+	return p
+}
 
 func stampCell(t time.Time) view.Cell {
 	if t.IsZero() {
