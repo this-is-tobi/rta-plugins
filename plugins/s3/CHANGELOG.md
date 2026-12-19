@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.16.1](https://github.com/this-is-tobi/rta-plugins/compare/plugins/s3/v0.16.0...plugins/s3/v0.16.1) (2026-12-19)
+
+
+### Code Refactoring
+
+* **s3:** a key's drawing is answered through plugin.Drawing ([675612e](https://github.com/this-is-tobi/rta-plugins/commit/675612e9a3d7afa5c488bc1611ab44ab93ec8143))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.68.0 ([ec2e3db](https://github.com/this-is-tobi/rta-plugins/commit/ec2e3db325e535cbf83da1d9b758fbe0002ebcff))
+
 ## [0.16.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/s3/v0.15.9...plugins/s3/v0.16.0) (2026-12-19)
 
 
