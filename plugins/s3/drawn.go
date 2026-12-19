@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"strings"
 
 	"github.com/minio/minio-go/v7"
 
@@ -67,4 +68,37 @@ func againOn(req plugin.Request, id string, bound bool) func(key string) string 
 		}
 		return spelledCall(req, id, args...)
 	}
+}
+
+// quotedKeyNote is what a write's description says of quotedKey.
+const quotedKeyNote = "A key it would write that opens with a quotation mark is refused, since a list draws " +
+	"another key that way."
+
+// quotedKey refuses the key input names when it opens with a quotation mark,
+// for a write that would create an object at it. It runs before anything is
+// sent, a dry run included.
+//
+// **That spelling is how a list draws another key.** A key that does not read
+// as itself is drawn in quotes, as a JSON string, and an agent shown only the
+// cell copies it quotes and all. Written, a key opening with a quotation mark
+// stands where such a copy lands: the call reads or overwrites it in place of
+// the key the list drew, and keyDrawing's answer, which only a refusal gets,
+// never comes. rta's own kv refuses the same keys for the same reason.
+//
+// Only the whole key, because keyDrawing reads only the whole key: a listing
+// here draws a key whole, never a folder's entries by name.
+//
+// s3.bucket.upload is not held to it. It is a person's alone, refused to an
+// agent, and it puts back what s3.bucket.download wrote, which is every key
+// the bucket held, such a key included.
+func quotedKey(req plugin.Request, input string) *view.Error {
+	key := req.String(input)
+	if !strings.HasPrefix(key, `"`) {
+		return nil
+	}
+	return view.Errorf("s3.key.quoted", "%s opens with a quotation mark, which is how a list draws another key",
+		plugin.ListedName(key)).
+		WithHint("give a key that does not open with one — a list draws a key that does not read as itself in " +
+			"quotes, as a JSON string, and a key copied off a list that way is that string, decoded").
+		WithInput(input)
 }
