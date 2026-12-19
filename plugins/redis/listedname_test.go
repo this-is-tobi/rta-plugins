@@ -36,11 +36,32 @@ func TestAKeyListingShowsAnOddKeyQuotedAndAPlainOneAsItIs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rows := v.(view.Table).Rows
+	tbl := v.(view.Table)
+	rows := tbl.Rows
 	if len(rows) != 2 || rows[0][0] != oddShown || rows[1][0] != plainName {
 		t.Fatalf("keys = %q, want %s and %s", []string{rows[0][0], rows[1][0]}, oddShown, plainName)
 	}
 	noRawControls(t, "key", rows[0][0], rows[1][0])
+	// What a program reads, beside the drawing, is each key as Redis holds it:
+	// read back off the drawing, the quoted spelling was another key, one
+	// anybody who may write to the server can create.
+	if got := keyValues(t, tbl); len(got) != 2 || got[0] != oddName || got[1] != plainName {
+		t.Errorf("keys valued as %q, want %q and %q", got, oddName, plainName)
+	}
+}
+
+// keyValues is the values of a key listing's first column, which says it holds
+// names.
+func keyValues(t *testing.T, tbl view.Table) []string {
+	t.Helper()
+	if kind := tbl.Columns[0].Kind; kind != view.KindName {
+		t.Errorf("column %s is %q, want %q", tbl.Columns[0].Name, kind, view.KindName)
+	}
+	out := make([]string, len(tbl.Rows))
+	for i := range tbl.Rows {
+		out[i] = tbl.Value(i, 0)
+	}
+	return out
 }
 
 func TestAKeyTreeLabelsAnOddSegmentQuotedAndKeepsTheSeparatorOutside(t *testing.T) {
@@ -187,6 +208,16 @@ func TestAClientNameIsShownQuotedAndAnEmptyOneIsStillADash(t *testing.T) {
 	for i, want := range []string{`"esc\x1b[31mred\u202e"`, "wörker-1", "-"} {
 		if got := table.Rows[i][2]; got != want {
 			t.Errorf("name of client %d = %q, want %q", i+3, got, want)
+		}
+	}
+	// A program reads each name as the client gave it, and none for a client
+	// that gave none, which is no client called "-".
+	if kind := table.Columns[2].Kind; kind != view.KindName {
+		t.Errorf("column %s is %q, want %q", table.Columns[2].Name, kind, view.KindName)
+	}
+	for i, want := range []string{odd, "wörker-1", ""} {
+		if got := table.Value(i, 2); got != want {
+			t.Errorf("client %d is valued %q, want %q", i+3, got, want)
 		}
 	}
 }

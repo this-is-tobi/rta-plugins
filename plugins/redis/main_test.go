@@ -374,6 +374,11 @@ func TestKeyListSaysWhenItStopped(t *testing.T) {
 	if last[0] != "…" || !strings.Contains(last[2], "stopped at 2") {
 		t.Errorf("no truncation row: %v", tbl.Rows)
 	}
+	// The row that says where the listing stopped is no key, and a program
+	// reading the keys is told so: its name is null, where the keys are named.
+	if got := keyValues(t, tbl); len(got) != 3 || got[0] != "a" || got[1] != "b" || got[2] != "" {
+		t.Errorf("keys valued as %q, want a, b and none for the row that says it stopped", got)
+	}
 }
 
 func TestKeyTreeDrawsTheSeparator(t *testing.T) {

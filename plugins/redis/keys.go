@@ -108,7 +108,7 @@ func keyListView(ctx context.Context, c *client, req plugin.Request) (view.View,
 		return nil, verr
 	}
 	t := view.Table{Columns: []view.Column{
-		{Name: "Key"},
+		{Name: "Key", Kind: view.KindName},
 		{Name: "Type"},
 		{Name: "TTL"},
 	}}
@@ -121,15 +121,16 @@ func keyListView(ctx context.Context, c *client, req plugin.Request) (view.View,
 		if err != nil {
 			return nil, classify(err, c.addr, c.req)
 		}
-		t.Rows = append(t.Rows, []string{plugin.ListedName(k), typ.text(), ttlText(ttl.num)})
+		t.Add(view.Name(k), view.Plain(typ.text()), view.Plain(ttlText(ttl.num)))
 	}
 	t.Total = len(t.Rows)
 	t.Empty = "no keys match " + quotedName(req.String("pattern"))
 	if truncated {
 		// A listing that quietly ended at the limit reads exactly like a
-		// keyspace that size. The last row says so, the way etcd's tree does.
-		t.Rows = append(t.Rows, []string{"…", "-", "stopped at " + format.CountOf(limit, "key") + "; narrow the pattern or raise " +
-			req.Surface().InputName("limit")})
+		// keyspace that size. The last row says so, the way etcd's tree does,
+		// and is no key: a program reading the names reads none for it.
+		t.Add(view.PlainRow("…", "-", "stopped at "+format.CountOf(limit, "key")+"; narrow the pattern or raise "+
+			req.Surface().InputName("limit"))...)
 	}
 	return t, nil
 }
