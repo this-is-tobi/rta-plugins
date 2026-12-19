@@ -43,8 +43,9 @@ func TestTheSizesTimesAndDistancesCarryTheirValues(t *testing.T) {
 	}
 	checkValues(t, "replication", replication)
 
+	// The name the client gave itself is valued as given, beside its age.
 	clients := clientTable("id=3 addr=10.0.0.1:5000 name=web age=5400 idle=x db=0 cmd=get\n")
-	if want := []string{"", "", "", "5400", "", "", ""}; !slices.Equal(clients.Values[0], want) {
+	if want := []string{"", "", "web", "5400", "", "", ""}; !slices.Equal(clients.Values[0], want) {
 		t.Errorf("a client is valued %q, want %q", clients.Values[0], want)
 	}
 	checkValues(t, "clients", clients)

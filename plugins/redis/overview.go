@@ -693,7 +693,7 @@ func clientTable(raw string) view.Table {
 	t := view.Table{Columns: []view.Column{
 		{Name: "ID"},
 		{Name: "Address"},
-		{Name: "Name"},
+		{Name: "Name", Kind: view.KindName},
 		{Name: "Age", Kind: view.KindDuration},
 		{Name: "Idle", Kind: view.KindDuration},
 		{Name: "DB"},
@@ -709,11 +709,13 @@ func clientTable(raw string) view.Table {
 				f[k] = v
 			}
 		}
-		name := "-"
+		// The name the client gave itself, valued as given; a client that gave
+		// none is a dash, and no name a program could read.
+		name := view.Plain("-")
 		if f["name"] != "" {
-			name = plugin.ListedName(f["name"])
+			name = view.Name(f["name"])
 		}
-		t.Add(view.Plain(f["id"]), view.Plain(f["addr"]), view.Plain(name),
+		t.Add(view.Plain(f["id"]), view.Plain(f["addr"]), name,
 			secondsCell(f["age"]), secondsCell(f["idle"]), view.Plain(f["db"]), view.Plain(f["cmd"]))
 	}
 	t.Total = len(t.Rows)
