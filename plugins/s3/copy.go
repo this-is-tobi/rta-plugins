@@ -109,7 +109,7 @@ func s3ObjectCopyCapability() plugin.Capability {
 }
 
 func runObjectCopy(ctx context.Context, req plugin.Request) (view.View, error) {
-	return withClient(ctx, req, func(ctx context.Context, client *minio.Client) (view.View, error) {
+	run := func(ctx context.Context, client *minio.Client) (view.View, error) {
 		srcBucket, srcKey := req.String("bucket"), req.String("key")
 		dstBucket, dstKey := destination(req)
 		if req.DryRun {
@@ -127,7 +127,8 @@ func runObjectCopy(ctx context.Context, req plugin.Request) (view.View, error) {
 			return nil, classify(err, req)
 		}
 		return view.Text{Body: "copied " + address(srcBucket, srcKey) + " to " + address(dstBucket, dstKey)}, nil
-	})
+	}
+	return withClient(ctx, req, onDrawnKey(req, againOn(req, "s3.object.copy", true), run))
 }
 
 // s3.object.rename is copy followed by removing the source — S3 has no
@@ -155,7 +156,7 @@ func s3ObjectRenameCapability() plugin.Capability {
 }
 
 func runObjectRename(ctx context.Context, req plugin.Request) (view.View, error) {
-	return withClient(ctx, req, func(ctx context.Context, client *minio.Client) (view.View, error) {
+	run := func(ctx context.Context, client *minio.Client) (view.View, error) {
 		srcBucket, srcKey := req.String("bucket"), req.String("key")
 		dstBucket, dstKey := destination(req)
 		if req.DryRun {
@@ -180,5 +181,6 @@ func runObjectRename(ctx context.Context, req plugin.Request) (view.View, error)
 				address(dstBucket, dstKey), address(srcBucket, srcKey), err)
 		}
 		return view.Text{Body: "moved " + address(srcBucket, srcKey) + " to " + address(dstBucket, dstKey)}, nil
-	})
+	}
+	return withClient(ctx, req, onDrawnKey(req, againOn(req, "s3.object.rename", true), run))
 }
