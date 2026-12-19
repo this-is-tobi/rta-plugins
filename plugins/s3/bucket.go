@@ -140,7 +140,7 @@ func runBucketList(ctx context.Context, req plugin.Request) (view.View, error) {
 // as a smaller account, and not as a name that matched nothing.
 func notFoundRow(columns []view.Column, name string) []view.Cell {
 	row := make([]view.Cell, len(columns))
-	row[0], row[len(row)-1] = view.Plain(plugin.ListedName(name)), view.Plain("not found")
+	row[0], row[len(row)-1] = view.Name(name), view.Plain("not found")
 	return row
 }
 
@@ -154,13 +154,13 @@ func bucketTable(buckets []minio.BucketInfo) view.Table {
 	// it blank on every bucket, so a column of empty cells under a heading is
 	// what those would otherwise get.
 	withRegion := slices.ContainsFunc(buckets, func(b minio.BucketInfo) bool { return b.BucketRegion != "" })
-	t := view.Table{Columns: []view.Column{{Name: "Name"}}}
+	t := view.Table{Columns: []view.Column{{Name: "Name", Kind: view.KindName}}}
 	if withRegion {
 		t.Columns = append(t.Columns, view.Column{Name: "Region"})
 	}
 	t.Columns = append(t.Columns, view.Column{Name: "Created", Kind: view.KindTimestamp})
 	for _, b := range buckets {
-		row := []view.Cell{view.Plain(plugin.ListedName(b.Name))}
+		row := []view.Cell{view.Name(b.Name)}
 		if withRegion {
 			row = append(row, view.Plain(b.BucketRegion))
 		}

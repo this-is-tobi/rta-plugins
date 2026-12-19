@@ -63,7 +63,7 @@ func runObjectList(ctx context.Context, req plugin.Request) (view.View, error) {
 	return withClient(ctx, req, func(ctx context.Context, client *minio.Client) (view.View, error) {
 		bucket := req.String("bucket")
 		limit := req.Int("limit")
-		t := view.Table{Columns: []view.Column{{Name: "Key"}, {Name: "Size", Kind: view.KindBytes}, {Name: "Modified", Kind: view.KindTimestamp}}}
+		t := view.Table{Columns: []view.Column{{Name: "Key", Kind: view.KindName}, {Name: "Size", Kind: view.KindBytes}, {Name: "Modified", Kind: view.KindTimestamp}}}
 		last := ""
 		for obj := range listObjects(ctx, client, bucket, minio.ListObjectsOptions{
 			Prefix:     req.String("prefix"),
@@ -96,7 +96,7 @@ func runObjectList(ctx context.Context, req plugin.Request) (view.View, error) {
 				// A common-prefix "directory" marker under a non-recursive
 				// listing, not a real object — shown as a folder, not a
 				// zero-byte file nobody wrote.
-				t.Add(view.Plain(plugin.ListedName(obj.Key)), view.Plain(""), view.Plain(""))
+				t.Add(view.Name(obj.Key), view.Plain(""), view.Plain(""))
 				continue
 			}
 			// Shown as format.Bytes writes a size, not the integer. pkg/format
@@ -105,7 +105,7 @@ func runObjectList(ctx context.Context, req plugin.Request) (view.View, error) {
 			// glance is a column that gets piped into another tool instead of
 			// being looked at. The integer is the cell's value, which is what
 			// a program reading it wants instead.
-			t.Add(view.Plain(plugin.ListedName(obj.Key)), view.Bytes(obj.Size),
+			t.Add(view.Name(obj.Key), view.Bytes(obj.Size),
 				view.Time(obj.LastModified.Format("2006-01-02 15:04"), obj.LastModified))
 		}
 		if verr := ctxErr(ctx, req); verr != nil {

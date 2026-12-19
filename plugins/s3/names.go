@@ -15,9 +15,12 @@ import (
 // control characters from a cell on the way to a terminal, which is right of a
 // body and wrong of a name — a key holding an escape sequence came out as
 // another, ordinary key, a newline split a row, and nothing said the name was
-// odd — so a name goes in a row, a label or a sentence through
-// plugin.ListedName, as it is when it reads as itself and quoted, its
-// characters written out, when it does not.
+// odd — so a name is drawn as plugin.ListedName draws it, as it is when it
+// reads as itself and quoted, its characters written out, when it does not.
+// In a label or a sentence through ListedName itself; in a table through
+// view.Name, in a column of names, whose cell carries the name beside the
+// drawing: read back off the drawing, a quoted key was another object's, and
+// the name a program reading the table and a row's action take is the key.
 //
 // What stays as it was: a value handed back to the server (a cursor, the key
 // of a request), a command or an argument a hint gives its reader, which
