@@ -38,14 +38,16 @@ func runPolicyList(ctx context.Context, req plugin.Request) (view.View, error) {
 }
 
 // policyTable is the policy names Vault listed, sorted, one to a row. A policy
-// is named by whoever may write one, so each name goes through
-// plugin.ListedName: a name holding an escape sequence or a newline is shown
-// quoted, and one that reads as itself is shown as it is.
+// is named by whoever may write one, so each is a view.Name: a name holding an
+// escape sequence or a newline is drawn quoted, one that reads as itself as it
+// is, and either is valued as the name itself, which is what enter on a row
+// hands vault.policy.get. Read off the drawing, the quoted spelling showed
+// another policy, one anybody allowed to write a policy can name that way.
 func policyTable(names []string) view.Table {
 	sort.Strings(names)
-	t := view.Table{Columns: []view.Column{{Name: "Name"}}}
+	t := view.Table{Columns: []view.Column{{Name: "Name", Kind: view.KindName}}}
 	for _, n := range names {
-		t.Rows = append(t.Rows, []string{plugin.ListedName(n)})
+		t.Add(view.Name(n))
 	}
 	t.Total = len(t.Rows)
 	return t

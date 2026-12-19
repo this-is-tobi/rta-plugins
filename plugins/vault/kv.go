@@ -42,6 +42,17 @@ func listedEntry(name string) string {
 	return plugin.ListedName(name)
 }
 
+// entryCell is an entry of a LIST answer as a row of vault.kv.list holds it:
+// drawn as listedEntry draws it, and valued as Vault listed it, the "/" of a
+// folder included. A secret and a folder may share a name — `app` beside
+// `app/` — and the slash is all a program reading the value has to tell which
+// of the two a row is.
+func entryCell(name string) view.Cell {
+	c := view.Name(name)
+	c.Text = listedEntry(name)
+	return c
+}
+
 // listedPath is where a call reached in the mount, as a sentence names it: the
 // path is whatever its caller typed, and over MCP that is an agent.
 func listedPath(mount, path string) string { return plugin.ListedName(mount + "/" + path) }
@@ -162,7 +173,7 @@ func runKVList(ctx context.Context, req plugin.Request) (view.View, error) {
 		if err != nil {
 			return nil, classify(err, req)
 		}
-		t := view.Table{Columns: []view.Column{{Name: "Name"}}}
+		t := view.Table{Columns: []view.Column{{Name: "Name", Kind: view.KindName}}}
 		if secret != nil {
 			if keys, ok := secret.Data["keys"].([]interface{}); ok {
 				names := make([]string, 0, len(keys))
@@ -173,7 +184,7 @@ func runKVList(ctx context.Context, req plugin.Request) (view.View, error) {
 				}
 				sort.Strings(names)
 				for _, n := range names {
-					t.Rows = append(t.Rows, []string{listedEntry(n)})
+					t.Add(entryCell(n))
 				}
 			}
 		}

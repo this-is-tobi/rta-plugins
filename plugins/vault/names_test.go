@@ -73,6 +73,34 @@ func firstColumn(t *testing.T, v view.View) []string {
 	return out
 }
 
+// firstValues is what a program reads, and a row's action is handed, from the
+// first column: the names themselves, which the column says it holds. Read off
+// the drawing instead, a quoted name was another secret's, or no secret's, and
+// anyone who may write a name can spell one like another's.
+func firstValues(t *testing.T, v view.View) []string {
+	t.Helper()
+	tbl, ok := v.(view.Table)
+	if !ok {
+		t.Fatalf("view is %s, want a Table", view.TypeOf(v))
+	}
+	if kind := tbl.Columns[0].Kind; kind != view.KindName {
+		t.Errorf("column %s is %q, want %q", tbl.Columns[0].Name, kind, view.KindName)
+	}
+	var out []string
+	for i := range tbl.Rows {
+		out = append(out, tbl.Value(i, 0))
+	}
+	return out
+}
+
+// sameItems is whether got and want hold the same strings, in any order.
+func sameItems(got, want []string) bool {
+	got, want = slices.Clone(got), slices.Clone(want)
+	slices.Sort(got)
+	slices.Sort(want)
+	return slices.Equal(got, want)
+}
+
 func pairsOf(t *testing.T, v view.View) map[string]string {
 	t.Helper()
 	kv, ok := v.(view.KeyValue)
@@ -99,6 +127,12 @@ func TestAListedSecretNameThatDoesNotDrawAsItselfIsShownQuoted(t *testing.T) {
 	// A folder keeps the "/" that marks it outside the quotes, since the
 	// description tells a reader to look for a name that ends in one.
 	sameSet(t, "names", firstColumn(t, v), []string{wantOdd, wantOdd + "/", plainName, plainName + "/"})
+	// And its value is the entry as Vault listed it, "/" and all: a folder and
+	// a secret may share a name, and the slash is all that tells them apart.
+	listed := []string{oddName, oddName + "/", plainName, plainName + "/"}
+	if got := firstValues(t, v); !sameItems(got, listed) {
+		t.Errorf("values = %q, want %q", got, listed)
+	}
 }
 
 func TestTheTreeShowsASecretNameThatDoesNotDrawAsItselfQuoted(t *testing.T) {
@@ -245,6 +279,11 @@ func TestAPolicyNameThatDoesNotDrawAsItselfIsShownQuoted(t *testing.T) {
 		t.Fatal(err)
 	}
 	sameSet(t, "policies", firstColumn(t, v), want)
+	// enter on a row shows its policy, and is handed the name, not its drawing.
+	named := []string{oddName, plainName, "default"}
+	if got := firstValues(t, v); !sameItems(got, named) {
+		t.Errorf("policy values = %q, want %q", got, named)
+	}
 
 	// The page lists them in the table the capability does.
 	srv, _ = recordingVault(t, map[string]string{
@@ -261,6 +300,9 @@ func TestAPolicyNameThatDoesNotDrawAsItselfIsShownQuoted(t *testing.T) {
 		if s.Key() == "policies" {
 			found = true
 			sameSet(t, "overview policies", firstColumn(t, s.View), want)
+			if got := firstValues(t, s.View); !sameItems(got, named) {
+				t.Errorf("overview policy values = %q, want %q", got, named)
+			}
 		}
 	}
 	if !found {
