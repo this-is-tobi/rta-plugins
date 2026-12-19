@@ -18,7 +18,7 @@ import (
 // name and let a newline split a row.
 const (
 	oddName       = "esc\x1b[31mred\nline"
-	oddNameListed = `"esc\x1b[31mred\nline"`
+	oddNameListed = `"esc\u001b[31mred\nline"`
 	plainName     = "café docs"
 )
 
@@ -114,7 +114,7 @@ func TestTheCollectionPageShowsItsNameAndItsVectorsNamesListed(t *testing.T) {
 	for _, tc := range []struct {
 		name, vector, wantName, wantKey string
 	}{
-		{oddName, "vec\x1b[2J\nx", oddNameListed, `vector "vec\x1b[2J\nx"`},
+		{oddName, "vec\x1b[2J\nx", oddNameListed, `vector "vec\u001b[2J\nx"`},
 		{plainName, "résumé vec", plainName, "vector résumé vec"},
 	} {
 		f := newFakeQdrant(t, map[string]string{
@@ -262,7 +262,7 @@ func TestAPointIDThatIsNeitherANumberNorAUUIDIsListed(t *testing.T) {
 func TestANamedVectorsNameIsListedInItsSummary(t *testing.T) {
 	got := vectorSummary(json.RawMessage(asJSON(t, map[string][]float64{
 		"vec\x1b[2J\nx": {0.1, 0.2}, "résumé vec": {0.3}})))
-	if want := `"vec\x1b[2J\nx":2d résumé vec:1d`; got != want {
+	if want := `"vec\u001b[2J\nx":2d résumé vec:1d`; got != want {
 		t.Errorf("summary = %q, want %q", got, want)
 	}
 	noEscapes(t, "the summary", got)

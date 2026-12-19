@@ -176,8 +176,8 @@ func TestAGroupMemberShowsAnOddHostQuotedAndAnOrdinaryOneAsItIs(t *testing.T) {
 	}, []map[string]string{{"member_id": "b", "count_transactions_remote_in_applier_queue": "5000"}})
 	rows := part.section.View.(view.Table).Rows
 	shownAs(t, "this server", rows[0][0], ordinaryName+":3306 (this server)")
-	shownAs(t, "an odd member", rows[1][0], `"esc\x1b[31mred\nline:3306"`)
-	for _, want := range []string{`"esc\x1b[31mred\nline:3306" is RECOVERING`, `"esc\x1b[31mred\nline:3306" has 5000 transactions`} {
+	shownAs(t, "an odd member", rows[1][0], `"esc\u001b[31mred\nline:3306"`)
+	for _, want := range []string{`"esc\u001b[31mred\nline:3306" is RECOVERING`, `"esc\u001b[31mred\nline:3306" has 5000 transactions`} {
 		if !strings.Contains(part.facet.detail, want) {
 			t.Errorf("detail = %q, want it to hold %s", part.facet.detail, want)
 		}

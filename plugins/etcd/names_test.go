@@ -26,7 +26,7 @@ const (
 	// oddName holds an escape sequence that would recolour what follows it and a
 	// newline that would split a row, and listedOdd is how it is shown.
 	oddName   = "esc\x1b[31mred\nrow"
-	listedOdd = `"esc\x1b[31mred\nrow"`
+	listedOdd = `"esc\u001b[31mred\nrow"`
 	// plainName has a space and an accent, which a reader sees as themselves.
 	plainName = "café menu"
 	// blankName ends in a Braille blank, which Go's own quoting counts printable
@@ -45,7 +45,7 @@ func TestAListedKeyThatDoesNotReadAsItselfIsWrittenOut(t *testing.T) {
 		{Key: []byte("/" + plainName), Version: 2},
 	}
 	tbl := kvListTable(kvs, 10, plugin.SurfaceCLI)
-	if got, want := tbl.Rows[0][0], `"/esc\x1b[31mred\nrow"`; got != want {
+	if got, want := tbl.Rows[0][0], `"/esc\u001b[31mred\nrow"`; got != want {
 		t.Errorf("odd key drawn as %q, want %q", got, want)
 	}
 	if got, want := tbl.Rows[1][0], "/"+plainName; got != want {
@@ -104,7 +104,7 @@ func TestATreeLabelThatDoesNotReadAsItselfIsWrittenOut(t *testing.T) {
 	}
 	tree := keyTree(kvs, "", 100, 5, plugin.SurfaceCLI)
 	root := tree.Roots[0]
-	odd := child(t, root.Children, `"`+`esc\x1b[31mred\nrow`+`"/`)
+	odd := child(t, root.Children, `"`+`esc\u001b[31mred\nrow`+`"/`)
 	child(t, odd.Children, "leaf")
 	child(t, odd.Children, plainName)
 	child(t, root.Children, plainName+"/", "leaf")
@@ -130,7 +130,7 @@ func TestATreeLabelThatDoesNotReadAsItselfIsWrittenOut(t *testing.T) {
 func TestATreeRootThatDoesNotReadAsItselfIsWrittenOut(t *testing.T) {
 	prefix := "/" + oddName + "/"
 	tree := keyTree([]*mvccpb.KeyValue{{Key: []byte(prefix + "leaf")}}, prefix, 100, 5, plugin.SurfaceCLI)
-	if got, want := tree.Roots[0].Label, `"/esc\x1b[31mred\nrow/"`; got != want {
+	if got, want := tree.Roots[0].Label, `"/esc\u001b[31mred\nrow/"`; got != want {
 		t.Errorf("root = %q, want %q", got, want)
 	}
 	child(t, tree.Roots[0].Children, "leaf")
@@ -155,7 +155,7 @@ func TestAKeyThatDoesNotReadAsItselfIsWrittenOutWhereItsValueIsRead(t *testing.T
 		t.Fatalf("no pair %q", key)
 		return ""
 	}
-	if got := pairValue(kvGetResult("/"+oddName, []byte("v"), 1, 1, 1, 0), "key"); got != `"/esc\x1b[31mred\nrow"` {
+	if got := pairValue(kvGetResult("/"+oddName, []byte("v"), 1, 1, 1, 0), "key"); got != `"/esc\u001b[31mred\nrow"` {
 		t.Errorf("odd key = %q, want it written out", got)
 	}
 	if got := pairValue(kvGetResult("/"+plainName, []byte("v"), 1, 1, 1, 0), "key"); got != "/"+plainName {
@@ -190,7 +190,7 @@ func TestAMemberNameAndItsURLsThatDoNotReadAsThemselvesAreWrittenOut(t *testing.
 		{ID: 2, Name: plainName, ClientURLs: []string{"http://café:2379"}, PeerURLs: []string{"http://café:2380"}},
 		{ID: 3},
 	})
-	listedURL := `"http://esc\x1b[31mred\nrow:2380"`
+	listedURL := `"http://esc\u001b[31mred\nrow:2380"`
 	odd := tbl.Rows[0]
 	if odd[1] != listedOdd || odd[2] != listedURL+", http://ok:2379" || odd[3] != listedURL {
 		t.Errorf("odd member = %q, want name %s and the URL %s written out", odd, listedOdd, listedURL)
@@ -257,7 +257,7 @@ func TestAnAdvertisedURLThatDoesNotReadAsItselfIsWrittenOutWhereAMemberIsNotAske
 		t.Fatal(verr)
 	}
 	got := memberHealth(rows[1], leaderView{})
-	want := `info — not asked: advertises "http://esc\x1b[31mred\nrow:2379", which is not https://, ` +
+	want := `info — not asked: advertises "http://esc\u001b[31mred\nrow:2379", which is not https://, ` +
 		"so the credentials are not sent to it"
 	if got != want {
 		t.Errorf("health = %q, want %q", got, want)
@@ -277,7 +277,7 @@ func TestAnAdvertisedURLThatDoesNotReadAsItselfIsWrittenOutWhereAMemberIsNotAske
 func TestAnAdvertisedURLThatDoesNotReadAsItselfIsWrittenOutWhereAMemberDoesNotAnswer(t *testing.T) {
 	odd := "http://" + oddName + ":2379"
 	got := unreachableAt(context.DeadlineExceeded, odd)
-	if want := `no answer within 2s at "http://esc\x1b[31mred\nrow:2379"`; got != want {
+	if want := `no answer within 2s at "http://esc\u001b[31mred\nrow:2379"`; got != want {
 		t.Errorf("why = %q, want %q", got, want)
 	}
 	if !drawsAsItself(got) {

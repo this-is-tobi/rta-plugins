@@ -31,7 +31,7 @@ import (
 // touch, a space and an accent.
 const (
 	escKey   = "esc\x1b[31mred\nline"
-	escShown = `"esc\x1b[31mred\nline"`
+	escShown = `"esc\u001b[31mred\nline"`
 	plainKey = "reports/café été.txt"
 )
 
@@ -47,7 +47,7 @@ const (
 // escAddress and plainAddress are the objects of "test-bucket" these keys are,
 // as a message names one.
 const (
-	escAddress   = `"test-bucket/esc\x1b[31mred\nline"`
+	escAddress   = `"test-bucket/esc\u001b[31mred\nline"`
 	plainAddress = "test-bucket/" + plainKey
 )
 
@@ -153,17 +153,17 @@ func TestTheHelpersShowAPlainNameAsItWasAndAnOddOneQuoted(t *testing.T) {
 	if got, want := address("shop", plainKey), "shop/"+plainKey; got != want {
 		t.Errorf("address(plain) = %q, want %q", got, want)
 	}
-	if got, want := address("shop", escKey), `"shop/esc\x1b[31mred\nline"`; got != want {
+	if got, want := address("shop", escKey), `"shop/esc\u001b[31mred\nline"`; got != want {
 		t.Errorf("address(esc) = %s, want %s", got, want)
 	}
 
 	odd := &fs.PathError{Op: "mkdir", Path: "/out/" + escKey, Err: errors.New("not a directory")}
-	if got, want := fsReason(odd), `mkdir "/out/esc\x1b[31mred\nline": not a directory`; got != want {
+	if got, want := fsReason(odd), `mkdir "/out/esc\u001b[31mred\nline": not a directory`; got != want {
 		t.Errorf("fsReason(odd path) = %s, want %s", got, want)
 	}
 	// Wrapped, the words around it stay and the path is still shown as a name.
 	if got, want := fsReason(fmt.Errorf("walking: %w", odd)),
-		`walking: mkdir "/out/esc\x1b[31mred\nline": not a directory`; got != want {
+		`walking: mkdir "/out/esc\u001b[31mred\nline": not a directory`; got != want {
 		t.Errorf("fsReason(wrapped odd path) = %s, want %s", got, want)
 	}
 	plain := &fs.PathError{Op: "open", Path: "/out/" + plainKey, Err: errors.New("permission denied")}
@@ -262,7 +262,7 @@ func TestAnObjectKeyThatDoesNotDrawAsItselfIsListedQuoted(t *testing.T) {
 		got = append(got, row[0])
 	}
 	slices.Sort(got)
-	want := []string{`"dir\x1b[2J/"`, escShown, "café été/", plainKey}
+	want := []string{`"dir\u001b[2J/"`, escShown, "café été/", plainKey}
 	slices.Sort(want)
 	if !slices.Equal(got, want) {
 		t.Errorf("keys listed as %q, want %q", got, want)
@@ -330,13 +330,13 @@ func TestATreeLabelsAKeyThatDoesNotDrawAsItselfQuoted(t *testing.T) {
 	if root.Label != "test-bucket" {
 		t.Errorf("root label = %q, want the bucket as it is", root.Label)
 	}
-	find(t, root.Children, `"dir\x1b[31m"/`, `"leaf\nname"`)
+	find(t, root.Children, `"dir\u001b[31m"/`, `"leaf\nname"`)
 	find(t, root.Children, "plain dir é/", "file é.txt")
-	find(t, root.Children, `"pre\x1b[2J"/`, "a.txt")
+	find(t, root.Children, `"pre\u001b[2J"/`, "a.txt")
 
 	// Rooted at a prefix somebody typed, which is a name as much as a key is.
 	tree := treeOf(t, srv, map[string]any{"prefix": "pre\x1b[2J/"})
-	if got, want := tree.Roots[0].Label, `"test-bucket/pre\x1b[2J"`; got != want {
+	if got, want := tree.Roots[0].Label, `"test-bucket/pre\u001b[2J"`; got != want {
 		t.Errorf("root label = %q, want %q", got, want)
 	}
 	tree = treeOf(t, srv, map[string]any{"prefix": "plain dir é/"})
@@ -360,7 +360,7 @@ func TestAMissingNameIsShownInARefusalAsAListingWouldShowIt(t *testing.T) {
 		{"an object the call named", minio.ErrorResponse{Code: minio.NoSuchKey},
 			"no object " + escShown + ` in "shop"`},
 		{"an object the server named", minio.ErrorResponse{Code: minio.NoSuchKey, Key: "k\x1b[2J", BucketName: oddBucket},
-			`no object "k\x1b[2J" in ` + escShown},
+			`no object "k\u001b[2J" in ` + escShown},
 		{"a plain object", minio.ErrorResponse{Code: minio.NoSuchKey, Key: plainKey, BucketName: "shop"},
 			`no object "` + plainKey + `" in "shop"`},
 		{"a name ending in a character that draws as nothing", minio.ErrorResponse{Code: minio.NoSuchKey,
@@ -588,7 +588,7 @@ func TestADownloadRefusesAKeyThatDoesNotDrawAsItselfByNamingItQuoted(t *testing.
 		t.Fatalf("code = %s, want s3.download.unsafekey: %s", verr.Code, verr.Message)
 	}
 	for _, want := range []string{
-		`"../x\x1b[31m\n" (escapes the destination directory)`,
+		`"../x\u001b[31m\n" (escapes the destination directory)`,
 		`"../` + plainKey + `" (escapes the destination directory)`,
 		`"../blank` + brailleBlankShown + `" (escapes the destination directory)`,
 	} {
@@ -613,11 +613,11 @@ func TestADownloadNamesTheLocalFileItCouldNotWriteAsAName(t *testing.T) {
 	}{
 		{"two keys that are one file", []string{"dir\x1b[31m/file", "dir\x1b[31m//file"}, "s3.download.collision",
 			func(root string) string {
-				return `two object keys resolve to the same local file: "` + root + `/dir\x1b[31m/file"`
+				return `two object keys resolve to the same local file: "` + root + `/dir\u001b[31m/file"`
 			}},
 		{"a directory that is a file", []string{"a\x1b", "a\x1b/b"}, "s3.download.create",
 			func(root string) string {
-				return `creating "` + root + `/a\x1b": mkdir "` + root + `/a\x1b": not a directory`
+				return `creating "` + root + `/a\u001b": mkdir "` + root + `/a\u001b": not a directory`
 			}},
 		{"two plain keys that are one file", []string{plainKey, "reports//café été.txt"}, "s3.download.collision",
 			func(root string) string {
@@ -653,7 +653,7 @@ func TestADownloadNamesTheFileTheSystemWouldNotCreateAsAName(t *testing.T) {
 	if !errors.As(err, &verr) || verr.Code != "s3.download.create" {
 		t.Fatalf("err = %v, want s3.download.create", err)
 	}
-	shown := `"` + root + `/dir\x1b/x\x1b` + strings.Repeat("a", 300) + `"`
+	shown := `"` + root + `/dir\u001b/x\u001b` + strings.Repeat("a", 300) + `"`
 	if want := "creating " + shown + ": open " + shown + ": file name too long"; verr.Message != want {
 		t.Errorf("message = %q, want %q", verr.Message, want)
 	}
@@ -699,7 +699,7 @@ func TestAnUploadNamesWhatItRefusesAndWhereItWritesAsNames(t *testing.T) {
 			t.Fatalf("err = %v, want s3.upload.notregular", err)
 		}
 		for _, want := range []string{
-			`"` + dir + `/link\x1b[31m\nname" (a symlink)`,
+			`"` + dir + `/link\u001b[31m\nname" (a symlink)`,
 			`"` + dir + `/link` + brailleBlankShown + `" (a symlink)`,
 		} {
 			if !strings.Contains(verr.Message, want) {
@@ -724,7 +724,7 @@ func TestAnUploadNamesWhatItRefusesAndWhereItWritesAsNames(t *testing.T) {
 		if !errors.As(err, &verr) || verr.Code != "s3.upload.walk" {
 			t.Fatalf("err = %v, want s3.upload.walk", err)
 		}
-		if want := "reading " + dir + `: open "` + dir + `/sub\x1b[2J": permission denied`; verr.Message != want {
+		if want := "reading " + dir + `: open "` + dir + `/sub\u001b[2J": permission denied`; verr.Message != want {
 			t.Errorf("message = %q, want %q", verr.Message, want)
 		}
 	})
@@ -747,7 +747,7 @@ func TestAnUploadNamesWhatItRefusesAndWhereItWritesAsNames(t *testing.T) {
 
 	t.Run("a destination named by a prefix", func(t *testing.T) {
 		for prefix, want := range map[string]string{
-			escKey:              `"test-bucket/esc\x1b[31mred\nline/"`,
+			escKey:              `"test-bucket/esc\u001b[31mred\nline/"`,
 			"reports/café été/": "test-bucket/reports/café été/",
 		} {
 			srv := serveNames(t, bucketContents{keys: []string{"k"}})
@@ -765,7 +765,7 @@ func TestAnUploadNamesWhatItRefusesAndWhereItWritesAsNames(t *testing.T) {
 	})
 
 	for prefix, want := range map[string]string{
-		escKey:              `"test-bucket/esc\x1b[31mred\nline/"`,
+		escKey:              `"test-bucket/esc\u001b[31mred\nline/"`,
 		"reports/café été/": "test-bucket/reports/café été/",
 		"":                  "test-bucket/",
 	} {

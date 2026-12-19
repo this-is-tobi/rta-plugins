@@ -24,7 +24,7 @@ const (
 	// oddName holds an escape sequence and a newline, which no renderer may
 	// draw as the name it would be without them.
 	oddName = "a\x1b[31mb\nc"
-	wantOdd = `"a\x1b[31mb\nc"`
+	wantOdd = `"a\u001b[31mb\nc"`
 	// plainName is one that reads as itself: a space and an accent.
 	plainName = "mon secret é"
 )
@@ -153,7 +153,7 @@ func TestTheTreeShowsASecretNameThatDoesNotDrawAsItselfQuoted(t *testing.T) {
 	sameSet(t, "labels", labels, []string{wantOdd, wantOdd + "/", plainName, plainName + "/"})
 	// The walk went on into the folder under its real name, which is what
 	// the server knows it by.
-	sameSet(t, "labels inside the folders", inner, []string{`"ina\x1b[31mb\nc"`, "inside"})
+	sameSet(t, "labels inside the folders", inner, []string{`"ina\u001b[31mb\nc"`, "inside"})
 }
 
 func TestTheTreesRootNamesTheStartingPathQuotedWhenItDoesNotDrawAsItself(t *testing.T) {
@@ -162,7 +162,7 @@ func TestTheTreesRootNamesTheStartingPathQuotedWhenItDoesNotDrawAsItself(t *test
 		"/v1/secret/metadata/" + plainName: `{"data":{"keys":["x"]}}`,
 	})
 	for path, want := range map[string]string{
-		oddName:   `"secret/a\x1b[31mb\nc"`,
+		oddName:   `"secret/a\u001b[31mb\nc"`,
 		plainName: "secret/" + plainName,
 	} {
 		got := treeOf(t, srv, map[string]any{"path": path}).Roots[0].Label
@@ -211,7 +211,7 @@ func TestAWrittenSecretsPathIsShownQuotedWhenItDoesNotDrawAsItself(t *testing.T)
 		body := pv.(view.Text).Body
 		wantWhere := "secret/" + path
 		if path == oddName {
-			wantWhere = `"secret/a\x1b[31mb\nc"`
+			wantWhere = `"secret/a\u001b[31mb\nc"`
 		}
 		if !strings.HasPrefix(body, "would set "+wantWhere+" with 1 field") {
 			t.Errorf("preview for %q = %q, want it to name %s", path, body, wantWhere)
@@ -239,7 +239,7 @@ func TestAVersionCallNamesThePathQuotedWhenItDoesNotDrawAsItself(t *testing.T) {
 		{"vault.kv.undelete", runKVUndelete, "bring back"},
 		{"vault.kv.destroy", runKVDestroy, "destroy"},
 	} {
-		for path, where := range map[string]string{oddName: `"secret/a\x1b[31mb\nc"`, plainName: "secret/" + plainName} {
+		for path, where := range map[string]string{oddName: `"secret/a\u001b[31mb\nc"`, plainName: "secret/" + plainName} {
 			values := func() map[string]any { return map[string]any{"path": path, "versions": []string{"1"}} }
 			preview, err := tc.run(context.Background(), dryReq(t, tc.id, srv.URL, values()))
 			if err != nil {
@@ -354,7 +354,7 @@ func TestATokensPoliciesAndDisplayNameAreShownQuotedWhenTheyDoNotDrawAsThemselve
 
 func TestALeaseIDIsShownQuotedWhenItsRoleDoesNotDrawAsItself(t *testing.T) {
 	for id, want := range map[string]string{
-		"database/creds/" + oddName + "/x7": `"database/creds/a\x1b[31mb\nc/x7"`,
+		"database/creds/" + oddName + "/x7": `"database/creds/a\u001b[31mb\nc/x7"`,
 		"database/creds/" + plainName:       "database/creds/" + plainName,
 	} {
 		srv, _ := recordingVault(t, map[string]string{
@@ -388,7 +388,7 @@ func TestAWrappedSecretsFieldNamesAndCreationPathAreShownQuotedWhenTheyDoNotDraw
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, want := pairsOf(t, pv)["creation_path"], `"secret/data/a\x1b[31mb\nc"`; got != want {
+	if got, want := pairsOf(t, pv)["creation_path"], `"secret/data/a\u001b[31mb\nc"`; got != want {
 		t.Errorf("creation_path = %q, want %q", got, want)
 	}
 
@@ -406,7 +406,7 @@ func TestAWrappedSecretsFieldNamesAndCreationPathAreShownQuotedWhenTheyDoNotDraw
 
 func TestATransitPreviewNamesTheKeyQuotedWhenItDoesNotDrawAsItself(t *testing.T) {
 	for key, want := range map[string]string{
-		oddName:   `with "transit/encrypt/a\x1b[31mb\nc"`,
+		oddName:   `with "transit/encrypt/a\u001b[31mb\nc"`,
 		plainName: "with transit/encrypt/" + plainName,
 	} {
 		v, err := runTransitEncrypt(context.Background(), dryReq(t, "vault.transit.encrypt", "http://127.0.0.1:1",

@@ -13,7 +13,7 @@ import (
 // space and an accent, which is a name and not a hazard.
 const (
 	oddName   = "esc\x1b[31mred\nbreak"
-	oddShown  = `"esc\x1b[31mred\nbreak"`
+	oddShown  = `"esc\u001b[31mred\nbreak"`
 	plainName = "my key é"
 )
 
@@ -78,8 +78,8 @@ func TestAKeyTreeLabelsAnOddSegmentQuotedAndKeepsTheSeparatorOutside(t *testing.
 		t.Fatalf("children = %+v", root.Children)
 	}
 	odd, plain := root.Children[0], root.Children[1]
-	if odd.Label != oddShown+":" || len(odd.Children) != 1 || odd.Children[0].Label != `"tail\x1b[0m"` {
-		t.Errorf("odd folder = %q with %+v, want %s: holding \"tail\\x1b[0m\"", odd.Label, odd.Children, oddShown)
+	if odd.Label != oddShown+":" || len(odd.Children) != 1 || odd.Children[0].Label != `"tail\u001b[0m"` {
+		t.Errorf("odd folder = %q with %+v, want %s: holding \"tail\\u001b[0m\"", odd.Label, odd.Children, oddShown)
 	}
 	if plain.Label != plainName+":" || len(plain.Children) != 1 || plain.Children[0].Label != "é k" {
 		t.Errorf("plain folder = %q with %+v, want it as it was", plain.Label, plain.Children)
@@ -126,7 +126,7 @@ func TestAKeyThatIsNotThereOrNotRenderedIsNamedQuoted(t *testing.T) {
 		{oddName, "no key " + oddShown + " on "},
 		{plainName, `no key "` + plainName + `" on `},
 		{blank, `no key "prod\u2800" on `},
-		{"stream:" + oddName, `"stream:esc\x1b[31mred\nbreak" is a stream`},
+		{"stream:" + oddName, `"stream:esc\u001b[31mred\nbreak" is a stream`},
 		{"stream:" + blank, `"stream:prod\u2800" is a stream`},
 		{"stream:" + plainName, `"stream:` + plainName + `" is a stream`},
 	} {
@@ -205,7 +205,7 @@ func TestAClientNameIsShownQuotedAndAnEmptyOneIsStillADash(t *testing.T) {
 	if len(table.Rows) != 3 {
 		t.Fatalf("rows = %v", table.Rows)
 	}
-	for i, want := range []string{`"esc\x1b[31mred\u202e"`, "wörker-1", "-"} {
+	for i, want := range []string{`"esc\u001b[31mred\u202e"`, "wörker-1", "-"} {
 		if got := table.Rows[i][2]; got != want {
 			t.Errorf("name of client %d = %q, want %q", i+3, got, want)
 		}
@@ -248,7 +248,7 @@ func TestADetailedInfoKeyIsShownQuoted(t *testing.T) {
 		t.Fatal(err)
 	}
 	errorstats := sectionOf(t, v.(view.Sections), "info errorstats").(view.KeyValue)
-	if pairValue(errorstats, `"errorstat_\x1b[31mX"`) != "count=1" || pairValue(errorstats, "errorstat_ERR") != "count=2" {
+	if pairValue(errorstats, `"errorstat_\u001b[31mX"`) != "count=1" || pairValue(errorstats, "errorstat_ERR") != "count=2" {
 		t.Errorf("errorstats = %+v", errorstats.Pairs)
 	}
 }
