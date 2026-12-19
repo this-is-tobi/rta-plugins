@@ -300,7 +300,7 @@ The bucket is the operator's `bucket` setting: an agent cannot name one, and the
 
 ## s3.object.rm
 
-No history, no backup, no undo. S3's DELETE is idempotent: removing a key that is already gone is not an error, on this or the real call — a dry run does not probe for existence first, since that would report a failure the real call would not.
+No history, no backup, no undo. S3's DELETE is idempotent: removing a key that is already gone is not an error, and the answer says nothing was removed. A dry run does not look first: to that look a missing bucket and a missing key are one answer, and only the removal tells them apart.
 
 The bucket is the operator's `bucket` setting: an agent cannot name one, and the "bucket" argument of s3.object.list does not carry over to this call.
 

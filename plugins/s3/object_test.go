@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -137,6 +138,38 @@ func TestEveryHandlerClassifiesItsFailures(t *testing.T) {
 				t.Errorf("code = %q: a 403 response classified as a connection failure", verr.Code)
 			}
 		})
+	}
+}
+
+// A removal looks for the object first only to say whether anything was
+// there. A credential may hold s3:DeleteObject without s3:GetObject, which a
+// HEAD needs, and that look refused is no reason to refuse the removal: it is
+// sent, and answered as it was before anything looked.
+func TestARemovalTheLookIsRefusedIsStillSentAndAnsweredRemoved(t *testing.T) {
+	var deletes atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodHead:
+			w.WriteHeader(http.StatusForbidden)
+		case http.MethodDelete:
+			deletes.Add(1)
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			w.WriteHeader(http.StatusMethodNotAllowed)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	v, err := runObjectRemove(t.Context(), reqFor(t, "s3.object.rm", endpointOf(t, srv),
+		map[string]any{"bucket": "test-bucket", "key": "k"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := v.(view.Text).Body, "removed test-bucket/k"; got != want {
+		t.Errorf("answer = %q, want %q", got, want)
+	}
+	if got := deletes.Load(); got != 1 {
+		t.Errorf("%d removals were sent, want 1", got)
 	}
 }
 

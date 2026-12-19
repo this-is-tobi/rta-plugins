@@ -426,11 +426,11 @@ func s3ObjectRemoveCapability() plugin.Capability {
 		// plugin was the single one that could not be narrowed.
 		Scope: "key",
 		Description: "No history, no backup, no undo. S3's DELETE is " +
-			"idempotent: removing a key that is already gone is not an error, on this or the real " +
-			"call — a dry run does not probe for existence first, since that would report a " +
-			"failure the real call would not.\n\n" + boundBucketNote,
-		Agent: "No history, no backup, no undo. Removing a key that is already gone is not an error. Needs a " +
-			"grant naming the key. " + boundBucketAgentNote,
+			"idempotent: removing a key that is already gone is not an error, and the answer says " +
+			"nothing was removed. A dry run does not look first: to that look a missing bucket and " +
+			"a missing key are one answer, and only the removal tells them apart.\n\n" + boundBucketNote,
+		Agent: "No history, no backup, no undo. Removing a key that is already gone is not an error: the " +
+			"answer says nothing was removed. Needs a grant naming the key. " + boundBucketAgentNote,
 		Run: runObjectRemove,
 	}, boundBucketField("bucket the object is in"), keyField("object to delete"))
 }
@@ -441,8 +441,23 @@ func runObjectRemove(ctx context.Context, req plugin.Request) (view.View, error)
 		if req.DryRun {
 			return view.Text{Body: "would remove " + address(bucket, key)}, nil
 		}
+		// S3 answers the removal of a key nobody holds as it answers any other,
+		// so "removed" was all a caller heard about a key that was never there:
+		// a typo, or an agent passing on a list's quoted drawing of a name
+		// instead of the name, told the object was gone while it stayed. The
+		// look first is only for the answer. A 404 to it is NoSuchKey even when
+		// the bucket is what is missing — a HEAD has no body to say which — so
+		// the removal is still sent, and its NoSuchBucket is the refusal it
+		// always was; and any other failure of the look (a credential holding
+		// s3:DeleteObject without s3:GetObject is refused it) leaves the answer
+		// as it was before anything looked.
+		_, lookErr := client.StatObject(ctx, bucket, key, minio.StatObjectOptions{})
+		absent := minio.ToErrorResponse(lookErr).Code == minio.NoSuchKey
 		if err := client.RemoveObject(ctx, bucket, key, minio.RemoveObjectOptions{}); err != nil {
 			return nil, classify(err, req)
+		}
+		if absent {
+			return view.Text{Body: "no object at " + address(bucket, key) + ": nothing removed"}, nil
 		}
 		return view.Text{Body: "removed " + address(bucket, key)}, nil
 	})
