@@ -33,6 +33,22 @@ func shownAs(t *testing.T, what, got, want string) {
 	}
 }
 
+// nameValues is what a program reads from a table's column col, which says it
+// holds names: each name itself, and none for a NULL. Read back off the
+// drawing, a quoted name was another table's, or no table's, and whoever may
+// create one can spell its name like another's.
+func nameValues(t *testing.T, tbl view.Table, col int) []string {
+	t.Helper()
+	if kind := tbl.Columns[col].Kind; kind != view.KindName {
+		t.Errorf("column %s is %q, want %q", tbl.Columns[col].Name, kind, view.KindName)
+	}
+	out := make([]string, len(tbl.Rows))
+	for i := range tbl.Rows {
+		out[i] = tbl.Value(i, col)
+	}
+	return out
+}
+
 func TestADatabaseListShowsAnOddNameQuotedAndAnOrdinaryOneAsItIs(t *testing.T) {
 	db := fakeDB(t, []string{"SCHEMA_NAME", "n", "size"}, [][]driver.Value{
 		{[]byte(oddName), int64(1), int64(4096)},
@@ -47,6 +63,9 @@ func TestADatabaseListShowsAnOddNameQuotedAndAnOrdinaryOneAsItIs(t *testing.T) {
 	}
 	shownAs(t, "an odd database", tbl.Rows[0][0], oddShown)
 	shownAs(t, "an ordinary database", tbl.Rows[1][0], ordinaryName)
+	if got := nameValues(t, tbl, 0); len(got) != 2 || got[0] != oddName || got[1] != ordinaryName {
+		t.Errorf("databases valued as %q, want %q and %q", got, oddName, ordinaryName)
+	}
 }
 
 func TestATableListShowsAnOddNameQuotedAndAnOrdinaryOneAsItIs(t *testing.T) {
@@ -61,6 +80,9 @@ func TestATableListShowsAnOddNameQuotedAndAnOrdinaryOneAsItIs(t *testing.T) {
 	tbl := v.(view.Table)
 	shownAs(t, "an odd table", tbl.Rows[0][0], oddShown)
 	shownAs(t, "an ordinary table", tbl.Rows[1][0], ordinaryName)
+	if got := nameValues(t, tbl, 0); len(got) != 2 || got[0] != oddName || got[1] != ordinaryName {
+		t.Errorf("tables valued as %q, want %q and %q", got, oddName, ordinaryName)
+	}
 }
 
 // A session's user, the host it came from and the database it selected are
@@ -84,6 +106,14 @@ func TestASessionShowsItsUserHostAndDatabaseQuotedWhenTheyAreOdd(t *testing.T) {
 	rows := v.(view.Table).Rows
 	for i, col := range []string{"user", "host", "database"} {
 		shownAs(t, "an odd "+col, rows[0][1+i], oddShown)
+	}
+	// The account and the database are names a program reads as they are, and
+	// a session that selected no database has none. The host is an address.
+	if got := nameValues(t, v.(view.Table), 1); len(got) != 3 || got[0] != oddName || got[1] != ordinaryName || got[2] != "app" {
+		t.Errorf("users valued as %q, want %q, %q and app", got, oddName, ordinaryName)
+	}
+	if got := nameValues(t, v.(view.Table), 3); len(got) != 3 || got[0] != oddName || got[1] != ordinaryName || got[2] != "" {
+		t.Errorf("databases valued as %q, want %q, %q and none", got, oddName, ordinaryName)
 	}
 	shownAs(t, "an ordinary user", rows[1][1], ordinaryName)
 	shownAs(t, "an ordinary host", rows[1][2], "db.internal:51000")

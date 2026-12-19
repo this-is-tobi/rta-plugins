@@ -226,9 +226,9 @@ func activityView(ctx context.Context, db *sql.DB, req plugin.Request, withState
 
 	cols := []view.Column{
 		{Name: "ID", Kind: view.KindNumber},
-		{Name: "User"},
+		{Name: "User", Kind: view.KindName},
 		{Name: "Host"},
-		{Name: "DB"},
+		{Name: "DB", Kind: view.KindName},
 		{Name: "Command"},
 		{Name: "Time", Kind: view.KindDuration},
 		{Name: "State"},
@@ -246,7 +246,7 @@ func activityView(ctx context.Context, db *sql.DB, req plugin.Request, withState
 		}
 		took := time.Duration(seconds) * time.Second
 		row := []view.Cell{
-			view.Plain(strconv.FormatInt(id, 10)), view.Plain(listed(user)), view.Plain(listed(host)), view.Plain(listed(dbName)),
+			view.Plain(strconv.FormatInt(id, 10)), nameCell(user), view.Plain(listed(host)), nameCell(dbName),
 			view.Plain(command), view.Duration(format.Duration(took), took), view.Plain(state),
 		}
 		if withStatements {

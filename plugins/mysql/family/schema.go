@@ -130,7 +130,7 @@ func tableTable(ctx context.Context, db *sql.DB, req plugin.Request) (view.View,
 	defer func() { _ = rows.Close() }()
 
 	t := view.Table{Columns: []view.Column{
-		{Name: "Table"},
+		{Name: "Table", Kind: view.KindName},
 		{Name: "Type"},
 		{Name: "Engine"},
 		{Name: "Rows", Kind: view.KindNumber},
@@ -150,7 +150,7 @@ func tableTable(ctx context.Context, db *sql.DB, req plugin.Request) (view.View,
 		} else {
 			typ = strings.ToLower(typ)
 		}
-		t.Add(view.Plain(listed(name)), view.Plain(typ), view.Plain(engine), view.Plain(strconv.FormatInt(estRows, 10)), bytesCell(size))
+		t.Add(nameCell(name), view.Plain(typ), view.Plain(engine), view.Plain(strconv.FormatInt(estRows, 10)), bytesCell(size))
 	}
 	if err := rows.Err(); err != nil {
 		return nil, classify(err, req)
