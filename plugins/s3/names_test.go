@@ -218,6 +218,37 @@ func TestABucketNameThatDoesNotDrawAsItselfIsListedQuoted(t *testing.T) {
 	if len(rows) != 1 || rows[0][0] != escShown {
 		t.Errorf("a bucket named with an escape sequence and a newline is listed %q, want %s", rows, escShown)
 	}
+
+	// A program reads each name itself beside its drawing, a bucket named and
+	// not found among them: the name it was asked for.
+	listed, err := runBucketList(context.Background(), reqFor(t, "s3.bucket.list", endpointOf(t, srv), map[string]any{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := nameValues(t, listed.(view.Table), 0), []string{odd, "bücher 2026"}; !slices.Equal(got, want) {
+		t.Errorf("s3.bucket.list values = %q, want %q", got, want)
+	}
+	missing := bucketTable(nil)
+	missing.Add(notFoundRow(missing.Columns, escKey)...)
+	if got, want := nameValues(t, missing, 0), []string{escKey}; !slices.Equal(got, want) {
+		t.Errorf("a bucket named and not found is valued %q, want %q", got, want)
+	}
+}
+
+// nameValues is what a program reads from column col, and what a row's action
+// is handed: the names themselves, which the column says it holds. Read off the
+// drawing, a quoted key named another object, or none, and anybody who may
+// write to a bucket can spell a key like another's.
+func nameValues(t *testing.T, tbl view.Table, col int) []string {
+	t.Helper()
+	if kind := tbl.Columns[col].Kind; kind != view.KindName {
+		t.Errorf("column %s is %q, want %q", tbl.Columns[col].Name, kind, view.KindName)
+	}
+	out := make([]string, len(tbl.Rows))
+	for i := range tbl.Rows {
+		out[i] = tbl.Value(i, col)
+	}
+	return out
 }
 
 func TestAnObjectKeyThatDoesNotDrawAsItselfIsListedQuoted(t *testing.T) {
@@ -235,6 +266,15 @@ func TestAnObjectKeyThatDoesNotDrawAsItselfIsListedQuoted(t *testing.T) {
 	slices.Sort(want)
 	if !slices.Equal(got, want) {
 		t.Errorf("keys listed as %q, want %q", got, want)
+	}
+	// Each key is valued as the bucket holds it, a prefix's "/" included,
+	// which is the prefix S3 lists under.
+	values := nameValues(t, tbl, 0)
+	slices.Sort(values)
+	keys := []string{"dir\x1b[2J/", escKey, "café été/", plainKey}
+	slices.Sort(keys)
+	if !slices.Equal(values, keys) {
+		t.Errorf("keys valued as %q, want %q", values, keys)
 	}
 }
 
