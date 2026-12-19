@@ -370,7 +370,7 @@ func databaseTable(ctx context.Context, db *sql.DB, req plugin.Request, limit in
 	defer func() { _ = rows.Close() }()
 
 	t := view.Table{Columns: []view.Column{
-		{Name: "Database"},
+		{Name: "Database", Kind: view.KindName},
 		{Name: "Tables", Kind: view.KindNumber},
 		{Name: "Size", Kind: view.KindBytes},
 	}}
@@ -381,7 +381,7 @@ func databaseTable(ctx context.Context, db *sql.DB, req plugin.Request, limit in
 		if err := rows.Scan(&name, &tables, &size); err != nil {
 			return view.Table{}, classify(err, req)
 		}
-		t.Add(view.Plain(listed(name)), view.Plain(strconv.FormatInt(tables, 10)), bytesCell(size))
+		t.Add(nameCell(name), view.Plain(strconv.FormatInt(tables, 10)), bytesCell(size))
 	}
 	if err := rows.Err(); err != nil {
 		return view.Table{}, classify(err, req)

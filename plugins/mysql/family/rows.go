@@ -121,6 +121,18 @@ func listed(name string) string {
 	return plugin.ListedName(name)
 }
 
+// nameCell is a name in a table's column of names (view.KindName): drawn as
+// listed draws it, and valued as the name itself, which is what a program
+// reading the table takes — read back off the drawing, a quoted table was
+// another one, or none. A NULL is an empty cell with no value, as listed
+// leaves it.
+func nameCell(name string) view.Cell {
+	if name == "" {
+		return view.Plain("")
+	}
+	return view.Name(name)
+}
+
 // cell turns one scanned value into text.
 //
 // NULL renders as an empty cell rather than the word "NULL", because a table
