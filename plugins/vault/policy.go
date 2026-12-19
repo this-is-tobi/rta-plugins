@@ -73,9 +73,30 @@ func runPolicyGet(ctx context.Context, req plugin.Request) (view.View, error) {
 			return nil, classify(err, req)
 		}
 		if rules == "" {
-			return nil, view.Errorf("vault.policy.notfound", "no policy named %q", req.String("name")).
+			refusal := view.Errorf("vault.policy.notfound", "no policy named %q", req.String("name")).
 				WithHint(nextCall(req, "vault.policy.list") + " shows what exists").WithInput("name")
+			return nil, policyDrawing(ctx, client, req).Answer(refusal, req)
 		}
 		return view.Text{Body: rules}, nil
 	})
+}
+
+// policyDrawing answers vault.policy.get's refusal that no policy goes by the
+// name it was given, when the name is vault.policy.list's drawing of one that
+// does, with the call on that policy (plugin.Drawing).
+//
+// The look reads the decoded name's rules and keeps nothing of them. It tells
+// the caller nothing new: vault.policy.list shows every policy's name, and
+// this call reads any policy's rules, both at the read tier with no grant.
+func policyDrawing(ctx context.Context, client *vaultapi.Client, req plugin.Request) plugin.Drawing {
+	return plugin.Drawing{
+		Code: "vault.policy.notfound", Input: "name", What: "policy",
+		Exists: func(name string) bool {
+			rules, err := client.Sys().GetPolicyWithContext(ctx, name)
+			return err == nil && rules != ""
+		},
+		Retry: func(name string) string {
+			return spelledCall(req, "vault.policy.get", plugin.Arg{Name: "name", Value: name, Positional: true})
+		},
+	}
 }

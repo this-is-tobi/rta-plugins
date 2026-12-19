@@ -120,7 +120,8 @@ func runKVHistory(ctx context.Context, req plugin.Request) (view.View, error) {
 	return withClient(req, func(client *vaultapi.Client) (view.View, error) {
 		meta, err := client.KVv2(req.String("mount")).GetMetadata(ctx, req.String("path"))
 		if err != nil {
-			return nil, naming(classify(err, req), "path", "vault.notfound")
+			return nil, pathDrawing(ctx, client, req, "vault.kv.history").
+				Answer(naming(classify(err, req), "path", "vault.notfound"), req)
 		}
 		// The map's keys are the numbers; the values do not carry their own.
 		versions := make([]vaultapi.KVVersionMetadata, 0, len(meta.Versions))
