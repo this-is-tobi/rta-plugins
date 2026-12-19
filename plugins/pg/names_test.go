@@ -29,18 +29,23 @@ func TestAQuotedNameIsWhatAMessageAlwaysSaidUnlessItIsOdd(t *testing.T) {
 	}
 }
 
-// A NULL name is an empty cell, absent, and stays so; the cells of any other
-// column are not touched.
-func TestAnEmptyCellStaysEmptyWhenNamesAreListed(t *testing.T) {
-	table := view.Table{Rows: [][]string{{"", oddName, "line\none"}, {plainName, "", "x"}}}
-	listNames(&table, 0, 1, 7)
-	want := [][]string{{"", oddShown, "line\none"}, {plainName, "", "x"}}
-	for i := range want {
-		for j := range want[i] {
-			if table.Rows[i][j] != want[i][j] {
-				t.Errorf("row %d = %q, want %q", i, table.Rows[i], want[i])
-				break
-			}
+// A name in a column of names is drawn as a list draws one and valued as the
+// name itself; a NULL name is an empty cell, absent, and stays so, with no
+// value, rather than a pair of quotes or a name written as nothing. A cell of
+// a text column is not touched.
+func TestANameIsDrawnAsAListDrawsOneAndANullStaysAnEmptyCell(t *testing.T) {
+	for _, tc := range []struct {
+		kind              view.ColumnKind
+		text, shown, want string
+	}{
+		{view.KindName, oddName, oddShown, oddName},
+		{view.KindName, plainName, plainName, plainName},
+		{view.KindName, "", "", ""},
+		{view.KindText, "line\none", "line\none", ""},
+	} {
+		got := typedCell(tc.kind, tc.text)
+		if got.Text != tc.shown || got.Value != tc.want {
+			t.Errorf("a %q cell of %q is %q valued %q, want %q valued %q", tc.kind, tc.text, got.Text, got.Value, tc.shown, tc.want)
 		}
 	}
 }

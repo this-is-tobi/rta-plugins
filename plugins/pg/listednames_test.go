@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -155,6 +156,27 @@ func rowsOf(t *testing.T, v view.View, err error) [][]string {
 	return table.Rows
 }
 
+// nameValues is what a program reads from the named column, which says it
+// holds names: each name itself, and none for a NULL. Read back off the
+// drawing, a quoted name was another table's, or no table's, and whoever may
+// create one can spell its name like another's.
+func nameValues(t *testing.T, v view.View, column string) []string {
+	t.Helper()
+	tbl := v.(view.Table)
+	col := slices.IndexFunc(tbl.Columns, func(c view.Column) bool { return c.Name == column })
+	if col < 0 {
+		t.Fatalf("no column %s among %v", column, tbl.Columns)
+	}
+	if kind := tbl.Columns[col].Kind; kind != view.KindName {
+		t.Errorf("column %s is %q, want %q", column, kind, view.KindName)
+	}
+	out := make([]string, len(tbl.Rows))
+	for i := range tbl.Rows {
+		out[i] = tbl.Value(i, col)
+	}
+	return out
+}
+
 func TestATableListShowsAnOddNameWrittenOut(t *testing.T) {
 	q := script{{match: "pg_stat_user_tables",
 		cols: []string{"schemaname", "relname", "n_live_tup", "size"},
@@ -173,6 +195,12 @@ func TestATableListShowsAnOddNameWrittenOut(t *testing.T) {
 	if !reflect.DeepEqual(rows, want) {
 		t.Errorf("rows = %q, want %q", rows, want)
 	}
+	if got, want := nameValues(t, v, "Schema"), []string{oddName, "public", "my schema é"}; !slices.Equal(got, want) {
+		t.Errorf("schemas valued as %q, want %q", got, want)
+	}
+	if got, want := nameValues(t, v, "Table"), []string{"orders", oddName, plainName}; !slices.Equal(got, want) {
+		t.Errorf("tables valued as %q, want %q", got, want)
+	}
 }
 
 func TestADatabaseListShowsAnOddDatabaseAndOwnerWrittenOut(t *testing.T) {
@@ -189,6 +217,12 @@ func TestADatabaseListShowsAnOddDatabaseAndOwnerWrittenOut(t *testing.T) {
 	}
 	if !reflect.DeepEqual(rows, want) {
 		t.Errorf("rows = %q, want %q", rows, want)
+	}
+	if got, want := nameValues(t, v, "Database"), []string{"db" + oddName, plainName}; !slices.Equal(got, want) {
+		t.Errorf("databases valued as %q, want %q", got, want)
+	}
+	if got, want := nameValues(t, v, "Owner"), []string{oddName, "app role é"}; !slices.Equal(got, want) {
+		t.Errorf("owners valued as %q, want %q", got, want)
 	}
 }
 
@@ -211,6 +245,25 @@ func TestTheActivityListShowsAnOddRoleWrittenOutAndAnEmptyApplicationAsEmpty(t *
 	}
 	if !reflect.DeepEqual(rows, want) {
 		t.Errorf("rows = %q, want %q", rows, want)
+	}
+	if got, want := nameValues(t, v, "User"), []string{oddName, "app role é"}; !slices.Equal(got, want) {
+		t.Errorf("roles valued as %q, want %q", got, want)
+	}
+}
+
+// A logical slot's database is whatever its creator called it, drawn as a list
+// draws a name and valued as the name; a physical slot has none, which is a
+// dash and no name a program could read.
+func TestASlotsDatabaseIsWrittenOutAndValuedAsItsName(t *testing.T) {
+	logical := extendedSlot()
+	logical.kind, logical.database = "logical", oddName
+	tbl := slotsTable(primaryFacts(nil, []slotRow{logical, extendedSlot()}))
+	db := slices.IndexFunc(tbl.Columns, func(c view.Column) bool { return c.Name == "Database" })
+	if got := []string{tbl.Rows[0][db], tbl.Rows[1][db]}; !slices.Equal(got, []string{oddShown, "-"}) {
+		t.Errorf("databases drawn as %q, want %s and -", got, oddShown)
+	}
+	if got, want := nameValues(t, tbl, "Database"), []string{oddName, ""}; !slices.Equal(got, want) {
+		t.Errorf("databases valued as %q, want %q", got, want)
 	}
 }
 

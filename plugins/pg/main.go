@@ -202,9 +202,11 @@ func listed(rows pgx.Rows, limit int, noun string, say bool, sf plugin.Surface) 
 
 // typed fills t's values by the kind of each column, once its columns are
 // declared, rebuilding every row through Table.Add: a size is the byte count
-// the query returned, shown as rta shows one, and a status is every word it is
-// shown in, in lower case. A cell the server left empty — a NULL — has no
-// value, rather than reading as zero to a program.
+// the query returned, shown as rta shows one, a status is every word it is
+// shown in, in lower case, and a name is drawn as a list draws one and valued
+// as the name itself (names.go). A cell the server left empty — a NULL — has
+// no value, rather than reading as zero to a program, and a NULL name stays an
+// empty cell rather than the pair of quotes a name written as nothing draws.
 //
 // A count is left to rta, which values one written as a number from its text,
 // as it values a status by the word the status leads with. A session's state
@@ -231,6 +233,10 @@ func typedCell(kind view.ColumnKind, text string) view.Cell {
 		}
 	case view.KindStatus:
 		return view.Status(text, statusWord(text))
+	case view.KindName:
+		if text != "" {
+			return view.Name(text)
+		}
 	}
 	return view.Plain(text)
 }
@@ -275,9 +281,8 @@ func tableListView(ctx context.Context, conn querier, req plugin.Request, say bo
 			return nil, verr
 		}
 	}
-	listNames(&t, 0, 1)
 	t.Columns = []view.Column{
-		{Name: "Schema"}, {Name: "Table"},
+		{Name: "Schema", Kind: view.KindName}, {Name: "Table", Kind: view.KindName},
 		{Name: "Rows", Kind: view.KindNumber},
 		{Name: "Size", Kind: view.KindBytes},
 	}
@@ -306,8 +311,9 @@ func databaseListView(ctx context.Context, conn querier, req plugin.Request) (vi
 	if err != nil {
 		return nil, classify(err, req)
 	}
-	listNames(&t, 0, 2)
-	t.Columns = []view.Column{{Name: "Database"}, {Name: "Size", Kind: view.KindBytes}, {Name: "Owner"}}
+	t.Columns = []view.Column{
+		{Name: "Database", Kind: view.KindName}, {Name: "Size", Kind: view.KindBytes}, {Name: "Owner", Kind: view.KindName},
+	}
 	typed(&t)
 	t.Empty = "no databases"
 	return t, nil
@@ -380,9 +386,8 @@ func activityView(ctx context.Context, conn querier, req plugin.Request, withQue
 	if err != nil {
 		return nil, classify(err, req)
 	}
-	listNames(&t, 1)
 	t.Columns = []view.Column{
-		{Name: "PID", Kind: view.KindNumber}, {Name: "User"},
+		{Name: "PID", Kind: view.KindNumber}, {Name: "User", Kind: view.KindName},
 		{Name: "Application"}, {Name: "State", Kind: view.KindStatus},
 		{Name: "Seconds", Kind: view.KindNumber}, tail,
 	}

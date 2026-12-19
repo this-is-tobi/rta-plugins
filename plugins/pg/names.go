@@ -5,7 +5,6 @@ import (
 	"strings"
 
 	"github.com/this-is-tobi/rta/pkg/plugin"
-	"github.com/this-is-tobi/rta/pkg/view"
 )
 
 // Names a stranger can choose, and how this plugin shows them.
@@ -16,10 +15,14 @@ import (
 // characters on the way to a terminal, which is right of a body and wrong of a
 // name — a table called `orders<ESC>[2K` came out as `orders`, an ordinary
 // name another table could also have, and a newline in one split a row in two.
-// So a name read off the server goes through plugin.ListedName before it is a
-// cell, a pair or a part of a sentence: as it is when it reads as itself,
-// spaces and accents included, and otherwise quoted with each character a
-// reader would not see written out.
+// So a name read off the server is drawn as plugin.ListedName draws one before
+// anybody reads it: as it is when it reads as itself, spaces and accents
+// included, and otherwise quoted with each character a reader would not see
+// written out. In a pair or a sentence through ListedName itself; in a table
+// through a column of names (view.KindName), which typed fills with view.Name,
+// so that the cell carries the name beside its drawing. That is what a program
+// reading the table takes: read back off the drawing, a quoted name was
+// another table's, or no table's.
 //
 // What is deliberately not passed through it, so the next reader does not
 // wonder whether it was forgotten:
@@ -43,19 +46,6 @@ import (
 //   - A command a hint hands to the reader (the SQL beside a policy lookup, a
 //     grant to run): it is pasted, so it is quoted the way a shell or SQL
 //     reads it.
-
-// listNames shows the cells of columns, which hold names the server returned,
-// as ListedName shows them. An empty cell is NULL here, absent and not a name
-// written as nothing, which ListedName would draw as a pair of quotes.
-func listNames(t *view.Table, columns ...int) {
-	for _, row := range t.Rows {
-		for _, c := range columns {
-			if c < len(row) && row[c] != "" {
-				row[c] = plugin.ListedName(row[c])
-			}
-		}
-	}
-}
 
 // listedNames is names as a sentence lists them, each shown as ListedName shows
 // it.
