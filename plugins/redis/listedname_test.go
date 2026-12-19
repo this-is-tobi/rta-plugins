@@ -1,9 +1,11 @@
 package main
 
 import (
+	"context"
 	"strings"
 	"testing"
 
+	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -250,5 +252,49 @@ func TestADetailedInfoKeyIsShownQuoted(t *testing.T) {
 	errorstats := sectionOf(t, v.(view.Sections), "info errorstats").(view.KeyValue)
 	if pairValue(errorstats, `"errorstat_\u001b[31mX"`) != "count=1" || pairValue(errorstats, "errorstat_ERR") != "count=2" {
 		t.Errorf("errorstats = %+v", errorstats.Pairs)
+	}
+}
+
+// drawnTail is what follows the call on a key in the answer to a call on the
+// key's drawing.
+const drawnTail = " names it — a list draws a key that does not read as itself in quotes, as a JSON string, " +
+	"and this is that drawing: the key is the string decoded"
+
+// An agent is shown a key only as its cell, and the cell of a key that does
+// not read as itself is the key in quotes, as a JSON string. Copied as it
+// reads, it names no key, and the listing the refusal offered was the one the
+// agent had copied the cell from. The refusal hands over the call on the key
+// the cell draws instead, once the server says it holds it.
+func TestACallOnAKeysDrawingIsHandedTheCallOnTheKey(t *testing.T) {
+	gone := "gone\nkey"
+	srv := newFakeServer(t, map[string]string{
+		"TYPE " + oddShown: "+none\r\n", "TTL " + oddShown: ":-2\r\n",
+		"EXISTS " + oddName:               ":1\r\n",
+		"TYPE " + plugin.ListedName(gone): "+none\r\n", "TTL " + plugin.ListedName(gone): ":-2\r\n",
+		"EXISTS " + gone: ":0\r\n",
+		"TYPE absent":    "+none\r\n", "TTL absent": ":-2\r\n",
+	})
+	get := func(sf plugin.Surface, key string) *view.Error {
+		t.Helper()
+		r := req(t, "redis.key.get", map[string]any{"key": key, "address": srv.addr()}).WithSurface(sf)
+		_, err := capabilityOf(t, "redis.key.get").Run(context.Background(), r)
+		return view.AsError(err, "")
+	}
+
+	if ve := get(plugin.SurfaceMCP, oddShown); ve == nil || ve.Code != "redis.key.notfound" ||
+		ve.Hint != "`redis_key_get {\"key\":"+oddShown+"}`"+drawnTail {
+		t.Errorf("an agent's call on the drawing: %+v", ve)
+	}
+	cli := req(t, "redis.key.get", map[string]any{"key": oddShown, "address": srv.addr()}).WithSurface(plugin.SurfaceCLI)
+	if ve, want := get(plugin.SurfaceCLI, oddShown), nextCall(cli, "redis.key.get",
+		plugin.Arg{Name: "key", Value: oddName, Positional: true})+drawnTail; ve == nil || ve.Hint != want {
+		t.Errorf("a person's call on the drawing: hint %q, want %q", ve.Hint, want)
+	}
+	// The drawing of a key the server does not hold either, and a key that is
+	// no drawing at all, keep the listing: there is no call to hand over.
+	for _, key := range []string{plugin.ListedName(gone), "absent"} {
+		if ve := get(plugin.SurfaceMCP, key); ve == nil || ve.Code != "redis.key.notfound" || strings.Contains(ve.Hint, "names it") {
+			t.Errorf("%q: %+v, want the refusal with the listing", key, ve)
+		}
 	}
 }

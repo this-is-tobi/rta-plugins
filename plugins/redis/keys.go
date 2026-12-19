@@ -338,11 +338,34 @@ func keyGetCapability() plugin.Capability {
 			"Needs a grant naming the key.",
 		Run: func(ctx context.Context, req plugin.Request) (view.View, error) {
 			return withClient(ctx, req, func(ctx context.Context, c *client) (view.View, error) {
-				return keyGetView(ctx, c, req)
+				v, err := keyGetView(ctx, c, req)
+				return v, keyDrawing(ctx, c, req).Answer(err, req)
 			})
 		},
 	}, plugin.Field{Name: "key", Type: plugin.String, Positional: true, Required: true,
 		Help: "the exact key to read"})
+}
+
+// keyDrawing answers redis.key.get's refusal that the server holds no key by
+// the name it was given, when the name is a list's drawing of a key the server
+// does hold, with the call on that key (plugin.Drawing).
+//
+// The look is EXISTS on the key the drawing decodes to, which the call never
+// named. It tells the caller nothing new: redis.key.list shows every key's
+// name at the read tier, with no grant, and the call it hands over needs the
+// grant naming that key the call on the drawing needed for its own.
+func keyDrawing(ctx context.Context, c *client, req plugin.Request) plugin.Drawing {
+	return plugin.Drawing{
+		Code: "redis.key.notfound", Input: "key", What: "key",
+		Exists: func(name string) bool {
+			r, err := c.do(ctx, "EXISTS", name)
+			return err == nil && r.num > 0
+		},
+		Retry: func(name string) string {
+			return c.sf.Call("redis.key.get",
+				append([]plugin.Arg{{Name: "key", Value: name, Positional: true}}, reachArgs(req)...)...)
+		},
+	}
 }
 
 func keyGetView(ctx context.Context, c *client, req plugin.Request) (view.View, error) {
