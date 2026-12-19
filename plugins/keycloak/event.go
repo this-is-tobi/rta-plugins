@@ -65,11 +65,11 @@ func runEventList(ctx context.Context, req plugin.Request) (view.View, error) {
 			return nil, verr
 		}
 		events, more := bounded(got, limit)
-		t := columns(view.Column{Name: "Time", Kind: view.KindTimestamp}, col("Type"), col("User"),
-			col("Client"), col("Address"), col("Error"))
+		t := columns(view.Column{Name: "Time", Kind: view.KindTimestamp}, col("Type"), nameCol("User"),
+			nameCol("Client"), col("Address"), col("Error"))
 		for _, e := range events {
-			t.Add(stampCell(e.Time), view.Plain(e.Type), view.Plain(listed(firstOf(e.Details["username"], e.UserID))),
-				view.Plain(listed(e.ClientID)), view.Plain(listed(e.IPAddress)), view.Plain(e.Error))
+			t.Add(stampCell(e.Time), view.Plain(e.Type), nameCell(firstOf(e.Details["username"], e.UserID)),
+				nameCell(e.ClientID), view.Plain(listed(e.IPAddress)), view.Plain(e.Error))
 		}
 		if more {
 			sf := req.Surface()

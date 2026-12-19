@@ -246,7 +246,8 @@ type userSessionRep struct {
 // holder, a client that registered itself, whoever typed at a login form, an
 // administrator — and the renderer cleans a cell by dropping what it cannot
 // draw, which turns a name holding an escape sequence into another, ordinary
-// one.
+// one. A table's column of names holds nameCell's instead, drawn the same and
+// carrying the name beside the drawing.
 //
 // The address of an event or a session is listed too, though it reads as a
 // value the server assigned. Keycloak records the remote address it is given,
@@ -265,6 +266,19 @@ func listed(name string) string {
 		return ""
 	}
 	return plugin.ListedName(name)
+}
+
+// nameCell is a name in a table's nameCol: drawn as listed draws it, and
+// valued as the name itself, which is what a program reading the table takes
+// and what enter on a row hands the page it opens. Read back off the drawing,
+// a quoted username was another account's, and whoever chose the name can
+// choose one spelled like another's. No name is an empty cell with no value,
+// as listed leaves it.
+func nameCell(name string) view.Cell {
+	if name == "" {
+		return view.Plain("")
+	}
+	return view.Name(name)
 }
 
 // listedAll is names for a sentence or a cell holding several: each as

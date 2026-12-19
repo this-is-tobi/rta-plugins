@@ -187,3 +187,8 @@ func withEmpty(t view.Table, sentence string) view.Table {
 func columns(cols ...view.Column) view.Table { return view.Table{Columns: cols} }
 
 func col(name string) view.Column { return view.Column{Name: name} }
+
+// nameCol is a column of names somebody else chose — a username, a client's
+// id, a flow, a role — whose cells are nameCell's: the drawing a person reads,
+// and beside it the name a program and a row's action take.
+func nameCol(name string) view.Column { return view.Column{Name: name, Kind: view.KindName} }
