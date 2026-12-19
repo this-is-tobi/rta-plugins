@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.12.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/etcd/v0.11.11...plugins/etcd/v0.12.0) (2026-12-19)
+
+
+### Features
+
+* **etcd:** a call on a key's drawing is handed the call on the key ([8a88b56](https://github.com/this-is-tobi/rta-plugins/commit/8a88b56aa5d323e31bef72ec90947ee164bb295e))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.68.0 ([ec2e3db](https://github.com/this-is-tobi/rta-plugins/commit/ec2e3db325e535cbf83da1d9b758fbe0002ebcff))
+
 ## [0.11.11](https://github.com/this-is-tobi/rta-plugins/compare/plugins/etcd/v0.11.10...plugins/etcd/v0.11.11) (2026-12-19)
 
 

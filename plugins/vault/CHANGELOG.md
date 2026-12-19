@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.13.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/vault/v0.12.1...plugins/vault/v0.13.0) (2026-12-19)
+
+
+### Features
+
+* **vault:** a call on a path's or a policy's drawing is handed the call on it ([defad99](https://github.com/this-is-tobi/rta-plugins/commit/defad9938771da0293356f47bb37d386ae0ff30b))
+
+
+### Bug Fixes
+
+* **vault:** the history a missing version offers is in the mount the call read ([8804e07](https://github.com/this-is-tobi/rta-plugins/commit/8804e07c8435369f72f3567f91bf3ebadb4b5fdc))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.68.0 ([ec2e3db](https://github.com/this-is-tobi/rta-plugins/commit/ec2e3db325e535cbf83da1d9b758fbe0002ebcff))
+
 ## [0.12.1](https://github.com/this-is-tobi/rta-plugins/compare/plugins/vault/v0.12.0...plugins/vault/v0.12.1) (2026-12-19)
 
 

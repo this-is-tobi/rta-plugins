@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.11.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/redis/v0.10.10...plugins/redis/v0.11.0) (2026-12-19)
+
+
+### Features
+
+* **redis:** a call on a key's drawing is handed the call on the key ([6dfe949](https://github.com/this-is-tobi/rta-plugins/commit/6dfe9494fef53f64bf0fff078740669d2ecdb80c))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.68.0 ([ec2e3db](https://github.com/this-is-tobi/rta-plugins/commit/ec2e3db325e535cbf83da1d9b758fbe0002ebcff))
+
 ## [0.10.10](https://github.com/this-is-tobi/rta-plugins/compare/plugins/redis/v0.10.9...plugins/redis/v0.10.10) (2026-12-19)
 
 
