@@ -538,3 +538,31 @@ func TestACallOnANamesDrawingIsHandedTheCallOnTheName(t *testing.T) {
 		}
 	}
 }
+
+// A path whose name, or a folder on the way to it, opens with a quotation mark
+// is spelled the way a list draws another: a folder's listing draws its
+// entries by name, and the path a reader builds from one is the folder, a
+// slash and the entry as the row drew it. Written, it stands where that
+// reader lands, in place of the secret the row drew, and the answer that
+// would have handed over the call on that secret never comes. vault.kv.set
+// refuses one before anything is sent, a dry run included.
+func TestASecretIsNeverWrittenAtAPathThatOpensANameWithAQuotationMark(t *testing.T) {
+	for _, path := range []string{wantOdd, "app/" + wantOdd, `app/"db/password`, `"plain`} {
+		for _, r := range []plugin.Request{
+			mountReq(t, "vault.kv.set", "http://127.0.0.1:1", map[string]any{"path": path, "data": []string{"user=app"}}),
+			dryReq(t, "vault.kv.set", "http://127.0.0.1:1", map[string]any{"path": path, "data": []string{"user=app"}}),
+		} {
+			_, err := runKVSet(context.Background(), r)
+			if ve := view.AsError(err, ""); ve == nil || ve.Code != "vault.kv.path.quoted" || ve.Input != "path" {
+				t.Errorf("set %s (dry run %v): %+v, want vault.kv.path.quoted on path", path, r.DryRun, ve)
+			}
+		}
+	}
+	// A quotation mark anywhere but first in a name spells no drawing.
+	for _, path := range []string{`app/say "hi"`, `app/db"`} {
+		r := dryReq(t, "vault.kv.set", "http://127.0.0.1:1", map[string]any{"path": path, "data": []string{"user=app"}})
+		if _, err := runKVSet(context.Background(), r); err != nil {
+			t.Errorf("set %s: %v, want the dry run's preview", path, err)
+		}
+	}
+}

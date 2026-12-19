@@ -339,7 +339,8 @@ func kvSetCapability() plugin.Capability {
 		Description: "Always creates a new version holding exactly `data`: the fields of the current " +
 			"version are replaced, not merged into. vault.kv.get shows what is there before this " +
 			"replaces it, and the version it replaces is kept — read with vault.kv.get's `version` " +
-			"until the mount's version limit drops it.",
+			"until the mount's version limit drops it. A path whose name, or a folder on the way to it, " +
+			"opens with a quotation mark is refused, since a list draws another name that way.",
 		Run: runKVSet,
 	}, mountField(), pathField("the secret's path within the mount"),
 		// SecretSlice, not StringSlice: this is the operation of writing a
@@ -353,7 +354,39 @@ func kvSetCapability() plugin.Capability {
 			Help: "key=value, repeated for more than one field"})
 }
 
+// quotedPath refuses a path to write a secret at when its name, or a folder on
+// the way to it, opens with a quotation mark. It runs before anything is sent,
+// a dry run included.
+//
+// **That spelling is how a list draws another name.** A name that does not
+// read as itself is drawn in quotes, as a JSON string, and vault.kv.list draws
+// a folder's entries by name, so the path an agent builds from a row is the
+// folder, a slash and the entry quotes and all. Written, a path holding such a
+// name stands where that path lands: the call reads it in place of the secret
+// the row drew, and pathDrawing's answer, which only a refusal gets, never
+// comes. Every name of the path is held to it, since pathDrawing reads a
+// drawing after any slash. rta's own kv refuses the same keys for the same
+// reason.
+func quotedPath(req plugin.Request) *view.Error {
+	path := req.String("path")
+	for name := range strings.SplitSeq(path, "/") {
+		if strings.HasPrefix(name, `"`) {
+			return view.Errorf("vault.kv.path.quoted",
+				"%s holds a name that opens with a quotation mark, which is how a list draws another name",
+				listedPath(req.String("mount"), path)).
+				WithHint("give a path whose names do not open with one — a list draws a name that does not read " +
+					"as itself in quotes, as a JSON string, and a name copied off a list that way is that " +
+					"string, decoded").
+				WithInput("path")
+		}
+	}
+	return nil
+}
+
 func runKVSet(ctx context.Context, req plugin.Request) (view.View, error) {
+	if verr := quotedPath(req); verr != nil {
+		return nil, verr
+	}
 	data, verr := dataFields(req.Surface(), req.StringSlice("data"))
 	if verr != nil {
 		return nil, verr
