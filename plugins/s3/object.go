@@ -135,7 +135,7 @@ func s3ObjectShowCapability() plugin.Capability {
 }
 
 func runObjectShow(ctx context.Context, req plugin.Request) (view.View, error) {
-	return withClient(ctx, req, func(ctx context.Context, client *minio.Client) (view.View, error) {
+	run := func(ctx context.Context, client *minio.Client) (view.View, error) {
 		info, err := client.StatObject(ctx, req.String("bucket"), req.String("key"), minio.StatObjectOptions{})
 		if err != nil {
 			verr := classify(err, req)
@@ -162,7 +162,8 @@ func runObjectShow(ctx context.Context, req plugin.Request) (view.View, error) {
 			pairs = append(pairs, view.Pair{Key: "storage-class", Value: info.StorageClass})
 		}
 		return view.KeyValue{Pairs: pairs}, nil
-	})
+	}
+	return withClient(ctx, req, onDrawnKey(req, againOn(req, "s3.object.show", false), run))
 }
 
 // s3.object.get is Write+NeedsGrant, the same correction kv.get made:
@@ -201,7 +202,7 @@ const maxInline = 1 << 20 // 1 MiB
 const maxDumped = 256
 
 func runObjectGet(ctx context.Context, req plugin.Request) (view.View, error) {
-	return withClient(ctx, req, func(ctx context.Context, client *minio.Client) (view.View, error) {
+	run := func(ctx context.Context, client *minio.Client) (view.View, error) {
 		bucket, key := req.String("bucket"), req.String("key")
 		// GetObject is lazy: it validates the names and returns, and the
 		// HTTP request does not happen until the first Read. So the error
@@ -276,7 +277,8 @@ func runObjectGet(ctx context.Context, req plugin.Request) (view.View, error) {
 			return view.Text{Body: format.Dump(body, maxDumped)}, nil
 		}
 		return view.Text{Body: string(body)}, nil
-	})
+	}
+	return withClient(ctx, req, onDrawnKey(req, againOn(req, "s3.object.get", true), run))
 }
 
 // s3.object.set is Write+NeedsGrant, the same overwrite risk kv.set is
@@ -457,7 +459,11 @@ func runObjectRemove(ctx context.Context, req plugin.Request) (view.View, error)
 			return nil, classify(err, req)
 		}
 		if absent {
-			return view.Text{Body: "no object at " + address(bucket, key) + ": nothing removed"}, nil
+			body := "no object at " + address(bucket, key) + ": nothing removed"
+			if hint := drawnKeyHint(ctx, client, bucket, key, againOn(req, "s3.object.rm", true)); hint != "" {
+				body += "; " + hint
+			}
+			return view.Text{Body: body}, nil
 		}
 		return view.Text{Body: "removed " + address(bucket, key)}, nil
 	})
