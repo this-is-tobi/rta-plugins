@@ -156,7 +156,7 @@ func kvListTable(kvs []*mvccpb.KeyValue, limit int, sf plugin.Surface) view.Tabl
 	// them, which is not the same thing at all. etcd.kv.get reports the size
 	// of the one key it was asked for.
 	t := view.Table{Columns: []view.Column{
-		{Name: "Key"},
+		{Name: "Key", Kind: view.KindName},
 		{Name: "Version", Kind: view.KindNumber},
 		{Name: "Lease"},
 	}}
@@ -181,12 +181,9 @@ func kvListTable(kvs []*mvccpb.KeyValue, limit int, sf plugin.Surface) view.Tabl
 		}
 		last = string(kv.Key)
 		// The cursor and the hint beside it keep the key as etcd holds it, since
-		// that is what the next page starts after; only what is drawn is listed.
-		t.Rows = append(t.Rows, []string{
-			plugin.ListedName(last),
-			strconv.FormatInt(kv.Version, 10),
-			lease,
-		})
+		// that is what the next page starts after, and so does the row's value,
+		// which is what a program reads; only what is drawn is listed.
+		t.Add(view.Name(last), view.Plain(strconv.FormatInt(kv.Version, 10)), view.Plain(lease))
 	}
 	t.Total = len(t.Rows)
 	t.Empty = "no keys"
