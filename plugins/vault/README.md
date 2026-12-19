@@ -172,7 +172,7 @@ Names only, never values — vault.kv.get is where a secret's data is. A name en
 
 ## vault.kv.set
 
-Always creates a new version holding exactly `data`: the fields of the current version are replaced, not merged into. vault.kv.get shows what is there before this replaces it, and the version it replaces is kept — read with vault.kv.get's `version` until the mount's version limit drops it.
+Always creates a new version holding exactly `data`: the fields of the current version are replaced, not merged into. vault.kv.get shows what is there before this replaces it, and the version it replaces is kept — read with vault.kv.get's `version` until the mount's version limit drops it. A path whose name, or a folder on the way to it, opens with a quotation mark is refused, since a list draws another name that way.
 
 | Field                 | Value                                                                                                                                                                                                        |
 |-----------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
