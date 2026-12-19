@@ -62,6 +62,25 @@ func pathField(help string) plugin.Field {
 		Live: true, Suggest: suggestPaths}
 }
 
+// inMount is the arguments that name path in the mount this call read, for a
+// call handed on to its reader: the path, and off MCP the mount beside it.
+//
+// **The call on a path reads whichever mount it names.** Without the mount, a
+// call made with `--mount kv` handed on the call on the same path in the
+// mount the configuration names, or in "secret": another engine's secret, or
+// nothing. The mount goes in whatever it was, since nothing here tells one
+// typed from one the configuration filled in, and given again it is the same
+// call spelled longer. Over MCP the mount is Local and the bridge drops one
+// an agent sends, so the call an agent is handed reads the configured mount,
+// which is the one this call read.
+func inMount(req plugin.Request, path string) []plugin.Arg {
+	args := []plugin.Arg{{Name: "path", Value: path, Positional: true}}
+	if req.Surface() != plugin.SurfaceMCP {
+		args = append(args, plugin.Arg{Name: "mount", Value: req.String("mount")})
+	}
+	return args
+}
+
 // kvListRoot is where a KV mount is listed from: the path LIST is sent to, to
 // which a folder's path is appended.
 //
@@ -256,7 +275,7 @@ func runKVGet(ctx context.Context, req plugin.Request) (view.View, error) {
 				if verr.Code == "vault.notfound" {
 					return nil, view.Errorf("vault.notfound", "no version %d at that path on %s, or nothing at the path at all",
 						v, reached(req)).
-						WithHint(nextCall(req, "vault.kv.history", plugin.Arg{Name: "path", Value: req.String("path"), Positional: true}) +
+						WithHint(nextCall(req, "vault.kv.history", inMount(req, req.String("path"))...) +
 							" lists the versions there are, and fails the same way when the path is not there")
 				}
 				return nil, verr
