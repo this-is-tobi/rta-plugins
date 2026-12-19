@@ -296,7 +296,7 @@ func s3ObjectSetCapability() plugin.Capability {
 		NeedsGrant: true, Scope: "key",
 		Description: "The content is the value given, or a file's; PutObject handles " +
 			"large files with multipart upload internally, so there is no separate multipart " +
-			"capability to reach for.\n\n" + boundBucketNote,
+			"capability to reach for. " + quotedKeyNote + "\n\n" + boundBucketNote,
 		Agent: "The content is the `value` given. Replaces an object that already exists and nothing keeps " +
 			"the old one. Needs a grant naming the key. " + boundBucketAgentNote,
 		Run: runObjectSet,
@@ -320,6 +320,9 @@ func noValueHint(sf plugin.Surface) string {
 }
 
 func runObjectSet(ctx context.Context, req plugin.Request) (view.View, error) {
+	if verr := quotedKey(req, "key"); verr != nil {
+		return nil, verr
+	}
 	return withClient(ctx, req, func(ctx context.Context, client *minio.Client) (view.View, error) {
 		bucket, key := req.String("bucket"), req.String("key")
 

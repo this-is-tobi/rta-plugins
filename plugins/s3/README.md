@@ -150,7 +150,7 @@ Regular files only: a symlink refuses the whole upload by name — a link pointi
 
 ## s3.object.copy
 
-Copies server-side; the content never passes through this process. Refuses if the destination key already exists rather than writing over it: a grant covers both keys' names and says nothing about the object it would replace.
+Copies server-side; the content never passes through this process. Refuses if the destination key already exists rather than writing over it: a grant covers both keys' names and says nothing about the object it would replace. A key it would write that opens with a quotation mark is refused, since a list draws another key that way.
 
 The bucket is the operator's `bucket` setting: an agent cannot name one, and the "bucket" argument of s3.object.list does not carry over to this call.
 
@@ -270,7 +270,7 @@ The bucket is the operator's `bucket` setting: an agent cannot name one, and the
 
 ## s3.object.rename
 
-S3 has no native rename — this copies server-side, then removes the source. If the copy succeeds and the remove fails, the object exists in both places and the failure says so rather than reporting success.
+S3 has no native rename — this copies server-side, then removes the source. If the copy succeeds and the remove fails, the object exists in both places and the failure says so rather than reporting success. A key it would write that opens with a quotation mark is refused, since a list draws another key that way.
 
 The bucket is the operator's `bucket` setting: an agent cannot name one, and the "bucket" argument of s3.object.list does not carry over to this call.
 
@@ -328,7 +328,7 @@ The bucket is the operator's `bucket` setting: an agent cannot name one, and the
 
 ## s3.object.set
 
-The content is the value given, or a file's; PutObject handles large files with multipart upload internally, so there is no separate multipart capability to reach for.
+The content is the value given, or a file's; PutObject handles large files with multipart upload internally, so there is no separate multipart capability to reach for. A key it would write that opens with a quotation mark is refused, since a list draws another key that way.
 
 The bucket is the operator's `bucket` setting: an agent cannot name one, and the "bucket" argument of s3.object.list does not carry over to this call.
 

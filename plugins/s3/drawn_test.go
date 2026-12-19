@@ -170,3 +170,46 @@ func TestOnlyADrawingOfAKeyAnObjectIsAtIsHandedTheCallOnIt(t *testing.T) {
 		})
 	}
 }
+
+// A key that opens with a quotation mark is spelled the way a list draws
+// another key, so a call copied off that list lands on it in place of the key
+// it drew, and the answer that would have handed over the call on that key
+// never comes. No write here makes one: each refuses the name it creates — the
+// key an upload is stored under, the destination of a copy or a move — before
+// anything is sent, a dry run included.
+func TestNoWriteMakesAKeyThatOpensWithAQuotationMark(t *testing.T) {
+	drawing := plugin.ListedName("db\npass")
+	for _, tc := range []struct {
+		id, input string
+		values    map[string]any
+	}{
+		{"s3.object.set", "key", map[string]any{"bucket": "shop", "key": drawing, "value": "x"}},
+		{"s3.object.set", "key", map[string]any{"bucket": "shop", "key": `"plain`, "value": "x"}},
+		{"s3.object.copy", "dest-key", map[string]any{"bucket": "shop", "key": "a", "dest-key": drawing}},
+		{"s3.object.rename", "dest-key", map[string]any{"bucket": "shop", "key": "a", "dest-key": drawing}},
+	} {
+		for _, r := range []plugin.Request{
+			reqFor(t, tc.id, nothingListens, maps.Clone(tc.values)),
+			dryReq(t, tc.id, nothingListens, maps.Clone(tc.values)),
+		} {
+			_, err := capabilityOf(t, tc.id).Run(context.Background(), r)
+			if ve := view.AsError(err, ""); ve == nil || ve.Code != "s3.key.quoted" || ve.Input != tc.input {
+				t.Errorf("%s %v (dry run %v): %+v, want s3.key.quoted on %s", tc.id, tc.values, r.DryRun, ve, tc.input)
+			}
+		}
+	}
+	// A quotation mark anywhere but first spells no drawing, and the source of
+	// a copy is a key the bucket holds already, whatever it is called.
+	for _, tc := range []struct {
+		id     string
+		values map[string]any
+	}{
+		{"s3.object.set", map[string]any{"bucket": "shop", "key": `say "hi"`, "value": "x"}},
+		{"s3.object.copy", map[string]any{"bucket": "shop", "key": drawing, "dest-key": "b"}},
+	} {
+		r := dryReq(t, tc.id, nothingListens, maps.Clone(tc.values))
+		if _, err := capabilityOf(t, tc.id).Run(context.Background(), r); err != nil {
+			t.Errorf("%s %v: %v, want the dry run's preview", tc.id, tc.values, err)
+		}
+	}
+}

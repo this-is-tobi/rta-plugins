@@ -100,7 +100,8 @@ func s3ObjectCopyCapability() plugin.Capability {
 		ScopeAlso: []string{"dest-key"},
 		Description: "Copies server-side; the content never passes through this process. " +
 			"Refuses if the destination key already exists rather than writing over it: a grant covers " +
-			"both keys' names and says nothing about the object it would replace.\n\n" + boundBucketNote,
+			"both keys' names and says nothing about the object it would replace. " + quotedKeyNote + "\n\n" +
+			boundBucketNote,
 		Agent: "Copies server-side; the content never passes through this process. Refused when the destination " +
 			"key already exists. The grant must cover both the source key and `dest-key`. " +
 			boundBucketAgentNote,
@@ -109,6 +110,9 @@ func s3ObjectCopyCapability() plugin.Capability {
 }
 
 func runObjectCopy(ctx context.Context, req plugin.Request) (view.View, error) {
+	if verr := quotedKey(req, "dest-key"); verr != nil {
+		return nil, verr
+	}
 	run := func(ctx context.Context, client *minio.Client) (view.View, error) {
 		srcBucket, srcKey := req.String("bucket"), req.String("key")
 		dstBucket, dstKey := destination(req)
@@ -147,7 +151,8 @@ func s3ObjectRenameCapability() plugin.Capability {
 		ScopeAlso: []string{"dest-key"},
 		Description: "S3 has no native rename — this copies server-side, then removes the " +
 			"source. If the copy succeeds and the remove fails, the object exists in both " +
-			"places and the failure says so rather than reporting success.\n\n" + boundBucketNote,
+			"places and the failure says so rather than reporting success. " + quotedKeyNote + "\n\n" +
+			boundBucketNote,
 		Agent: "Copies server-side, then removes the source. If the copy lands and the remove fails the object " +
 			"exists in both places and the failure says so. The grant must cover both the source key and " +
 			"`dest-key`. " + boundBucketAgentNote,
@@ -156,6 +161,9 @@ func s3ObjectRenameCapability() plugin.Capability {
 }
 
 func runObjectRename(ctx context.Context, req plugin.Request) (view.View, error) {
+	if verr := quotedKey(req, "dest-key"); verr != nil {
+		return nil, verr
+	}
 	run := func(ctx context.Context, client *minio.Client) (view.View, error) {
 		srcBucket, srcKey := req.String("bucket"), req.String("key")
 		dstBucket, dstKey := destination(req)
