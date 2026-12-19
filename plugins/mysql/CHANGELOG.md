@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.15.2](https://github.com/this-is-tobi/rta-plugins/compare/plugins/mysql/v0.15.1...plugins/mysql/v0.15.2) (2026-12-19)
+
+
+### Bug Fixes
+
+* **mysql:** database, table and session lists hand each name over as it is ([1c2f1d4](https://github.com/this-is-tobi/rta-plugins/commit/1c2f1d4f0530de96e13e8f79171f51a94a41a831))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.66.0 ([e3d087f](https://github.com/this-is-tobi/rta-plugins/commit/e3d087ff2f425c59e100ac8e8f8efea72b48bec5))
+* every plugin builds against rta v0.67.0 ([71a7280](https://github.com/this-is-tobi/rta-plugins/commit/71a7280f1306f681127749eff4354ca4277739a5))
+
 ## [0.15.1](https://github.com/this-is-tobi/rta-plugins/compare/plugins/mysql/v0.15.0...plugins/mysql/v0.15.1) (2026-12-18)
 
 

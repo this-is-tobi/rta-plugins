@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.11.11](https://github.com/this-is-tobi/rta-plugins/compare/plugins/etcd/v0.11.10...plugins/etcd/v0.11.11) (2026-12-19)
+
+
+### Bug Fixes
+
+* **etcd:** key and member lists hand each name over as it is ([eb3830e](https://github.com/this-is-tobi/rta-plugins/commit/eb3830e0f9135e6e68e83f5004b74b1c9b494de9))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.66.0 ([e3d087f](https://github.com/this-is-tobi/rta-plugins/commit/e3d087ff2f425c59e100ac8e8f8efea72b48bec5))
+* every plugin builds against rta v0.67.0 ([71a7280](https://github.com/this-is-tobi/rta-plugins/commit/71a7280f1306f681127749eff4354ca4277739a5))
+
 ## [0.11.10](https://github.com/this-is-tobi/rta-plugins/compare/plugins/etcd/v0.11.9...plugins/etcd/v0.11.10) (2026-12-18)
 
 

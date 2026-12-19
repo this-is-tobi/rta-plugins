@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.12.1](https://github.com/this-is-tobi/rta-plugins/compare/plugins/vault/v0.12.0...plugins/vault/v0.12.1) (2026-12-19)
+
+
+### Bug Fixes
+
+* **vault:** a list of policies or entries hands each name over as it is ([015818a](https://github.com/this-is-tobi/rta-plugins/commit/015818ad996244b98952e842811324ce57ec85c0))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.66.0 ([e3d087f](https://github.com/this-is-tobi/rta-plugins/commit/e3d087ff2f425c59e100ac8e8f8efea72b48bec5))
+* every plugin builds against rta v0.67.0 ([71a7280](https://github.com/this-is-tobi/rta-plugins/commit/71a7280f1306f681127749eff4354ca4277739a5))
+
 ## [0.12.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/vault/v0.11.8...plugins/vault/v0.12.0) (2026-12-18)
 
 

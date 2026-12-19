@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.12.1](https://github.com/this-is-tobi/rta-plugins/compare/plugins/keycloak/v0.12.0...plugins/keycloak/v0.12.1) (2026-12-19)
+
+
+### Bug Fixes
+
+* **keycloak:** every list of names hands each name over as it is ([2389473](https://github.com/this-is-tobi/rta-plugins/commit/2389473a2672bafe385e9b5c06d2e826b680b35f))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.66.0 ([e3d087f](https://github.com/this-is-tobi/rta-plugins/commit/e3d087ff2f425c59e100ac8e8f8efea72b48bec5))
+* every plugin builds against rta v0.67.0 ([71a7280](https://github.com/this-is-tobi/rta-plugins/commit/71a7280f1306f681127749eff4354ca4277739a5))
+
 ## [0.12.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/keycloak/v0.11.8...plugins/keycloak/v0.12.0) (2026-12-18)
 
 

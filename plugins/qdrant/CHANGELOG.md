@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.12.10](https://github.com/this-is-tobi/rta-plugins/compare/plugins/qdrant/v0.12.9...plugins/qdrant/v0.12.10) (2026-12-19)
+
+
+### Bug Fixes
+
+* **qdrant:** collection and point lists hand each name over as it is ([695e831](https://github.com/this-is-tobi/rta-plugins/commit/695e8318d6d3a8727b97b22b64283dee64750cf1))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.66.0 ([e3d087f](https://github.com/this-is-tobi/rta-plugins/commit/e3d087ff2f425c59e100ac8e8f8efea72b48bec5))
+* every plugin builds against rta v0.67.0 ([71a7280](https://github.com/this-is-tobi/rta-plugins/commit/71a7280f1306f681127749eff4354ca4277739a5))
+
 ## [0.12.9](https://github.com/this-is-tobi/rta-plugins/compare/plugins/qdrant/v0.12.8...plugins/qdrant/v0.12.9) (2026-12-18)
 
 
