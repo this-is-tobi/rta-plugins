@@ -17,7 +17,7 @@ import (
 // included, is shown exactly as it always was.
 const (
 	oddName      = "esc\x1b[31mred\nline"
-	oddShown     = `"esc\x1b[31mred\nline"`
+	oddShown     = `"esc\u001b[31mred\nline"`
 	ordinaryName = "Café ordres"
 )
 
@@ -143,7 +143,7 @@ func TestASchemaShowsEveryOddNameInItsShapeQuotedAndEveryOrdinaryOneAsItIs(t *te
 	shownAs(t, "an odd table", odd.Label, oddShown)
 	shownAs(t, "an odd column", odd.Children[0].Label, oddShown)
 	shownAs(t, "a column's type holding an odd member", odd.Children[0].Detail,
-		`"enum('a\x1bb','c')", primary key, not null`)
+		`"enum('a\u001bb','c')", primary key, not null`)
 	shownAs(t, "an ordinary column's type", odd.Children[1].Detail, "varchar(10)")
 	shownAs(t, "an ordinary table", ordinary.Label, ordinaryName)
 	shownAs(t, "an ordinary column", ordinary.Children[0].Label, ordinaryName)
@@ -236,17 +236,17 @@ func TestReplicationShowsEveryOddNameQuotedAndEveryOrdinaryOneAsItIs(t *testing.
 		sources, _ := tableOf(v, "sources")
 		row := sources.Rows[0]
 		shownAs(t, "the default channel", row[0], "(default)")
-		shownAs(t, "an odd source", row[1], `"esc\x1b[31mred\nline:3306"`)
-		shownAs(t, "a position in an odd file", row[5], `"bin\x1blog.000007:157"`)
+		shownAs(t, "an odd source", row[1], `"esc\u001b[31mred\nline:3306"`)
+		shownAs(t, "a position in an odd file", row[5], `"bin\u001blog.000007:157"`)
 		shownAs(t, "a position in an ordinary file", row[6], "binlog.000007:100")
 		summary, _ := tableOf(v, "summary")
 		shownAs(t, "the summary's role", summary.Rows[0][0],
-			`replica of "esc\x1b[31mred\nline:3306" and source of 3 replicas`)
+			`replica of "esc\u001b[31mred\nline:3306" and source of 3 replicas`)
 		hosts, _ := tableOf(v, "replicas")
 		shownAs(t, "an odd replica host", hosts.Rows[0][1], oddShown)
 		shownAs(t, "an ordinary replica host", hosts.Rows[1][1], ordinaryName)
 		shownAs(t, "a replica that gave no host", hosts.Rows[2][1], "-")
-		shownAs(t, "the binary log", pairsOf(v, "server")["binary log"], `"bin\x1blog.000007:157"`)
+		shownAs(t, "the binary log", pairsOf(v, "server")["binary log"], `"bin\u001blog.000007:157"`)
 	})
 
 	t.Run("two sources", func(t *testing.T) {

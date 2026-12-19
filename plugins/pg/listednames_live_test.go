@@ -85,7 +85,7 @@ func TestOddNamesAgainstARealServer(t *testing.T) {
 		var found, plain bool
 		for _, row := range table.Rows {
 			bare(t, "a row", strings.Join(row, " | "))
-			found = found || (row[0] == `"sch\x1b[2Jema\nx"` && row[1] == `"tab\x1b[31mred\nline"`)
+			found = found || (row[0] == `"sch\u001b[2Jema\nx"` && row[1] == `"tab\u001b[31mred\nline"`)
 			plain = plain || (row[0] == "public" && row[1] == "café table")
 		}
 		if !found || !plain {
@@ -98,7 +98,7 @@ func TestOddNamesAgainstARealServer(t *testing.T) {
 		var found bool
 		for _, row := range table.Rows {
 			bare(t, "a row", strings.Join(row, " | "))
-			found = found || row[0] == `"rta_odd\x1b[7mdb\nx"`
+			found = found || row[0] == `"rta_odd\u001b[7mdb\nx"`
 		}
 		if !found {
 			t.Errorf("rows = %q, want the odd database written out", table.Rows)
@@ -116,7 +116,7 @@ func TestOddNamesAgainstARealServer(t *testing.T) {
 		kv := runLive(t, "pg.status", as).(view.KeyValue)
 		for _, p := range kv.Pairs {
 			bare(t, p.Key, p.Value)
-			if p.Key == "connected as" && p.Value != `"rta_odd\x1b[31mrole\nx"` {
+			if p.Key == "connected as" && p.Value != `"rta_odd\u001b[31mrole\nx"` {
 				t.Errorf("connected as %q, want the role written out", p.Value)
 			}
 		}
@@ -125,7 +125,7 @@ func TestOddNamesAgainstARealServer(t *testing.T) {
 		var found bool
 		for _, row := range table.Rows {
 			bare(t, "a row", strings.Join(row, " | "))
-			found = found || row[1] == `"rta_odd\x1b[31mrole\nx"`
+			found = found || row[1] == `"rta_odd\u001b[31mrole\nx"`
 		}
 		if !found {
 			t.Errorf("rows = %q, want the odd role written out", table.Rows)
@@ -134,7 +134,7 @@ func TestOddNamesAgainstARealServer(t *testing.T) {
 
 	t.Run("the rows of an odd table", func(t *testing.T) {
 		dump := runLive(t, "pg.table.rows", map[string]any{"database": src, "table": oddSchema + "." + oddTable}).(view.Table)
-		if want := `"col\x1b[0m\nz"`; dump.Columns[1].Name != want {
+		if want := `"col\u001b[0m\nz"`; dump.Columns[1].Name != want {
 			t.Errorf("columns = %+v, want the odd one written out as %s", dump.Columns, want)
 		}
 	})

@@ -182,6 +182,6 @@ func TestTheClustersMembersShowAnOddAddressQuotedAndAnOrdinaryListAsItIs(t *test
 		t.Fatal("no members pair")
 		return ""
 	}
-	shownAs(t, "an odd address", members(oddName+":3306,10.0.0.2:3306"), `"esc\x1b[31mred\nline:3306,10.0.0.2:3306"`)
+	shownAs(t, "an odd address", members(oddName+":3306,10.0.0.2:3306"), `"esc\u001b[31mred\nline:3306,10.0.0.2:3306"`)
 	shownAs(t, "an ordinary list", members("10.0.0.1:3306,"+ordinaryName+":3306"), "10.0.0.1:3306,"+ordinaryName+":3306")
 }

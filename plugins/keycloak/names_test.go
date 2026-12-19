@@ -40,8 +40,8 @@ var namings = []naming{
 	{
 		label:  "a name holding an escape sequence and a newline",
 		name:   func(tag string) string { return "esc\x1b[31m" + tag + "\nline" },
-		seen:   func(tag string) string { return `"esc\x1b[31m` + tag + `\nline"` },
-		within: func(prefix, tag string) string { return `"` + prefix + `esc\x1b[31m` + tag + `\nline"` },
+		seen:   func(tag string) string { return `"esc\u001b[31m` + tag + `\nline"` },
+		within: func(prefix, tag string) string { return `"` + prefix + `esc\u001b[31m` + tag + `\nline"` },
 	},
 	{
 		label:  "a name holding spaces and accents",

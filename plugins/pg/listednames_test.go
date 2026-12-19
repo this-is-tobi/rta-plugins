@@ -29,7 +29,7 @@ import (
 // went in.
 const (
 	oddName   = "esc\x1b[31mred\nline"
-	oddShown  = `"esc\x1b[31mred\nline"`
+	oddShown  = `"esc\u001b[31mred\nline"`
 	plainName = "café table"
 )
 
@@ -212,7 +212,7 @@ func TestADatabaseListShowsAnOddDatabaseAndOwnerWrittenOut(t *testing.T) {
 	v, err := databaseListView(context.Background(), q, reqFor(t, "pg.database.list", nil))
 	rows := rowsOf(t, v, err)
 	want := [][]string{
-		{`"dbesc\x1b[31mred\nline"`, "8 kB", oddShown},
+		{`"dbesc\u001b[31mred\nline"`, "8 kB", oddShown},
 		{plainName, "9 MB", "app role é"},
 	}
 	if !reflect.DeepEqual(rows, want) {
