@@ -535,12 +535,20 @@ func reachArgs(req plugin.Request) []plugin.Arg {
 // a listing naming neither, and pasted it listed whatever the configuration
 // there named.
 func nextCall(req plugin.Request, id string, args ...plugin.Arg) string {
-	sf := req.Surface()
+	if call := spelledCall(req, id, args...); call != "" {
+		return "`" + call + "`"
+	}
+	return req.Surface().CapabilityName(id)
+}
+
+// spelledCall is capability id called with args and reachArgs as req's
+// surface spells it, unquoted, or "" when there is nothing to give.
+func spelledCall(req plugin.Request, id string, args ...plugin.Arg) string {
 	args = append(args, reachArgs(req)...)
 	if len(args) == 0 {
-		return sf.CapabilityName(id)
+		return ""
 	}
-	return "`" + sf.Call(id, args...) + "`"
+	return req.Surface().Call(id, args...)
 }
 
 // outHint says how to have an object too large to print written to a file

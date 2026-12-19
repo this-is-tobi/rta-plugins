@@ -128,7 +128,7 @@ func runObjectCopy(ctx context.Context, req plugin.Request) (view.View, error) {
 		}
 		return view.Text{Body: "copied " + address(srcBucket, srcKey) + " to " + address(dstBucket, dstKey)}, nil
 	}
-	return withClient(ctx, req, onDrawnKey(req, againOn(req, "s3.object.copy", true), run))
+	return withClient(ctx, req, onDrawnKey(req, "s3.object.copy", true, run))
 }
 
 // s3.object.rename is copy followed by removing the source — S3 has no
@@ -182,5 +182,5 @@ func runObjectRename(ctx context.Context, req plugin.Request) (view.View, error)
 		}
 		return view.Text{Body: "moved " + address(srcBucket, srcKey) + " to " + address(dstBucket, dstKey)}, nil
 	}
-	return withClient(ctx, req, onDrawnKey(req, againOn(req, "s3.object.rename", true), run))
+	return withClient(ctx, req, onDrawnKey(req, "s3.object.rename", true, run))
 }
