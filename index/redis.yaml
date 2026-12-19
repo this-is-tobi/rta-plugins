@@ -7,29 +7,29 @@
 #
 # Regenerate with `rta plugin manifest` rather than editing.
 name: redis
-version: 0.10.10
+version: 0.11.0
 summary: "Redis: health, memory, persistence, replication, the keyspace and the slow log"
 homepage: https://github.com/this-is-tobi/rta-plugins/tree/main/plugins/redis
 platforms:
 - os: darwin
   arch: amd64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fredis%2Fv0.10.10/rta-plugin-redis_0.10.10_darwin_amd64.tar.gz
-  sha256: dd73c711e7c039d52d5171c9dfc967366f821a8f502ebdd2b01a8e8b6e667822
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fredis%2Fv0.11.0/rta-plugin-redis_0.11.0_darwin_amd64.tar.gz
+  sha256: bb2cb33bb5e8ec6cb885121f4380f976c8e5d56cf3f8a3eee821efaea6fd9329
   bin: rta-plugin-redis
 - os: darwin
   arch: arm64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fredis%2Fv0.10.10/rta-plugin-redis_0.10.10_darwin_arm64.tar.gz
-  sha256: 847bfedb8df6808aa2d3e5dc64739f6c1a4c1445e31cc0dccd6dd195c60b8c8c
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fredis%2Fv0.11.0/rta-plugin-redis_0.11.0_darwin_arm64.tar.gz
+  sha256: 449d6e5e86c84eb742ab6da215c573db334c632776ccc5941a8bb9d469982ef5
   bin: rta-plugin-redis
 - os: linux
   arch: amd64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fredis%2Fv0.10.10/rta-plugin-redis_0.10.10_linux_amd64.tar.gz
-  sha256: 62fbef80a07ed9c52ea62a71c64d7fe1bf63b830b367ae65a0c8462f27feb15d
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fredis%2Fv0.11.0/rta-plugin-redis_0.11.0_linux_amd64.tar.gz
+  sha256: 221328b139df8cccedc33f738baa8dc0d800727b520a6f49f9724438953850a3
   bin: rta-plugin-redis
 - os: linux
   arch: arm64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fredis%2Fv0.10.10/rta-plugin-redis_0.10.10_linux_arm64.tar.gz
-  sha256: 78a85445936f6aae7ecb233aa2e5e578a19705211924a0ad5b8a071040c79a34
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fredis%2Fv0.11.0/rta-plugin-redis_0.11.0_linux_arm64.tar.gz
+  sha256: e7417153dd87eae74a6a6e080d6ece8d88b50d4564fbe2db0d62a55cf773a5d4
   bin: rta-plugin-redis
 capabilities:
 - id: redis.overview

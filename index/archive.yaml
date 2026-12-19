@@ -7,29 +7,29 @@
 #
 # Regenerate with `rta plugin manifest` rather than editing.
 name: archive
-version: 0.1.2
+version: 0.1.3
 summary: "Archives looked into, unpacked and made safely: zip, tar, gzip, zstd, snappy, bzip2, sealed with age"
 homepage: https://github.com/this-is-tobi/rta-plugins/tree/main/plugins/archive
 platforms:
 - os: darwin
   arch: amd64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Farchive%2Fv0.1.2/rta-plugin-archive_0.1.2_darwin_amd64.tar.gz
-  sha256: 60397a5f705a5706da93417ca0a65946a21c81d9dec7792c0930782f31270bb8
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Farchive%2Fv0.1.3/rta-plugin-archive_0.1.3_darwin_amd64.tar.gz
+  sha256: 88aa8d7cfb8e5b33ca2e82808067962cdf5c2a031ae89a88111bf5eee3df95bd
   bin: rta-plugin-archive
 - os: darwin
   arch: arm64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Farchive%2Fv0.1.2/rta-plugin-archive_0.1.2_darwin_arm64.tar.gz
-  sha256: 697b7357ff4169df53ca0045c9fa0f775117c99a94c357278786790996b1d1d7
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Farchive%2Fv0.1.3/rta-plugin-archive_0.1.3_darwin_arm64.tar.gz
+  sha256: 6796201d034db1470f44eaeba97041439f4519c5d98c133f68575d396efb949e
   bin: rta-plugin-archive
 - os: linux
   arch: amd64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Farchive%2Fv0.1.2/rta-plugin-archive_0.1.2_linux_amd64.tar.gz
-  sha256: afec4177c07256bf5c38633c6cd8e4be24cf04e806c4276488a939ced233e470
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Farchive%2Fv0.1.3/rta-plugin-archive_0.1.3_linux_amd64.tar.gz
+  sha256: a45dc184e4ce250d3360923f027baba0ff6cd26f887b146ea7794dcc039d2651
   bin: rta-plugin-archive
 - os: linux
   arch: arm64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Farchive%2Fv0.1.2/rta-plugin-archive_0.1.2_linux_arm64.tar.gz
-  sha256: 69dc4204817a08ee3a06effdec73ba55ef5a6ed474dab815aef02d9cac92d5a2
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Farchive%2Fv0.1.3/rta-plugin-archive_0.1.3_linux_arm64.tar.gz
+  sha256: 96c7bdb3d5d3799e0fca496cd280c1b30b7c7f3708383cf7d3dd39f888106da1
   bin: rta-plugin-archive
 capabilities:
 - id: archive.list
