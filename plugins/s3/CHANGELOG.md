@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.16.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/s3/v0.15.9...plugins/s3/v0.16.0) (2026-12-19)
+
+
+### Features
+
+* **s3:** a call on a key's drawing is handed the call on the key ([f383091](https://github.com/this-is-tobi/rta-plugins/commit/f38309105adf77a4a607c9febb106408101919fb))
+
+
+### Bug Fixes
+
+* **s3:** bucket and object lists hand each name over as it is ([20be5d2](https://github.com/this-is-tobi/rta-plugins/commit/20be5d2a29f9ace5fce28503263c0e52b335e206))
+* **s3:** removing a key nothing is at says nothing was removed ([5a84326](https://github.com/this-is-tobi/rta-plugins/commit/5a84326235a75519af9c11b60c81a5a267910b50))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.66.0 ([e3d087f](https://github.com/this-is-tobi/rta-plugins/commit/e3d087ff2f425c59e100ac8e8f8efea72b48bec5))
+* every plugin builds against rta v0.67.0 ([71a7280](https://github.com/this-is-tobi/rta-plugins/commit/71a7280f1306f681127749eff4354ca4277739a5))
+
 ## [0.15.9](https://github.com/this-is-tobi/rta-plugins/compare/plugins/s3/v0.15.8...plugins/s3/v0.15.9) (2026-12-18)
 
 

@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.18.2](https://github.com/this-is-tobi/rta-plugins/compare/plugins/pg/v0.18.1...plugins/pg/v0.18.2) (2026-12-19)
+
+
+### Bug Fixes
+
+* **pg:** table, database, session and slot lists hand each name over as it is ([e72c5aa](https://github.com/this-is-tobi/rta-plugins/commit/e72c5aa7d9df10ba4643830887b9c24e81a5c93c))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.66.0 ([e3d087f](https://github.com/this-is-tobi/rta-plugins/commit/e3d087ff2f425c59e100ac8e8f8efea72b48bec5))
+* every plugin builds against rta v0.67.0 ([71a7280](https://github.com/this-is-tobi/rta-plugins/commit/71a7280f1306f681127749eff4354ca4277739a5))
+
 ## [0.18.1](https://github.com/this-is-tobi/rta-plugins/compare/plugins/pg/v0.18.0...plugins/pg/v0.18.1) (2026-12-18)
 
 
