@@ -498,41 +498,42 @@ func memberTable(ctx context.Context, c *clientv3.Client, req plugin.Request) (v
 // name is its own --name, never checked beyond being given, and a member
 // publishes the URLs it advertises to the cluster itself, so a stranger who
 // runs one — or a member that is compromised — chooses both, and what the
-// table prints is shown through plugin.ListedName so that an escape sequence
-// or a newline in either is written out rather than drawn.
+// table prints is drawn as plugin.ListedName draws a name so that an escape
+// sequence or a newline in either is written out rather than drawn.
 func memberListTable(members []*etcdserverpb.Member) view.Table {
 	t := view.Table{Columns: []view.Column{
 		{Name: "ID"},
-		{Name: "Name"},
+		{Name: "Name", Kind: view.KindName},
 		{Name: "Client URLs"},
 		{Name: "Peer URLs"},
 		{Name: "State", Kind: view.KindStatus},
 	}}
 	for _, m := range members {
-		name, state := memberName(m.Name), "started"
+		state := "started"
 		if m.Name == "" {
 			state = "unstarted"
 		}
 		if m.IsLearner {
 			state = "learner"
 		}
-		t.Rows = append(t.Rows, []string{
-			hexID(m.ID), name,
-			joinURLs(m.ClientURLs), joinURLs(m.PeerURLs), state,
-		})
+		t.Add(view.Plain(hexID(m.ID)), memberCell(m.Name),
+			view.Plain(joinURLs(m.ClientURLs)), view.Plain(joinURLs(m.PeerURLs)), view.Plain(state))
 	}
 	t.Total = len(t.Rows)
 	return t
 }
 
-// memberName is a member's name as a table shows it. etcd leaves the name
-// empty until a member has joined and caught up, and rendering that as a blank
-// cell would read like missing data.
-func memberName(name string) string {
+// memberCell is a member's name as a table holds it: drawn as a list of names
+// draws one, and valued as the name itself, which is what a program reading
+// the table takes. etcd leaves the name empty until a member has joined and
+// caught up, and rendering that as a blank cell would read like missing data,
+// so it is a dash — with no value, since the member has no name to read and
+// none is called "-".
+func memberCell(name string) view.Cell {
 	if name == "" {
-		return "-"
+		return view.Plain("-")
 	}
-	return plugin.ListedName(name)
+	return view.Name(name)
 }
 
 func joinURLs(urls []string) string {

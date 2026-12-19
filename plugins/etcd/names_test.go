@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -50,6 +51,26 @@ func TestAListedKeyThatDoesNotReadAsItselfIsWrittenOut(t *testing.T) {
 	if got, want := tbl.Rows[1][0], "/"+plainName; got != want {
 		t.Errorf("ordinary key drawn as %q, want it unchanged: %q", got, want)
 	}
+	// A program reads each key as etcd holds it beside the drawing: read back
+	// off the drawing, the quoted spelling was another key, and anybody who
+	// may write to the keyspace can create one spelled that way.
+	if got, want := nameValues(t, tbl, 0), []string{"/" + oddName, "/" + plainName}; !slices.Equal(got, want) {
+		t.Errorf("keys valued as %q, want %q", got, want)
+	}
+}
+
+// nameValues is what a program reads from column col: the names themselves,
+// which the column says it holds, and none for a row that names nothing.
+func nameValues(t *testing.T, tbl view.Table, col int) []string {
+	t.Helper()
+	if kind := tbl.Columns[col].Kind; kind != view.KindName {
+		t.Errorf("column %s is %q, want %q", tbl.Columns[col].Name, kind, view.KindName)
+	}
+	out := make([]string, len(tbl.Rows))
+	for i := range tbl.Rows {
+		out[i] = tbl.Value(i, col)
+	}
+	return out
 }
 
 // What the next page starts after is the key as etcd holds it, and the warning
@@ -181,6 +202,11 @@ func TestAMemberNameAndItsURLsThatDoNotReadAsThemselvesAreWrittenOut(t *testing.
 	if unstarted := tbl.Rows[2]; unstarted[1] != "-" || unstarted[2] != "-" || unstarted[4] != "unstarted" {
 		t.Errorf("member with no name yet = %q, want the placeholders it always had", unstarted)
 	}
+	// Named as the member names itself, and a member with no name yet is
+	// none, not one called "-".
+	if got, want := nameValues(t, tbl, 1), []string{oddName, plainName, ""}; !slices.Equal(got, want) {
+		t.Errorf("members valued as %q, want %q", got, want)
+	}
 }
 
 func TestAMemberNameThatDoesNotReadAsItselfIsWrittenOutInTheOverview(t *testing.T) {
@@ -198,6 +224,9 @@ func TestAMemberNameThatDoesNotReadAsItselfIsWrittenOutInTheOverview(t *testing.
 	}
 	if got := tbl.Rows[2][1]; got != "-" {
 		t.Errorf("member with no name yet = %q, want -", got)
+	}
+	if got, want := nameValues(t, tbl, 1), []string{oddName, plainName, ""}; !slices.Equal(got, want) {
+		t.Errorf("members valued as %q, want %q", got, want)
 	}
 }
 

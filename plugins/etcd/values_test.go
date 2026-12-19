@@ -29,8 +29,12 @@ func TestTheBackendsSizesAndALeasesTimesCarryTheirValues(t *testing.T) {
 	if got := members.Values[0][db]; got != "20480" {
 		t.Errorf("a member's database is valued %q, want its bytes", got)
 	}
-	if members.Values[1] != nil {
-		t.Errorf("a member that did not answer is valued %q, want nothing", members.Values[1])
+	// A member that did not answer is still named, by the member list, and
+	// reports no figure: none of its cells reads as a zero.
+	unanswered := make([]string, len(members.Columns))
+	unanswered[slices.IndexFunc(members.Columns, func(c view.Column) bool { return c.Name == "Name" })] = "es2"
+	if !slices.Equal(members.Values[1], unanswered) {
+		t.Errorf("a member that did not answer is valued %q, want its name alone: %q", members.Values[1], unanswered)
 	}
 
 	for _, tc := range []struct {

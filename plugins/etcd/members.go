@@ -244,7 +244,7 @@ func unreachableWhy(err error) string {
 func membersTable(rows []memberRow, lead leaderView) view.Table {
 	t := view.Table{Columns: []view.Column{
 		{Name: "Member"},
-		{Name: "Name"},
+		{Name: "Name", Kind: view.KindName},
 		{Name: "Role"},
 		{Name: "Version"},
 		{Name: "Term", Kind: view.KindNumber},
@@ -256,7 +256,8 @@ func membersTable(rows []memberRow, lead leaderView) view.Table {
 		{Name: "Health", Kind: view.KindStatus},
 	}}
 	for _, r := range rows {
-		cells := view.PlainRow(hexID(r.id), memberName(r.name), roleOf(r, lead), "-", "-", "-", "-", "-", "-", "-")
+		cells := append([]view.Cell{view.Plain(hexID(r.id)), memberCell(r.name)},
+			view.PlainRow(roleOf(r, lead), "-", "-", "-", "-", "-", "-", "-")...)
 		if r.st != nil {
 			cells[3] = view.Plain(r.st.Version)
 			cells[4] = view.Plain(strconv.FormatUint(r.st.RaftTerm, 10))
