@@ -693,7 +693,7 @@ func collectionTableIn(ctx context.Context, req plugin.Request, cs clusterState,
 	}
 
 	t := view.Table{Columns: []view.Column{
-		{Name: "Collection"},
+		{Name: "Collection", Kind: view.KindName},
 		{Name: "Points", Kind: view.KindNumber},
 		{Name: "Indexed", Kind: view.KindNumber},
 		{Name: "Segments", Kind: view.KindNumber},
@@ -742,11 +742,10 @@ func collectionTableIn(ctx context.Context, req plugin.Request, cs clusterState,
 					})
 				}
 			}
-			read = append(read, collectionRow{[]string{listed, "-", "-", "-", status}, r.replica})
+			read = append(read, collectionRow{view.Name(name), []string{"-", "-", "-", status}, r.replica})
 			continue
 		}
-		read = append(read, collectionRow{[]string{
-			listed,
+		read = append(read, collectionRow{view.Name(name), []string{
 			countText(r.info.PointsCount),
 			countText(r.info.IndexedVectorsCount),
 			strconv.FormatInt(r.info.SegmentsCount, 10),
@@ -754,16 +753,17 @@ func collectionTableIn(ctx context.Context, req plugin.Request, cs clusterState,
 		}, r.replica})
 	}
 	if limit > 0 {
-		sort.SliceStable(read, func(a, b int) bool { return statusRank(read[a].cells[4]) < statusRank(read[b].cells[4]) })
+		sort.SliceStable(read, func(a, b int) bool { return statusRank(read[a].status()) < statusRank(read[b].status()) })
 	}
 	if anyDistributed {
 		t.Columns = append(t.Columns, view.Column{Name: "Replicas", Kind: view.KindStatus})
 	}
 	for _, r := range read {
+		cells := append([]view.Cell{r.name}, view.PlainRow(r.cells...)...)
 		if anyDistributed {
-			r.cells = append(r.cells, r.replica)
+			cells = append(cells, view.Plain(r.replica))
 		}
-		t.Rows = append(t.Rows, r.cells)
+		t.Add(cells...)
 	}
 	t.Total = total
 	t.Warnings = append(t.Warnings, warnings...)
@@ -823,11 +823,17 @@ func eachAtOnce(n, atOnce int, read func(i int)) {
 
 // collectionRow is a row of the table and the replicas cell that follows it
 // when the instance is distributed, kept together so that ordering the rows
-// cannot part them.
+// cannot part them. The collection leads it as a view.Name, its name beside
+// its drawing, which is what a program reading the table takes; cells are
+// the figures and the status after it.
 type collectionRow struct {
+	name    view.Cell
 	cells   []string
 	replica string
 }
+
+// status is the collection's status, the last of the cells.
+func (r collectionRow) status() string { return r.cells[len(r.cells)-1] }
 
 // statusRank orders a collection's status for a page that can show only some:
 // red first, then everything that is neither red nor green (yellow, grey, a

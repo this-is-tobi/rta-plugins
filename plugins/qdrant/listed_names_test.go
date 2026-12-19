@@ -67,6 +67,29 @@ func TestTheCollectionListShowsAnOddNameQuotedAndAPlainOneAsItIs(t *testing.T) {
 	if want := []string{oddNameListed, plainName}; !slices.Equal(got, want) {
 		t.Errorf("names = %q, want %q", got, want)
 	}
+	// A program reads each collection's name itself beside the drawing: read
+	// back off the drawing, the quoted spelling was another collection, one
+	// anybody allowed to create a collection can name that way.
+	values, want := nameValues(t, table, 0), []string{oddName, plainName}
+	slices.Sort(values)
+	slices.Sort(want)
+	if !slices.Equal(values, want) {
+		t.Errorf("names valued as %q, want %q", values, want)
+	}
+}
+
+// nameValues is what a program reads from column col: the names themselves,
+// which the column says it holds.
+func nameValues(t *testing.T, tbl view.Table, col int) []string {
+	t.Helper()
+	if kind := tbl.Columns[col].Kind; kind != view.KindName {
+		t.Errorf("column %s is %q, want %q", tbl.Columns[col].Name, kind, view.KindName)
+	}
+	out := make([]string, len(tbl.Rows))
+	for i := range tbl.Rows {
+		out[i] = tbl.Value(i, col)
+	}
+	return out
 }
 
 // A collection the key may not read is still a row, and its name is the part
@@ -81,6 +104,9 @@ func TestAnUnreadableCollectionsOddNameIsQuotedToo(t *testing.T) {
 	}
 	if len(table.Rows) != 1 || table.Rows[0][0] != oddNameListed || table.Rows[0][4] != "unreadable" {
 		t.Errorf("rows = %q, want the quoted name beside unreadable", table.Rows)
+	}
+	if got := nameValues(t, table, 0); !slices.Equal(got, []string{oddName}) {
+		t.Errorf("an unreadable collection is valued %q, want its name %q", got, oddName)
 	}
 }
 
@@ -226,6 +252,10 @@ func TestAPointIDThatIsNeitherANumberNorAUUIDIsListed(t *testing.T) {
 	}
 	if want := []string{oddNameListed, "pièce 1", "42"}; !slices.Equal(got, want) {
 		t.Errorf("ids = %q, want %q", got, want)
+	}
+	// Each point is valued as the id Qdrant holds it by, as written.
+	if got, want := nameValues(t, v.(view.Table), 0), []string{oddName, "pièce 1", "42"}; !slices.Equal(got, want) {
+		t.Errorf("ids valued as %q, want %q", got, want)
 	}
 }
 

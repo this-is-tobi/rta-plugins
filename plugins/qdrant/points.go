@@ -202,7 +202,7 @@ func runPointsScroll(ctx context.Context, req plugin.Request) (view.View, error)
 			fields[i] = strconv.Quote(fields[i])
 		}
 	}
-	cols := []view.Column{{Name: "ID"}}
+	cols := []view.Column{{Name: "ID", Kind: view.KindName}}
 	if withVectors {
 		cols = append(cols, view.Column{Name: "Vector"})
 	}
@@ -212,14 +212,18 @@ func runPointsScroll(ctx context.Context, req plugin.Request) (view.View, error)
 	t := view.Table{Columns: cols}
 
 	for _, p := range out.Points {
-		row := []string{plugin.ListedName(fmt.Sprint(p.ID))}
+		// The id the point is held by, which is what a program reading the
+		// table takes. An id is an unsigned integer or a UUID, and either draws
+		// as itself; an answer holding anything else is drawn as a list of
+		// names draws one that does not.
+		row := []view.Cell{view.Name(fmt.Sprint(p.ID))}
 		if withVectors {
-			row = append(row, vectorSummary(p.Vector))
+			row = append(row, view.Plain(vectorSummary(p.Vector)))
 		}
 		for _, k := range names {
-			row = append(row, payloadCell(p.Payload[k]))
+			row = append(row, view.Plain(payloadCell(p.Payload[k])))
 		}
-		t.Rows = append(t.Rows, row)
+		t.Add(row...)
 	}
 	t.Total = len(t.Rows)
 	t.Empty = "no points in " + plugin.ListedName(name)
