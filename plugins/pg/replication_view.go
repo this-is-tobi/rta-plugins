@@ -94,14 +94,15 @@ func orDash(s *string) string {
 	return *s
 }
 
-// listedOrDash is orDash for a name the server returned, which is shown as a
-// list shows a name (names.go): a logical slot's database is whatever its
-// creator called it.
-func listedOrDash(name string) string {
+// nameOrDash is orDash for a name the server returned, in a column of names
+// (names.go): a logical slot's database is whatever its creator called it, so
+// it is drawn as a list draws a name and valued as the name itself. A physical
+// slot has no database, which is a dash and no name a program could read.
+func nameOrDash(name string) view.Cell {
 	if name == "" {
-		return "-"
+		return view.Plain("-")
 	}
-	return plugin.ListedName(name)
+	return view.Name(name)
 }
 
 func bytesOrDash(n *int64) string {

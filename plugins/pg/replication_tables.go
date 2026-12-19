@@ -61,7 +61,7 @@ func standbysTable(f replicationFacts) view.Table {
 // disk is full.
 func slotsTable(f replicationFacts) view.Table {
 	t := view.Table{Columns: []view.Column{
-		{Name: "Slot"}, {Name: "Type"}, {Name: "Database"},
+		{Name: "Slot"}, {Name: "Type"}, {Name: "Database", Kind: view.KindName},
 		{Name: "Active"}, {Name: "Used by"},
 		{Name: "Restart LSN"}, {Name: "Retained", Kind: view.KindBytes},
 		{Name: "Until lost", Kind: view.KindBytes},
@@ -74,7 +74,7 @@ func slotsTable(f replicationFacts) view.Table {
 			active = "yes"
 		}
 		t.Add(
-			view.Plain(s.name), view.Plain(s.kind), view.Plain(listedOrDash(s.database)), view.Plain(active), view.Plain(orDash(s.holder)),
+			view.Plain(s.name), view.Plain(s.kind), nameOrDash(s.database), view.Plain(active), view.Plain(orDash(s.holder)),
 			view.Plain(orDash(s.restart)), bytesCell(s.retained), untilLost(s),
 			view.Plain(orDash(s.status)), view.Plain(gradeSlot(s).status),
 		)
