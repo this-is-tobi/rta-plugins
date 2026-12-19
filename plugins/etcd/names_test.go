@@ -318,3 +318,58 @@ func TestAKeyHandedBackToEtcdIsTheKeyAsItIsHeldNotAsAListShowsIt(t *testing.T) {
 		}
 	}
 }
+
+// holdingOne is a cluster that holds the one key it is given: a range on that
+// key finds it, a count-only one counts it, and any other range finds nothing.
+type holdingOne struct {
+	etcdserverpb.UnimplementedKVServer
+	key string
+}
+
+func (h holdingOne) Range(_ context.Context, r *etcdserverpb.RangeRequest) (*etcdserverpb.RangeResponse, error) {
+	resp := &etcdserverpb.RangeResponse{Header: &etcdserverpb.ResponseHeader{}}
+	if string(r.Key) == h.key {
+		resp.Count = 1
+		if !r.CountOnly {
+			resp.Kvs = []*mvccpb.KeyValue{{Key: r.Key, Value: []byte("v"), Version: 1}}
+		}
+	}
+	return resp, nil
+}
+
+// drawnTail is what follows the call on a key in the answer to a call on the
+// key's drawing.
+const drawnTail = " names it — a list draws a key that does not read as itself in quotes, as a JSON string, " +
+	"and this is that drawing: the key is the string decoded"
+
+// An agent is shown a key only as its cell, and the cell of a key that does
+// not read as itself is the key in quotes, as a JSON string. Copied as it
+// reads, it names no key, and the listing the refusal offered was the one the
+// agent had copied the cell from. The refusal hands over the call on the key
+// the cell draws instead, once the cluster counts it.
+func TestACallOnAKeysDrawingIsHandedTheCallOnTheKey(t *testing.T) {
+	addr := serveGRPC(t, func(s *grpc.Server) { etcdserverpb.RegisterKVServer(s, holdingOne{key: oddName}) })
+	get := func(sf plugin.Surface, key string) *view.Error {
+		t.Helper()
+		r := req(t, "etcd.kv.get", map[string]any{"address": addr, "key": key}).WithSurface(sf)
+		_, err := capabilityOf(t, "etcd.kv.get").Run(context.Background(), r)
+		return view.AsError(err, "")
+	}
+
+	drawn := plugin.ListedName(oddName)
+	mcp := req(t, "etcd.kv.get", map[string]any{"address": addr}).WithSurface(plugin.SurfaceMCP)
+	want := "`" + mcp.Surface().Call("etcd.kv.get", plugin.Arg{Name: "key", Value: oddName, Positional: true}) + "`" + drawnTail
+	if ve := get(plugin.SurfaceMCP, drawn); ve == nil || ve.Code != "etcd.key.notfound" || ve.Hint != want {
+		t.Errorf("an agent's call on the drawing: %+v, want the hint %q", ve, want)
+	}
+	if ve := get(plugin.SurfaceMCP, drawn); ve == nil || !strings.Contains(ve.Hint, `etcd_kv_get {"key":`+drawn+`}`) {
+		t.Errorf("an agent is handed %q", ve.Hint)
+	}
+	// The drawing of a key the cluster does not hold either, and a key that is
+	// no drawing at all, keep the listing: there is no call to hand over.
+	for _, key := range []string{plugin.ListedName("gone\nkey"), "/config/absent"} {
+		if ve := get(plugin.SurfaceMCP, key); ve == nil || ve.Code != "etcd.key.notfound" || strings.Contains(ve.Hint, "names it") {
+			t.Errorf("%q: %+v, want the refusal with the listing", key, ve)
+		}
+	}
+}
