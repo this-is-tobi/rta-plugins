@@ -422,10 +422,33 @@ func kvGetView(ctx context.Context, c *clientv3.Client, req plugin.Request) (vie
 		return nil, classify(err, req)
 	}
 	if len(resp.Kvs) == 0 {
-		return nil, noSuchKey(req, key)
+		return nil, keyDrawing(ctx, c, req).Answer(noSuchKey(req, key), req)
 	}
 	kv := resp.Kvs[0]
 	return kvGetResult(string(kv.Key), kv.Value, kv.Version, kv.CreateRevision, kv.ModRevision, kv.Lease), nil
+}
+
+// keyDrawing answers etcd.kv.get's refusal that no key is stored by the name
+// it was given, when the name is a list's drawing of a key the cluster does
+// hold, with the call on that key (plugin.Drawing).
+//
+// The look is a count-only range on the key the drawing decodes to, which the
+// call never named, so no value is read for it. It tells the caller nothing
+// new: etcd.kv.list shows every key's name at the read tier, with no grant,
+// and the call it hands over needs the grant naming that key the call on the
+// drawing needed for its own.
+func keyDrawing(ctx context.Context, c *clientv3.Client, req plugin.Request) plugin.Drawing {
+	return plugin.Drawing{
+		Code: "etcd.key.notfound", Input: "key", What: "key",
+		Exists: func(name string) bool {
+			resp, err := c.Get(ctx, name, clientv3.WithCountOnly())
+			return err == nil && resp.Count > 0
+		},
+		Retry: func(name string) string {
+			return req.Surface().Call("etcd.kv.get",
+				append([]plugin.Arg{{Name: "key", Value: name, Positional: true}}, reachArgs(req)...)...)
+		},
+	}
 }
 
 // noSuchKey is split from the read so its wording is assertable without a
