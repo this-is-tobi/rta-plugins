@@ -97,6 +97,24 @@ func TestGetReachesBackToTheVersionNamed(t *testing.T) {
 	}
 }
 
+// The history a version that is not there sends a person to is the history in
+// the mount the call read. Without the mount it listed the versions of the
+// same path in whichever mount the configuration names.
+func TestTheHistoryAMissingVersionOffersIsInTheMountTheCallRead(t *testing.T) {
+	srv, _ := recordingVault(t, nil)
+	r := vaultReq(t, "vault.kv.get", srv.URL, map[string]any{"path": "app/db", "mount": "kv", "version": 2}).
+		WithSurface(plugin.SurfaceCLI)
+	_, err := runKVGet(context.Background(), r)
+	want := nextCall(r, "vault.kv.history", plugin.Arg{Name: "path", Value: "app/db", Positional: true},
+		plugin.Arg{Name: "mount", Value: "kv"})
+	if ve := view.AsError(err, ""); ve == nil || !strings.Contains(ve.Hint, want) {
+		t.Errorf("a version that is not there: %+v, want the hint to offer %q", ve, want)
+	}
+	if !strings.Contains(want, "--mount kv") {
+		t.Errorf("the history offered is %q, which names no mount", want)
+	}
+}
+
 // Each operation on the chain reaches the endpoint it names and no other:
 // delete with no versions is the engine's own "delete the current version",
 // the rest name theirs.
