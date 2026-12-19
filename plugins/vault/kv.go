@@ -81,6 +81,29 @@ func inMount(req plugin.Request, path string) []plugin.Arg {
 	return args
 }
 
+// pathDrawing answers capability id's refusal that nothing is at the path it
+// was given, when the path is a list's drawing of one the mount does hold,
+// with the call on that path (plugin.Drawing). The drawing may stand after a
+// folder as well as alone: a folder's listing draws its entries without the
+// folder, so the path a reader builds from one is the folder, a slash and the
+// entry as the row drew it.
+//
+// The look reads the decoded path's metadata, which carries no data. It tells
+// the caller nothing new: vault.kv.list shows every name in the mount and
+// vault.kv.history every path's metadata, both at the read tier with no
+// grant, and the call it hands on needs what the call on the drawing needed
+// for its own — for vault.kv.get, the grant naming that path.
+func pathDrawing(ctx context.Context, client *vaultapi.Client, req plugin.Request, id string) plugin.Drawing {
+	return plugin.Drawing{
+		Code: "vault.notfound", Input: "path", What: "path", After: "/",
+		Exists: func(name string) bool {
+			_, err := client.KVv2(req.String("mount")).GetMetadata(ctx, name)
+			return err == nil
+		},
+		Retry: func(name string) string { return spelledCall(req, id, inMount(req, name)...) },
+	}
+}
+
 // kvListRoot is where a KV mount is listed from: the path LIST is sent to, to
 // which a folder's path is appended.
 //
@@ -280,7 +303,8 @@ func runKVGet(ctx context.Context, req plugin.Request) (view.View, error) {
 				}
 				return nil, verr
 			}
-			return nil, naming(classify(err, req), "path", "vault.notfound")
+			return nil, pathDrawing(ctx, client, req, "vault.kv.get").
+				Answer(naming(classify(err, req), "path", "vault.notfound"), req)
 		}
 		if secret.Data == nil {
 			return view.KeyValue{Pairs: []view.Pair{

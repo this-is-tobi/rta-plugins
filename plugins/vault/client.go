@@ -530,12 +530,20 @@ func reachArgs(req plugin.Request) []plugin.Arg {
 // its name alone when there is nothing to give, which reads better to an
 // agent than a tool beside an empty object.
 func nextCall(req plugin.Request, id string, args ...plugin.Arg) string {
-	sf := req.Surface()
+	if call := spelledCall(req, id, args...); call != "" {
+		return "`" + call + "`"
+	}
+	return req.Surface().CapabilityName(id)
+}
+
+// spelledCall is capability id called with args and reachArgs as req's
+// surface spells it, unquoted, or "" when there is nothing to give.
+func spelledCall(req plugin.Request, id string, args ...plugin.Arg) string {
 	args = append(args, reachArgs(req)...)
 	if len(args) == 0 {
-		return sf.CapabilityName(id)
+		return ""
 	}
-	return "`" + sf.Call(id, args...) + "`"
+	return req.Surface().Call(id, args...)
 }
 
 // dataHint says how data carries a secret's fields: on the CLI a flag repeated

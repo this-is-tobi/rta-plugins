@@ -467,3 +467,74 @@ func TestTheMountsAVaultHasAreListedQuotedWhenTheyDoNotDrawAsThemselves(t *testi
 	}
 	drawsAsItself(t, "hint", verr.Hint)
 }
+
+// drawnTail is what follows the call on a name in the answer to a call on the
+// name's drawing, for what a list calls the name.
+func drawnTail(what string) string {
+	return " names it — a list draws a " + what + " that does not read as itself in quotes, as a JSON string, " +
+		"and this is that drawing: the " + what + " is the string decoded"
+}
+
+// An agent is shown a path or a policy only as its cell, and the cell of a
+// name that does not read as itself is the name in quotes, as a JSON string.
+// A folder's listing draws its entries without the folder, so the path an
+// agent builds from one is the folder, a slash and the entry's drawing.
+// Copied as it reads, it names nothing, and the refusal sent the agent back
+// to the listing it had copied the cell from. The refusal hands over the call
+// on the name the cell draws instead, once Vault says it holds it.
+func TestACallOnANamesDrawingIsHandedTheCallOnTheName(t *testing.T) {
+	gone := "gone\nsecret"
+	srv, _ := recordingVault(t, map[string]string{
+		"/v1/secret/metadata/app/" + oddName: metadataBody,
+		"/v1/secret/metadata/" + oddName:     metadataBody,
+		"/v1/kv/metadata/app/" + oddName:     metadataBody,
+		"/v1/sys/policies/acl/" + oddName:    `{"data":{"name":"x","policy":"path \"app/*\" {}"}}`,
+	})
+	refused := func(sf plugin.Surface, id string, values map[string]any) *view.Error {
+		t.Helper()
+		_, err := capabilityByID(t, id).Run(context.Background(), mountReq(t, id, srv.URL, values).WithSurface(sf))
+		return view.AsError(err, "")
+	}
+
+	for _, tc := range []struct {
+		id, input, given, name, what, tool string
+	}{
+		{"vault.kv.get", "path", "app/" + wantOdd, "app/" + oddName, "path", "vault_kv_get"},
+		{"vault.kv.get", "path", wantOdd, oddName, "path", "vault_kv_get"},
+		{"vault.kv.history", "path", "app/" + wantOdd, "app/" + oddName, "path", "vault_kv_history"},
+		{"vault.policy.get", "name", wantOdd, oddName, "policy", "vault_policy_get"},
+	} {
+		want := "`" + tc.tool + " {\"" + tc.input + "\":" + asJSON(t, tc.name) + "}`" + drawnTail(tc.what)
+		if ve := refused(plugin.SurfaceMCP, tc.id, map[string]any{tc.input: tc.given}); ve == nil || ve.Hint != want {
+			t.Errorf("an agent's %s on %s: %+v, want the hint %q", tc.id, tc.given, ve, want)
+		}
+	}
+
+	// A person's call is handed back with the mount it read, which the call on
+	// the name would otherwise read in whichever the configuration names.
+	values := map[string]any{"path": "app/" + wantOdd, "mount": "kv"}
+	cli := mountReq(t, "vault.kv.get", srv.URL, values).WithSurface(plugin.SurfaceCLI)
+	want := nextCall(cli, "vault.kv.get", plugin.Arg{Name: "path", Value: "app/" + oddName, Positional: true},
+		plugin.Arg{Name: "mount", Value: "kv"}) + drawnTail("path")
+	if ve := refused(plugin.SurfaceCLI, "vault.kv.get", values); ve == nil || ve.Hint != want {
+		t.Errorf("a person's call on the drawing: %+v, want the hint %q", ve, want)
+	}
+	if !strings.Contains(want, "--mount kv") {
+		t.Errorf("the call handed on is %q, which names no mount", want)
+	}
+
+	// The drawing of a name Vault does not hold either, and a name that is no
+	// drawing at all, keep the refusal as it was: there is no call to hand on.
+	for _, tc := range []struct{ id, input, given, code string }{
+		{"vault.kv.get", "path", "app/" + plugin.ListedName(gone), "vault.notfound"},
+		{"vault.kv.get", "path", "app/absent", "vault.notfound"},
+		{"vault.kv.history", "path", "app/" + plugin.ListedName(gone), "vault.notfound"},
+		{"vault.policy.get", "name", plugin.ListedName(gone), "vault.policy.notfound"},
+		{"vault.policy.get", "name", "absent", "vault.policy.notfound"},
+	} {
+		if ve := refused(plugin.SurfaceMCP, tc.id, map[string]any{tc.input: tc.given}); ve == nil || ve.Code != tc.code ||
+			strings.Contains(ve.Hint, "names it") {
+			t.Errorf("%s on %q: %+v, want %s with the hint it had", tc.id, tc.given, ve, tc.code)
+		}
+	}
+}
