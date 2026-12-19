@@ -163,7 +163,7 @@ func runObjectShow(ctx context.Context, req plugin.Request) (view.View, error) {
 		}
 		return view.KeyValue{Pairs: pairs}, nil
 	}
-	return withClient(ctx, req, onDrawnKey(req, againOn(req, "s3.object.show", false), run))
+	return withClient(ctx, req, onDrawnKey(req, "s3.object.show", false, run))
 }
 
 // s3.object.get is Write+NeedsGrant, the same correction kv.get made:
@@ -278,7 +278,7 @@ func runObjectGet(ctx context.Context, req plugin.Request) (view.View, error) {
 		}
 		return view.Text{Body: string(body)}, nil
 	}
-	return withClient(ctx, req, onDrawnKey(req, againOn(req, "s3.object.get", true), run))
+	return withClient(ctx, req, onDrawnKey(req, "s3.object.get", true, run))
 }
 
 // s3.object.set is Write+NeedsGrant, the same overwrite risk kv.set is
@@ -460,7 +460,7 @@ func runObjectRemove(ctx context.Context, req plugin.Request) (view.View, error)
 		}
 		if absent {
 			body := "no object at " + address(bucket, key) + ": nothing removed"
-			if hint := drawnKeyHint(ctx, client, bucket, key, againOn(req, "s3.object.rm", true)); hint != "" {
+			if hint := keyDrawing(ctx, client, req, bucket, "s3.object.rm", true).Hint(key); hint != "" {
 				body += "; " + hint
 			}
 			return view.Text{Body: body}, nil

@@ -9,50 +9,35 @@ import (
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
-// drawnKeyHint is the call on the key that key is a list's drawing of, as
-// retry spells it, when an object is at that key — or "" when key is no
-// drawing, or the drawing of a key nothing is at either.
+// keyDrawing answers a refusal that no object is at the call's own key, when
+// the key is a list's drawing of a key an object is at in bucket, with the call
+// on that key made again as capability id (plugin.Drawing).
 //
-// An agent is shown a key only as its cell, and the cell of a key that does
-// not read as itself is the key in quotes, as a JSON string
-// (plugin.ListedName). Copied as it reads rather than decoded, it is a call on
-// the quotes and the escapes as text, which no object is at: a read was
-// refused with the listing the agent had copied the cell from, and a removal
-// answered "nothing removed" while the object it meant stayed. The call is
-// spelled whole, on the key, as the caller's surface makes it, because that is
-// the spelling an agent copies without having to decode anything, and in the
-// words kv uses for its own keys. The object is looked for before it is
-// offered, so a drawing of a key nothing is at is answered as it always was;
-// a look the credentials are refused offers nothing either.
-func drawnKeyHint(ctx context.Context, client *minio.Client, bucket, key string, retry func(key string) string) string {
-	name, ok := plugin.ReadListedName(key)
-	if !ok || name == key {
-		return ""
+// A read refused with the listing the agent had copied the cell from, and a
+// removal answered "nothing removed" while the object it meant stayed. The
+// object is looked for before the call on it is offered, and a look the
+// credentials are refused finds nothing, so the answer is then the one it
+// always was.
+func keyDrawing(ctx context.Context, client *minio.Client, req plugin.Request, bucket, id string, bound bool) plugin.Drawing {
+	return plugin.Drawing{
+		Code: "s3.object.notfound", Input: "key", What: "key",
+		Exists: func(name string) bool {
+			_, err := client.StatObject(ctx, bucket, name, minio.StatObjectOptions{})
+			return err == nil
+		},
+		Retry: againOn(req, id, bound),
 	}
-	if _, err := client.StatObject(ctx, bucket, name, minio.StatObjectOptions{}); err != nil {
-		return ""
-	}
-	return retry(name) + " names it — a list draws a key that does not read as itself in quotes, as a JSON " +
-		"string, and this is that drawing: the key is the string decoded"
 }
 
-// onDrawnKey is fn, with a refusal that no object is at the call's own key
-// handed the call on the key that one is the drawing of (drawnKeyHint), in
-// place of the listing it offered. Only a refusal about the key input: a
+// onDrawnKey is fn, with its refusal that no object is at the call's key
+// answered by keyDrawing. Only a refusal about the key input is: a
 // download's NoSuchKey may name a key its listing found, and that is no
 // drawing anybody copied.
-func onDrawnKey(req plugin.Request, retry func(key string) string,
+func onDrawnKey(req plugin.Request, id string, bound bool,
 	fn func(context.Context, *minio.Client) (view.View, error)) func(context.Context, *minio.Client) (view.View, error) {
 	return func(ctx context.Context, client *minio.Client) (view.View, error) {
 		v, err := fn(ctx, client)
-		verr := view.AsError(err, "")
-		if verr == nil || verr.Code != "s3.object.notfound" || verr.Input != "key" {
-			return v, err
-		}
-		if hint := drawnKeyHint(ctx, client, req.String("bucket"), req.String("key"), retry); hint != "" {
-			return nil, verr.WithHint(hint)
-		}
-		return v, err
+		return v, keyDrawing(ctx, client, req, req.String("bucket"), id, bound).Answer(err, req)
 	}
 }
 
@@ -80,6 +65,6 @@ func againOn(req plugin.Request, id string, bound bool) func(key string) string 
 				}
 			}
 		}
-		return nextCall(req, id, args...)
+		return spelledCall(req, id, args...)
 	}
 }
