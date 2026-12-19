@@ -64,10 +64,10 @@ func (s *session) clients(ctx context.Context) ([]clientRep, *view.Error) {
 
 func clientTableOf(clients []clientRep) view.View {
 	sort.Slice(clients, func(i, j int) bool { return clients[i].ClientID < clients[j].ClientID })
-	t := columns(col("Client"), col("Kind"), col("Flows"), col("PKCE"), col("Full scope"), col("Enabled"))
+	t := columns(nameCol("Client"), col("Kind"), col("Flows"), col("PKCE"), col("Full scope"), col("Enabled"))
 	for _, c := range clients {
-		t.Rows = append(t.Rows, []string{listed(c.ClientID), c.kind(), flows(c), firstOf(listed(c.pkce()), "none"),
-			yesNo(c.FullScopeAllowed), yesNo(c.Enabled)})
+		t.Add(append([]view.Cell{nameCell(c.ClientID)}, view.PlainRow(c.kind(), flows(c),
+			firstOf(listed(c.pkce()), "none"), yesNo(c.FullScopeAllowed), yesNo(c.Enabled))...)...)
 	}
 	return finish(withEmpty(t, "no clients"))
 }

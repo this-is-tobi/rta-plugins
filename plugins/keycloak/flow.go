@@ -65,12 +65,13 @@ func (s *session) flowTable(ctx context.Context) (view.View, *view.Error) {
 	bind(realm.ClientAuthenticationFlow, "client authentication")
 
 	sort.Slice(flows, func(i, j int) bool { return flows[i].Alias < flows[j].Alias })
-	t := columns(col("Flow"), col("Bound to"), col("Built-in"), col("Description"))
+	t := columns(nameCol("Flow"), col("Bound to"), col("Built-in"), col("Description"))
 	for _, f := range flows {
 		if !f.TopLevel {
 			continue
 		}
-		t.Rows = append(t.Rows, []string{listed(f.Alias), strings.Join(bindings[f.Alias], ", "), yesNo(f.BuiltIn), f.Description})
+		t.Add(append([]view.Cell{nameCell(f.Alias)},
+			view.PlainRow(strings.Join(bindings[f.Alias], ", "), yesNo(f.BuiltIn), f.Description)...)...)
 	}
 	return finish(withEmpty(t, "no flows")), nil
 }

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"unicode"
@@ -153,6 +154,26 @@ func (n naming) reads(t *testing.T, v view.View, wants ...string) {
 	}
 }
 
+// valued checks what a program reads from a table's column, and what a row's
+// action is handed: the column says it holds names, and row i holds wants[i]
+// itself. Read back off the drawing, a quoted name was another user's, client's
+// or flow's, and whoever chose the name can choose one spelled like another's.
+func (n naming) valued(t *testing.T, tbl view.Table, column string, wants ...string) {
+	t.Helper()
+	col := slices.IndexFunc(tbl.Columns, func(c view.Column) bool { return c.Name == column })
+	if col < 0 {
+		t.Fatalf("%s: no column %s among %v", n.label, column, tbl.Columns)
+	}
+	if kind := tbl.Columns[col].Kind; kind != view.KindName {
+		t.Errorf("%s: column %s is %q, want %q", n.label, column, kind, view.KindName)
+	}
+	for i, want := range wants {
+		if got := tbl.Value(i, col); got != want {
+			t.Errorf("%s: row %d's %s is valued %q, want %q", n.label, i, column, got, want)
+		}
+	}
+}
+
 func sessionOn(t *testing.T, f *fakeKeycloak) *session {
 	t.Helper()
 	s, verr := connect(context.Background(), reqAt(t, f, "keycloak.overview", map[string]any{}))
@@ -180,6 +201,8 @@ func TestUsersAreListedByNamesAReaderCanTellApart(t *testing.T) {
 			t.Errorf("username and email cells = %q, %q, want %s and %s",
 				tbl.Rows[0][0], tbl.Rows[0][1], n.seen("user"), n.seen("email"))
 		}
+		// enter on the row shows the user it names.
+		n.valued(t, tbl, "Username", n.name("user"))
 	})
 }
 
@@ -204,6 +227,13 @@ func TestAUserPageNamesTheAccountItsGroupsRolesAndSessionsAsAReaderCanTellApart(
 		if groups.Rows[0][0] != n.seen("group") || groups.Rows[0][1] != n.within("/", "path") {
 			t.Errorf("group row = %q, want %s and %s", groups.Rows[0], n.seen("group"), n.within("/", "path"))
 		}
+		n.valued(t, groups, "Group", n.name("group"))
+		n.valued(t, groups, "Path", "/"+n.name("path"))
+		n.valued(t, table(t, sections(t, page)["credentials"]), "Label", n.name("label"))
+		// A realm role's scope is the realm, a word and no client's name.
+		roles := table(t, sections(t, page)["roles"])
+		n.valued(t, roles, "Scope", "", n.name("mapclient"))
+		n.valued(t, roles, "Role", n.name("realmrole"), n.name("clientrole"))
 	})
 }
 
@@ -223,6 +253,8 @@ func TestClientsAreListedAndShownByNamesAReaderCanTellApart(t *testing.T) {
 			t.Errorf("client and PKCE cells = %q, %q, want %s and %s", list.Rows[0][0], list.Rows[0][3],
 				n.seen("cid"), n.seen("pkce"))
 		}
+		// enter on the row shows the client it names.
+		n.valued(t, list, "Client", n.name("cid"))
 
 		page := run(t, f, "keycloak.client.show", map[string]any{"client": n.name("cid")})
 		n.reads(t, page, n.seen("cid"), n.seen("cname"), n.seen("pkce"), n.seen("scope"), n.seen("optional"),
@@ -240,6 +272,7 @@ func TestRolesAreListedByNamesAReaderCanTellApart(t *testing.T) {
 		if tbl.Rows[0][0] != n.seen("role") {
 			t.Errorf("role cell = %q, want %s", tbl.Rows[0][0], n.seen("role"))
 		}
+		n.valued(t, tbl, "Role", n.name("role"))
 	})
 }
 
@@ -252,6 +285,8 @@ func TestFlowsAreListedAndDrawnByNamesAReaderCanTellApart(t *testing.T) {
 		if list.Rows[0][0] != n.seen("alias") {
 			t.Errorf("flow cell = %q, want %s", list.Rows[0][0], n.seen("alias"))
 		}
+		// enter on the row draws the flow it names.
+		n.valued(t, list, "Flow", n.name("alias"))
 
 		f.answer("/authentication/flows/browser/executions", []obj{
 			{"displayName": n.name("sub"), "requirement": "CONDITIONAL", "level": 0, "authenticationFlow": true},
@@ -278,10 +313,12 @@ func TestSessionsAreListedByNamesAReaderCanTellApart(t *testing.T) {
 		f.answer("/client-session-stats", []obj{{"clientId": n.name("stat"), "active": "2", "offline": "1"}})
 		stats := table(t, run(t, f, "keycloak.session.list", map[string]any{}))
 		n.reads(t, stats, n.seen("stat"))
+		n.valued(t, stats, "Client", n.name("stat"))
 
 		f.answer("/users/"+aliceID+"/sessions", []obj{open})
 		byUser := table(t, run(t, f, "keycloak.session.list", map[string]any{"user": "alice"}))
 		n.reads(t, byUser, n.seen("user"), n.seen("client"))
+		n.valued(t, byUser, "User", n.name("user"))
 
 		f.answer("/clients/"+rtaAuditID+"/user-sessions", []obj{open})
 		byClient := table(t, run(t, f, "keycloak.session.list", map[string]any{"client": "rta-audit"}))
@@ -289,6 +326,7 @@ func TestSessionsAreListedByNamesAReaderCanTellApart(t *testing.T) {
 		if byClient.Rows[0][0] != n.seen("user") {
 			t.Errorf("session user cell = %q, want %s", byClient.Rows[0][0], n.seen("user"))
 		}
+		n.valued(t, byClient, "User", n.name("user"))
 	})
 }
 
@@ -312,6 +350,9 @@ func TestEventsNameWhatWasTypedAtALoginAndTheResourceAnAdminTouched(t *testing.T
 		if events.Rows[1][2] != aliceID {
 			t.Errorf("a user known by id is shown as %q, want the id", events.Rows[1][2])
 		}
+		// A program reading the log reads what was typed, as it was typed.
+		n.valued(t, events, "User", n.name("typed"), aliceID)
+		n.valued(t, events, "Client", n.name("evclient"), "spa")
 
 		f.answer("/admin-events", []obj{{"time": 1789330617603, "operationType": "CREATE", "resourceType": "CLIENT_ROLE",
 			"resourcePath": "clients/c1/roles/" + n.name("respath"), "authDetails": obj{"userId": aliceID, "ipAddress": "10.0.0.3"}}})

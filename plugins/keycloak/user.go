@@ -70,10 +70,10 @@ func runUserList(ctx context.Context, req plugin.Request) (view.View, error) {
 			return nil, verr
 		}
 		users, more := bounded(got, limit)
-		t := columns(col("Username"), col("Email"), col("Enabled"), col("Verified"), col("OTP"),
+		t := columns(nameCol("Username"), col("Email"), col("Enabled"), col("Verified"), col("OTP"),
 			view.Column{Name: "Created", Kind: view.KindTimestamp})
 		for _, u := range users {
-			t.Add(view.Plain(listed(u.Username)), view.Plain(listed(u.Email)), view.Plain(yesNo(u.Enabled)), view.Plain(yesNo(u.EmailVerified)),
+			t.Add(nameCell(u.Username), view.Plain(listed(u.Email)), view.Plain(yesNo(u.Enabled)), view.Plain(yesNo(u.EmailVerified)),
 				view.Plain(yesNo(u.TOTP)), stampCell(u.CreatedTimestamp))
 		}
 		if more {
@@ -152,9 +152,9 @@ func runUserShow(ctx context.Context, req plugin.Request) (view.View, error) {
 		if verr := s.get(ctx, "users/"+segment(u.ID)+"/groups", nil, &groups); verr != nil {
 			p.Warn(verr)
 		} else if len(groups) > 0 {
-			t := columns(col("Group"), col("Path"))
+			t := columns(nameCol("Group"), nameCol("Path"))
 			for _, g := range groups {
-				t.Rows = append(t.Rows, []string{listed(g.Name), listed(g.Path)})
+				t.Add(nameCell(g.Name), nameCell(g.Path))
 			}
 			p.PutAs("groups", "groups", finish(t))
 		}
@@ -224,9 +224,9 @@ func userProfile(u userRep) view.View {
 }
 
 func credentialTable(creds []credentialRep) view.View {
-	t := columns(col("Type"), col("Label"), view.Column{Name: "Created", Kind: view.KindTimestamp})
+	t := columns(col("Type"), nameCol("Label"), view.Column{Name: "Created", Kind: view.KindTimestamp})
 	for _, c := range creds {
-		t.Add(view.Plain(c.Type), view.Plain(listed(c.UserLabel)), stampCell(c.CreatedDate))
+		t.Add(view.Plain(c.Type), nameCell(c.UserLabel), stampCell(c.CreatedDate))
 	}
 	return finish(t)
 }
@@ -244,9 +244,12 @@ func (s *session) effectiveRoles(ctx context.Context, id string) (view.View, *vi
 	if verr := s.get(ctx, "users/"+segment(id)+"/role-mappings", nil, &mappings); verr != nil {
 		return nil, verr
 	}
-	t := columns(col("Scope"), col("Role"))
+	// A realm role's scope is the word realm and no client's name, so a
+	// program reading the scope reads none for it, and a client role's the
+	// client's own id.
+	t := columns(nameCol("Scope"), nameCol("Role"))
 	for _, r := range sortedRoles(realmRoles) {
-		t.Rows = append(t.Rows, []string{"realm", listed(r)})
+		t.Add(view.Plain("realm"), nameCell(r))
 	}
 	clients := make([]string, 0, len(mappings.ClientMappings))
 	for _, m := range mappings.ClientMappings {
@@ -259,7 +262,7 @@ func (s *session) effectiveRoles(ctx context.Context, id string) (view.View, *vi
 				continue
 			}
 			for _, r := range sortedRoles(m.Mappings) {
-				t.Rows = append(t.Rows, []string{listed(c), listed(r)})
+				t.Add(nameCell(c), nameCell(r))
 			}
 		}
 	}

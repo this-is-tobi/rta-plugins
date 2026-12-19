@@ -107,16 +107,16 @@ func (s *session) clientSessionStats(ctx context.Context) ([]clientSessionStat, 
 
 func sessionStatTable(stats []clientSessionStat) view.View {
 	sort.Slice(stats, func(i, j int) bool { return stats[i].ClientID < stats[j].ClientID })
-	t := columns(col("Client"), view.Column{Name: "Active", Kind: view.KindNumber},
+	t := columns(nameCol("Client"), view.Column{Name: "Active", Kind: view.KindNumber},
 		view.Column{Name: "Offline", Kind: view.KindNumber})
 	for _, st := range stats {
-		t.Rows = append(t.Rows, []string{listed(st.ClientID), st.Active, st.Offline})
+		t.Add(nameCell(st.ClientID), view.Plain(st.Active), view.Plain(st.Offline))
 	}
 	return finish(withEmpty(t, "no active sessions"))
 }
 
 func sessionTable(sessions []userSessionRep) view.Table {
-	t := columns(col("User"), col("Address"), view.Column{Name: "Started", Kind: view.KindTimestamp},
+	t := columns(nameCol("User"), col("Address"), view.Column{Name: "Started", Kind: view.KindTimestamp},
 		view.Column{Name: "Last access", Kind: view.KindTimestamp}, col("Clients"))
 	for _, se := range sessions {
 		clients := make([]string, 0, len(se.Clients))
@@ -124,7 +124,7 @@ func sessionTable(sessions []userSessionRep) view.Table {
 			clients = append(clients, c)
 		}
 		sort.Strings(clients)
-		t.Add(view.Plain(listed(se.Username)), view.Plain(listed(se.IPAddress)), stampCell(se.Start), stampCell(se.LastAccess),
+		t.Add(nameCell(se.Username), view.Plain(listed(se.IPAddress)), stampCell(se.Start), stampCell(se.LastAccess),
 			view.Plain(listedAll(clients)))
 	}
 	return finish(withEmpty(t, "no sessions"))

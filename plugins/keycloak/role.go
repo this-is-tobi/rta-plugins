@@ -44,9 +44,9 @@ func runRoleList(ctx context.Context, req plugin.Request) (view.View, error) {
 			return nil, verr
 		}
 		sort.Slice(roles, func(i, j int) bool { return roles[i].Name < roles[j].Name })
-		t := columns(col("Role"), col("Composite"), col("Description"))
+		t := columns(nameCol("Role"), col("Composite"), col("Description"))
 		for _, r := range roles {
-			t.Rows = append(t.Rows, []string{listed(r.Name), yesNo(r.Composite), description(r.Description)})
+			t.Add(nameCell(r.Name), view.Plain(yesNo(r.Composite)), view.Plain(description(r.Description)))
 		}
 		return finish(withEmpty(t, "no roles")), nil
 	})
