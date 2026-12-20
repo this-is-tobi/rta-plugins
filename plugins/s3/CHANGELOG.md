@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.16.2](https://github.com/this-is-tobi/rta-plugins/compare/plugins/s3/v0.16.1...plugins/s3/v0.16.2) (2026-12-20)
+
+
+### Bug Fixes
+
+* **s3:** no write makes a key that opens with a quotation mark ([b44a277](https://github.com/this-is-tobi/rta-plugins/commit/b44a27706bc757c3e36c806c30230ed180159097))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.69.0 ([a4d5c37](https://github.com/this-is-tobi/rta-plugins/commit/a4d5c37b1b67e33ca226284491fceb40cbc697d3))
+
 ## [0.16.1](https://github.com/this-is-tobi/rta-plugins/compare/plugins/s3/v0.16.0...plugins/s3/v0.16.1) (2026-12-19)
 
 

@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.13.1](https://github.com/this-is-tobi/rta-plugins/compare/plugins/vault/v0.13.0...plugins/vault/v0.13.1) (2026-12-20)
+
+
+### Bug Fixes
+
+* **vault:** no secret is written at a path naming a drawing ([649df38](https://github.com/this-is-tobi/rta-plugins/commit/649df389a15447e59264dd9f636498beb17a2f5c))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.69.0 ([a4d5c37](https://github.com/this-is-tobi/rta-plugins/commit/a4d5c37b1b67e33ca226284491fceb40cbc697d3))
+
 ## [0.13.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/vault/v0.12.1...plugins/vault/v0.13.0) (2026-12-19)
 
 

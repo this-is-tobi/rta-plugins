@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.12](https://github.com/this-is-tobi/rta-plugins/compare/plugins/qdrant/v0.12.11...plugins/qdrant/v0.12.12) (2026-12-20)
+
+
+### Dependencies
+
+* every plugin builds against rta v0.69.0 ([a4d5c37](https://github.com/this-is-tobi/rta-plugins/commit/a4d5c37b1b67e33ca226284491fceb40cbc697d3))
+
 ## [0.12.11](https://github.com/this-is-tobi/rta-plugins/compare/plugins/qdrant/v0.12.10...plugins/qdrant/v0.12.11) (2026-12-19)
 
 
