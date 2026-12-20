@@ -8,7 +8,7 @@ go 1.27.5
 godebug x509sslcertoverrideplatform=0
 
 require (
-	github.com/klippa-app/go-pdfium v1.21.6
+	github.com/klippa-app/go-pdfium v1.22.0
 	github.com/tetratelabs/wazero v1.12.0
 	github.com/this-is-tobi/rta v0.70.0
 )
