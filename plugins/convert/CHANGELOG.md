@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.5](https://github.com/this-is-tobi/rta-plugins/compare/plugins/convert/v0.1.4...plugins/convert/v0.1.5) (2026-12-21)
+
+
+### Dependencies
+
+* every plugin builds against rta v0.70.0 ([a58ebbb](https://github.com/this-is-tobi/rta-plugins/commit/a58ebbb9d5c0f2a7f747e917a7a1d046e6fcbaef))
+
 ## [0.1.4](https://github.com/this-is-tobi/rta-plugins/compare/plugins/convert/v0.1.3...plugins/convert/v0.1.4) (2026-12-20)
 
 
