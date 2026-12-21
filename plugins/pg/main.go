@@ -585,7 +585,7 @@ func Plugin() plugin.Plugin {
 				Summary:  "Read every row of one named table",
 				Keywords: []string{"export", "copy", "csv"},
 				Examples: []plugin.Example{
-					{Title: "two columns of the first hundred rows", Inputs: map[string]any{"table": "public.orders", "columns": []string{"id", "status"}, "limit": 100}},
+					{Title: "two columns of the first hundred rows", Inputs: map[string]any{"table": "public.orders", "select": []string{"id", "status"}, "limit": 100}},
 				},
 				// Write, and nothing here mutates: the transaction is READ
 				// ONLY and the server enforces it. The class is about
@@ -616,7 +616,7 @@ func Plugin() plugin.Plugin {
 				// catalogue, so a bare name would let one unexpired grant
 				// follow whichever schema resolved first — drop public.orders,
 				// create archive.orders, and the same grant reads a different
-				// table. `columns` is the caller minimising its own ask, not a
+				// table. `select` is the caller minimising its own ask, not a
 				// control the operator holds, since a grant names a record and
 				// has no way to say "orders but not the email column".
 				Safety:     plugin.Write,
@@ -632,10 +632,10 @@ func Plugin() plugin.Plugin {
 					"Bounded on rows and on bytes, and over either bound it is refused rather than " +
 					"shortened: a truncated table is a different answer wearing the right shape. Ordered " +
 					"by primary key where there is one, so the first thousand rows are the same thousand " +
-					"next time. `columns` narrows what is read and can never widen it.",
+					"next time. `select` narrows what is read and can never widen it.",
 				Agent: "Reads the rows of one table, in a READ ONLY transaction. `table` must be written " +
 					"schema.table: the grant matches that name exactly, and the grant must name this table. " +
-					"`columns` narrows what is read and never widens it. Ordered by primary key when there is " +
+					"`select` narrows what is read and never widens it. Ordered by primary key when there is " +
 					"one. At most `limit` rows (default 1000); a larger table, or one over the size bound, is " +
 					"refused rather than shortened.",
 				Run: runTableRows,
@@ -647,8 +647,13 @@ func Plugin() plugin.Plugin {
 				// string.
 				plugin.Field{Name: "table", Type: plugin.String, Positional: true, Required: true,
 					Help: "table to read, as schema.table (required over MCP; bare names are resolved for a person)"},
-				plugin.Field{Name: "columns", Short: "c", Type: plugin.StringSlice,
-					Help: "only these columns; empty means all"},
+				// Named for the SELECT list it narrows, and not "columns", the word
+				// for choosing which columns of a result are drawn: this one
+				// changes what is read from the server, which the other never
+				// does, and the two are kept apart so neither is taken for the
+				// other.
+				plugin.Field{Name: "select", Type: plugin.StringSlice,
+					Help: "read only these columns; empty means all"},
 				plugin.Field{Name: "limit", Short: "n", Type: plugin.Int, Config: "table.rows.limit", Default: 1000, Min: 1, Max: maxTableRows,
 					Help: "maximum rows to return; a larger table is refused, not shortened"}),
 

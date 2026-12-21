@@ -352,7 +352,7 @@ func TestARowsRefusalNamesTheTableAndItsColumnsWrittenOut(t *testing.T) {
 		{match: "pg_attribute", cols: []string{"attname"}, rows: [][]any{{oddName}, {"my col é"}}},
 	}
 	_, verr := readRows(context.Background(), columns,
-		reqFor(t, "pg.table.rows", map[string]any{"table": "x", "columns": "absent"}), rel)
+		reqFor(t, "pg.table.rows", map[string]any{"table": "x", "select": "absent"}), rel)
 	if verr == nil || verr.Code != "pg.column.missing" {
 		t.Fatalf("got %v, want pg.column.missing", verr)
 	}
