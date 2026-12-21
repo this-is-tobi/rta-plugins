@@ -7,7 +7,7 @@ go 1.27.5
 // and refuses this line; the check recipe in the Makefile says what then.
 godebug x509sslcertoverrideplatform=0
 
-require github.com/this-is-tobi/rta v0.70.0
+require github.com/this-is-tobi/rta v0.71.0
 
 require (
 	charm.land/bubbles/v2 v2.2.2 // indirect
