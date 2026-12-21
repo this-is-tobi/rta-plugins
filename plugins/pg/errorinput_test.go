@@ -285,10 +285,10 @@ func TestARefusalOfOneInputNamesIt(t *testing.T) {
 				_, verr := resolveRelation(ctx, relations(), mcpReqFor(t, "pg.table.rows", map[string]any{"table": "orders"}))
 				return refusal(verr)
 			}},
-		{name: "a column the table does not have", id: "pg.table.rows", code: "pg.column.missing", input: "columns",
+		{name: "a column the table does not have", id: "pg.table.rows", code: "pg.column.missing", input: "select",
 			run: func(t *testing.T) error {
 				_, verr := readRows(ctx, ordersRows, reqFor(t, "pg.table.rows",
-					map[string]any{"table": "public.orders", "columns": []string{"absent"}}), orders)
+					map[string]any{"table": "public.orders", "select": []string{"absent"}}), orders)
 				return refusal(verr)
 			}},
 		{name: "a schema the database does not have", id: "pg.schema", code: "pg.schema.missing", input: "schema",

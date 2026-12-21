@@ -208,7 +208,7 @@ func readRows(ctx context.Context, q querier, req plugin.Request, rel relation) 
 			"%s has no readable columns", rel.listed())
 	}
 
-	// **--columns narrows and can never widen.** A grant is per-record and
+	// **--select narrows and can never widen.** A grant is per-record and
 	// has no way to say "orders but not the email column", so this is the
 	// caller minimising what it asks for rather than a control the operator
 	// holds — worth having for exactly that reason, and worth not
@@ -216,7 +216,7 @@ func readRows(ctx context.Context, q querier, req plugin.Request, rel relation) 
 	// catalogue, so the only identifiers that reach the query are ones
 	// PostgreSQL handed back.
 	selected := cols
-	if want := req.StringSlice("columns"); len(want) > 0 {
+	if want := req.StringSlice("select"); len(want) > 0 {
 		selected = nil
 		for _, w := range want {
 			w = strings.TrimSpace(w)
@@ -226,7 +226,7 @@ func readRows(ctx context.Context, q querier, req plugin.Request, rel relation) 
 			if !slices.Contains(cols, w) {
 				return nil, view.Errorf("pg.column.missing",
 					"%s has no column %q", rel.listed(), w).
-					WithHint("it has: " + listedNames(cols)).WithInput("columns")
+					WithHint("it has: " + listedNames(cols)).WithInput("select")
 			}
 			selected = append(selected, w)
 		}
@@ -282,7 +282,7 @@ func readRows(ctx context.Context, q querier, req plugin.Request, rel relation) 
 			"the rows of %s are over the %s a result may be",
 			rel.listed(), format.Bytes(maxBytes)).
 			WithHint("lower " + req.Surface().InputName("limit") + ", or name the columns you need with " +
-				req.Surface().InputName("columns") + " — " +
+				req.Surface().InputName("select") + " — " +
 				"one wide column is usually what does this")
 	case err != nil:
 		return nil, classify(err, req)
