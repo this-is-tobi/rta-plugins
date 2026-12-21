@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.13.16](https://github.com/this-is-tobi/rta-plugins/compare/plugins/mariadb/v0.13.15...plugins/mariadb/v0.13.16) (2026-12-21)
+
+
+### Dependencies
+
+* **deps:** update github.com/this-is-tobi/rta-plugins/plugins/mysql to v0.15.5 ([cbeb647](https://github.com/this-is-tobi/rta-plugins/commit/cbeb64769d7e1d8bd82d24b29c7ee0b254cffd1f))
+
 ## [0.13.15](https://github.com/this-is-tobi/rta-plugins/compare/plugins/mariadb/v0.13.14...plugins/mariadb/v0.13.15) (2026-12-21)
 
 
