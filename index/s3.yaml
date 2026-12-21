@@ -7,29 +7,29 @@
 #
 # Regenerate with `rta plugin manifest` rather than editing.
 name: s3
-version: 0.16.2
+version: 0.16.3
 summary: "S3-compatible object storage: buckets, objects, presigned URLs and policy"
 homepage: https://github.com/this-is-tobi/rta-plugins/tree/main/plugins/s3
 platforms:
 - os: darwin
   arch: amd64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fs3%2Fv0.16.2/rta-plugin-s3_0.16.2_darwin_amd64.tar.gz
-  sha256: 287551f556dd9a4fe9a278af4a81f86d9b8521b9d2e81ee3bc5542620c977b03
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fs3%2Fv0.16.3/rta-plugin-s3_0.16.3_darwin_amd64.tar.gz
+  sha256: e7c807b54062e5adf656fd28403e744dab5dd92f5691f54849fdc4e56ff010af
   bin: rta-plugin-s3
 - os: darwin
   arch: arm64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fs3%2Fv0.16.2/rta-plugin-s3_0.16.2_darwin_arm64.tar.gz
-  sha256: 6d5d7a245c073289ca52de2c8c66a9018c03c0bde8c6ae06aa67f35cadcd5911
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fs3%2Fv0.16.3/rta-plugin-s3_0.16.3_darwin_arm64.tar.gz
+  sha256: 33e8c1d56090151aa7c0599eac0a30327b65c3042d613106a3011fe26e08028d
   bin: rta-plugin-s3
 - os: linux
   arch: amd64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fs3%2Fv0.16.2/rta-plugin-s3_0.16.2_linux_amd64.tar.gz
-  sha256: 795b78f99076891c1ba85f7978c9eb1df42ad9a80c861f6b1a4b217b39bb96de
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fs3%2Fv0.16.3/rta-plugin-s3_0.16.3_linux_amd64.tar.gz
+  sha256: 98487ffe4bfcfe04ee66689d710fac70e2ca8943cc2486054a64767b23bc2099
   bin: rta-plugin-s3
 - os: linux
   arch: arm64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fs3%2Fv0.16.2/rta-plugin-s3_0.16.2_linux_arm64.tar.gz
-  sha256: f33a7e1482a656412d3c03389dd1eda2e6906635ebb11570e14ad2e5fcbfef25
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fs3%2Fv0.16.3/rta-plugin-s3_0.16.3_linux_arm64.tar.gz
+  sha256: 2877988f29a0cc202dfee61bdeea513255ac9415ee9099c29427469c1b90219a
   bin: rta-plugin-s3
 capabilities:
 - id: s3.overview

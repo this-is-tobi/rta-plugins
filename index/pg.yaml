@@ -7,29 +7,29 @@
 #
 # Regenerate with `rta plugin manifest` rather than editing.
 name: pg
-version: 0.18.4
+version: 0.18.5
 summary: "PostgreSQL: connection health, replication, schema, rows and activity"
 homepage: https://github.com/this-is-tobi/rta-plugins/tree/main/plugins/pg
 platforms:
 - os: darwin
   arch: amd64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fpg%2Fv0.18.4/rta-plugin-pg_0.18.4_darwin_amd64.tar.gz
-  sha256: 3d68c36f45e0ab73d9b7ea50bb31a413bb953d35dd2f554cfad55ddb3a40a839
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fpg%2Fv0.18.5/rta-plugin-pg_0.18.5_darwin_amd64.tar.gz
+  sha256: b70b8581a2b8d750ceb604395c8611a02f35bf0c5d2ef0e2f8b57de17577b604
   bin: rta-plugin-pg
 - os: darwin
   arch: arm64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fpg%2Fv0.18.4/rta-plugin-pg_0.18.4_darwin_arm64.tar.gz
-  sha256: 88926d4e99a435efb833ea98c68ce5f2cd96063bb940c587e909e9d60de73065
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fpg%2Fv0.18.5/rta-plugin-pg_0.18.5_darwin_arm64.tar.gz
+  sha256: 9850c2fa349cc5e1a0ba4f87e67df34cb34430cf21caa1f39a906a370fad6628
   bin: rta-plugin-pg
 - os: linux
   arch: amd64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fpg%2Fv0.18.4/rta-plugin-pg_0.18.4_linux_amd64.tar.gz
-  sha256: 863c02df6065a03b25fecba306a86d3912a633133f9a614e0bc271d3f3982617
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fpg%2Fv0.18.5/rta-plugin-pg_0.18.5_linux_amd64.tar.gz
+  sha256: 9305a5b59a00d05a8669c9cdf7823f3846565fe0876d9464792f2b53ff39cb86
   bin: rta-plugin-pg
 - os: linux
   arch: arm64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fpg%2Fv0.18.4/rta-plugin-pg_0.18.4_linux_arm64.tar.gz
-  sha256: 19b789c47bf457abb35913f332ff4abf266fe273a142b9b4d98f205acbcd5430
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fpg%2Fv0.18.5/rta-plugin-pg_0.18.5_linux_arm64.tar.gz
+  sha256: 9aa653eea7227f70b18dee59679e0f8c5ee94deb9521da993500479a1f3677ca
   bin: rta-plugin-pg
 capabilities:
 - id: pg.status
