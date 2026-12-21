@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.5](https://github.com/this-is-tobi/rta-plugins/compare/plugins/pdf/v0.1.4...plugins/pdf/v0.1.5) (2026-12-21)
+
+
+### Dependencies
+
+* **deps:** update github.com/klippa-app/go-pdfium to v1.22.0 ([bb2793f](https://github.com/this-is-tobi/rta-plugins/commit/bb2793f927bd722f2dd9577b2026d365e271d24a))
+* every plugin builds against rta v0.70.0 ([a58ebbb](https://github.com/this-is-tobi/rta-plugins/commit/a58ebbb9d5c0f2a7f747e917a7a1d046e6fcbaef))
+
 ## [0.1.4](https://github.com/this-is-tobi/rta-plugins/compare/plugins/pdf/v0.1.3...plugins/pdf/v0.1.4) (2026-12-20)
 
 
