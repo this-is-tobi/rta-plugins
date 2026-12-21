@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.19.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/pg/v0.18.5...plugins/pg/v0.19.0) (2026-12-21)
+
+
+### ⚠ BREAKING CHANGES
+
+* **pg:** pg.table.rows' `columns` input is now `select`. A script or an agent that passed `--columns` or `"columns"` passes `--select` or `"select"`; nothing else about the capability changed.
+
+### Features
+
+* **pg:** name table rows' column list select ([b2ace29](https://github.com/this-is-tobi/rta-plugins/commit/b2ace2900e64aa1f8c276d8b6b555a8056d1c7a9))
+
 ## [0.18.5](https://github.com/this-is-tobi/rta-plugins/compare/plugins/pg/v0.18.4...plugins/pg/v0.18.5) (2026-12-21)
 
 
