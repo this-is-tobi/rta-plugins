@@ -35,7 +35,9 @@
 //	    repo: owner/name
 //
 // and export RTA_GITHUB_TOKEN, or map it from the store in a profile. A GitHub
-// Enterprise Server is the same plugin with url: https://<host>/api/v3.
+// Enterprise Server is the same plugin with url: https://<host>/api/v3, or
+// with a profile's kube: or ssh: forward to it, whose url the host fills and
+// whose certificate is checked for the name in tls-server-name.
 package main
 
 import (

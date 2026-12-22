@@ -2,9 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
-	"io"
-	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
@@ -152,63 +149,6 @@ func tail(text string, n int) string {
 		lines = lines[len(lines)-n:]
 	}
 	return strings.Join(lines, "\n")
-}
-
-// download reads a body GitHub serves by redirecting to storage on another
-// host, as it serves logs. The redirect is followed and the token is not
-// carried: the storage URL is signed and needs nothing else. Only to https,
-// so a log never crosses in the clear.
-func (s *session) download(ctx context.Context, path string) ([]byte, *view.Error) {
-	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
-	defer cancel()
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, s.base+"/"+path, nil)
-	if err != nil {
-		return nil, view.Errorf("github.url.invalid", "%v", err).WithInput("url")
-	}
-	httpReq.Header.Set("Accept", "application/vnd.github+json")
-	httpReq.Header.Set("X-GitHub-Api-Version", "2022-11-28")
-	httpReq.Header.Set("User-Agent", "rta-plugin-github/"+version)
-	if s.token != "" {
-		httpReq.Header.Set("Authorization", "Bearer "+s.token)
-	}
-	client := *s.http
-	client.CheckRedirect = func(r *http.Request, via []*http.Request) error {
-		if len(via) >= 5 {
-			return errors.New("stopped after 5 redirects")
-		}
-		if r.URL.Host != via[0].URL.Host {
-			if r.URL.Scheme != "https" {
-				return redirectRefused{to: r.URL.Redacted()}
-			}
-			// Go keeps Authorization on a redirect to the same hostname on
-			// another port; the storage URL is signed and needs none, so it
-			// goes on no hop that leaves the API's own address.
-			r.Header.Del("Authorization")
-		}
-		return nil
-	}
-	resp, err := client.Do(httpReq)
-	if err != nil {
-		return nil, s.classifyTransport(err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-	payload, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
-	if err != nil {
-		return nil, s.classifyTransport(err)
-	}
-	if resp.StatusCode >= 300 {
-		if s.token == "" && (resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusNotFound) {
-			return nil, view.Errorf("github.log.token", "reading a job's log needs a token, even on a public repository").
-				WithHint("it is read from " + tokenSources(s.req))
-		}
-		if resp.StatusCode == http.StatusGone || (resp.StatusCode == http.StatusNotFound && s.token != "") {
-			return nil, view.Errorf("github.log.gone", "the log is not there to read").
-				WithHint("logs are kept for the repository's retention period, ninety days by default, and only " +
-					"for a job that has finished")
-		}
-		return nil, s.classifyStatus(resp, payload)
-	}
-	return payload, nil
 }
 
 // --- releases --------------------------------------------------------------
