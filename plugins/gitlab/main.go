@@ -33,7 +33,9 @@
 //	    url: https://gitlab.example.com/api/v4
 //	    project: group/subgroup/name
 //
-// and export RTA_GITLAB_TOKEN, or map it from the store in a profile.
+// and export RTA_GITLAB_TOKEN, or map it from the store in a profile. A
+// profile's kube: or ssh: forward to an instance fills url itself, and the
+// instance's certificate is then checked for the name in tls-server-name.
 package main
 
 import (
