@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.3.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/openstack/v0.2.0...plugins/openstack/v0.3.0) (2026-12-22)
+
+
+### ⚠ BREAKING CHANGES
+
+* **openstack:** auth-url is now url, the name Service gives the address of a server. A configuration that states auth-url is told so, and --auth-url is --url. openstack.auth.url.missing, openstack.auth.url.invalid and openstack.auth.url.wrong are openstack.url.missing, openstack.url.invalid and openstack.url.wrong. A url holding a user, a password, a query or a fragment is refused. An https:// proxy beside an https:// url and ca-file is refused before a credential is sent, a proxy that same CA vouches for included: Go would check the proxy with the settings meant for Keystone. An http:// proxy carries the call with its TLS end to end, and NO_PROXY naming Keystone's host goes without one.
+
+### Features
+
+* **openstack:** reach Keystone through the SDK's Service, and a forward ([cfe1e12](https://github.com/this-is-tobi/rta-plugins/commit/cfe1e123812d9dde08d03303e8bf261d1f27799a))
+
+
+### Bug Fixes
+
+* **openstack:** declare an address or a network that is down as a failure ([be15b22](https://github.com/this-is-tobi/rta-plugins/commit/be15b22b8442efbcb31c043af1931ad44a894b75))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.75.0 ([0edcedc](https://github.com/this-is-tobi/rta-plugins/commit/0edcedc5cf2a4868e8ed705f02b23a18d4f24d80))
+
 ## [0.2.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/openstack/v0.1.6...plugins/openstack/v0.2.0) (2026-12-22)
 
 
