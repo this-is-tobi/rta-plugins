@@ -144,7 +144,7 @@ func TestTheCompactFormOfAHealthyPrimaryLeadsWithItsVerdictAndHasEightRows(t *te
 		"replication": "primary, 1 standby streaming, furthest behind 16.0 MiB (lag 1s)",
 		"up since":    "2026-10-02 23:58 UTC (14d 2h)",
 		"database":    "app · 8 MB, 3 databases",
-		"archiver":    "archived 000000010000000000000003, 2 minutes ago",
+		"archiver":    "archived 000000010000000000000003, 2m ago",
 		"cache":       "99.5% since 2026-10-01 (healthy)",
 	} {
 		if got := valueOf(rows, key); got != want {
@@ -319,14 +319,14 @@ func TestTheArchiverRowSaysWhatTheLastAttemptWas(t *testing.T) {
 		a    archiverRow
 		want string
 	}{
-		{"archiving", archivedAgo(2 * time.Minute), "archived 000000010000000000000003, 2 minutes ago"},
+		{"archiving", archivedAgo(2 * time.Minute), "archived 000000010000000000000003, 2m ago"},
 		{"it failed once and then worked", archiverRow{mode: "on", archived: 9, lastWAL: "000000010000000000000009", lastAt: ago(time.Minute),
-			failed: 1, failedWAL: "000000010000000000000008", failedAt: ago(time.Hour)}, "archived 000000010000000000000009, 1 minute ago"},
+			failed: 1, failedWAL: "000000010000000000000008", failedAt: ago(time.Hour)}, "archived 000000010000000000000009, 1m ago"},
 		{"failing", archiverRow{mode: "on", archived: 9, lastWAL: "000000010000000000000009", lastAt: ago(time.Hour),
 			failed: 7, failedWAL: "00000001000000000000000A", failedAt: ago(2 * time.Minute)},
-			"failing — 00000001000000000000000A failed 2 minutes ago, 7 failures"},
+			"failing — 00000001000000000000000A failed 2m ago, 7 failures"},
 		{"failing from the start", archiverRow{mode: "on", failed: 1, failedWAL: "000000010000000000000001", failedAt: ago(time.Minute)},
-			"failing — 000000010000000000000001 failed 1 minute ago, 1 failure"},
+			"failing — 000000010000000000000001 failed 1m ago, 1 failure"},
 		{"nothing yet", archiverRow{mode: "on"}, "nothing archived yet"},
 		{"switched off", archiverRow{mode: "off"}, "off — archive_mode is off"},
 	} {
