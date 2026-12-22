@@ -132,7 +132,23 @@ func finish(t view.Table, empty string) view.Table {
 
 func col(name string) view.Column { return view.Column{Name: name} }
 
-func timeCol(name string) view.Column { return view.Column{Name: name, Kind: view.KindTimestamp} }
+// idCol is the id beside the name of each of rows: the first thing a line too
+// short does without, while every name there is one row's. Nothing in OpenStack
+// keeps a name to one of a kind, and a volume made for a server's disk often has
+// none, so a list that holds two alike or one blank keeps the ids whatever the
+// width. Only they say which row is which there, and start and stop refuse a name
+// that two servers share and answer with their ids.
+func idCol[T any](rows []T, name func(T) string) view.Column {
+	taken := map[string]bool{"": true}
+	for _, r := range rows {
+		n := name(r)
+		if taken[n] {
+			return col("ID")
+		}
+		taken[n] = true
+	}
+	return view.Column{Name: "ID", Role: view.RoleID, Priority: 9}
+}
 
 func stampCell(t time.Time) view.Cell {
 	if t.IsZero() {

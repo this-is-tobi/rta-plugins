@@ -112,8 +112,9 @@ func runServerList(ctx context.Context, req plugin.Request) (view.View, error) {
 		if verr := s.get(ctx, computeTypes, "servers/detail", q, &answer); verr != nil {
 			return nil, verr
 		}
-		t := view.Table{Columns: []view.Column{col("Name"), {Name: "Status", Kind: view.KindStatus}, col("Flavor"),
-			col("Addresses"), col("Zone"), timeCol("Created"), col("Fault"), col("ID")}}
+		t := view.Table{Columns: []view.Column{col("Name"), {Name: "Status", Kind: view.KindStatus}, {Name: "Flavor", Priority: 1},
+			col("Addresses"), {Name: "Zone", Priority: 3}, {Name: "Created", Kind: view.KindTimestamp, Priority: 2}, col("Fault"),
+			idCol(answer.Servers, func(sv serverRep) string { return sv.Name })}}
 		for _, sv := range answer.Servers {
 			flavor := sv.Flavor.OriginalName
 			if flavor == "" {
@@ -222,7 +223,8 @@ func runNetworkList(ctx context.Context, req plugin.Request) (view.View, error) 
 			return nil, verr
 		}
 		t := view.Table{Columns: []view.Column{col("Name"), {Name: "Status", Kind: view.KindStatus}, col("Shared"),
-			col("External"), {Name: "Subnets", Kind: view.KindNumber}, {Name: "MTU", Kind: view.KindNumber}, col("ID")}}
+			col("External"), {Name: "Subnets", Kind: view.KindNumber}, {Name: "MTU", Kind: view.KindNumber},
+			idCol(answer.Networks, func(n networkRep) string { return n.Name })}}
 		for _, n := range answer.Networks {
 			t.Add(view.Plain(n.Name), networkCell(n.Status), view.Plain(yesNo(n.Shared)), view.Plain(yesNo(n.External)),
 				view.Count(len(n.Subnets)), view.Count(n.MTU), view.Plain(n.ID))
@@ -290,7 +292,9 @@ func runVolumeList(ctx context.Context, req plugin.Request) (view.View, error) {
 			return nil, verr
 		}
 		t := view.Table{Columns: []view.Column{col("Name"), {Name: "Status", Kind: view.KindStatus}, {Name: "Size", Kind: view.KindBytes},
-			col("Type"), col("Bootable"), col("Attached to"), timeCol("Created"), col("ID")}}
+			{Name: "Type", Priority: 2}, {Name: "Bootable", Priority: 4}, {Name: "Attached to", Priority: 1},
+			{Name: "Created", Kind: view.KindTimestamp, Priority: 3},
+			idCol(answer.Volumes, func(v volumeRep) string { return v.Name })}}
 		for _, v := range answer.Volumes {
 			var attached []string
 			for _, a := range v.Attachments {
