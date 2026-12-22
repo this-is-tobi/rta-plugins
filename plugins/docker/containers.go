@@ -192,10 +192,16 @@ func containerTable(rows []containerRow) view.Table {
 		})
 	}
 	return view.Table{
+		// The ports go first, the widest cell of a container that publishes any,
+		// and then the image. The id goes last: every call that takes it takes
+		// the name, but a name too long for its column is not one a person can
+		// copy off the line, and twelve characters beside it are. Where a line has
+		// room for neither, it says under the table that the id is hidden. The
+		// status stays: it is where the exit code is.
 		Columns: []view.Column{
-			{Name: "name"}, {Name: "id"}, {Name: "image"},
+			{Name: "name"}, {Name: "id", Role: view.RoleID, Priority: 1}, {Name: "image", Priority: 2},
 			{Name: "state", Kind: view.KindStatus}, {Name: "health", Kind: view.KindStatus},
-			{Name: "status"}, {Name: "ports"},
+			{Name: "status"}, {Name: "ports", Priority: 3},
 		},
 		Rows: out, Total: len(out),
 	}
@@ -341,7 +347,7 @@ func runInspect(ctx context.Context, req plugin.Request) (view.View, error) {
 			rows = append(rows, []string{m.Type, m.Source, m.Destination, mode})
 		}
 		sections = append(sections, view.Section{ID: "mounts", Title: "Mounts", View: view.Table{
-			Columns: []view.Column{{Name: "type"}, {Name: "source"}, {Name: "destination"}, {Name: "mode"}},
+			Columns: []view.Column{{Name: "type"}, {Name: "source"}, {Name: "destination", Role: view.RoleTitle}, {Name: "mode"}},
 			Rows:    rows, Total: len(rows),
 		}})
 	}

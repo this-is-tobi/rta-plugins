@@ -103,8 +103,10 @@ func fetchImages(ctx context.Context, c connection) ([]imageRow, *view.Error) {
 }
 
 func imageTable(rows []imageRow) view.Table {
+	// When it was made goes before the id does: every dangling image is called
+	// that, and its id is the one thing that removes it.
 	t := view.Table{Columns: []view.Column{
-		{Name: "image"}, {Name: "id"}, {Name: "size", Kind: view.KindBytes}, {Name: "created"},
+		{Name: "image"}, {Name: "id", Role: view.RoleID}, {Name: "size", Kind: view.KindBytes}, {Name: "created", Priority: 1},
 	}}
 	for _, r := range rows {
 		t.Add(view.Plain(r.name()), view.Plain(short(r.ID)), sizeCell(r.Size), view.Plain(r.CreatedSince))
