@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.4.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/github/v0.3.0...plugins/github/v0.4.0) (2026-12-22)
+
+
+### ⚠ BREAKING CHANGES
+
+* **github:** a url holding a user, a password, a query or a fragment is refused. An https:// proxy beside an https:// url and ca-file is refused before the call is made, a proxy that same CA vouches for included: Go would check the proxy with the settings meant for GitHub. An http:// proxy carries the call with its TLS end to end, and NO_PROXY naming GitHub's host goes without one.
+
+### Features
+
+* **github:** connect through the SDK's Service, and through a forward ([d34ad54](https://github.com/this-is-tobi/rta-plugins/commit/d34ad543cb89d174d2dba7510e5d7e4e37cb0663))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.75.0 ([0edcedc](https://github.com/this-is-tobi/rta-plugins/commit/0edcedc5cf2a4868e8ed705f02b23a18d4f24d80))
+
 ## [0.3.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/github/v0.2.4...plugins/github/v0.3.0) (2026-12-22)
 
 

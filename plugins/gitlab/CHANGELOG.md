@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.4.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/gitlab/v0.3.0...plugins/gitlab/v0.4.0) (2026-12-22)
+
+
+### ⚠ BREAKING CHANGES
+
+* **gitlab:** a url holding a user, a password, a query or a fragment is refused, and so is ca-file beside an http:// url that no https:// proxy leads to, where no certificate is checked. An https:// proxy beside an https:// url and ca-file is refused before the call is made, a proxy that same CA vouches for included: Go would check the proxy with the settings meant for GitLab. An http:// proxy carries the call with its TLS end to end, and NO_PROXY naming GitLab's host goes without one.
+
+### Features
+
+* **gitlab:** connect through the SDK's Service, and through a forward ([258ca0d](https://github.com/this-is-tobi/rta-plugins/commit/258ca0d3644ff4dd0d74eff766db61034d5468ec))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.75.0 ([0edcedc](https://github.com/this-is-tobi/rta-plugins/commit/0edcedc5cf2a4868e8ed705f02b23a18d4f24d80))
+
 ## [0.3.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/gitlab/v0.2.4...plugins/gitlab/v0.3.0) (2026-12-22)
 
 

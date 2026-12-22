@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.14.1](https://github.com/this-is-tobi/rta-plugins/compare/plugins/vault/v0.14.0...plugins/vault/v0.14.1) (2026-12-22)
+
+
+### Dependencies
+
+* every plugin builds against rta v0.75.0 ([0edcedc](https://github.com/this-is-tobi/rta-plugins/commit/0edcedc5cf2a4868e8ed705f02b23a18d4f24d80))
+
 ## [0.14.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/vault/v0.13.2...plugins/vault/v0.14.0) (2026-12-22)
 
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.1](https://github.com/this-is-tobi/rta-plugins/compare/plugins/terraform/v0.3.0...plugins/terraform/v0.3.1) (2026-12-22)
+
+
+### Dependencies
+
+* every plugin builds against rta v0.75.0 ([0edcedc](https://github.com/this-is-tobi/rta-plugins/commit/0edcedc5cf2a4868e8ed705f02b23a18d4f24d80))
+
 ## [0.3.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/terraform/v0.2.5...plugins/terraform/v0.3.0) (2026-12-22)
 
 
