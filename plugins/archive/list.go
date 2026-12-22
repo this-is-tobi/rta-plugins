@@ -51,7 +51,7 @@ func runList(ctx context.Context, req plugin.Request) (view.View, error) {
 	j := newJudge()
 	limit, onlyProblems := req.Int("limit"), req.Bool("problems")
 	t := view.Table{Columns: []view.Column{col("Name"), col("Kind"), {Name: "Size", Kind: view.KindBytes},
-		{Name: "Packed", Kind: view.KindBytes}, col("Mode"), {Name: "Problem", Kind: view.KindStatus}}}
+		{Name: "Packed", Kind: view.KindBytes, Priority: 2}, {Name: "Mode", Priority: 1}, {Name: "Problem", Kind: view.KindStatus}}}
 	refused, changed, shown := 0, 0, 0
 	tooMany := false
 	err := src.walk(b, func(e entry, content io.Reader) error {
