@@ -177,14 +177,18 @@ func runEventList(ctx context.Context, req plugin.Request) (view.View, error) {
 }
 
 func eventTable(events []eventItem, withNS bool) view.Table {
+	// An event's reason and message are what the read is for: how often and since
+	// when go before either is cut. The object heads nothing, though an event is
+	// about one: a name is given its room before any other text is, and a pod's is
+	// long enough to leave the message a word or two.
 	cols := []view.Column{}
 	if withNS {
 		cols = append(cols, view.Column{Name: "namespace"})
 	}
 	cols = append(cols,
 		view.Column{Name: "last seen", Kind: view.KindDuration},
-		view.Column{Name: "first seen", Kind: view.KindDuration},
-		view.Column{Name: "count", Kind: view.KindNumber},
+		view.Column{Name: "first seen", Kind: view.KindDuration, Priority: 2},
+		view.Column{Name: "count", Kind: view.KindNumber, Priority: 1},
 		view.Column{Name: "type", Kind: view.KindStatus},
 		view.Column{Name: "object"},
 		view.Column{Name: "reason"},

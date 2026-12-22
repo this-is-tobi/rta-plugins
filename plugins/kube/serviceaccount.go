@@ -497,8 +497,14 @@ func runServiceAccountList(ctx context.Context, req plugin.Request) (view.View, 
 		return nil, verr
 	}
 
+	// The one list that names the namespace of a read of one, where every row
+	// says the same: there it is the first thing a line too short does without.
+	inNamespace := view.Column{Name: "Namespace"}
+	if !l.wide() {
+		inNamespace.Priority = 1
+	}
 	t := view.Table{Columns: []view.Column{
-		{Name: "Namespace"}, {Name: "Name"}, {Name: "Age"}, {Name: "TTL"}, {Name: "Status", Kind: view.KindStatus},
+		inNamespace, {Name: "Name", Role: view.RoleTitle}, {Name: "Age"}, {Name: "TTL"}, {Name: "Status", Kind: view.KindStatus},
 	}}
 	for _, item := range items {
 		ttlStr := item.Metadata.Annotations["rta.dev/ttl"]

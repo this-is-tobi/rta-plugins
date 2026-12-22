@@ -442,12 +442,12 @@ func podTable(pods []podItem, withNS bool) view.Table {
 		cols = append(cols, view.Column{Name: "namespace"})
 	}
 	cols = append(cols,
-		view.Column{Name: "pod"},
+		view.Column{Name: "pod", Role: view.RoleTitle},
 		view.Column{Name: "ready"},
 		view.Column{Name: "status", Kind: view.KindStatus},
 		view.Column{Name: "restarts", Kind: view.KindNumber},
 		view.Column{Name: "age", Kind: view.KindDuration},
-		view.Column{Name: "node"},
+		view.Column{Name: "node", Priority: 1},
 	)
 	t := view.Table{Columns: cols}
 	for _, p := range pods {
@@ -526,11 +526,16 @@ func deploymentTable(deps []deploymentItem, withNS bool) view.Table {
 	if withNS {
 		cols = append(cols, view.Column{Name: "namespace"})
 	}
+	// Up to date is never given up. A rollout of three stuck on an image that does
+	// not start keeps the pods it was to replace, so ready says 3/3 and available
+	// 3, and only this column says that the new ones never came. Of a single
+	// replica it says nothing: the one new pod counts whether it starts or not, and
+	// it is kube.overview, which reads the conditions, that names such a rollout.
 	cols = append(cols,
-		view.Column{Name: "deployment"},
+		view.Column{Name: "deployment", Role: view.RoleTitle},
 		view.Column{Name: "ready"},
 		view.Column{Name: "up to date", Kind: view.KindNumber},
-		view.Column{Name: "available", Kind: view.KindNumber},
+		view.Column{Name: "available", Kind: view.KindNumber, Priority: 1},
 		view.Column{Name: "age", Kind: view.KindDuration},
 	)
 	t := view.Table{Columns: cols}

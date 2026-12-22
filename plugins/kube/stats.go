@@ -369,7 +369,7 @@ func maxOf(vs ...float64) float64 {
 // green, amber and red.
 func pvcUsageColumns() []view.Column {
 	return []view.Column{
-		{Name: "namespace"}, {Name: "claim"},
+		{Name: "namespace"}, {Name: "claim", Role: view.RoleTitle},
 		{Name: "used", Kind: view.KindBytes},
 		{Name: "capacity", Kind: view.KindBytes},
 		{Name: "used %", Kind: view.KindUsage},

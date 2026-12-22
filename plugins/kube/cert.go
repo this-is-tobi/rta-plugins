@@ -302,8 +302,8 @@ func runCertList(ctx context.Context, req plugin.Request) (view.View, error) {
 		cols = append(cols, view.Column{Name: "namespace"})
 	}
 	cols = append(cols,
-		view.Column{Name: "secret"},
-		view.Column{Name: "subject"},
+		view.Column{Name: "secret", Role: view.RoleTitle},
+		view.Column{Name: "subject", Priority: 1},
 		view.Column{Name: "not-after", Kind: view.KindTimestamp},
 		view.Column{Name: "status", Kind: view.KindStatus},
 	)

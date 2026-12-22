@@ -125,6 +125,10 @@ func readListing[T any](ctx context.Context, l listing, read func(context.Contex
 // be read among them, since view.Table.Total is never below the rows it holds
 // (kube.metrics.pressure counts its unread nodes the same way).
 //
+// Such a row has two cells. So no list gives up the column its reason is in for the
+// width, and each is named by that column or by the namespace: headed by any other,
+// the row that says something is missing would be headed by a blank.
+//
 // The warning names the namespaces and never how many were asked about: the list
 // may be a fence the host filled in, and its size is an inventory.
 func withUnread(t view.Table, unread []unreadNS, at int) view.Table {

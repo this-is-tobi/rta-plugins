@@ -25,7 +25,7 @@ func podMetricColumns(allNamespaces bool) []view.Column {
 		cols = append(cols, view.Column{Name: "namespace"})
 	}
 	return append(cols,
-		view.Column{Name: "pod"},
+		view.Column{Name: "pod", Role: view.RoleTitle},
 		view.Column{Name: "cpu", Kind: view.KindNumber},
 		view.Column{Name: "cpu %", Kind: view.KindUsage},
 		view.Column{Name: "memory", Kind: view.KindBytes},
