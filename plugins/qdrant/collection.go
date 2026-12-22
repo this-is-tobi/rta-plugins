@@ -698,7 +698,7 @@ func collectionTableIn(ctx context.Context, req plugin.Request, cs clusterState,
 		{Name: "Collection", Kind: view.KindName},
 		{Name: "Points", Kind: view.KindNumber},
 		{Name: "Indexed", Kind: view.KindNumber},
-		{Name: "Segments", Kind: view.KindNumber},
+		{Name: "Segments", Kind: view.KindNumber, Priority: 1},
 		{Name: "Status", Kind: view.KindStatus},
 	}}
 	atOnce := 1
