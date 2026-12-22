@@ -238,8 +238,8 @@ func nodeTable(nodes []nodeItem) view.Table {
 		{Name: "node"},
 		{Name: "status", Kind: view.KindStatus},
 		{Name: "pressure"},
-		{Name: "max pods", Kind: view.KindNumber},
-		{Name: "version"},
+		{Name: "max pods", Kind: view.KindNumber, Priority: 2},
+		{Name: "version", Priority: 1},
 		{Name: "age", Kind: view.KindDuration},
 	}
 	t := view.Table{Columns: cols}

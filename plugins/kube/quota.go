@@ -14,13 +14,19 @@ import (
 // ceiling and 100 is the point pods start being refused — KindUsage, and the
 // renderer grades it. Named so
 // TestOnlyTheColumnsWithACapacityBehindThemAreGraded can say so.
+//
+// The quota names the row, though it is as many rows as it has limits. A
+// namespace may hold one for each priority class, named alike but for a word, and
+// which of them is full is what the row has to say. Only a name is cut so that two
+// of them still read apart, and a resource that names a storage class is long
+// enough to take that room from the quota wherever it is given the line first.
 func quotaColumns(allNamespaces bool) []view.Column {
 	cols := []view.Column{}
 	if allNamespaces {
 		cols = append(cols, view.Column{Name: "namespace"})
 	}
 	return append(cols,
-		view.Column{Name: "quota"},
+		view.Column{Name: "quota", Role: view.RoleTitle},
 		view.Column{Name: "resource"},
 		view.Column{Name: "used"},
 		view.Column{Name: "hard"},

@@ -68,11 +68,11 @@ func runPVCList(ctx context.Context, req plugin.Request) (view.View, error) {
 		cols = append(cols, view.Column{Name: "namespace"})
 	}
 	cols = append(cols,
-		view.Column{Name: "pvc"},
+		view.Column{Name: "pvc", Role: view.RoleTitle},
 		view.Column{Name: "status", Kind: view.KindStatus},
 		view.Column{Name: "capacity", Kind: view.KindBytes},
-		view.Column{Name: "requested", Kind: view.KindBytes},
-		view.Column{Name: "storage class"},
+		view.Column{Name: "requested", Kind: view.KindBytes, Priority: 2},
+		view.Column{Name: "storage class", Priority: 1},
 		view.Column{Name: "age", Kind: view.KindDuration},
 	)
 	claims := view.Table{Columns: cols}

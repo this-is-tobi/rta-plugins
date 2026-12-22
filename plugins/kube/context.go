@@ -114,8 +114,8 @@ func runContextList(ctx context.Context, req plugin.Request) (view.View, error) 
 	sort.Slice(rows, func(i, j int) bool { return rows[i][1] < rows[j][1] })
 	return withEmpty(view.Table{
 		Columns: []view.Column{
-			{Name: "", Kind: view.KindStatus}, {Name: "context"},
-			{Name: "cluster"}, {Name: "namespace"}, {Name: "server"},
+			{Name: "", Kind: view.KindStatus}, {Name: "context", Role: view.RoleTitle},
+			{Name: "cluster", Priority: 1}, {Name: "namespace"}, {Name: "server", Priority: 2},
 		},
 		Rows: rows, Total: len(rows),
 	}, "no contexts in the kubeconfig"), nil
