@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/textproto"
 	"net/url"
 	"strings"
 
@@ -33,9 +34,10 @@ func (s *session) download(ctx context.Context, path string) ([]byte, *view.Erro
 	var storage *url.URL
 	client := *s.http
 	client.CheckRedirect = func(next *http.Request, via []*http.Request) error {
+		err := service.Redirects.CheckRedirect(next, via)
 		var refusal *plugin.RedirectRefusal
-		if !errors.As(service.Redirects.CheckRedirect(next, via), &refusal) || !s.toStorage(refusal.Reason, via[len(via)-1].URL, next.URL) {
-			return s.checkRedirect(next, via)
+		if !errors.As(err, &refusal) || !s.toStorage(refusal.Reason, via[len(via)-1].URL, next.URL) {
+			return err
 		}
 		if next.URL.Scheme != "https" {
 			return view.Errorf("github.redirect.refused", "%s serves the log from %s over plain HTTP, where rta does not read one",
@@ -72,17 +74,17 @@ func (s *session) download(ctx context.Context, path string) ([]byte, *view.Erro
 // GitHub handing the log over to its storage.
 //
 // Not one for the path that was asked for, under the API's base or another
-// (movedTo): that is the API sent on whole, to https or to the server's public
+// (sentOn): that is the API sent on whole, to https or to the server's public
 // name, and url is what has to change. Asked there without the token, the API
 // answers that a log it has is not there.
 //
 // Any other to another host or port is. One from plain http to https on
-// GitHub's own hostname is too when it leads to a server beside it: refused as
-// the API's, its hint gave the storage as the address to point url at, which
-// would have sent it the token. Https's own port and the port that was asked
-// are no server beside it, but the API again.
+// GitHub's own hostname is too when it leads to a server beside it, which
+// service takes for the API behind https: refused as that, the log is never
+// read. Https's own port and the port that was asked are no server beside it,
+// but the API again.
 func (s *session) toStorage(reason plugin.RedirectReason, asked, next *url.URL) bool {
-	if s.movedTo(asked, next) != nil {
+	if s.sentOn(asked, next) {
 		return false
 	}
 	switch reason {
@@ -93,6 +95,19 @@ func (s *session) toStorage(reason plugin.RedirectReason, asked, next *url.URL) 
 		return port != "" && port != "443" && port != asked.Port()
 	}
 	return false
+}
+
+// sentOn reports whether next is what was asked for at another address: the
+// same path, or what of it is below the API's base under any other. A slash
+// after it, which a front often adds, is no change of path.
+func (s *session) sentOn(asked, next *url.URL) bool {
+	base, err := url.Parse(s.base)
+	if err != nil {
+		return false
+	}
+	from, to := strings.TrimRight(asked.Path, "/"), strings.TrimRight(next.Path, "/")
+	own, below := strings.CutPrefix(from, base.Path)
+	return from == to || below && strings.HasSuffix(to, own)
 }
 
 // stored reads the log at u, the address GitHub signed for it.
@@ -200,11 +215,14 @@ func (s *session) unstored(u *url.URL, err error) *view.Error {
 	}
 	if unreadRedirect(err) {
 		return view.Errorf("github.redirect.refused", "%s, where GitHub keeps the log, sends it on to an address that does not parse", u.Host).
-			WithHint(brokenRedirect)
+			WithHint("the storage, or a proxy in front of it, sends that address, and it is theirs to fix")
+	}
+	if unreadHeader(err) {
+		return view.Errorf("github.response.malformed", "%s, where GitHub keeps the log, answered with a header that does not parse", u.Host).
+			WithHint("the storage, or a proxy in front of it, sends that header, and it is theirs to fix")
 	}
 	unread := view.Errorf("github.conn.failed", "could not read the log from %s, where GitHub keeps it: %v", u.Host, err)
 	var dnsErr *net.DNSError
-	var opErr *net.OpError
 	var hostErr x509.HostnameError
 	var verifyErr *tls.CertificateVerificationError
 	var netErr net.Error
@@ -214,7 +232,7 @@ func (s *session) unstored(u *url.URL, err error) *view.Error {
 			WithHint(sf.DNSHint(dnsErr.Name) + "; " + named)
 	// Whatever failed at the proxy says nothing of the storage, its
 	// certificate included, and Go's own words name the proxy's address.
-	case errors.As(err, &opErr) && opErr.Op == "proxyconnect":
+	case plugin.AtProxy(err):
 		return unread.WithHint("the proxy HTTPS_PROXY names did not take the call, and NO_PROXY naming " + u.Hostname() +
 			" reaches the storage without it")
 	case plugin.CertUntrusted(err):
@@ -248,6 +266,21 @@ func (s *session) unstored(u *url.URL, err error) *view.Error {
 			WithHint("a firewall that drops rather than refuses looks exactly like this; " + named)
 	}
 	return unread.WithHint(named)
+}
+
+// unreadRedirect reports whether err is Go's for a redirect to an address it
+// could not parse. It has no type, and quotes the address whole, with the
+// credential or the signature it holds.
+func unreadRedirect(err error) bool {
+	return strings.Contains(err.Error(), "failed to parse Location header")
+}
+
+// unreadHeader reports whether err is Go's for an answer with a header that
+// does not parse, which it quotes whole: a Location with a control character in
+// it is one, refused before it is read as an address (unreadRedirect).
+func unreadHeader(err error) bool {
+	var said textproto.ProtocolError
+	return errors.As(err, &said) && strings.HasPrefix(string(said), "malformed MIME header")
 }
 
 func logGone() *view.Error {
