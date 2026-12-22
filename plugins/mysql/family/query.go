@@ -225,12 +225,18 @@ func activityView(ctx context.Context, db *sql.DB, req plugin.Request, withState
 	}
 	defer func() { _ = rows.Close() }()
 
+	// The id is the one name a session has, and declares nothing: as an id it
+	// would be given up before a state is cut, and it is what KILL takes. The
+	// statement heads nothing either, being blank for every thread of the server's
+	// own and the same for all that wait on one row. What a short line gives up is
+	// where a session is from and what it is connected to, never who runs it, nor
+	// the time and the state that say it is stuck.
 	cols := []view.Column{
 		{Name: "ID", Kind: view.KindNumber},
 		{Name: "User", Kind: view.KindName},
-		{Name: "Host"},
-		{Name: "DB", Kind: view.KindName},
-		{Name: "Command"},
+		{Name: "Host", Priority: 3},
+		{Name: "DB", Kind: view.KindName, Priority: 1},
+		{Name: "Command", Priority: 2},
 		{Name: "Time", Kind: view.KindDuration},
 		{Name: "State"},
 	}
