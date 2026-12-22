@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.17.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/s3/v0.16.3...plugins/s3/v0.17.0) (2026-12-22)
+
+
+### Features
+
+* title what a dashboard tile shows ([087c864](https://github.com/this-is-tobi/rta-plugins/commit/087c8648c7721b1be5d8a364374f56f2186c67ee))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.73.0 ([3f4ac87](https://github.com/this-is-tobi/rta-plugins/commit/3f4ac87b9a97bd6d66282226ef20ec78f9e530bf))
+
 ## [0.16.3](https://github.com/this-is-tobi/rta-plugins/compare/plugins/s3/v0.16.2...plugins/s3/v0.16.3) (2026-12-21)
 
 
