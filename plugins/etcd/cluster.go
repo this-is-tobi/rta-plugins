@@ -503,11 +503,12 @@ func memberTable(ctx context.Context, c *clientv3.Client, req plugin.Request) (v
 // table prints is drawn as plugin.ListedName draws a name so that an escape
 // sequence or a newline in either is written out rather than drawn.
 func memberListTable(members []*etcdserverpb.Member) view.Table {
+	id, name := memberColumns("ID", members, func(m *etcdserverpb.Member) string { return m.Name })
 	t := view.Table{Columns: []view.Column{
-		{Name: "ID"},
-		{Name: "Name", Kind: view.KindName},
+		id,
+		name,
 		{Name: "Client URLs"},
-		{Name: "Peer URLs"},
+		{Name: "Peer URLs", Priority: 1},
 		{Name: "State", Kind: view.KindStatus},
 	}}
 	for _, m := range members {
@@ -523,6 +524,27 @@ func memberListTable(members []*etcdserverpb.Member) view.Table {
 	}
 	t.Total = len(t.Rows)
 	return t
+}
+
+// memberColumns are the two columns the members of rows are told by: the id,
+// under the heading its table gives it, and the name.
+//
+// The name is what a person knows a member by, and the id a hash a short line
+// can do without, while every name is one member's. A member that was added and
+// has not joined has none yet, and those started without --name are all called
+// default. Nothing else in such a row says which it is: it would be headed by a
+// dash, or as the next one is, and the id `etcdctl member remove` takes would be
+// the first thing given up. The ids then name every row.
+func memberColumns[T any](id string, rows []T, name func(T) string) (view.Column, view.Column) {
+	taken := map[string]bool{"": true}
+	for _, r := range rows {
+		n := name(r)
+		if taken[n] {
+			return view.Column{Name: id}, view.Column{Name: "Name", Kind: view.KindName}
+		}
+		taken[n] = true
+	}
+	return view.Column{Name: id, Role: view.RoleID}, view.Column{Name: "Name", Kind: view.KindName, Role: view.RoleTitle}
 }
 
 // memberCell is a member's name as a table holds it: drawn as a list of names
