@@ -295,6 +295,96 @@ func TestOnlyWhatIsWarnedIsWarnedAndNotFailed(t *testing.T) {
 	}
 }
 
+// rolloutFx is a deployment of want replicas, every one of them ready and
+// available, of whose pods updated are of the newest template, with the
+// conditions the controller holds beside the one that says it is available.
+func rolloutFx(t *testing.T, want, updated int, conditions ...obj) string {
+	t.Helper()
+	return jsonOf(t, obj{
+		"metadata": obj{"name": "web", "namespace": "apps", "creationTimestamp": threeDaysAgo()},
+		"spec":     obj{"replicas": want},
+		"status": obj{"readyReplicas": want, "updatedReplicas": updated, "availableReplicas": want,
+			"conditions": append([]obj{{"type": "Available", "status": "True"}}, conditions...)},
+	})
+}
+
+// A rollout that cannot finish keeps the pods it was to replace, so every
+// replica is ready and only the conditions of the deployment say that the new
+// ones never came. A quota that refuses them leaves no pod to say it either.
+func TestAStuckRolloutIsShortOfWhatItWasAskedFor(t *testing.T) {
+	progressing := func(status, reason string) obj {
+		return obj{"type": "Progressing", "status": status, "reason": reason}
+	}
+	late := progressing("False", "ProgressDeadlineExceeded")
+	refused := obj{"type": "ReplicaFailure", "status": "True", "reason": "FailedCreate"}
+	paused := func(dep string) string {
+		var d obj
+		if err := json.Unmarshal([]byte(dep), &d); err != nil {
+			t.Fatal(err)
+		}
+		d["spec"].(obj)["paused"] = true
+		return jsonOf(t, d)
+	}
+	for name, tc := range map[string]struct {
+		dep  string
+		want string
+	}{
+		"three replicas, an image that does not start": {rolloutFx(t, 3, 1, late), "rollout stuck"},
+		"one replica, an image that does not start":    {rolloutFx(t, 1, 1, late), "rollout stuck"},
+		"a quota that refuses the new pods": {rolloutFx(t, 3, 0, progressing("True", "NewReplicaSetCreated"), refused),
+			"rollout stuck"},
+		"a rollout under way":         {rolloutFx(t, 3, 1, progressing("True", "ReplicaSetUpdated")), ""},
+		"a rollout that finished":     {rolloutFx(t, 3, 3, progressing("True", "NewReplicaSetAvailable")), ""},
+		"a rollout paused on purpose": {paused(rolloutFx(t, 3, 1, progressing("Unknown", "DeploymentPaused"))), ""},
+		"one resumed since":           {rolloutFx(t, 3, 1, progressing("Unknown", "DeploymentResumed")), ""},
+		// No progress is estimated of a paused one, so what was said before stays.
+		"one paused after it was late": {paused(rolloutFx(t, 3, 1, late)), ""},
+		"one paused after a quota refused its pods": {paused(rolloutFx(t, 3, 0, progressing("Unknown", "DeploymentPaused"),
+			refused)), ""},
+		"a paused one that is short":         {paused(depFx(t, "apps", "web", 3, 2)), "2/3"},
+		"a stuck one scaled to none since":   {rolloutFx(t, 0, 0, late), ""},
+		"one that is short":                  {depFx(t, "apps", "web", 3, 2), "2/3"},
+		"one that reports nothing but ready": {depFx(t, "apps", "web", 2, 2), ""},
+	} {
+		var d deploymentItem
+		if err := json.Unmarshal([]byte(tc.dep), &d); err != nil {
+			t.Fatal(err)
+		}
+		if got := shortfall(d); got != tc.want {
+			t.Errorf("%s: short by %q, want %q", name, got, tc.want)
+		}
+	}
+}
+
+func TestTheOverviewNamesAStuckRollout(t *testing.T) {
+	c := aHealthyCluster(t)
+	c.list(t, "deployments", rolloutFx(t, 1, 1, obj{"type": "Progressing", "status": "False"}))
+	rows := rowsOf(compactOf(t, map[string]any{}))
+	if want := "warn — 1 deployment short"; rows["status"] != want {
+		t.Errorf("status = %q, want %q", rows["status"], want)
+	}
+	if want := "1 · 1 short: apps/web rollout stuck"; rows["deployments"] != want {
+		t.Errorf("deployments = %q, want %q", rows["deployments"], want)
+	}
+
+	v, err := runOverview(context.Background(), saReq(plugin.SurfaceCLI, false, map[string]any{"detail": true}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range v.(view.Sections).Items {
+		switch s.ID {
+		case "cluster":
+			if got, want := keyValues(t, s.View)["deployments short"], "apps/web rollout stuck"; got != want {
+				t.Errorf("deployments short = %q, want %q", got, want)
+			}
+		case "deployments":
+			if table, ok := s.View.(view.Table); !ok || len(table.Rows) != 1 {
+				t.Errorf("the deployments of the detailed page are %+v, want a table of the one that is stuck", s.View)
+			}
+		}
+	}
+}
+
 // A pod that serves and has restarted over and over is a crash loop the
 // readiness hides: a pod over restartStorm restarts is named, and one that is
 // not ready is not counted twice.

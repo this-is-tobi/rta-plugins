@@ -432,12 +432,12 @@ func (p overviewPage) detail(id identity) view.View {
 	if p.f.depErr == nil {
 		if len(p.short) > 0 {
 			sections = append(sections, view.Section{
-				ID: "deployments", Title: "Deployments short of their replicas",
+				ID: "deployments", Title: "Deployments short of replicas or stuck",
 				View: deploymentTable(p.short, true)})
 		} else {
 			sections = append(sections, view.Section{
 				ID: "deployments", Title: "Deployments",
-				View: view.Text{Body: fmt.Sprintf("all %d %s have every replica they asked for",
+				View: view.Text{Body: fmt.Sprintf("all %d %s have every replica they asked for, and no rollout is stuck",
 					len(p.f.deps), plural(len(p.f.deps), "deployment", "deployments"))}})
 		}
 	}
@@ -537,7 +537,7 @@ func (p overviewPage) clusterRows(id identity) []view.Pair {
 	} else if len(p.short) > 0 {
 		names := make([]string, len(p.short))
 		for i, d := range p.short {
-			names[i] = fmt.Sprintf("%s/%s %d/%d", d.Metadata.Namespace, d.Metadata.Name, d.Status.ReadyReplicas, desired(d))
+			names[i] = d.Metadata.Namespace + "/" + d.Metadata.Name + " " + shortfall(d)
 		}
 		pairs = append(pairs, view.Pair{Key: "deployments short", Value: truncate(names, 6)})
 	}
