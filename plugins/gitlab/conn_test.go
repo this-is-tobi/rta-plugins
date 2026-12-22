@@ -300,11 +300,13 @@ func TestAURLThatCannotBeUsedIsNotRepeated(t *testing.T) {
 		"a token as the user":       {"https://hunter2@gitlab.internal/api/v4", "holds a user or a password"},
 		"a token in the query":      {"https://gitlab.internal/api/v4?private_token=hunter2", "carries a query or a fragment"},
 		"a token in the fragment":   {"https://gitlab.internal/api/v4#hunter2", "carries a query or a fragment"},
-		"a password and a bad port": {"https://ann:hunter2@gitlab.internal:port/api/v4", "is not a GitLab URL"},
-		"a password with a percent": {"https://ann:hunter2%@gitlab.internal/api/v4", "is not a GitLab URL"},
-		"a password and no scheme":  {"ann:hunter2@gitlab.internal/api/v4", "is not a GitLab URL"},
-		"a password, not over http": {"ftp://ann:hunter2@gitlab.internal/api/v4", "is not a GitLab URL"},
-		"no scheme":                 {"gitlab.internal/api/v4", "is not a GitLab URL"},
+		"a password and a bad port": {"https://ann:hunter2@gitlab.internal:port/api/v4", "does not parse as a URL"},
+		"a password with a percent": {"https://ann:hunter2%@gitlab.internal/api/v4", "does not parse as a URL"},
+		"a password and no scheme":  {"ann:hunter2@gitlab.internal/api/v4", "is not an http:// or https:// URL"},
+		"a password, not over http": {"ftp://ann:hunter2@gitlab.internal/api/v4", "is not an http:// or https:// URL"},
+		"a token beside the host":   {"https://gitlab.internal;t=hunter2/api/v4", "holds a setting beside its host"},
+		"no scheme":                 {"gitlab.internal/api/v4", "is not an http:// or https:// URL"},
+		"no host":                   {"https:///api/v4", "names no host"},
 	} {
 		_, verr := reach(t, "gitlab.release.list", plugin.Inputs{Caller: map[string]any{"url": tc.url, "token": fakeToken, "project": "g/p"}})
 		if code(verr) != "gitlab.url.invalid" || verr.Input != "url" || verr.Message != "--url "+tc.says ||
@@ -374,8 +376,8 @@ func TestTheURLARedirectIsRefusedWithReadsTheAPI(t *testing.T) {
 			t.Cleanup(front.Close)
 			in := map[string]any{"url": front.URL + path.asked, "token": fakeToken, "project": "g/p"}
 			_, verr := reach(t, "gitlab.release.list", plugin.Inputs{Caller: in})
-			if code(verr) != "gitlab.redirect.refused" {
-				t.Errorf("%s, from %q to %q: %s, want gitlab.redirect.refused", name, path.asked, path.now, told(verr))
+			if code(verr) != "gitlab.redirect.refused" || strings.Contains(verr.Hint, "the REST API's base") {
+				t.Errorf("%s, from %q to %q: %s, want gitlab.redirect.refused with the url alone", name, path.asked, path.now, told(verr))
 				continue
 			}
 			_, rest, _ := strings.Cut(verr.Hint, "--url ")
@@ -425,15 +427,16 @@ func TestARedirectAwayFromTheAPIOffersNoURL(t *testing.T) {
 	to = strings.Replace(front.URL, "http://", "https://", 1) + "/users/sign_in?state=hunter2"
 	forward := forwarded(map[string]any{"url": front.URL, "token": fakeToken})
 	forward.Caller = map[string]any{"project": "g/p"}
-	if _, verr := reach(t, "gitlab.release.list", forward); code(verr) != "gitlab.redirect.refused" || !strings.Contains(verr.Hint, "tunnel-tls: true") {
-		t.Errorf("to https through a forward: %s, want gitlab.redirect.refused naming tunnel-tls", told(verr))
+	if _, verr := reach(t, "gitlab.release.list", forward); code(verr) != "gitlab.redirect.refused" || !strings.Contains(verr.Hint, "tunnel-tls: true") ||
+		strings.Contains(verr.Hint, "--url") {
+		t.Errorf("to https through a forward: %s, want gitlab.redirect.refused naming tunnel-tls and not --url", told(verr))
 	}
 }
 
-// Go says a redirect it could not parse in words that quote it, and any other
-// failure with the address of the request that failed, which a redirect within
-// the instance may have signed. Neither is repeated: whoever holds a signed
-// address reads what it opens.
+// Go says a redirect or a header it could not parse in words that quote it, and
+// any other failure with the address of the request that failed, which a
+// redirect within the instance may have signed. None is repeated: whoever holds
+// a signed address reads what it opens.
 func TestAnAddressAServerGaveIsNeverRepeated(t *testing.T) {
 	var to string
 	gitlab := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -447,6 +450,7 @@ func TestAnAddressAServerGaveIsNeverRepeated(t *testing.T) {
 	for _, tc := range []struct{ name, id, to, code string }{
 		{"no address", "gitlab.release.list", "https://ann:hunter2@logs.internal:9x/", "gitlab.redirect.refused"},
 		{"no address for a log", "gitlab.log.get", "https://logs.internal:9x/log?sig=hunter2", "gitlab.redirect.refused"},
+		{"no header for a log", "gitlab.log.get", "https://logs.internal/log?sig=hunter2\x01", "gitlab.response.malformed"},
 		{"dropped after a redirect", "gitlab.log.get", "/dropped?sig=hunter2", "gitlab.conn.failed"},
 	} {
 		to = tc.to
@@ -492,8 +496,9 @@ func TestAnInstanceThatSpeaksOnlyTLSIsSaidToBeOne(t *testing.T) {
 // that work, and never handed to the host: kept as GitLab's, it would vouch for
 // the proxy when it answers as GitLab, and be sent the token. Beside an http://
 // url it is the one certificate the call meets, and the CA in ca-file is what
-// vouches for it; with no such proxy in the way nothing would read that CA, and
-// it is refused.
+// vouches for it: named, it is where a proxy's own CA goes, and this machine's
+// trust store, which it stands in for, is not. With no such proxy in the way
+// nothing would read that CA, and it is refused.
 func TestAProxysCertificateIsNeverTakenForGitLabs(t *testing.T) {
 	ca, soon := newAuthority(t), time.Now().Add(time.Hour)
 	good, strange := ca.issue(t, soon, "127.0.0.1"), newAuthority(t).issue(t, soon, "127.0.0.1")
@@ -506,13 +511,13 @@ func TestAProxysCertificateIsNeverTakenForGitLabs(t *testing.T) {
 		says, never     string
 	}{
 		{"http, the CA that issued it", plain, ca.file, good, nil, "", "", ""},
-		{"http, another CA", plain, ca.file, strange, nil, "gitlab.proxy.tls", "--ca-file", "HTTPS_PROXY"},
-		{"http, no CA", plain, "", good, nil, "gitlab.proxy.tls", "--ca-file", "HTTPS_PROXY"},
+		{"http, another CA", plain, ca.file, strange, nil, "gitlab.proxy.tls", "belongs in --ca-file", "belongs in this machine's"},
+		{"http, no CA", plain, "", good, nil, "gitlab.proxy.tls", "belongs in this machine's own trust store", "--ca-file"},
 		{"http, expired", plain, ca.file, ca.issue(t, time.Now().Add(-time.Hour), "127.0.0.1"), nil, "gitlab.proxy.tls", "renewed", "--ca-file"},
 		{"http, for another name", plain, ca.file, ca.issue(t, soon, "proxy.corp"), nil, "gitlab.proxy.tls", "reissued", "--ca-file"},
-		{"https, nothing vouches for it", secure, "", good, nil, "gitlab.proxy.tls", "HTTPS_PROXY", "--ca-file"},
+		{"https, nothing vouches for it", secure, "", good, nil, "gitlab.proxy.tls", "an http:// proxy carries the call", "--ca-file"},
 		{"https, beside an instance trusted on first use", secure, "", good, newAuthority(t).issue(t, soon, "gitlab.internal").Certificate,
-			"gitlab.proxy.tls", "HTTPS_PROXY", "--ca-file"},
+			"gitlab.proxy.tls", "an http:// proxy carries the call", "--ca-file"},
 	} {
 		proxy := serveTLS(t, tc.proxy, func(w http.ResponseWriter, r *http.Request) {
 			if r.URL.String() != plain+"/user" || tc.code != "" {
@@ -531,7 +536,7 @@ func TestAProxysCertificateIsNeverTakenForGitLabs(t *testing.T) {
 		verr = s.get(context.Background(), "user", nil, nil)
 		if code(verr) != tc.code {
 			t.Errorf("%s: %s, want %q", tc.name, told(verr), tc.code)
-		} else if verr != nil && (!strings.Contains(verr.Message, "_PROXY names presented") || len(verr.Presented) != 0 ||
+		} else if verr != nil && (!strings.HasPrefix(verr.Message, "the proxy ") || len(verr.Presented) != 0 ||
 			!strings.Contains(verr.Hint, "NO_PROXY naming gitlab.internal ") ||
 			!strings.Contains(told(verr), tc.says) || strings.Contains(told(verr), tc.never)) {
 			t.Errorf("%s: %s, presenting %d certificates; want the proxy named, %s and not %s, the way round it, and none to keep",
@@ -576,7 +581,8 @@ func TestAJobLogStaysOnTheInstance(t *testing.T) {
 }
 
 // A server whose certificate nothing here vouches for is refused with what it
-// presented, for the operator to trust, and reached once they have.
+// presented, for the operator to trust, and reached once they have. Not beside
+// a CA they named, which is the only one that vouches for it then.
 func TestAnInstancesOwnCertificateCanBeTrusted(t *testing.T) {
 	cert := newAuthority(t).issue(t, time.Now().Add(time.Hour), "127.0.0.1")
 	srv := serveTLS(t, cert, func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(`[]`)) })
@@ -587,5 +593,11 @@ func TestAnInstancesOwnCertificateCanBeTrusted(t *testing.T) {
 	}
 	if _, verr = reach(t, "gitlab.release.list", in, verr.Presented...); verr != nil {
 		t.Errorf("the certificate trusted: %s", told(verr))
+	}
+	in.Caller["ca-file"] = newAuthority(t).file
+	if _, verr = reach(t, "gitlab.release.list", in); code(verr) != "gitlab.tls.untrusted" || verr.Input != "ca-file" ||
+		len(verr.Presented) != 0 || strings.Contains(verr.Hint, "proxy") {
+		t.Errorf("a CA that is not its own: %s, presenting %d certificates; want gitlab.tls.untrusted on ca-file, none to trust past it and no proxy named",
+			told(verr), len(verr.Presented))
 	}
 }
