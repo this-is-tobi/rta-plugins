@@ -34,6 +34,12 @@ on:
 permissions:
   contents: read
 
+# One run at a time: a scheduled run and one started by hand would each read the
+# same pull request and each write its branch. The later one waits instead.
+concurrency:
+  group: bump-rta
+  cancel-in-progress: false
+
 jobs:
   bump:
     name: Open a pull request for a new rta release
@@ -51,6 +57,7 @@ jobs:
       env:
         GH_TOKEN: ${{ github.token }}
         WANTED: ${{ inputs.version }}
+        EVENT: ${{ github.event_name }}
       run: |
         set -euo pipefail
         if [ -n "$WANTED" ]; then
@@ -70,10 +77,50 @@ jobs:
         if [ "$version" = "$pinned" ]; then
           echo "up to date"; exit 0
         fi
-        if [ -n "$(gh pr list --head "bump-rta-$version" --state all --json number --jq '.[].number')" ]; then
-          echo "a pull request for $version already exists"; exit 0
+
+        # One branch and one pull request for each version. The tip is read
+        # before anything is asked about the pull request, and the push below is
+        # held to it: what somebody pushes in between is refused, not lost.
+        branch="bump-rta-$version"
+        tip=$(git ls-remote origin "refs/heads/$branch" | cut -f1)
+        open_pr=$(gh pr list --head "$branch" --state open --json number --jq '.[0].number // empty')
+        if [ -n "$open_pr" ]; then
+          # main may have changed what the bump changes since. A pull request that
+          # conflicts cannot be merged and gets no CI run, so it is written again
+          # from main. GitHub works out whether one conflicts when it is asked,
+          # and says UNKNOWN until it has: a few tries, and one still unknown is
+          # left to the next run.
+          mergeable=UNKNOWN
+          for _ in 1 2 3 4 5; do
+            mergeable=$(gh pr view "$open_pr" --json mergeable --jq .mergeable)
+            if [ "$mergeable" != UNKNOWN ]; then break; fi
+            sleep 3
+          done
+          if [ "$mergeable" != CONFLICTING ]; then
+            echo "pull request #$open_pr is already open for $version"; exit 0
+          fi
+          # A release that breaks a plugin is answered with a fix on this branch,
+          # and that commit is nowhere else. The committer tells: it is this
+          # workflow's for the one commit it makes, and somebody else's for one
+          # that was added or amended.
+          others=$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${open_pr}/commits?per_page=100" \
+            --jq 'map(select(.commit.committer.email != "github-actions[bot]@users.noreply.github.com")) | length')
+          if [ "$others" != 0 ]; then
+            echo "::warning::Pull request #$open_pr conflicts with main and holds commits this workflow did not make, so it is left as it is. Resolve the conflict there, or close it and run this workflow by hand."
+            exit 0
+          fi
+          echo "pull request #$open_pr conflicts with main; it will be rewritten"
+        elif [ "$EVENT" = schedule ] && [ -n "$(gh pr list --head "$branch" --state all --json number --jq '.[].number')" ]; then
+          # Somebody closed it, which is an answer: the schedule does not ask
+          # again every two hours. Running the workflow by hand does.
+          echo "a pull request for $version is closed already; run this workflow by hand to open another"; exit 0
         fi
-        echo "version=$version" >> "$GITHUB_OUTPUT"
+        {
+          echo "version=$version"
+          echo "branch=$branch"
+          echo "tip=$tip"
+          echo "pr=$open_pr"
+        } >> "$GITHUB_OUTPUT"
 
     - name: Setup Go
       if: steps.target.outputs.version != ''
@@ -120,24 +167,34 @@ jobs:
         permission-contents: write
         permission-pull-requests: write
 
-    - name: Commit, push and open the pull request
+    - name: Commit, push and open or rewrite the pull request
       if: steps.target.outputs.version != ''
       env:
         GH_TOKEN: ${{ steps.app-token.outputs.token }}
         VERSION: ${{ steps.target.outputs.version }}
+        BRANCH: ${{ steps.target.outputs.branch }}
+        TIP: ${{ steps.target.outputs.tip }}
+        PR: ${{ steps.target.outputs.pr }}
       run: |
         set -euo pipefail
-        branch="bump-rta-$VERSION"
         git config user.name github-actions[bot]
         git config user.email github-actions[bot]@users.noreply.github.com
-        git checkout -b "$branch"
+        git checkout -b "$BRANCH"
         git add -A
         git commit -m "build: every plugin builds against rta $VERSION" \
           -m "The SDK is compiled into every binary, so every plugin follows an rta release, and every README is rendered by it, so each is regenerated with the same release. Opened by the bump workflow from https://github.com/this-is-tobi/rta/releases/tag/$VERSION"
-        git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$branch"
-        gh pr create --base main --head "$branch" \
+        # Forced, because the branch may be there already: the pull request it
+        # belongs to conflicts, or was closed. Forced with a lease on the tip the
+        # first step read, an empty one meaning that the branch must not exist,
+        # so a push nobody here has seen fails the run instead of being lost.
+        git push --force-with-lease="refs/heads/$BRANCH:$TIP" \
+          "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$BRANCH"
+        if [ -n "$PR" ]; then
+          echo "pull request #$PR is one commit from main again"; exit 0
+        fi
+        gh pr create --base main --head "$BRANCH" \
           --title "build: every plugin builds against rta $VERSION" \
           --body "$(printf '%s\n\n%s\n\n%s' \
             "Every plugin's go.mod pins rta $VERSION; go.sum and .rta-version, which the workflows install from, follow, and every README is regenerated with rta $VERSION since it renders the card the README carries." \
             "Release notes: https://github.com/this-is-tobi/rta/releases/tag/$VERSION" \
-            "Opened by the bump workflow. CI is the review: a red check here means the SDK moved under a plugin.")"
+            "Opened by the bump workflow. CI is the review: a red check here means the SDK moved under a plugin, and the fix can be pushed to this branch. When main comes to conflict with it, the workflow writes the branch again, unless somebody else has pushed to it.")"
