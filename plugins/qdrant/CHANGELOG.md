@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.13.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/qdrant/v0.12.13...plugins/qdrant/v0.13.0) (2026-12-22)
+
+
+### Features
+
+* title what a dashboard tile shows ([087c864](https://github.com/this-is-tobi/rta-plugins/commit/087c8648c7721b1be5d8a364374f56f2186c67ee))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.73.0 ([3f4ac87](https://github.com/this-is-tobi/rta-plugins/commit/3f4ac87b9a97bd6d66282226ef20ec78f9e530bf))
+
 ## [0.12.13](https://github.com/this-is-tobi/rta-plugins/compare/plugins/qdrant/v0.12.12...plugins/qdrant/v0.12.13) (2026-12-21)
 
 
