@@ -693,12 +693,12 @@ func clientListCapability() plugin.Capability {
 
 func clientTable(raw string) view.Table {
 	t := view.Table{Columns: []view.Column{
-		{Name: "ID"},
-		{Name: "Address"},
+		{Name: "ID", Role: view.RoleID},
+		{Name: "Address", Role: view.RoleTitle},
 		{Name: "Name", Kind: view.KindName},
-		{Name: "Age", Kind: view.KindDuration},
+		{Name: "Age", Kind: view.KindDuration, Priority: 1},
 		{Name: "Idle", Kind: view.KindDuration},
-		{Name: "DB"},
+		{Name: "DB", Priority: 2},
 		{Name: "Last command"},
 	}}
 	for _, line := range strings.Split(strings.TrimSpace(raw), "\n") {
@@ -818,16 +818,22 @@ func clusterView(ctx context.Context, c *client, req plugin.Request) (view.View,
 // state, then the slot ranges. Where CLUSTER SHARDS answered, each node's
 // offset and a replica's distance behind its primary sit beside them, and a
 // node it reports loading is not "ok".
+//
+// Replica of names a primary by its ID, so it goes before the ID does: an id is
+// given up only after every column that declares a priority. A node the cluster
+// has lost the address of (noaddr) is ":0", which names it no better than the
+// next one, and its ID is what CLUSTER FORGET takes. The ids then name every row,
+// and none is given up.
 func nodesTable(raw string, positions map[string]position) view.Table {
 	t := view.Table{Columns: []view.Column{
-		{Name: "ID"},
-		{Name: "Address"},
+		{Name: "ID", Role: view.RoleID},
+		{Name: "Address", Role: view.RoleTitle},
 		{Name: "Role"},
 		{Name: "Health", Kind: view.KindStatus},
-		{Name: "Replica of"},
-		{Name: "Offset", Kind: view.KindNumber},
+		{Name: "Replica of", Priority: 1},
+		{Name: "Offset", Kind: view.KindNumber, Priority: 3},
 		{Name: "Behind", Kind: view.KindBytes},
-		{Name: "Slots"},
+		{Name: "Slots", Priority: 2},
 	}}
 	for _, line := range strings.Split(strings.TrimSpace(raw), "\n") {
 		f := strings.Fields(line)
@@ -877,6 +883,9 @@ func nodesTable(raw string, positions map[string]position) view.Table {
 			slots = strings.Join(f[8:], " ")
 		}
 		addr, _, _ := strings.Cut(f[1], "@")
+		if strings.LastIndexByte(addr, ':') == 0 {
+			t.Columns[0].Role, t.Columns[1].Role = view.RoleNone, view.RoleNone
+		}
 		row := view.PlainRow(f[0][:min(8, len(f[0]))], addr, role, health, replicaOf, offset, "", slots)
 		row[6] = behind
 		t.Add(row...)

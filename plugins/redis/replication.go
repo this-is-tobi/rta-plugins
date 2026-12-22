@@ -49,10 +49,12 @@ const staleUpstreamSeconds = 30
 // ::1:6380, which no reader could split into an address and a port.
 func replicationTable(in info) view.Table {
 	t := view.Table{Columns: []view.Column{
-		{Name: "Role"},
-		{Name: "Peer"},
+		// The same on every row of a primary, and what a replica's row cannot be
+		// read without.
+		{Name: "Role", Priority: 1},
+		{Name: "Peer", Role: view.RoleTitle},
 		{Name: "Link", Kind: view.KindStatus},
-		{Name: "Offset", Kind: view.KindNumber},
+		{Name: "Offset", Kind: view.KindNumber, Priority: 2},
 		{Name: "Behind", Kind: view.KindBytes},
 		{Name: "Last contact"},
 		{Name: "Resync"},
@@ -60,6 +62,7 @@ func replicationTable(in info) view.Table {
 	role := "primary"
 	if r := in.get("role"); r == "slave" || r == "replica" {
 		role = "replica"
+		t.Columns[0].Priority = 0
 		t.Add(upstreamRow(in)...)
 	}
 	downstream := downstreamRows(in)
