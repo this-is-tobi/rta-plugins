@@ -158,7 +158,7 @@ func runFloatingipList(ctx context.Context, req plugin.Request) (view.View, erro
 		t := view.Table{Columns: []view.Column{col("Address"), {Name: "Status", Kind: view.KindStatus}, col("Fixed address"),
 			col("Description"), col("ID")}}
 		for _, ip := range answer.IPs {
-			status := view.Status(strings.ToLower(ip.Status), "ok")
+			status := networkCell(ip.Status)
 			if ip.PortID == "" {
 				status = view.Status("unattached", "warn")
 			}
