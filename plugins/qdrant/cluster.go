@@ -237,12 +237,12 @@ const recentFailure = 30 * time.Second
 func peersTable(c clusterState, now time.Time) view.Table {
 	t := view.Table{Columns: []view.Column{
 		{Name: "Peer"},
-		{Name: "URI"},
+		{Name: "URI", Priority: 2},
 		{Name: "Role"},
-		{Name: "Version"},
-		{Name: "Term", Kind: view.KindNumber},
-		{Name: "Commit", Kind: view.KindNumber},
-		{Name: "Pending", Kind: view.KindNumber},
+		{Name: "Version", Priority: 1},
+		{Name: "Term", Kind: view.KindNumber, Priority: 4},
+		{Name: "Commit", Kind: view.KindNumber, Priority: 5},
+		{Name: "Pending", Kind: view.KindNumber, Priority: 3},
 		{Name: "Health", Kind: view.KindStatus},
 	}}
 	ids := make([]uint64, 0, len(c.info.Peers))
