@@ -7,29 +7,29 @@
 #
 # Regenerate with `rta plugin manifest` rather than editing.
 name: docker
-version: 0.9.4
+version: 0.10.0
 summary: "Containers and images: what is running, what is stale, and the daily tidy-up"
 homepage: https://github.com/this-is-tobi/rta-plugins/tree/main/plugins/docker
 platforms:
 - os: darwin
   arch: amd64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fdocker%2Fv0.9.4/rta-plugin-docker_0.9.4_darwin_amd64.tar.gz
-  sha256: 49bbf7e39c9b4f7b127c565be84eb1d62478d7020d80828ca22989e3199afea7
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fdocker%2Fv0.10.0/rta-plugin-docker_0.10.0_darwin_amd64.tar.gz
+  sha256: ca5ff568854c78e975ca941790be9c20a9f0f34e2ba9d4c8595b6a3a909b3430
   bin: rta-plugin-docker
 - os: darwin
   arch: arm64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fdocker%2Fv0.9.4/rta-plugin-docker_0.9.4_darwin_arm64.tar.gz
-  sha256: 822573343ac5a92c8cebc068264390c93fb39a662626a543cdc67f591dd11463
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fdocker%2Fv0.10.0/rta-plugin-docker_0.10.0_darwin_arm64.tar.gz
+  sha256: 50f5b2819d89c5cab922c2f9e6ca0ab6d6f20cabfa91114bd565fbad31bfbff8
   bin: rta-plugin-docker
 - os: linux
   arch: amd64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fdocker%2Fv0.9.4/rta-plugin-docker_0.9.4_linux_amd64.tar.gz
-  sha256: 6d8eb128f11304f7f86fb2514f697197d0392ffe8a821eeb59b4c34bf89bba3c
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fdocker%2Fv0.10.0/rta-plugin-docker_0.10.0_linux_amd64.tar.gz
+  sha256: ed06d59f845de168a7a487dca6abc792d46034db62fe889f82bcbd7717943030
   bin: rta-plugin-docker
 - os: linux
   arch: arm64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fdocker%2Fv0.9.4/rta-plugin-docker_0.9.4_linux_arm64.tar.gz
-  sha256: c97864dd24f1f438850324bad4260178a65e10763a72a5a795f42dc6044e136d
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fdocker%2Fv0.10.0/rta-plugin-docker_0.10.0_linux_arm64.tar.gz
+  sha256: 65aa86b7ef3fa4d56fa3cd3ea22ddc1efe8089f099346bd7453af4ba62934887
   bin: rta-plugin-docker
 capabilities:
 - id: docker.container.list
