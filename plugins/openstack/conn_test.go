@@ -281,9 +281,14 @@ func TestAFailureToReachAServiceIsSaidOfTheService(t *testing.T) {
 		{"a proxy's certificate", &tls.CertificateVerificationError{Err: x509.UnknownAuthorityError{}}, "proxyconnect"},
 	} {
 		got := failing(t, "https://nova.internal:8774/v2.1/servers", &net.OpError{Op: "proxyconnect", Net: "tcp", Err: tc.err})
-		if got.Code != "openstack.conn.failed" || !strings.Contains(got.Message, tc.says) {
-			t.Errorf("%s: %s, want openstack.conn.failed saying %q", tc.name, told(got), tc.says)
+		if got.Code != "openstack.conn.failed" || !strings.Contains(got.Message, tc.says) || len(got.Presented) != 0 ||
+			!strings.Contains(got.Hint, "the proxy HTTPS_PROXY names") || !strings.Contains(got.Hint, "NO_PROXY naming nova.internal ") {
+			t.Errorf("%s: %s, want openstack.conn.failed saying %q and the way round the proxy", tc.name, told(got), tc.says)
 		}
+	}
+	plain := failing(t, "http://nova.internal:8774/v2.1/servers", &net.OpError{Op: "proxyconnect", Net: "tcp", Err: dial(syscall.ECONNREFUSED)})
+	if !strings.Contains(plain.Hint, "the proxy HTTP_PROXY names") {
+		t.Errorf("a proxy on the way to a service in the clear: %s, want HTTP_PROXY named", told(plain))
 	}
 }
 
@@ -386,8 +391,8 @@ func TestTheURLARedirectIsRefusedWithReachesKeystone(t *testing.T) {
 			t.Cleanup(front.Close)
 			in := credentials(map[string]any{"url": front.URL + path.asked, "ca-file": ca.file})
 			_, verr := reach(t, "openstack.server.list", plugin.Inputs{Caller: in})
-			if code(verr) != "openstack.redirect.refused" {
-				t.Errorf("%s, from %q to %q: %s, want openstack.redirect.refused", name, path.asked, path.now, told(verr))
+			if code(verr) != "openstack.redirect.refused" || strings.Contains(verr.Hint, "OS_AUTH_URL") {
+				t.Errorf("%s, from %q to %q: %s, want openstack.redirect.refused with the url alone", name, path.asked, path.now, told(verr))
 				continue
 			}
 			_, rest, _ := strings.Cut(verr.Hint, "--url ")
@@ -399,22 +404,28 @@ func TestTheURLARedirectIsRefusedWithReachesKeystone(t *testing.T) {
 	}
 }
 
-// A cloud behind one address may send only its services on to https. The url to
-// give is Keystone's there still, and no part of the service's own path.
-func TestAServiceSentOnFromKeystonesAddressGivesKeystonesURL(t *testing.T) {
+// A cloud behind one address may send only its services on, to https or to
+// another host. Keystone answered at url and issued the token, so url is right:
+// given the address its services moved to, it would be sent the credential next,
+// and the catalog would name the old one still. What is said is that the
+// catalog's address is the one that moved.
+func TestAServiceSentOnFromKeystonesAddressIsTheCatalogsToCorrect(t *testing.T) {
 	var cloud *httptest.Server
+	var to string
 	cloud = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/identity/v3/auth/tokens" {
 			answerToken(w, cloud.URL+"/compute")
 			return
 		}
-		http.Redirect(w, r, strings.Replace(cloud.URL, "http://", "https://", 1)+r.URL.RequestURI(), http.StatusPermanentRedirect)
+		http.Redirect(w, r, to+r.URL.RequestURI(), http.StatusPermanentRedirect)
 	}))
 	t.Cleanup(cloud.Close)
-	_, verr := reach(t, "openstack.server.list", plugin.Inputs{Caller: credentials(map[string]any{"url": cloud.URL + "/identity"})})
-	if want := "--url " + strings.Replace(cloud.URL, "http://", "https://", 1) + "/identity/v3 "; code(verr) != "openstack.redirect.refused" ||
-		!strings.Contains(verr.Hint, want) {
-		t.Errorf("%s, want openstack.redirect.refused offering %s", told(verr), want)
+	for _, to = range []string{strings.Replace(cloud.URL, "http://", "https://", 1), "https://nova.internal"} {
+		_, verr := reach(t, "openstack.server.list", plugin.Inputs{Caller: credentials(map[string]any{"url": cloud.URL + "/identity"})})
+		if code(verr) != "openstack.redirect.refused" || !strings.Contains(verr.Message, to) || strings.Contains(verr.Hint, "--url") ||
+			!strings.Contains(verr.Hint, "--interface") {
+			t.Errorf("%s, want openstack.redirect.refused naming %s, and a hint naming --interface and not --url", told(verr), to)
+		}
 	}
 }
 
@@ -436,17 +447,18 @@ func TestARedirectAwayFromKeystoneOffersNoURL(t *testing.T) {
 	}
 	to = strings.Replace(front.URL, "http://", "https://", 1) + "/login?state=hunter2"
 	_, verr := reach(t, "openstack.server.list", forwarded(credentials(map[string]any{"url": front.URL})))
-	if code(verr) != "openstack.redirect.refused" || !strings.Contains(verr.Hint, "tunnel-tls: true") {
-		t.Errorf("to https through a forward: %s, want openstack.redirect.refused naming tunnel-tls", told(verr))
+	if code(verr) != "openstack.redirect.refused" || !strings.Contains(verr.Hint, "tunnel-tls: true") || strings.Contains(verr.Hint, "--url") {
+		t.Errorf("to https through a forward: %s, want openstack.redirect.refused naming tunnel-tls and not --url", told(verr))
 	}
 }
 
-// Go says a redirect it could not parse in words that quote it, and any other
-// failure with the address of the request that failed; and the catalog's own
-// addresses are Keystone's to write. None is repeated: whatever a server put
-// in an address, a credential among it, is not for a refusal to print.
+// Go says a redirect or a header it could not parse in words that quote it, and
+// any other failure with the address of the request that failed; and the
+// catalog's own addresses are Keystone's to write. None is repeated: whatever a
+// server put in an address, a credential among it, is not for a refusal to
+// print.
 func TestAnAddressAServerGaveIsNeverRepeated(t *testing.T) {
-	const broken = "https://ann:hunter2@nova.internal:9x/"
+	const broken, garbled = "https://ann:hunter2@nova.internal:9x/", "https://nova.internal/?sig=hunter2\x01"
 	answers := func(location string, status int) *httptest.Server {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.URL.Path == "/dropped" {
@@ -463,10 +475,13 @@ func TestAnAddressAServerGaveIsNeverRepeated(t *testing.T) {
 	signedIn := func(u string) string { return strings.Replace(u, "://", "://hunter2@", 1) }
 	keystone, dropping := answers(broken, http.StatusPermanentRedirect), answers("/dropped?sig=hunter2", http.StatusPermanentRedirect)
 	nova, empty := answers(broken, http.StatusFound), answers("", http.StatusNotFound)
+	garbling := answers(garbled, http.StatusFound)
 	for _, tc := range []struct{ name, url, compute, code, says string }{
 		{"Keystone sends no address", keystone.URL, "", "openstack.redirect.refused", strings.TrimPrefix(keystone.URL, "http://")},
 		{"Keystone drops the call it sent on", dropping.URL, "", "openstack.conn.failed", strings.TrimPrefix(dropping.URL, "http://")},
+		{"Keystone sends no header", garbling.URL, "", "openstack.response.malformed", strings.TrimPrefix(garbling.URL, "http://")},
 		{"a service sends no address", "", nova.URL, "openstack.redirect.refused", strings.TrimPrefix(nova.URL, "http://")},
+		{"a service sends no header", "", garbling.URL, "openstack.response.malformed", strings.TrimPrefix(garbling.URL, "http://")},
 		{"a service has nothing there", "", signedIn(empty.URL), "openstack.notfound", strings.TrimPrefix(empty.URL, "http://")},
 		{"the catalog names another scheme", "", "ftp://ann:hunter2@nova.internal/", "openstack.endpoint.invalid", "compute"},
 		{"the catalog names no address", "", broken, "openstack.endpoint.invalid", "compute"},
@@ -509,7 +524,9 @@ func TestAKeystoneThatSpeaksOnlyTLSIsSaidToBeOne(t *testing.T) {
 // that work, and never handed to the host: kept as Keystone's, it would vouch
 // for the proxy when it answers as Keystone, and be sent the credential. Beside
 // an http:// url it is the one certificate the call meets, and the CA in
-// ca-file is what vouches for it, as for every service.
+// ca-file is what vouches for it, as for every service: named, it is where a
+// proxy's own CA goes, and this machine's trust store, which it stands in for,
+// is not.
 func TestAProxysCertificateIsNeverTakenForKeystones(t *testing.T) {
 	ca, soon := newAuthority(t), time.Now().Add(time.Hour)
 	good, strange := ca.issue(t, soon, "127.0.0.1"), newAuthority(t).issue(t, soon, "127.0.0.1")
@@ -522,13 +539,13 @@ func TestAProxysCertificateIsNeverTakenForKeystones(t *testing.T) {
 		says, never     string
 	}{
 		{"http, the CA that issued it", plain, ca.file, good, nil, "", "", ""},
-		{"http, another CA", plain, ca.file, strange, nil, "openstack.proxy.tls", "--ca-file", "HTTPS_PROXY"},
-		{"http, no CA", plain, "", good, nil, "openstack.proxy.tls", "--ca-file", "HTTPS_PROXY"},
+		{"http, another CA", plain, ca.file, strange, nil, "openstack.proxy.tls", "belongs in --ca-file", "belongs in this machine's"},
+		{"http, no CA", plain, "", good, nil, "openstack.proxy.tls", "belongs in this machine's own trust store", "--ca-file"},
 		{"http, expired", plain, ca.file, ca.issue(t, time.Now().Add(-time.Hour), "127.0.0.1"), nil, "openstack.proxy.tls", "renewed", "--ca-file"},
 		{"http, for another name", plain, ca.file, ca.issue(t, soon, "proxy.corp"), nil, "openstack.proxy.tls", "reissued", "--ca-file"},
-		{"https, nothing vouches for it", secure, "", good, nil, "openstack.proxy.tls", "HTTPS_PROXY", "--ca-file"},
+		{"https, nothing vouches for it", secure, "", good, nil, "openstack.proxy.tls", "an http:// proxy carries the call", "--ca-file"},
 		{"https, beside a Keystone trusted on first use", secure, "", good, newAuthority(t).issue(t, soon, "cloud.internal").Certificate,
-			"openstack.proxy.tls", "HTTPS_PROXY", "--ca-file"},
+			"openstack.proxy.tls", "an http:// proxy carries the call", "--ca-file"},
 	} {
 		proxy := serveTLS(t, tc.proxy, func(w http.ResponseWriter, r *http.Request) {
 			if r.URL.String() != plain+"/v3/auth/tokens" || tc.code != "" {
@@ -548,7 +565,7 @@ func TestAProxysCertificateIsNeverTakenForKeystones(t *testing.T) {
 		_, verr = s.call(context.Background(), http.MethodPost, s.base.String()+"/auth/tokens", []byte(`{}`), nil, s.classifyAuth)
 		if code(verr) != tc.code {
 			t.Errorf("%s: %s, want %q", tc.name, told(verr), tc.code)
-		} else if verr != nil && (!strings.Contains(verr.Message, "_PROXY names presented") || len(verr.Presented) != 0 ||
+		} else if verr != nil && (!strings.HasPrefix(verr.Message, "the proxy ") || len(verr.Presented) != 0 ||
 			!strings.Contains(verr.Hint, "NO_PROXY naming cloud.internal ") ||
 			!strings.Contains(told(verr), tc.says) || strings.Contains(told(verr), tc.never)) {
 			t.Errorf("%s: %s, presenting %d certificates; want the proxy named, %s and not %s, the way round it, and none to keep",
@@ -591,6 +608,19 @@ func TestAServiceIsNeverTrustedAsKeystone(t *testing.T) {
 		t.Errorf("%s, want openstack.tls.untrusted naming the service at %s", told(verr), nova.URL)
 	} else if len(verr.Presented) != 0 {
 		t.Errorf("the service's certificate was handed to the host, which keeps it as Keystone's")
+	}
+}
+
+// A CA the operator named is the only one that vouches for Keystone. A
+// certificate another issued is refused on that setting, with none to trust
+// past it, and no proxy is said to have presented it.
+func TestAKeystoneTheNamedCADidNotIssueIsRefusedOnThatSetting(t *testing.T) {
+	keystone := serveTLS(t, newAuthority(t).issue(t, time.Now().Add(time.Hour), "127.0.0.1"), unreached(t))
+	_, verr := reach(t, "openstack.server.list", plugin.Inputs{Caller: credentials(map[string]any{
+		"url": keystone.URL, "ca-file": newAuthority(t).file})})
+	if code(verr) != "openstack.tls.untrusted" || verr.Input != "ca-file" || len(verr.Presented) != 0 || strings.Contains(verr.Hint, "proxy") {
+		t.Errorf("%s, presenting %d certificates; want openstack.tls.untrusted on ca-file, none to trust past it and no proxy named",
+			told(verr), len(verr.Presented))
 	}
 }
 
@@ -738,11 +768,13 @@ func TestAURLThatCannotBeUsedIsNotRepeated(t *testing.T) {
 		"a token as the user":       {"https://hunter2@cloud.internal:5000/v3", "holds a user or a password"},
 		"a token in the query":      {"https://cloud.internal:5000/v3?token=hunter2", "carries a query or a fragment"},
 		"a token in the fragment":   {"https://cloud.internal:5000/v3#hunter2", "carries a query or a fragment"},
-		"a password and a bad port": {"https://ann:hunter2@cloud.internal:port/v3", "is not a Keystone URL"},
-		"a password with a percent": {"https://ann:hunter2%@cloud.internal:5000/v3", "is not a Keystone URL"},
-		"a password and no scheme":  {"ann:hunter2@cloud.internal:5000/v3", "is not a Keystone URL"},
-		"a password, not over http": {"ftp://ann:hunter2@cloud.internal:5000/v3", "is not a Keystone URL"},
-		"no scheme":                 {"cloud.internal:5000/v3", "is not a Keystone URL"},
+		"a password and a bad port": {"https://ann:hunter2@cloud.internal:port/v3", "does not parse as a URL"},
+		"a password with a percent": {"https://ann:hunter2%@cloud.internal:5000/v3", "does not parse as a URL"},
+		"a password and no scheme":  {"ann:hunter2@cloud.internal:5000/v3", "is not an http:// or https:// URL"},
+		"a password, not over http": {"ftp://ann:hunter2@cloud.internal:5000/v3", "is not an http:// or https:// URL"},
+		"a token beside the host":   {"https://cloud.internal;t=hunter2/v3", "holds a setting beside its host"},
+		"no scheme":                 {"cloud.internal:5000/v3", "is not an http:// or https:// URL"},
+		"no host":                   {"https:///v3", "names no host"},
 	} {
 		_, verr := reach(t, "openstack.server.list", plugin.Inputs{Caller: credentials(map[string]any{"url": tc.url})})
 		if code(verr) != "openstack.url.invalid" || verr.Input != "url" || verr.Message != "--url "+tc.says || !strings.Contains(verr.Hint, "OS_AUTH_URL") {

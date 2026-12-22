@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"io"
@@ -118,34 +117,12 @@ func keystoneURL(req plugin.Request) (*url.URL, *view.Error) {
 	}
 	target, verr := service.Target(req)
 	if verr != nil {
-		return nil, unusableURL(req, verr)
+		return nil, verr.WithHint(verr.Hint + "; a cloud's openrc states Keystone's as OS_AUTH_URL")
 	}
 	if !strings.HasSuffix(target.Path, "/v3") {
-		// Joined to no path at all, v3 comes back without its slash, which only
-		// String writes, and movedTo reads the path beside a request's.
-		if target.Path == "" {
-			target.Path = "/"
-		}
 		target = target.JoinPath("v3")
 	}
 	return target, nil
-}
-
-// unusableURL is service's refusal of the url setting without the value, which
-// service quotes. A url is refused for the credential somebody typed into it as
-// much as for its form, as a user, in a query, or beside a port that does not
-// parse, and a refusal is printed and recorded.
-func unusableURL(req plugin.Request, verr *view.Error) *view.Error {
-	what := "is not a Keystone URL"
-	u, err := url.Parse(strings.TrimSpace(req.String("url")))
-	if err == nil && u.Host != "" && (u.Scheme == "http" || u.Scheme == "https") {
-		what = "carries a query or a fragment"
-		if u.User != nil {
-			what = "holds a user or a password"
-		}
-	}
-	return view.Errorf(verr.Code, "%s %s", req.Surface().SettingName("url"), what).
-		WithHint(verr.Hint + "; a cloud's openrc states Keystone's as OS_AUTH_URL").WithInput("url")
 }
 
 // prepare is the session before anything is sent: every setting read, and one
@@ -175,10 +152,8 @@ func prepare(req plugin.Request) (*session, *view.Error) {
 	if inTheClear {
 		keystone.Transport = services.Transport
 	}
-	s := &session{req: req, base: base, keystone: keystone, services: services,
-		region: strings.TrimSpace(req.String("region"))}
-	keystone.CheckRedirect = s.checkRedirect
-	return s, nil
+	return &session{req: req, base: base, keystone: keystone, services: services,
+		region: strings.TrimSpace(req.String("region"))}, nil
 }
 
 func connect(ctx context.Context, req plugin.Request) (*session, *view.Error) {
@@ -443,19 +418,19 @@ func (s *session) classifyWrite(u *url.URL, code int, body []byte) *view.Error {
 	return s.classifyStatus(u, code, body)
 }
 
-// refused words a call that ended before an answer came back: service's words
-// for Keystone, and this plugin's own for another service (unanswered).
+// refused words a call that ended before an answer came back: as service does
+// for Keystone, with what service cannot know added, and in this plugin's own
+// words for another service (unanswered).
 func (s *session) refused(u *url.URL, err error) *view.Error {
-	if !s.isKeystone(u) {
+	// A service at Keystone's own address is on that server, and what fails
+	// there is said as Keystone's. Not where a redirect leads: Keystone answered
+	// at url and issued the token, so url is right, and the catalog's address
+	// is the one that is not.
+	var moved *plugin.RedirectRefusal
+	if !s.isKeystone(u) || s.token != "" && errors.As(err, &moved) {
 		return s.unanswered(u, err)
 	}
-	if verr := s.proxyUnverified(err); verr != nil {
-		return verr
-	}
-	if unreadRedirect(err) {
-		return view.Errorf("openstack.redirect.refused", "%s answered with a redirect to an address that does not parse", s.reached(u)).
-			WithHint("the server, or a proxy in front of it, sends that address, and it is theirs to fix")
-	}
+	sf := s.req.Surface()
 	verr := service.Refusal(s.req, err)
 	if verr == nil {
 		// The reason alone: Go puts the address of the request before it, which a
@@ -465,96 +440,31 @@ func (s *session) refused(u *url.URL, err error) *view.Error {
 			err = urlErr.Err
 		}
 		return view.Errorf("openstack.conn.failed", "could not reach %s: %v", s.reached(u), err).
-			WithHint(s.req.Surface().SettingsHint("openstack.overview"))
+			WithHint(sf.SettingsHint("openstack.overview"))
 	}
+	var dnsErr *net.DNSError
+	switch {
 	// Service names no input for a name that did not resolve. It is url's to
 	// correct when the resolver answered that url's own host does not exist:
 	// through a proxy the name asked about is the proxy's, and a resolver that
 	// failed says nothing of the name.
-	var dnsErr *net.DNSError
-	if errors.As(err, &dnsErr) && dnsErr.IsNotFound && strings.EqualFold(dnsErr.Name, s.base.Hostname()) {
+	case errors.As(err, &dnsErr) && dnsErr.IsNotFound && strings.EqualFold(dnsErr.Name, s.base.Hostname()):
 		return verr.WithInput("url")
+	// Service names url and offers no address for it when the redirect does not
+	// say where Keystone is, as one to a page that signs somebody in does not.
+	// Where a cloud states that address is OpenStack's own to say.
+	case errors.As(err, &moved) && strings.Contains(verr.Hint, sf.SettingName("url")) && !strings.Contains(verr.Hint, moved.To.String()):
+		return verr.WithHint(verr.Hint + "; " + sf.SettingName("url") + " is Keystone's v3 address, the OS_AUTH_URL of the cloud's openrc")
+	// Service refuses ca-file beside an http:// url, and so sends every reader to
+	// this machine's own trust store for a proxy's CA. Here ca-file stands in for
+	// that store on the way to such a url (prepare), and a CA added to the store
+	// changes nothing.
+	case plugin.AtProxy(err) && plugin.CertUntrusted(err) && strings.TrimSpace(s.req.String("ca-file")) != "":
+		return verr.WithHint("the CA that issued it belongs in " + sf.SettingName("ca-file") + ", which is what the proxy is checked " +
+			"against in place of this machine's own trust store; and NO_PROXY naming " + s.base.Hostname() +
+			" reaches Keystone without the proxy")
 	}
 	return verr
-}
-
-// proxyUnverified is the refusal of an https:// proxy whose certificate does
-// not verify, or nil for any other failure.
-//
-// **Asked before service, which says every certificate is Keystone's**, and
-// hands it to the host to be kept as such. What is trusted for Keystone is what
-// the proxy is checked against too, so a proxy kept in its place would verify,
-// and then answer as Keystone and be sent the credential.
-func (s *session) proxyUnverified(err error) *view.Error {
-	var opErr *net.OpError
-	var verifyErr *tls.CertificateVerificationError
-	if !errors.As(err, &opErr) || opErr.Op != "proxyconnect" || !errors.As(opErr, &verifyErr) {
-		return nil
-	}
-	variable := "HTTPS_PROXY"
-	fix := "Go checks an https:// proxy with the TLS settings meant for the server behind it: an http:// proxy carries the " +
-		"call with its TLS still end to end"
-	if s.base.Scheme == "http" {
-		variable, fix = "HTTP_PROXY", "the proxy's own certificate is what has to be renewed, or reissued for the name HTTP_PROXY gives it"
-		if plugin.CertUntrusted(err) {
-			fix = s.req.Surface().SettingName("ca-file") + " names the CA it is checked against, in place of this machine's own trust store"
-		}
-	}
-	return view.Errorf("openstack.proxy.tls", "the proxy %s names presented a certificate that does not verify: %v", variable, verifyErr.Err).
-		WithHint(fix + ", and NO_PROXY naming " + s.base.Hostname() + " reaches Keystone without the proxy")
-}
-
-// unreadRedirect reports whether err is Go's for a redirect to an address it
-// could not parse. It has no type, and quotes the address whole, with the
-// credential or the signature it holds.
-func unreadRedirect(err error) bool {
-	return strings.Contains(err.Error(), "failed to parse Location header")
-}
-
-// checkRedirect follows what service does, a redirect to where the credential
-// was going, and gives the refusal of any other the url to set instead. Service
-// keeps the scheme and the host of where one leads, and Keystone is at a path
-// below them: typed without it, or with the path it had before, the url reached
-// a server with no token to issue.
-func (s *session) checkRedirect(next *http.Request, via []*http.Request) error {
-	err := service.Redirects.CheckRedirect(next, via)
-	var refusal *plugin.RedirectRefusal
-	if !errors.As(err, &refusal) {
-		return err
-	}
-	if base := s.movedTo(via[len(via)-1].URL, next.URL); base != nil {
-		refusal.To = base
-		return refusal
-	}
-	verr := refusal.Refusal(s.req, service.Namespace, "url", service.RedirectHint)
-	if s.req.Tunnel() != plugin.TunnelNone ||
-		(refusal.Reason != plugin.RedirectElsewhere && refusal.Reason != plugin.RedirectUpgrade) {
-		return verr
-	}
-	return verr.WithHint("the path changed as well, as it does on the way to a sign-in page, so the redirect does not say " +
-		"where Keystone is now: " + s.req.Surface().SettingName("url") + " is Keystone's v3 address, the OS_AUTH_URL of the cloud's openrc")
-}
-
-// movedTo is Keystone's address at the other end of a redirect from asked to
-// next that sends Keystone itself on: what stands there before the request's
-// own path, or the address as it is when no path changed. Nil for one that
-// leads to anything else, whose path can hold a token and is no url's.
-func (s *session) movedTo(asked, next *url.URL) *url.URL {
-	path := s.base.EscapedPath()
-	if next.Path != asked.Path {
-		rest, below := strings.CutPrefix(asked.EscapedPath(), path)
-		before, same := strings.CutSuffix(next.EscapedPath(), rest)
-		if !below || !same {
-			return nil
-		}
-		path = before
-	}
-	there := &url.URL{Scheme: next.Scheme, Host: next.Host, RawPath: path}
-	var err error
-	if there.Path, err = url.PathUnescape(path); err != nil {
-		return nil
-	}
-	return there
 }
 
 func secretSources(req plugin.Request, input string) string {
