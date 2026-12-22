@@ -72,7 +72,7 @@ func runUserList(ctx context.Context, req plugin.Request) (view.View, error) {
 		}
 		users, more := bounded(got, limit)
 		t := columns(nameCol("Username"), col("Email"), col("Enabled"), col("Verified"), col("OTP"),
-			view.Column{Name: "Created", Kind: view.KindTimestamp})
+			view.Column{Name: "Created", Kind: view.KindTimestamp, Priority: 1})
 		for _, u := range users {
 			t.Add(nameCell(u.Username), view.Plain(listed(u.Email)), view.Plain(yesNo(u.Enabled)), view.Plain(yesNo(u.EmailVerified)),
 				view.Plain(yesNo(u.TOTP)), stampCell(u.CreatedTimestamp))
@@ -248,7 +248,7 @@ func (s *session) effectiveRoles(ctx context.Context, id string) (view.View, *vi
 	// A realm role's scope is the word realm and no client's name, so a
 	// program reading the scope reads none for it, and a client role's the
 	// client's own id.
-	t := columns(nameCol("Scope"), nameCol("Role"))
+	t := columns(nameCol("Scope"), view.Column{Name: "Role", Kind: view.KindName, Role: view.RoleTitle})
 	for _, r := range sortedRoles(realmRoles) {
 		t.Add(view.Plain("realm"), nameCell(r))
 	}

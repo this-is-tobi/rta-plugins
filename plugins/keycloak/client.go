@@ -65,7 +65,15 @@ func (s *session) clients(ctx context.Context) ([]clientRep, *view.Error) {
 
 func clientTableOf(clients []clientRep) view.View {
 	sort.Slice(clients, func(i, j int) bool { return clients[i].ClientID < clients[j].ClientID })
-	t := columns(nameCol("Client"), col("Kind"), col("Flows"), col("PKCE"), col("Full scope"), col("Enabled"))
+	// Flows is whole, because it is a list: cut at "standard…" it says that a
+	// client allowed implicit and direct access allows neither, to a person
+	// looking for the ones that do. It takes another line of its row where it
+	// needs one. Full scope is what makes room, being on the client's own page too,
+	// and every realm needs some: the name of Keycloak's security-admin-console and
+	// two flows of another client leave none on eighty columns. Enabled stays, since
+	// without it a client that is switched off reads as one in use.
+	t := columns(nameCol("Client"), col("Kind"), view.Column{Name: "Flows", Whole: true}, col("PKCE"),
+		view.Column{Name: "Full scope", Priority: 1}, col("Enabled"))
 	for _, c := range clients {
 		t.Add(append([]view.Cell{nameCell(c.ClientID)}, view.PlainRow(c.kind(), flows(c),
 			firstOf(listed(c.pkce()), "none"), yesNo(c.FullScopeAllowed), yesNo(c.Enabled))...)...)
@@ -189,7 +197,11 @@ func clientSummary(c clientRep) view.View {
 }
 
 func originTable(c clientRep) view.View {
-	t := columns(col("Kind"), col("Value"))
+	// Whole, because a URI too long for its line loses its scheme before
+	// anything else and nothing in its place says so, and http where https was
+	// meant is what a person checking where a client may be sent back to is
+	// looking for.
+	t := columns(col("Kind"), view.Column{Name: "Value", Role: view.RoleTitle, Whole: true})
 	for _, u := range c.RedirectURIs {
 		t.Rows = append(t.Rows, []string{"redirect", listed(u)})
 	}

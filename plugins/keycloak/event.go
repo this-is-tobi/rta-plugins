@@ -67,7 +67,7 @@ func runEventList(ctx context.Context, req plugin.Request) (view.View, error) {
 		}
 		events, more := bounded(got, limit)
 		t := columns(view.Column{Name: "Time", Kind: view.KindTimestamp}, col("Type"), nameCol("User"),
-			nameCol("Client"), col("Address"), col("Error"))
+			view.Column{Name: "Client", Kind: view.KindName, Priority: 2}, view.Column{Name: "Address", Priority: 1}, col("Error"))
 		for _, e := range events {
 			t.Add(stampCell(e.Time), view.Plain(e.Type), nameCell(firstOf(e.Details["username"], e.UserID)),
 				nameCell(e.ClientID), view.Plain(listed(e.IPAddress)), view.Plain(e.Error))
@@ -120,7 +120,7 @@ func runEventAdmin(ctx context.Context, req plugin.Request) (view.View, error) {
 		}
 		events, more := bounded(got, limit)
 		t := columns(view.Column{Name: "Time", Kind: view.KindTimestamp}, col("Operation"), col("Resource"),
-			col("Path"), col("By"), col("Address"), col("Error"))
+			col("Path"), col("By"), view.Column{Name: "Address", Priority: 1}, col("Error"))
 		for _, e := range events {
 			t.Add(stampCell(e.Time), view.Plain(e.OperationType), view.Plain(e.ResourceType), view.Plain(listed(e.ResourcePath)),
 				view.Plain(e.AuthDetails.UserID), view.Plain(listed(e.AuthDetails.IPAddress)), view.Plain(e.Error))
