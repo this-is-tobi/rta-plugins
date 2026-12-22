@@ -60,8 +60,13 @@ func runPipelineShow(ctx context.Context, req plugin.Request) (view.View, error)
 		for i, j := 0, len(jobs)-1; i < j; i, j = i+1, j-1 {
 			jobs[i], jobs[j] = jobs[j], jobs[i]
 		}
-		t := view.Table{Columns: []view.Column{col("Stage"), col("Job"), {Name: "Status", Kind: view.KindStatus},
-			{Name: "Duration", Kind: view.KindDuration}, col("Why it failed"), col("Job ID")}}
+		// The rows are in stage order already, so the stage goes before the job's
+		// name is cut. Job ID declares nothing: as an id it would be given up
+		// before the reason is cut, and it is the next thing typed, the page being
+		// read to find which job's log to fetch.
+		t := view.Table{Columns: []view.Column{{Name: "Stage", Priority: 1}, {Name: "Job", Role: view.RoleTitle},
+			{Name: "Status", Kind: view.KindStatus}, {Name: "Duration", Kind: view.KindDuration, Priority: 2},
+			col("Why it failed"), col("Job ID")}}
 		for _, j := range jobs {
 			status := pipelineCell(j.Status)
 			if j.Status == "failed" && j.AllowFailure {
@@ -248,7 +253,7 @@ func runReleaseList(ctx context.Context, req plugin.Request) (view.View, error) 
 		if verr != nil {
 			return nil, verr
 		}
-		t := view.Table{Columns: []view.Column{col("Tag"), col("Title"), col("Author"), timeCol("Released")}}
+		t := view.Table{Columns: []view.Column{col("Tag"), col("Title"), {Name: "Author", Priority: 1}, timeCol("Released")}}
 		for _, r := range rels {
 			title := format.Clip(r.Name, 60)
 			if r.Upcoming {

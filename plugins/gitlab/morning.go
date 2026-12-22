@@ -213,8 +213,10 @@ func reviewList(me string, limit int) list {
 		path: "merge_requests",
 		query: url.Values{"scope": {"all"}, "state": {"opened"}, "reviewer_username": {me},
 			"order_by": {"updated_at"}, "sort": {"desc"}, "per_page": {strconv.Itoa(limit)}},
-		cols: []view.Column{col("Project"), {Name: "!", Kind: view.KindNumber}, col("Title"), col("Author"),
-			col("Draft"), timeCol("Updated")},
+		// Draft is the last of the three to go: it says whether the review is
+		// wanted yet.
+		cols: []view.Column{col("Project"), {Name: "!", Kind: view.KindNumber}, titleCol(), {Name: "Author", Priority: 2},
+			{Name: "Draft", Priority: 1}, {Name: "Updated", Kind: view.KindTimestamp, Priority: 3}},
 		empty: "no merge request waits on your review"}
 }
 
@@ -229,7 +231,8 @@ func assignedList(limit int) list {
 		path: "issues",
 		query: url.Values{"scope": {"assigned_to_me"}, "state": {"opened"}, "order_by": {"updated_at"},
 			"sort": {"desc"}, "per_page": {strconv.Itoa(limit)}},
-		cols:  []view.Column{col("Project"), {Name: "#", Kind: view.KindNumber}, col("Title"), col("Labels"), timeCol("Updated")},
+		cols: []view.Column{col("Project"), {Name: "#", Kind: view.KindNumber}, titleCol(), {Name: "Labels", Priority: 2},
+			{Name: "Updated", Kind: view.KindTimestamp, Priority: 1}},
 		empty: "no open issue is assigned to you"}
 }
 
@@ -240,8 +243,8 @@ func incidentList(path string, limit int) list {
 		path: path + "/issues",
 		query: url.Values{"issue_type": {"incident"}, "state": {"opened"}, "order_by": {"created_at"},
 			"sort": {"desc"}, "per_page": {strconv.Itoa(limit)}},
-		cols: []view.Column{projectCol(), {Name: "#", Kind: view.KindNumber}, col("Title"), col("Author"),
-			timeCol("Opened"), {Name: "Comments", Kind: view.KindNumber}},
+		cols: []view.Column{projectCol(), numberCol("#"), titleCol(), {Name: "Author", Priority: 2},
+			{Name: "Opened", Kind: view.KindTimestamp, Priority: 1}, {Name: "Comments", Kind: view.KindNumber, Priority: 3}},
 		empty: "no open incidents"}
 }
 
@@ -252,7 +255,8 @@ func recentList(path string, limit int) list {
 		path: path + "/issues",
 		query: url.Values{"issue_type": {"issue"}, "state": {"opened"}, "order_by": {"updated_at"},
 			"sort": {"desc"}, "per_page": {strconv.Itoa(min(limit, 5))}},
-		cols:  []view.Column{projectCol(), {Name: "#", Kind: view.KindNumber}, col("Title"), col("Labels"), timeCol("Updated")},
+		cols: []view.Column{projectCol(), numberCol("#"), titleCol(), {Name: "Labels", Priority: 2},
+			{Name: "Updated", Kind: view.KindTimestamp, Priority: 1}},
 		empty: "no open issues"}
 }
 
@@ -309,7 +313,10 @@ func (s *session) branchPipelines(ctx context.Context, path, branch string) ([]p
 // branch whose pipelines cancel each other.
 func branchSection(path, branch string, pipelines []pipelineRep, verr *view.Error, m *morning) view.Section {
 	id, title := "branch", "Failing on "+branch
-	cols := []view.Column{projectCol(), col("ID"), col("Source"), {Name: "Result", Kind: view.KindStatus}, timeCol("Started")}
+	// The id names the row, there being nothing else to: every pipeline here is
+	// of one project and one branch.
+	cols := []view.Column{projectCol(), {Name: "ID", Role: view.RoleTitle}, {Name: "Source", Priority: 2},
+		{Name: "Result", Kind: view.KindStatus}, {Name: "Started", Kind: view.KindTimestamp, Priority: 1}}
 	if verr != nil {
 		m.unread = append(m.unread, branch+"'s pipelines")
 		return unreadSection(id, title, cols, verr)
