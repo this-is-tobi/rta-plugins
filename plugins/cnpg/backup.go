@@ -294,10 +294,19 @@ func runBackupList(ctx context.Context, req plugin.Request) (view.View, error) {
 	all := backupsFor(items, names...)
 	rows, cut := cutBackups(all, req.Int("limit"))
 
+	// Eight columns and a namespace do not fit a terminal of eighty, and what a
+	// backup listing is opened for is whether there is a good one and how old it
+	// is. Where it went is the widest and the first to go, and before it the
+	// cluster when the read named one, which every row then repeats.
+	inCluster := view.Column{Name: "Cluster"}
+	if len(names) == 1 {
+		inCluster.Priority = 5
+	}
 	t := view.Table{Columns: s.leading(
-		view.Column{Name: "Backup"}, view.Column{Name: "Cluster"}, view.Column{Name: "Status", Kind: view.KindStatus},
-		view.Column{Name: "Phase"}, view.Column{Name: "Method"}, view.Column{Name: "Took", Kind: view.KindDuration},
-		view.Column{Name: "Age", Kind: view.KindDuration}, view.Column{Name: "Where"},
+		view.Column{Name: "Backup", Role: view.RoleTitle}, inCluster, view.Column{Name: "Status", Kind: view.KindStatus},
+		view.Column{Name: "Phase", Priority: 1}, view.Column{Name: "Method", Priority: 2},
+		view.Column{Name: "Took", Kind: view.KindDuration, Priority: 3},
+		view.Column{Name: "Age", Kind: view.KindDuration}, view.Column{Name: "Where", Priority: 4},
 	)}
 	for _, b := range rows {
 		t.Add(lead(s, view.Plain(b.Metadata.Namespace),
@@ -385,7 +394,7 @@ func partialBackups(s selection, shown, total int) view.Error {
 // than any backup in it, and then each failed backup's error.
 func backupErrors(s selection, rows []backupObject, unread []outcome[backupList]) view.Table {
 	t := view.Table{Columns: s.leading(
-		view.Column{Name: "Backup"}, view.Column{Name: "Status", Kind: view.KindStatus}, view.Column{Name: "Error"},
+		problemCol("Backup", unread), view.Column{Name: "Status", Kind: view.KindStatus}, view.Column{Name: "Error"},
 	)}
 	for _, o := range unread {
 		t.Rows = append(t.Rows, lead(s, o.scope.namespace, "—", "fail", o.reason()))
