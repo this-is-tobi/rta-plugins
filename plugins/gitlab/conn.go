@@ -3,14 +3,12 @@ package main
 import (
 	"context"
 	"crypto/tls"
-	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"io"
-	stdnet "net"
+	"net"
 	"net/http"
 	"net/url"
-	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -20,20 +18,38 @@ import (
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
+// service is the connection to GitLab's REST API: its settings, the client a
+// call goes through and the words for a call that never got an answer are the
+// SDK's. What is left here is GitLab's own: where an instance behind a forward
+// has its API (apiBase), and what an answer it did give means.
+var service = plugin.Service{
+	Namespace: "gitlab",
+	Product:   "GitLab",
+	Reach:     plugin.EndpointURL,
+	Switch:    plugin.TLSByScheme,
+	Default:   "https://gitlab.com/api/v4",
+}
+
 // connFields are where the API is and what it is read with. All Local: the
 // host a call reaches and the token it carries are the operator's to choose,
 // never a remote caller's — an agent naming url would be choosing where the
 // token goes.
 func connFields() []plugin.Field {
-	return []plugin.Field{
-		{Name: "url", Type: plugin.String, Default: "https://gitlab.com/api/v4", Config: "url",
-			Local: true, Endpoint: plugin.EndpointURL,
-			Help: "the REST API's base URL — https://<host>/api/v4 for a self-managed instance"},
-		{Name: "token", Type: plugin.Secret, Local: true, EnvFallback: true,
-			Help: "a token with the read_api scope, or api to retry and cancel; without one, public projects only"},
-		{Name: "ca-file", Type: plugin.String, Default: "", Config: "ca-file",
-			Local: true, Help: "PEM bundle of the CA to verify the server against, in place of this machine's own trust store"},
+	fields := service.Fields()
+	for i := range fields {
+		switch fields[i].Name {
+		case "url":
+			fields[i].Help += " — the REST API's base, https://<host>/api/v4 for a self-managed instance"
+		case "ca-file":
+			fields[i].Help += ", or an https:// proxy on the way to an http:// one"
+			// The rta this module pins writes the plugin's reference page as a
+			// built-in's, and refuses there a setting declared as a file a
+			// profile reads for each call. The path is read all the same.
+			fields[i].File = plugin.FileNone
+		}
 	}
+	return append(fields, plugin.Field{Name: "token", Type: plugin.Secret, Local: true, EnvFallback: true,
+		Help: "a token with the read_api scope, or api to retry and cancel; without one, public projects only"})
 }
 
 const requestTimeout = 30 * time.Second
@@ -50,18 +66,83 @@ type session struct {
 }
 
 func connect(req plugin.Request) (*session, *view.Error) {
-	base := strings.TrimRight(req.String("url"), "/")
-	parsed, err := url.Parse(base)
-	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
-		return nil, view.Errorf("gitlab.url.invalid", "%q is not an API base URL", req.String("url")).
-			WithHint("https://gitlab.com/api/v4, or https://<host>/api/v4 for a self-managed instance").
-			WithInput("url")
-	}
-	client, verr := httpClient(req)
+	base, verr := apiBase(req)
 	if verr != nil {
 		return nil, verr
 	}
-	return &session{req: req, base: base, http: client, token: req.String("token")}, nil
+	// Service refuses ca-file beside an http:// url, whose server is asked for no
+	// certificate. An https:// proxy on the way there presents one all the same,
+	// the only one such a call meets, and ca-file is what vouches for it.
+	toAPI, proxied := req, throughTLSProxy(base)
+	if proxied {
+		toAPI = req.With(map[string]any{"ca-file": ""})
+	}
+	client, verr := service.HTTPClient(toAPI)
+	if verr != nil {
+		return nil, verr
+	}
+	if proxied {
+		roots, verr := plugin.CAPool(req, service.Namespace, "ca-file")
+		if verr != nil {
+			return nil, verr
+		}
+		t := http.DefaultTransport.(*http.Transport).Clone()
+		t.Proxy = proxyFromEnvironment
+		t.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots}
+		client.Transport = t
+	}
+	s := &session{req: req, base: base, http: client, token: req.String("token")}
+	client.CheckRedirect = s.checkRedirect
+	return s, nil
+}
+
+// proxyFromEnvironment is the proxy a call goes through, as HTTP_PROXY,
+// HTTPS_PROXY and NO_PROXY say. A variable so a test can stand in for
+// net/http's, which reads the environment once per process.
+var proxyFromEnvironment = http.ProxyFromEnvironment
+
+// throughTLSProxy reports whether a call to an http:// base goes to an https://
+// proxy first.
+func throughTLSProxy(base string) bool {
+	u, err := url.Parse(base)
+	if err != nil || u.Scheme != "http" {
+		return false
+	}
+	proxy, err := proxyFromEnvironment(&http.Request{URL: u})
+	return err == nil && proxy != nil && proxy.Scheme == "https"
+}
+
+// apiBase is where the REST API answers: url as the operator wrote it, and
+// through a forward the API's own path as well. The host fills url with the
+// forward's end, 127.0.0.1 and a port, so a path written there is gone with
+// the rest of it, and an instance asked at its root answers with its web
+// pages. GitLab has the API at /api/v4.
+func apiBase(req plugin.Request) (string, *view.Error) {
+	target, verr := service.Target(req)
+	if verr != nil {
+		return "", unusableURL(req, verr)
+	}
+	if req.Tunnel() != plugin.TunnelNone && target.Path == "" {
+		target.Path = "/api/v4"
+	}
+	return target.String(), nil
+}
+
+// unusableURL is service's refusal of the url setting without the value, which
+// service quotes. A url is refused for the credential somebody typed into it as
+// much as for its form, as a user, in a query, or beside a port that does not
+// parse, and a refusal is printed and recorded.
+func unusableURL(req plugin.Request, verr *view.Error) *view.Error {
+	what := "is not a GitLab URL"
+	u, err := url.Parse(strings.TrimSpace(req.String("url")))
+	if err == nil && u.Host != "" && (u.Scheme == "http" || u.Scheme == "https") {
+		what = "carries a query or a fragment"
+		if u.User != nil {
+			what = "holds a user or a password"
+		}
+	}
+	return view.Errorf(verr.Code, "%s %s", req.Surface().SettingName("url"), what).
+		WithHint(verr.Hint + "; a self-managed instance has its API at https://<host>/api/v4").WithInput("url")
 }
 
 func withSession(ctx context.Context, req plugin.Request,
@@ -203,12 +284,12 @@ func (s *session) send(ctx context.Context, method, u string, query url.Values, 
 	}
 	resp, err := s.http.Do(httpReq)
 	if err != nil {
-		return nil, s.classifyTransport(err)
+		return nil, s.refused(err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	payload, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
 	if err != nil {
-		return nil, s.classifyTransport(err)
+		return nil, s.refused(err)
 	}
 	if resp.StatusCode >= 300 {
 		return nil, s.classifyStatus(resp, payload)
@@ -223,51 +304,66 @@ func (s *session) send(ctx context.Context, method, u string, query url.Values, 
 	return resp.Header, nil
 }
 
-// sameHost follows a redirect only where the token already goes: one to any
-// other host would carry the PRIVATE-TOKEN header, which Go's client does not
-// strip as it does Authorization, to an address nobody chose.
-func sameHost(req *http.Request, via []*http.Request) error {
-	if len(via) >= 5 {
-		return errors.New("stopped after 5 redirects")
+// checkRedirect follows what service does, a redirect to where the token was
+// going, and gives the refusal of any other the url to set instead. Service
+// keeps the scheme and the host of where one leads, and the API is at a path
+// below them: typed without it, or with the path it had before, the url reached
+// a server with nothing to read.
+func (s *session) checkRedirect(next *http.Request, via []*http.Request) error {
+	err := service.Redirects.CheckRedirect(next, via)
+	var refusal *plugin.RedirectRefusal
+	if !errors.As(err, &refusal) {
+		return err
 	}
-	if req.URL.Host != via[0].URL.Host || req.URL.Scheme != via[0].URL.Scheme {
-		return redirectRefused{to: req.URL.Redacted()}
+	if base := s.movedTo(via[len(via)-1].URL, next.URL); base != nil {
+		refusal.To = base
+		return refusal
 	}
-	return nil
+	verr := refusal.Refusal(s.req, service.Namespace, "url", service.RedirectHint)
+	if s.req.Tunnel() != plugin.TunnelNone ||
+		(refusal.Reason != plugin.RedirectElsewhere && refusal.Reason != plugin.RedirectUpgrade) {
+		return verr
+	}
+	return verr.WithHint("the path changed as well, as it does on the way to a sign-in page, so the redirect does not say " +
+		"where the API is now: " + s.req.Surface().SettingName("url") + " is the REST API's base, https://<host>/api/v4 " +
+		"for a self-managed instance")
 }
 
-type redirectRefused struct{ to string }
-
-func (e redirectRefused) Error() string {
-	return "a redirect to another host (" + e.to + ") is not followed"
-}
-
-func httpClient(req plugin.Request) (*http.Client, *view.Error) {
-	t := http.DefaultTransport.(*http.Transport).Clone()
-	t.Proxy = http.ProxyFromEnvironment
-	ca := plugin.ExpandHome(req.String("ca-file"))
-	if ca == "" {
-		return &http.Client{Transport: t, CheckRedirect: sameHost}, nil
-	}
-	sf := req.Surface()
-	pem, err := os.ReadFile(ca)
+// movedTo is the API's base at the other end of a redirect from asked to next
+// that sends the API itself on: what stands there before the request's own
+// path, or the base as it is when no path changed, the GraphQL API's beside it
+// included. Nil for one that leads to anything else, whose path can hold a
+// token and is no url's.
+func (s *session) movedTo(asked, next *url.URL) *url.URL {
+	base, err := url.Parse(s.base)
 	if err != nil {
-		return nil, view.Errorf("gitlab.tls.ca.unreadable", "%v", err).
-			WithHint(sf.SettingName("ca-file") + " is a path on this machine, read by rta rather than by the server").
-			WithInput(plugin.PathInput("ca-file", err))
+		return nil
 	}
-	pool := x509.NewCertPool()
-	if !pool.AppendCertsFromPEM(pem) {
-		return nil, view.Errorf("gitlab.tls.ca.invalid", "%s holds no PEM certificate", ca).
-			WithHint(sf.SettingName("ca-file") + " wants a PEM certificate — the CA's — and a private key or a " +
-				"DER-encoded certificate is not one").
-			WithInput("ca-file")
+	path := base.EscapedPath()
+	if next.Path != asked.Path {
+		rest, below := strings.CutPrefix(asked.EscapedPath(), path)
+		before, same := strings.CutSuffix(next.EscapedPath(), rest)
+		if !below || !same {
+			return nil
+		}
+		path = before
 	}
-	t.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: pool}
-	return &http.Client{Transport: t, CheckRedirect: sameHost}, nil
+	there := &url.URL{Scheme: next.Scheme, Host: next.Host, RawPath: path}
+	if there.Path, err = url.PathUnescape(path); err != nil {
+		return nil
+	}
+	return there
 }
 
 func (s *session) classifyStatus(resp *http.Response, body []byte) *view.Error {
+	// A server that speaks only TLS says so to a call in the clear, most of them
+	// in a 400: a failure to connect, which service words, and no answer of the
+	// API's.
+	if said := errors.New(string(body)); resp.StatusCode == http.StatusBadRequest && plugin.TLSExpected(said) {
+		if verr := service.Refusal(s.req, said); verr != nil {
+			return verr
+		}
+	}
 	detail := apiMessage(body)
 	sf := s.req.Surface()
 	if resp.Request.Method != http.MethodGet {
@@ -308,32 +404,63 @@ func (s *session) classifyStatus(resp *http.Response, body []byte) *view.Error {
 		WithHint(sf.SettingsHint("gitlab.overview"))
 }
 
-func (s *session) classifyTransport(err error) *view.Error {
-	sf := s.req.Surface()
-	var redirect redirectRefused
-	if errors.As(err, &redirect) {
-		return view.Errorf("gitlab.redirect.refused", "%s answered with %s", s.reached(), redirect.Error()).
-			WithHint("a redirect would carry the token to wherever it points: " + sf.SettingName("url") +
-				" is the address the API itself answers on")
+// refused words a call to GitLab that ended before an answer came back.
+func (s *session) refused(err error) *view.Error {
+	if verr := s.proxyUnverified(err); verr != nil {
+		return verr
 	}
-	if errors.Is(err, context.DeadlineExceeded) {
-		return view.Errorf("gitlab.timeout", "%s did not answer in time", s.base).
-			WithHint("a firewall that drops rather than refuses looks exactly like this")
+	// Go's error for it has no type, and quotes the address whole, with the
+	// credential or the signature it holds.
+	if strings.Contains(err.Error(), "failed to parse Location header") {
+		return view.Errorf("gitlab.redirect.refused", "%s answered with a redirect to an address that does not parse", s.reached()).
+			WithHint("the server, or a proxy in front of it, sends that address, and it is theirs to fix")
 	}
-	var dnsErr *stdnet.DNSError
-	if errors.As(err, &dnsErr) {
-		return view.Errorf("gitlab.host.unknown", "no address for %q", s.host()).WithHint(sf.DNSHint(s.host()))
+	verr := service.Refusal(s.req, err)
+	if verr == nil {
+		// The reason alone: Go puts the address of the request before it, which a
+		// redirect within the instance may have signed.
+		var urlErr *url.Error
+		if errors.As(err, &urlErr) {
+			err = urlErr.Err
+		}
+		return view.Errorf("gitlab.conn.failed", "could not reach %s: %v", s.base, err).
+			WithHint(s.req.Surface().SettingsHint("gitlab.overview"))
 	}
-	if plugin.CertUntrusted(err) {
-		return view.Errorf("gitlab.tls.untrusted", "%s presented a certificate nothing here trusts", s.reached()).
-			WithHint("a server behind an internal CA wants that CA rather than verification turned off: " + sf.CAHint("ca-file"))
+	// Service names no input for a name that did not resolve. It is url's to
+	// correct when the resolver answered that url's own host does not exist:
+	// through a proxy the name asked about is the proxy's, and a resolver that
+	// failed says nothing of the name.
+	var dnsErr *net.DNSError
+	if errors.As(err, &dnsErr) && dnsErr.IsNotFound && strings.EqualFold(dnsErr.Name, plugin.HostOf(s.base)) {
+		return verr.WithInput("url")
 	}
-	if plugin.DialRefused(err) {
-		return view.Errorf("gitlab.conn.refused", "nothing is listening on %s", s.base).
-			WithHint("is " + sf.SettingName("url") + " right?")
+	return verr
+}
+
+// proxyUnverified is the refusal of an https:// proxy whose certificate does
+// not verify, or nil for any other failure.
+//
+// **Asked before service, which says every certificate is GitLab's**, and hands
+// it to the host to be kept as such. What is trusted for GitLab is what the
+// proxy is checked against too, so a proxy kept in its place would verify, and
+// then answer as GitLab and be sent the token.
+func (s *session) proxyUnverified(err error) *view.Error {
+	var opErr *net.OpError
+	var verifyErr *tls.CertificateVerificationError
+	if !errors.As(err, &opErr) || opErr.Op != "proxyconnect" || !errors.As(opErr, &verifyErr) {
+		return nil
 	}
-	return view.Errorf("gitlab.conn.failed", "could not reach %s: %v", s.base, err).
-		WithHint(sf.SettingsHint("gitlab.overview"))
+	variable := "HTTPS_PROXY"
+	fix := "Go checks an https:// proxy with the TLS settings meant for the server behind it: an http:// proxy carries the " +
+		"call with its TLS still end to end"
+	if strings.HasPrefix(s.base, "http://") {
+		variable, fix = "HTTP_PROXY", "the proxy's own certificate is what has to be renewed, or reissued for the name HTTP_PROXY gives it"
+		if plugin.CertUntrusted(err) {
+			fix = s.req.Surface().SettingName("ca-file") + " names the CA it is checked against, in place of this machine's own trust store"
+		}
+	}
+	return view.Errorf("gitlab.proxy.tls", "the proxy %s names presented a certificate that does not verify: %v", variable, verifyErr.Err).
+		WithHint(fix + ", and NO_PROXY naming " + plugin.HostOf(s.base) + " reaches GitLab without the proxy")
 }
 
 // tokenRequired is the refusal of a read GitLab answers only to a caller with
@@ -367,14 +494,6 @@ func (s *session) who() string {
 		return "this address"
 	}
 	return "the token"
-}
-
-func (s *session) host() string {
-	parsed, err := url.Parse(s.base)
-	if err != nil {
-		return s.base
-	}
-	return parsed.Hostname()
 }
 
 // apiMessage is the message GitLab puts in an error's JSON body, or the body

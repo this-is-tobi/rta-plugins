@@ -149,12 +149,12 @@ func (s *session) raw(ctx context.Context, path string) ([]byte, *view.Error) {
 	}
 	resp, err := s.http.Do(httpReq)
 	if err != nil {
-		return nil, s.classifyTransport(err)
+		return nil, s.refused(err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	payload, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
 	if err != nil {
-		return nil, s.classifyTransport(err)
+		return nil, s.refused(err)
 	}
 	if resp.StatusCode >= 300 {
 		return nil, s.classifyStatus(resp, payload)
