@@ -64,7 +64,7 @@ func runSecgroupList(ctx context.Context, req plugin.Request) (view.View, error)
 			names[g.ID] = g.Name
 		}
 		sort.Slice(answer.Groups, func(i, j int) bool { return answer.Groups[i].Name < answer.Groups[j].Name })
-		t := view.Table{Columns: []view.Column{col("Group"), col("Direction"), col("Ethertype"), col("Protocol"),
+		t := view.Table{Columns: []view.Column{col("Group"), col("Direction"), {Name: "Ethertype", Priority: 1}, col("Protocol"),
 			col("Ports"), col("Remote")}}
 		for _, g := range answer.Groups {
 			rules := g.Rules
@@ -156,7 +156,7 @@ func runFloatingipList(ctx context.Context, req plugin.Request) (view.View, erro
 			return nil, verr
 		}
 		t := view.Table{Columns: []view.Column{col("Address"), {Name: "Status", Kind: view.KindStatus}, col("Fixed address"),
-			col("Description"), col("ID")}}
+			col("Description"), {Name: "ID", Role: view.RoleID}}}
 		for _, ip := range answer.IPs {
 			status := networkCell(ip.Status)
 			if ip.PortID == "" {
