@@ -27,17 +27,28 @@ func sortedKeys(m map[string]int) []string {
 // while, so absence is the good news there and zero would claim a
 // measurement that was never taken. A hidden row (see gradeStandby) reads the
 // same in every cell, with State saying why.
+//
+// Fourteen columns fit no terminal, and the positions are the first to go:
+// Behind is what the gap between them comes to. The client goes too while each
+// name is one standby's, and stays where two share one: a standby given no
+// application_name connects as walreceiver, or under its cluster_name, and its
+// address is then all that says which of them is behind.
 func standbysTable(f replicationFacts) view.Table {
 	t := view.Table{Columns: []view.Column{
-		{Name: "Standby"}, {Name: "Client"}, {Name: "State"}, {Name: "Sync"}, {Name: "Slot"},
-		{Name: "Sent"}, {Name: "Write"}, {Name: "Flush"}, {Name: "Replay"},
+		{Name: "Standby"}, {Name: "Client", Priority: 2}, {Name: "State"}, {Name: "Sync", Priority: 1}, {Name: "Slot", Priority: 3},
+		{Name: "Sent", Priority: 7}, {Name: "Write", Priority: 7}, {Name: "Flush", Priority: 7}, {Name: "Replay", Priority: 6},
 		{Name: "Behind", Kind: view.KindBytes},
-		{Name: "Write lag", Kind: view.KindDuration},
-		{Name: "Flush lag", Kind: view.KindDuration},
+		{Name: "Write lag", Kind: view.KindDuration, Priority: 5},
+		{Name: "Flush lag", Kind: view.KindDuration, Priority: 4},
 		{Name: "Replay lag", Kind: view.KindDuration},
 		{Name: "Health", Kind: view.KindStatus},
 	}}
+	named := map[string]bool{}
 	for _, s := range f.standbys {
+		if named[s.name] {
+			t.Columns[1].Priority = 0
+		}
+		named[s.name] = true
 		state := "hidden"
 		if !s.hidden() {
 			state = *s.state
@@ -61,9 +72,9 @@ func standbysTable(f replicationFacts) view.Table {
 // disk is full.
 func slotsTable(f replicationFacts) view.Table {
 	t := view.Table{Columns: []view.Column{
-		{Name: "Slot"}, {Name: "Type"}, {Name: "Database", Kind: view.KindName},
-		{Name: "Active"}, {Name: "Used by"},
-		{Name: "Restart LSN"}, {Name: "Retained", Kind: view.KindBytes},
+		{Name: "Slot"}, {Name: "Type", Priority: 2}, {Name: "Database", Kind: view.KindName, Priority: 3},
+		{Name: "Active"}, {Name: "Used by", Priority: 1},
+		{Name: "Restart LSN", Priority: 4}, {Name: "Retained", Kind: view.KindBytes},
 		{Name: "Until lost", Kind: view.KindBytes},
 		{Name: "WAL status"},
 		{Name: "Health", Kind: view.KindStatus},

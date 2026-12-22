@@ -281,8 +281,12 @@ func tableListView(ctx context.Context, conn querier, req plugin.Request, say bo
 			return nil, verr
 		}
 	}
+	inSchema := view.Column{Name: "Schema", Kind: view.KindName}
+	if strings.TrimSpace(req.String("schema")) != "" {
+		inSchema.Priority = 1
+	}
 	t.Columns = []view.Column{
-		{Name: "Schema", Kind: view.KindName}, {Name: "Table", Kind: view.KindName},
+		inSchema, {Name: "Table", Kind: view.KindName, Role: view.RoleTitle},
 		{Name: "Rows", Kind: view.KindNumber},
 		{Name: "Size", Kind: view.KindBytes},
 	}
@@ -386,9 +390,15 @@ func activityView(ctx context.Context, conn querier, req plugin.Request, withQue
 	if err != nil {
 		return nil, classify(err, req)
 	}
+	// The process id is the one name a session has, and declares nothing: as an
+	// id it would be given up before a state is cut, and it is what
+	// pg_terminate_backend takes. The query heads nothing either: a pool's idle
+	// sessions all ran COMMIT last, and one this role may not see into reads
+	// "<insufficient privilege>", beside which who runs it is all there is to
+	// know. So the application is what a short line gives up, and nothing else.
 	t.Columns = []view.Column{
 		{Name: "PID", Kind: view.KindNumber}, {Name: "User", Kind: view.KindName},
-		{Name: "Application"}, {Name: "State", Kind: view.KindStatus},
+		{Name: "Application", Priority: 1}, {Name: "State", Kind: view.KindStatus},
 		{Name: "Seconds", Kind: view.KindNumber}, tail,
 	}
 	typed(&t)
