@@ -33,12 +33,17 @@
 //
 //	plugins:
 //	  openstack@<digest>:
-//	    auth-url: https://keystone.example.com:5000/v3
+//	    url: https://keystone.example.com:5000/v3
 //	    region: RegionOne
 //	    application-credential-id: 1c2d…
 //
 // and export RTA_OPENSTACK_APPLICATION_CREDENTIAL_SECRET, or map it from the
 // store in a profile.
+//
+// A profile's kube: or ssh: forward reaches Keystone, whose certificate is then
+// checked for the name in tls-server-name, and nothing else: every other
+// service is asked at the address the catalog gives it, which this machine has
+// to reach on its own.
 package main
 
 import (
@@ -75,6 +80,7 @@ func Plugin() plugin.Plugin {
 			serverRestartCapability(),
 			volumeSnapshotCapability(),
 		},
+		Renamed: map[string]string{"auth-url": "url"},
 	}
 }
 
