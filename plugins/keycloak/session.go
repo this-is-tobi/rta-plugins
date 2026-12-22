@@ -117,7 +117,7 @@ func sessionStatTable(stats []clientSessionStat) view.View {
 }
 
 func sessionTable(sessions []userSessionRep) view.Table {
-	t := columns(nameCol("User"), col("Address"), view.Column{Name: "Started", Kind: view.KindTimestamp},
+	t := columns(nameCol("User"), col("Address"), view.Column{Name: "Started", Kind: view.KindTimestamp, Priority: 1},
 		view.Column{Name: "Last access", Kind: view.KindTimestamp}, col("Clients"))
 	for _, se := range sessions {
 		clients := make([]string, 0, len(se.Clients))
