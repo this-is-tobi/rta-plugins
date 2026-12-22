@@ -22,8 +22,8 @@ func sourcesTable(channels []channelRow) view.Table {
 		{Name: "IO"},
 		{Name: "SQL"},
 		{Name: "Behind", Kind: view.KindDuration},
-		{Name: "Read"},
-		{Name: "Applied"},
+		{Name: "Read", Priority: 2},
+		{Name: "Applied", Priority: 1},
 		{Name: "Backlog", Kind: view.KindBytes},
 		{Name: "Status", Kind: view.KindStatus},
 	}}
@@ -40,7 +40,7 @@ func sourcesTable(channels []channelRow) view.Table {
 // to put in it, and a table of dashes reads like a failure to read.
 func gtidTable(channels []channelRow) (view.Table, bool) {
 	t := view.Table{Columns: []view.Column{
-		{Name: "Channel"}, {Name: "Mode"}, {Name: "Received"}, {Name: "Applied"}, {Name: "Pending"},
+		{Name: "Channel"}, {Name: "Mode", Priority: 1}, {Name: "Received"}, {Name: "Applied"}, {Name: "Pending"},
 	}}
 	for _, c := range channels {
 		g := c.gtid
@@ -53,14 +53,23 @@ func gtidTable(channels []channelRow) (view.Table, bool) {
 	return t, len(t.Rows) > 0
 }
 
+// hostsTable is the replicas attached to this server. Each is known by its host
+// where every one reports it: a server is told what to report (report_host) and
+// reports nothing by default, and a replica headed by a dash is not told from the
+// next one. The server id then heads them all, which each of them has.
 func hostsTable(hosts []map[string]string) view.Table {
-	withID := false
+	withID, hosted := false, true
 	for _, h := range hosts {
 		withID = withID || h["replica_uuid"] != ""
+		hosted = hosted && h["host"] != ""
 	}
-	t := view.Table{Columns: []view.Column{{Name: "Server id", Kind: view.KindNumber}, {Name: "Host"}, {Name: "Port", Kind: view.KindNumber}}}
+	serverID, host := view.Column{Name: "Server id", Kind: view.KindNumber}, view.Column{Name: "Host"}
+	if hosted {
+		serverID.Role, host.Role = view.RoleID, view.RoleTitle
+	}
+	t := view.Table{Columns: []view.Column{serverID, host, {Name: "Port", Kind: view.KindNumber}}}
 	if withID {
-		t.Columns = append(t.Columns, view.Column{Name: "UUID"})
+		t.Columns = append(t.Columns, view.Column{Name: "UUID", Role: view.RoleID})
 	}
 	for _, h := range hosts {
 		row := []string{dash(h["server_id"]), dash(listed(h["host"])), dash(h["port"])}
