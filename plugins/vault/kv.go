@@ -143,6 +143,7 @@ func kvListRoot(ctx context.Context, client *vaultapi.Client, mount string) stri
 func kvListCapability() plugin.Capability {
 	return cap(plugin.Capability{
 		ID:       "vault.kv.list",
+		Title:    "Secrets",
 		Summary:  "List secret names at a path — never values",
 		Keywords: []string{"ls", "secrets", "paths", "folders"},
 		Examples: []plugin.Example{

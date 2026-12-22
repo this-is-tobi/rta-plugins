@@ -20,6 +20,7 @@ import (
 func overviewCapability() plugin.Capability {
 	return cap(plugin.Capability{
 		ID:         "redis.overview",
+		Title:      "Key-value server",
 		Summary:    "Whether this server is healthy, and what it is made of",
 		Keywords:   []string{"info", "stats", "version", "replication", "uptime"},
 		Safety:     plugin.Read,
@@ -670,6 +671,7 @@ func sectionPairs(s map[string]string) view.KeyValue {
 func clientListCapability() plugin.Capability {
 	return cap(plugin.Capability{
 		ID:         "redis.client.list",
+		Title:      "Clients",
 		Summary:    "Who is connected, from where, and what each connection is doing",
 		Keywords:   []string{"connections", "sessions", "monitor", "idle"},
 		Safety:     plugin.Read,
@@ -737,6 +739,7 @@ func secondsCell(s string) view.Cell {
 func clusterCapability() plugin.Capability {
 	return cap(plugin.Capability{
 		ID:         "redis.cluster",
+		Title:      "Cluster",
 		Summary:    "The cluster as this node sees it: state, slots, and every node's role and health",
 		Keywords:   []string{"slots", "shards", "masters", "replicas", "failover"},
 		Safety:     plugin.Read,

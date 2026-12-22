@@ -40,6 +40,7 @@ import (
 func overviewCapability() plugin.Capability {
 	return cap(plugin.Capability{
 		ID:         "keycloak.overview",
+		Title:      "Realm",
 		Summary:    "One realm at a glance: its verdict, users and sessions, protections, event logging",
 		Keywords:   []string{"summary", "status", "dashboard", "sso"},
 		Safety:     plugin.Read,

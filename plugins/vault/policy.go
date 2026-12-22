@@ -15,6 +15,7 @@ import (
 func policyListCapability() plugin.Capability {
 	return cap(plugin.Capability{
 		ID:         "vault.policy.list",
+		Title:      "Policies",
 		Summary:    "Every ACL policy defined on this Vault",
 		Keywords:   []string{"acl", "permissions", "rbac", "hcl"},
 		Safety:     plugin.Read,

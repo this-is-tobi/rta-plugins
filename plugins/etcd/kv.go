@@ -48,6 +48,7 @@ func prefixField() plugin.Field {
 func kvListCapability() plugin.Capability {
 	return cap(plugin.Capability{
 		ID:       "etcd.kv.list",
+		Title:    "Keys",
 		Summary:  "Key names under a prefix — never their contents",
 		Keywords: []string{"keys", "ls", "range", "namespace"},
 		Examples: []plugin.Example{

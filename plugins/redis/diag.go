@@ -77,6 +77,7 @@ func configView(ctx context.Context, c *client, req plugin.Request) (view.View, 
 func slowlogCapability() plugin.Capability {
 	return cap(plugin.Capability{
 		ID:       "redis.slowlog",
+		Title:    "Slow commands",
 		Summary:  "The commands that took longest, with what they were called with",
 		Keywords: []string{"latency", "performance", "bottleneck", "queries"},
 		Examples: []plugin.Example{
@@ -149,6 +150,7 @@ func slowlogView(ctx context.Context, c *client, req plugin.Request) (view.View,
 func memoryCapability() plugin.Capability {
 	return cap(plugin.Capability{
 		ID:         "redis.memory",
+		Title:      "Memory",
 		Summary:    "Where the memory goes, and what the server thinks about it",
 		Keywords:   []string{"fragmentation", "eviction", "maxmemory", "oom", "usage"},
 		Safety:     plugin.Read,

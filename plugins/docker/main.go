@@ -107,6 +107,7 @@ func Plugin() plugin.Plugin {
 		Capabilities: []plugin.Capability{
 			cap(plugin.Capability{
 				ID:       "docker.container.list",
+				Title:    "Containers",
 				Summary:  "Containers, with state, health, ports and age",
 				Keywords: []string{"ps", "running", "stopped", "compose"},
 				Examples: []plugin.Example{
@@ -123,6 +124,7 @@ func Plugin() plugin.Plugin {
 				Help: "include stopped containers"}),
 			cap(plugin.Capability{
 				ID:       "docker.image.list",
+				Title:    "Images",
 				Summary:  "Images, with size and age",
 				Keywords: []string{"dangling", "disk", "layers", "prune"},
 				Description: "What is on this machine's disk. Dangling images — the untagged " +
@@ -134,6 +136,7 @@ func Plugin() plugin.Plugin {
 			}),
 			cap(plugin.Capability{
 				ID:       "docker.overview",
+				Title:    "Container engine",
 				Summary:  "One daemon at a glance: its verdict, what is unhealthy, where the disk went",
 				Keywords: []string{"summary", "status", "dashboard", "df"},
 				Description: "The first row, `status`, is the verdict: ok, or warn or fail with the worst " +

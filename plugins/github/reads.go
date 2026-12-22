@@ -128,6 +128,7 @@ type runRep struct {
 func repoListCapability() plugin.Capability {
 	return cap(plugin.Capability{
 		ID:       "github.repo.list",
+		Title:    "Repositories",
 		Summary:  "An owner's repositories, most recently pushed first",
 		Keywords: []string{"org", "projects"},
 		Examples: []plugin.Example{{Title: "an organization's repositories", Inputs: map[string]any{"owner": "kubernetes"}}},
@@ -203,6 +204,7 @@ func visibility(r repoRep) string {
 func issueListCapability() plugin.Capability {
 	return cap(plugin.Capability{
 		ID:       "github.issue.list",
+		Title:    "Issues",
 		Summary:  "A repository's issues, most recently updated first",
 		Keywords: []string{"bugs", "tickets", "backlog"},
 		Examples: []plugin.Example{{Title: "closed issues labelled bug", Inputs: map[string]any{"state": "closed", "label": "bug"}}},
@@ -542,6 +544,7 @@ func (s *session) commentPage(ctx context.Context, issuePath string, page int) (
 func prListCapability() plugin.Capability {
 	return cap(plugin.Capability{
 		ID:       "github.pr.list",
+		Title:    "Pull requests",
 		Summary:  "A repository's pull requests, most recently updated first",
 		Keywords: []string{"pulls", "prs", "review"},
 		Examples: []plugin.Example{{Title: "open pull requests into main", Inputs: map[string]any{"base": "main"}}},
@@ -723,6 +726,7 @@ func failedChecks(runs []checkRunRep) string {
 func runListCapability() plugin.Capability {
 	return cap(plugin.Capability{
 		ID:       "github.run.list",
+		Title:    "Workflow runs",
 		Summary:  "A repository's GitHub Actions workflow runs, newest first",
 		Keywords: []string{"ci", "workflows", "builds", "pipelines"},
 		Examples: []plugin.Example{{Title: "failed runs on main", Inputs: map[string]any{"branch": "main", "status": "failure"}}},

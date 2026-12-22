@@ -193,6 +193,7 @@ func Plugin() plugin.Plugin {
 	capabilities := []plugin.Capability{ //nolint:prealloc
 		{
 			ID:      "kube.context.list",
+			Title:   "Contexts",
 			Summary: "Every context in this machine's kubeconfig, and which one is current",
 			// Words for what it returns: the contexts, which kubectx also lists,
 			// and the clusters they point at. Not "environments", which rta
@@ -219,6 +220,7 @@ func Plugin() plugin.Plugin {
 		},
 		cap(plugin.Capability{
 			ID:       "kube.context.get",
+			Title:    "Current context",
 			Summary:  "The current context in full: cluster, user and default namespace",
 			Keywords: []string{"kubectx", "whoami", "cluster", "user"},
 			Description: "What a call from this machine would reach right now. Reads the " +
@@ -229,6 +231,7 @@ func Plugin() plugin.Plugin {
 		}),
 		cap(plugin.Capability{
 			ID:       "kube.namespace.list",
+			Title:    "Namespaces",
 			Summary:  "Namespaces in the cluster, with their status and age",
 			Keywords: []string{"ns", "projects", "tenants"},
 			Description: "The first capability here that contacts the cluster, so it is also " +
@@ -240,6 +243,7 @@ func Plugin() plugin.Plugin {
 		}, filterFields()...),
 		cap(plugin.Capability{
 			ID:       "kube.node.list",
+			Title:    "Nodes",
 			Summary:  "Nodes, with readiness, cordon state and the pressures a kubelet reports",
 			Keywords: []string{"workers", "machines", "drain", "notready", "taints"},
 			Description: "Conditions, not usage — no metrics-server needed, unlike " +
@@ -255,6 +259,7 @@ func Plugin() plugin.Plugin {
 		}),
 		cap(plugin.Capability{
 			ID:       "kube.pod.list",
+			Title:    "Pods",
 			Summary:  "Pods in one namespace or several, with readiness, restarts and age",
 			Keywords: []string{"workloads", "crashloop", "oom", "pending", "containers"},
 			Examples: []plugin.Example{
@@ -287,6 +292,7 @@ func Plugin() plugin.Plugin {
 			Help: "only pods that are not serving — Failed, Pending, Unknown, stuck terminating, or Running without every container ready"})...),
 		cap(plugin.Capability{
 			ID:       "kube.deployment.list",
+			Title:    "Deployments",
 			Summary:  "Deployments in one namespace or several, with how many replicas are actually ready",
 			Keywords: []string{"rollout", "workloads", "apps", "scale"},
 			Examples: []plugin.Example{
@@ -301,6 +307,7 @@ func Plugin() plugin.Plugin {
 		}, nsFields()...),
 		cap(plugin.Capability{
 			ID:       "kube.event.list",
+			Title:    "Events",
 			Summary:  "What the cluster is complaining about, oldest-running problems still visible",
 			Keywords: []string{"warnings", "errors", "troubleshoot", "failing", "alerts"},
 			Examples: []plugin.Example{
@@ -329,6 +336,7 @@ func Plugin() plugin.Plugin {
 			Help: "include Normal events, not only Warnings"})...),
 		cap(plugin.Capability{
 			ID:       "kube.quota.list",
+			Title:    "Quotas",
 			Summary:  "ResourceQuota pressure per namespace: used against hard, as a percentage",
 			Keywords: []string{"limits", "resourcequota", "capacity", "usage"},
 			Examples: []plugin.Example{
@@ -346,6 +354,7 @@ func Plugin() plugin.Plugin {
 		}, nsFields()...),
 		cap(plugin.Capability{
 			ID:       "kube.pvc.list",
+			Title:    "Volume claims",
 			Summary:  "PersistentVolumeClaims: capacity, requested size, storage class and phase",
 			Keywords: []string{"storage", "volumes", "disk", "pv", "claims"},
 			Examples: []plugin.Example{
@@ -363,6 +372,7 @@ func Plugin() plugin.Plugin {
 		}, nsFields()...),
 		cap(plugin.Capability{
 			ID:       "kube.cert.list",
+			Title:    "TLS certificates",
 			Summary:  "Every TLS certificate this cluster stores as a Secret, and its expiry",
 			Keywords: []string{"tls", "ssl", "expire", "expiration", "secrets", "x509"},
 			Examples: []plugin.Example{
@@ -391,6 +401,7 @@ func Plugin() plugin.Plugin {
 		}, nsFields()...),
 		cap(plugin.Capability{
 			ID:       "kube.metrics.pod",
+			Title:    "Pod usage",
 			Summary:  "Pod CPU/memory usage against each pod's own limit, worst pressure first",
 			Keywords: []string{"top", "oom", "throttling", "limits", "resources"},
 			Examples: []plugin.Example{
@@ -409,6 +420,7 @@ func Plugin() plugin.Plugin {
 		}, nsFields()...),
 		cap(plugin.Capability{
 			ID:       "kube.metrics.node",
+			Title:    "Node usage",
 			Summary:  "Node CPU/memory usage against what the node can actually allocate",
 			Keywords: []string{"top", "allocatable", "capacity", "resources"},
 			Description: "Same metrics-server dependency as kube.metrics.pod. Allocatable, not " +
@@ -420,6 +432,7 @@ func Plugin() plugin.Plugin {
 		}),
 		cap(plugin.Capability{
 			ID:       "kube.metrics.pressure",
+			Title:    "Node pressure",
 			Summary:  "Kernel pressure stall per node: is anything waiting, and is it getting worse",
 			Keywords: []string{"psi", "contention", "starvation", "throttling"},
 			Examples: []plugin.Example{
@@ -449,6 +462,7 @@ func Plugin() plugin.Plugin {
 			Help: "one node instead of every node"}),
 		cap(plugin.Capability{
 			ID:       "kube.pvc.usage",
+			Title:    "Volume usage",
 			Summary:  "How full each PersistentVolumeClaim actually is, worst first",
 			Keywords: []string{"disk", "space", "capacity", "df", "storage"},
 			Examples: []plugin.Example{
@@ -482,6 +496,7 @@ func Plugin() plugin.Plugin {
 			Help: "one node instead of every node"})...),
 		cap(plugin.Capability{
 			ID:       "kube.overview",
+			Title:    "Cluster",
 			Summary:  "One cluster at a glance: its verdict, and what is not healthy",
 			Keywords: []string{"summary", "health", "dashboard", "status"},
 			Description: "The first row, `status`, is the verdict: ok, or warn or fail with the worst facts. Fail " +

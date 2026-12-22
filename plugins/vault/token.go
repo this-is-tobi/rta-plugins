@@ -14,6 +14,7 @@ import (
 func tokenStatusCapability() plugin.Capability {
 	return cap(plugin.Capability{
 		ID:         "vault.token.status",
+		Title:      "Token",
 		Summary:    "What the current token can do, and when it expires",
 		Keywords:   []string{"whoami", "lookup", "ttl", "expiry", "renew"},
 		Safety:     plugin.Read,

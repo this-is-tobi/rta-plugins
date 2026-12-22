@@ -29,6 +29,7 @@ import (
 func userListCapability() plugin.Capability {
 	return cap(plugin.Capability{
 		ID:       "keycloak.user.list",
+		Title:    "Users",
 		Summary:  "Who exists in the realm, whether each is enabled, verified and has a second factor",
 		Keywords: []string{"accounts", "people", "identities", "mfa", "2fa", "totp"},
 		Examples: []plugin.Example{

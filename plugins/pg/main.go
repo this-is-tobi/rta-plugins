@@ -412,6 +412,7 @@ func Plugin() plugin.Plugin {
 		Capabilities: []plugin.Capability{
 			cap(plugin.Capability{
 				ID:         "pg.status",
+				Title:      "Connection",
 				Summary:    "Whether the database answers, and what it is",
 				Keywords:   []string{"ping", "alive", "version", "connection"},
 				Safety:     plugin.Read,
@@ -433,6 +434,7 @@ func Plugin() plugin.Plugin {
 
 			cap(plugin.Capability{
 				ID:       "pg.table.list",
+				Title:    "Tables",
 				Summary:  "List tables with their row estimates and sizes",
 				Keywords: []string{"relations", "disk", "space", "bloat"},
 				Examples: []plugin.Example{
@@ -765,6 +767,7 @@ func Plugin() plugin.Plugin {
 
 			cap(plugin.Capability{
 				ID:         "pg.database.list",
+				Title:      "Databases",
 				Summary:    "List databases on this server, with their sizes",
 				Keywords:   []string{"db", "catalog"},
 				Safety:     plugin.Read,
@@ -792,6 +795,7 @@ func Plugin() plugin.Plugin {
 
 			cap(plugin.Capability{
 				ID:       "pg.activity",
+				Title:    "Activity",
 				Summary:  "What every connected session is doing right now",
 				Keywords: []string{"processes", "locks", "blocking", "connections", "queries"},
 				Examples: []plugin.Example{
@@ -823,6 +827,7 @@ func Plugin() plugin.Plugin {
 
 			cap(plugin.Capability{
 				ID:         "pg.replication.status",
+				Title:      "Replication",
 				Summary:    "Where every member of the replication is, and how far behind",
 				Keywords:   []string{"lag", "standby", "wal", "streaming", "slots", "failover"},
 				Safety:     plugin.Read,
@@ -868,6 +873,7 @@ func Plugin() plugin.Plugin {
 
 			cap(plugin.Capability{
 				ID:         "pg.overview",
+				Title:      "Database server",
 				Summary:    "Everything about this connection at a glance",
 				Keywords:   []string{"summary", "health", "dashboard"},
 				Safety:     plugin.Read,

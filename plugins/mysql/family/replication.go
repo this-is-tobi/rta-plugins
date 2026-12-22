@@ -13,6 +13,7 @@ import (
 func replicationCapability() plugin.Capability {
 	return cap(plugin.Capability{
 		ID:         engine.NS + ".replication.status",
+		Title:      "Replication",
 		Summary:    engine.replicationSummary,
 		Keywords:   []string{"slave", "master", "gtid", "binlog", "delay"},
 		Safety:     plugin.Read,

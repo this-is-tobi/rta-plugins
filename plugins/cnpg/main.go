@@ -299,7 +299,7 @@ func Plugin() plugin.Plugin {
 		Runs:  []plugin.Program{{Name: "kubectl"}},
 		Capabilities: []plugin.Capability{
 			cap(plugin.Capability{
-				ID: "cnpg.list", Summary: "Every CloudNativePG cluster, and whether it is healthy",
+				ID: "cnpg.list", Title: "Postgres clusters", Summary: "Every CloudNativePG cluster, and whether it is healthy",
 				Keywords: []string{"postgres", "postgresql", "operator", "databases"},
 				Examples: []plugin.Example{
 					{Title: "every cluster in every namespace", Inputs: map[string]any{"all-namespaces": true}},
@@ -348,7 +348,7 @@ func Plugin() plugin.Plugin {
 				Run: runList,
 			}),
 			cap(plugin.Capability{
-				ID: "cnpg.status", Summary: "One cluster in depth: instances, replication, backups, storage",
+				ID: "cnpg.status", Title: "Postgres cluster", Summary: "One cluster in depth: instances, replication, backups, storage",
 				Keywords: []string{"primary", "replicas", "failover", "switchover", "lag", "wal"},
 				Examples: []plugin.Example{
 					{Title: "one cluster in depth", Inputs: map[string]any{"cluster": "app-db", "namespace": "production"}},

@@ -93,6 +93,7 @@ func boundBucketField(help string) plugin.Field {
 func bucketListCapability() plugin.Capability {
 	return cap(plugin.Capability{
 		ID:         "s3.bucket.list",
+		Title:      "Buckets",
 		Summary:    "List every bucket the configured credentials can see",
 		Keywords:   []string{"ls", "storage", "minio", "stores"},
 		Safety:     plugin.Read,

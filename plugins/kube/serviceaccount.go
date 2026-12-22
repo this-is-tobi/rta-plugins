@@ -109,6 +109,7 @@ func serviceAccountCapabilities() []plugin.Capability {
 		}),
 		cap(plugin.Capability{
 			ID:       "kube.serviceaccount.list",
+			Title:    "Service accounts",
 			Summary:  "ServiceAccounts this plugin has provisioned, and whether they look expired",
 			Keywords: []string{"rbac", "tokens", "expired", "agents"},
 			Description: "Only ServiceAccounts carrying provision's own label — not every " +

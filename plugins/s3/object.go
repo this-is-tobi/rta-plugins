@@ -36,6 +36,7 @@ const listLimit = 200
 func s3ObjectListCapability() plugin.Capability {
 	return cap(plugin.Capability{
 		ID:       "s3.object.list",
+		Title:    "Objects",
 		Summary:  "List objects in a bucket",
 		Keywords: []string{"ls", "files", "keys", "blobs"},
 		Examples: []plugin.Example{

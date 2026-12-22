@@ -12,6 +12,7 @@ import (
 func roleListCapability() plugin.Capability {
 	return cap(plugin.Capability{
 		ID:       "keycloak.role.list",
+		Title:    "Roles",
 		Summary:  "The realm's roles, or one client's, and which are composites",
 		Keywords: []string{"permissions", "rbac", "entitlements"},
 		Examples: []plugin.Example{

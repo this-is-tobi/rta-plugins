@@ -19,6 +19,7 @@ const askTimeout = 10 * time.Second
 func overviewCapability() plugin.Capability {
 	return plugin.Capability{
 		ID:       "convert.overview",
+		Title:    "Converters",
 		Summary:  "Which pandoc converts here, the formats it reads and writes, and the limits it runs within",
 		Keywords: []string{"version", "supported", "installed"},
 		Agent:    "Which pandoc runs, its version, the formats convert.text and convert.doc take with it, and the operator's limits.",
