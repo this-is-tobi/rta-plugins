@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.13.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/redis/v0.12.1...plugins/redis/v0.13.0) (2026-12-22)
+
+
+### Features
+
+* **redis:** read a slow command by the command and a client by its address ([4e675e2](https://github.com/this-is-tobi/rta-plugins/commit/4e675e2cb9dd92ea12a2fcd284c4b801d1c94fe4))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.76.0 ([55f98f2](https://github.com/this-is-tobi/rta-plugins/commit/55f98f2bd54e0117e12e91b045406ef27f031bb5))
+
 ## [0.12.1](https://github.com/this-is-tobi/rta-plugins/compare/plugins/redis/v0.12.0...plugins/redis/v0.12.1) (2026-12-22)
 
 

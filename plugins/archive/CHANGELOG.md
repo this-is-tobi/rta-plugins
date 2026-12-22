@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.2.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/archive/v0.1.7...plugins/archive/v0.2.0) (2026-12-22)
+
+
+### Features
+
+* **archive:** keep what is wrong with an entry on a narrow terminal ([41ba1a3](https://github.com/this-is-tobi/rta-plugins/commit/41ba1a3d3996cdf2765f07cd8ea6e76ab141a1d6))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.76.0 ([55f98f2](https://github.com/this-is-tobi/rta-plugins/commit/55f98f2bd54e0117e12e91b045406ef27f031bb5))
+
 ## [0.1.7](https://github.com/this-is-tobi/rta-plugins/compare/plugins/archive/v0.1.6...plugins/archive/v0.1.7) (2026-12-22)
 
 

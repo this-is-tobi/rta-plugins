@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.11.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/docker/v0.10.1...plugins/docker/v0.11.0) (2026-12-22)
+
+
+### Features
+
+* **docker:** keep a container's name and how it is on a narrow terminal ([d77cdaf](https://github.com/this-is-tobi/rta-plugins/commit/d77cdaf7134450a2b0f81324b394486418d8dd8e))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.76.0 ([55f98f2](https://github.com/this-is-tobi/rta-plugins/commit/55f98f2bd54e0117e12e91b045406ef27f031bb5))
+
 ## [0.10.1](https://github.com/this-is-tobi/rta-plugins/compare/plugins/docker/v0.10.0...plugins/docker/v0.10.1) (2026-12-22)
 
 

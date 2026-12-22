@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.18.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/cnpg/v0.17.1...plugins/cnpg/v0.18.0) (2026-12-22)
+
+
+### Features
+
+* **cnpg:** name a backup and a volume by their own name in a wide read ([178688d](https://github.com/this-is-tobi/rta-plugins/commit/178688df45e88f5fa900844b8f89c71fa7e6dec5))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.76.0 ([55f98f2](https://github.com/this-is-tobi/rta-plugins/commit/55f98f2bd54e0117e12e91b045406ef27f031bb5))
+
 ## [0.17.1](https://github.com/this-is-tobi/rta-plugins/compare/plugins/cnpg/v0.17.0...plugins/cnpg/v0.17.1) (2026-12-22)
 
 

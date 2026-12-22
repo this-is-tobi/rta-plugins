@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.14.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/qdrant/v0.13.1...plugins/qdrant/v0.14.0) (2026-12-22)
+
+
+### Features
+
+* **qdrant:** keep a peer's role and health on a narrow terminal ([db2f612](https://github.com/this-is-tobi/rta-plugins/commit/db2f6124b97fae01ad04b2de39ad709768318bcc))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.76.0 ([55f98f2](https://github.com/this-is-tobi/rta-plugins/commit/55f98f2bd54e0117e12e91b045406ef27f031bb5))
+
 ## [0.13.1](https://github.com/this-is-tobi/rta-plugins/compare/plugins/qdrant/v0.13.0...plugins/qdrant/v0.13.1) (2026-12-22)
 
 

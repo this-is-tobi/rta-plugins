@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.14.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/keycloak/v0.13.1...plugins/keycloak/v0.14.0) (2026-12-22)
+
+
+### Features
+
+* **keycloak:** never cut a client's flows or its redirect URIs ([402a357](https://github.com/this-is-tobi/rta-plugins/commit/402a3578a4fae206a195e049b2e6df16781f31f1))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.76.0 ([55f98f2](https://github.com/this-is-tobi/rta-plugins/commit/55f98f2bd54e0117e12e91b045406ef27f031bb5))
+
 ## [0.13.1](https://github.com/this-is-tobi/rta-plugins/compare/plugins/keycloak/v0.13.0...plugins/keycloak/v0.13.1) (2026-12-22)
 
 

@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.16.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/kube/v0.15.1...plugins/kube/v0.16.0) (2026-12-22)
+
+
+### Features
+
+* **kube:** name a row by its object, not by its namespace ([5dc008d](https://github.com/this-is-tobi/rta-plugins/commit/5dc008db76617ca35cfc7e0cf6b40faf42dc65b4))
+
+
+### Bug Fixes
+
+* **kube:** name a rollout that is stuck in the overview ([13975f0](https://github.com/this-is-tobi/rta-plugins/commit/13975f0e70d42efb25552548c4fcbc2dc6ce2c4b))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.76.0 ([55f98f2](https://github.com/this-is-tobi/rta-plugins/commit/55f98f2bd54e0117e12e91b045406ef27f031bb5))
+
 ## [0.15.1](https://github.com/this-is-tobi/rta-plugins/compare/plugins/kube/v0.15.0...plugins/kube/v0.15.1) (2026-12-22)
 
 
