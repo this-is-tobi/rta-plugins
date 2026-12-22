@@ -19,7 +19,7 @@ func TestConformance(t *testing.T) {
 
 func conformanceInputs(dir string) map[string]map[string]any {
 	conn := func() map[string]any {
-		return map[string]any{"auth-url": "http://" + sdktest.Nowhere(dir) + "/v3",
+		return map[string]any{"url": "http://" + sdktest.Nowhere(dir) + "/v3",
 			"application-credential-id": "conformance", "application-credential-secret": "conformance"}
 	}
 	return map[string]map[string]any{
@@ -94,7 +94,7 @@ func run(t *testing.T, id string, inputs map[string]any) (view.View, error) {
 }
 
 func appCred(f *fakeCloud) map[string]any {
-	return map[string]any{"auth-url": f.URL + "/v3", "application-credential-id": "ac", "application-credential-secret": "s3cret"}
+	return map[string]any{"url": f.URL + "/v3", "application-credential-id": "ac", "application-credential-secret": "s3cret"}
 }
 
 func TestServersComeFromTheCatalogsComputeEndpoint(t *testing.T) {
@@ -159,7 +159,7 @@ func TestTheOverviewWarnsOnASpentQuotaAndAServerInError(t *testing.T) {
 
 func TestPasswordAuthIsScopedToTheProject(t *testing.T) {
 	f := newFakeCloud(t, map[string]string{"/volume/v3/p1/volumes/detail": `{"volumes":[]}`})
-	_, err := run(t, "openstack.volume.list", map[string]any{"auth-url": f.URL, "username": "ann", "password": "pw", "project": "demo"})
+	_, err := run(t, "openstack.volume.list", map[string]any{"url": f.URL, "username": "ann", "password": "pw", "project": "demo"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -170,7 +170,7 @@ func TestPasswordAuthIsScopedToTheProject(t *testing.T) {
 }
 
 func TestNoCredentialsIsRefusedBeforeAnyRequest(t *testing.T) {
-	_, err := run(t, "openstack.server.list", map[string]any{"auth-url": "http://127.0.0.1:1/v3"})
+	_, err := run(t, "openstack.server.list", map[string]any{"url": "http://127.0.0.1:1/v3"})
 	if verr, ok := err.(*view.Error); !ok || verr.Code != "openstack.credentials.missing" {
 		t.Errorf("err = %v, want openstack.credentials.missing", err)
 	}

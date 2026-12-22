@@ -104,7 +104,7 @@ func serverAction(action, verb, doing string) func(context.Context, plugin.Reque
 			if hard {
 				what = "power-cycle"
 			}
-			return view.Text{Body: "would " + what + " server " + ref + " on the cloud at " + req.Reached(host(base))}, nil
+			return view.Text{Body: "would " + what + " server " + ref + " on the cloud at " + req.Reached(base.Host)}, nil
 		}
 		return withSession(ctx, req, func(ctx context.Context, s *session) (view.View, error) {
 			sv, verr := s.findServer(ctx, ref)
@@ -254,7 +254,7 @@ func runVolumeSnapshot(ctx context.Context, req plugin.Request) (view.View, erro
 		if verr != nil {
 			return nil, verr
 		}
-		return view.Text{Body: "would snapshot volume " + ref + " on the cloud at " + req.Reached(host(base))}, nil
+		return view.Text{Body: "would snapshot volume " + ref + " on the cloud at " + req.Reached(base.Host)}, nil
 	}
 	return withSession(ctx, req, func(ctx context.Context, s *session) (view.View, error) {
 		vol, verr := s.findVolume(ctx, ref)
