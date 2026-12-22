@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.5.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/gitlab/v0.4.0...plugins/gitlab/v0.5.0) (2026-12-22)
+
+
+### Features
+
+* **gitlab:** head a row by its title, its ref or its job, not by its number ([b580b32](https://github.com/this-is-tobi/rta-plugins/commit/b580b32e5aa6446f80ea21d624020781ebbfb2a7))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.76.0 ([55f98f2](https://github.com/this-is-tobi/rta-plugins/commit/55f98f2bd54e0117e12e91b045406ef27f031bb5))
+
 ## [0.4.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/gitlab/v0.3.0...plugins/gitlab/v0.4.0) (2026-12-22)
 
 

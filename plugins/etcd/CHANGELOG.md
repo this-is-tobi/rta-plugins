@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.14.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/etcd/v0.13.1...plugins/etcd/v0.14.0) (2026-12-22)
+
+
+### Features
+
+* **etcd:** name a member by its name, not by its sixteen-digit id ([d7e5564](https://github.com/this-is-tobi/rta-plugins/commit/d7e5564752144da9d6325df4c010ab0ace7e0231))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.76.0 ([55f98f2](https://github.com/this-is-tobi/rta-plugins/commit/55f98f2bd54e0117e12e91b045406ef27f031bb5))
+
 ## [0.13.1](https://github.com/this-is-tobi/rta-plugins/compare/plugins/etcd/v0.13.0...plugins/etcd/v0.13.1) (2026-12-22)
 
 

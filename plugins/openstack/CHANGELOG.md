@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.4.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/openstack/v0.3.0...plugins/openstack/v0.4.0) (2026-12-22)
+
+
+### Features
+
+* **openstack:** keep a server's fault on a narrow terminal, not its id ([9912c9a](https://github.com/this-is-tobi/rta-plugins/commit/9912c9a959f2f4d58f23652625928253a0dd54c3))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.76.0 ([55f98f2](https://github.com/this-is-tobi/rta-plugins/commit/55f98f2bd54e0117e12e91b045406ef27f031bb5))
+
 ## [0.3.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/openstack/v0.2.0...plugins/openstack/v0.3.0) (2026-12-22)
 
 

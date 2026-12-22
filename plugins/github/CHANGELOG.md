@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.5.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/github/v0.4.0...plugins/github/v0.5.0) (2026-12-22)
+
+
+### Features
+
+* **github:** head a row by its title or its workflow, not by its number ([035dad5](https://github.com/this-is-tobi/rta-plugins/commit/035dad5adc9e1f9ad53f28926cc15b3e3347ee4c))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.76.0 ([55f98f2](https://github.com/this-is-tobi/rta-plugins/commit/55f98f2bd54e0117e12e91b045406ef27f031bb5))
+
 ## [0.4.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/github/v0.3.0...plugins/github/v0.4.0) (2026-12-22)
 
 

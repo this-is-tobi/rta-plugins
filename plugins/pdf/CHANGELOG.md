@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.8](https://github.com/this-is-tobi/rta-plugins/compare/plugins/pdf/v0.1.7...plugins/pdf/v0.1.8) (2026-12-22)
+
+
+### Dependencies
+
+* every plugin builds against rta v0.76.0 ([55f98f2](https://github.com/this-is-tobi/rta-plugins/commit/55f98f2bd54e0117e12e91b045406ef27f031bb5))
+
 ## [0.1.7](https://github.com/this-is-tobi/rta-plugins/compare/plugins/pdf/v0.1.6...plugins/pdf/v0.1.7) (2026-12-22)
 
 

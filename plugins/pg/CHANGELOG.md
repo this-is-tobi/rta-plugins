@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.21.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/pg/v0.20.1...plugins/pg/v0.21.0) (2026-12-22)
+
+
+### Features
+
+* **pg:** keep a session's user and query on a narrow terminal, and name a table by its name ([9f97bf3](https://github.com/this-is-tobi/rta-plugins/commit/9f97bf344d75e976dfd6de532d3b9de981252e50))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.76.0 ([55f98f2](https://github.com/this-is-tobi/rta-plugins/commit/55f98f2bd54e0117e12e91b045406ef27f031bb5))
+
 ## [0.20.1](https://github.com/this-is-tobi/rta-plugins/compare/plugins/pg/v0.20.0...plugins/pg/v0.20.1) (2026-12-22)
 
 

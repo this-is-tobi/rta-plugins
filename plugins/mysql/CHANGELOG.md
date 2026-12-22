@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.17.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/mysql/v0.16.1...plugins/mysql/v0.17.0) (2026-12-22)
+
+
+### Features
+
+* **mysql:** keep a session's id, user and statement on a narrow terminal ([4a4d084](https://github.com/this-is-tobi/rta-plugins/commit/4a4d08492e1fd24ed49f20e9a2f35ccfe98a194e))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.76.0 ([55f98f2](https://github.com/this-is-tobi/rta-plugins/commit/55f98f2bd54e0117e12e91b045406ef27f031bb5))
+
 ## [0.16.1](https://github.com/this-is-tobi/rta-plugins/compare/plugins/mysql/v0.16.0...plugins/mysql/v0.16.1) (2026-12-22)
 
 
