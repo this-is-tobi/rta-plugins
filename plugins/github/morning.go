@@ -132,8 +132,10 @@ func reviewList(limit int) searchList {
 		// review-requested counts a request to a team you are on, as GitHub's
 		// own page of review requests does.
 		q: "is:pr is:open review-requested:@me archived:false", sort: "updated", limit: limit,
-		cols: []view.Column{col("Repo"), {Name: "#", Kind: view.KindNumber}, col("Title"), col("Author"),
-			col("Draft"), timeCol("Updated")},
+		// Draft is the last of the three to go: it says whether the review is
+		// wanted yet.
+		cols: []view.Column{col("Repo"), {Name: "#", Kind: view.KindNumber}, titleCol(), {Name: "Author", Priority: 2},
+			{Name: "Draft", Priority: 1}, {Name: "Updated", Kind: view.KindTimestamp, Priority: 3}},
 		row: func(i issueRep) []view.Cell {
 			return []view.Cell{repoCell(i), view.Count(i.Number), view.Plain(format.Clip(i.Title, 80)),
 				view.Plain(i.User.Login), view.Plain(yesNo(i.Draft)), stampCell(i.UpdatedAt)}
@@ -144,8 +146,8 @@ func reviewList(limit int) searchList {
 func assignedList(limit int) searchList {
 	return searchList{id: "assigned", title: "Assigned to you", unread: "the issues assigned to you",
 		q: "is:issue is:open assignee:@me archived:false", sort: "updated", limit: limit,
-		cols: []view.Column{col("Repo"), {Name: "#", Kind: view.KindNumber}, col("Title"), col("Labels"),
-			timeCol("Updated")},
+		cols: []view.Column{col("Repo"), {Name: "#", Kind: view.KindNumber}, titleCol(), {Name: "Labels", Priority: 2},
+			{Name: "Updated", Kind: view.KindTimestamp, Priority: 1}},
 		row: func(i issueRep) []view.Cell {
 			return []view.Cell{repoCell(i), view.Count(i.Number), view.Plain(format.Clip(i.Title, 80)),
 				view.Plain(format.Clip(labels(i.Labels), 60)), stampCell(i.UpdatedAt)}
@@ -158,8 +160,8 @@ func assignedList(limit int) searchList {
 func incidentList(tracker, label string, limit int) searchList {
 	return searchList{id: "incidents", title: "Open incidents", unread: "the incidents",
 		q: "repo:" + tracker + " is:issue is:open " + labelQualifier(label), sort: "created", limit: limit,
-		cols: []view.Column{repoCol(), {Name: "#", Kind: view.KindNumber}, col("Title"), col("Author"),
-			timeCol("Opened"), {Name: "Comments", Kind: view.KindNumber}},
+		cols: []view.Column{repoCol(), numberCol(), titleCol(), {Name: "Author", Priority: 2},
+			{Name: "Opened", Kind: view.KindTimestamp, Priority: 1}, {Name: "Comments", Kind: view.KindNumber, Priority: 3}},
 		row: func(i issueRep) []view.Cell {
 			return []view.Cell{repoCell(i), view.Count(i.Number), view.Plain(format.Clip(i.Title, 80)),
 				view.Plain(i.User.Login), stampCell(i.CreatedAt), view.Count(i.Comments)}
@@ -176,8 +178,8 @@ func recentList(repo, label string, limit int) searchList {
 	}
 	return searchList{id: "issues", title: "Recent issues", unread: "the recent issues",
 		q: q, sort: "updated", limit: min(limit, 5),
-		cols: []view.Column{repoCol(), {Name: "#", Kind: view.KindNumber}, col("Title"), col("Labels"),
-			timeCol("Updated")},
+		cols: []view.Column{repoCol(), numberCol(), titleCol(), {Name: "Labels", Priority: 2},
+			{Name: "Updated", Kind: view.KindTimestamp, Priority: 1}},
 		row: func(i issueRep) []view.Cell {
 			return []view.Cell{repoCell(i), view.Count(i.Number), view.Plain(format.Clip(i.Title, 80)),
 				view.Plain(format.Clip(labels(i.Labels), 60)), stampCell(i.UpdatedAt)}
@@ -204,7 +206,8 @@ func repoFromAPIURL(u string) string {
 // the forge's to see.
 func (s *session) branchSection(ctx context.Context, path, branch string, m *morning) view.Section {
 	id, title := "branch", "Failing on "+branch
-	cols := []view.Column{repoCol(), col("Workflow"), {Name: "Result", Kind: view.KindStatus}, timeCol("Started"), col("ID")}
+	cols := []view.Column{repoCol(), {Name: "Workflow", Role: view.RoleTitle}, {Name: "Result", Kind: view.KindStatus},
+		{Name: "Started", Kind: view.KindTimestamp, Priority: 1}, runIDCol()}
 	red, judged, verr := s.failing(ctx, path, branch)
 	if verr != nil {
 		m.unread = append(m.unread, branch+"'s runs")
