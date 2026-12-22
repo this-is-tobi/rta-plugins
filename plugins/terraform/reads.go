@@ -91,7 +91,7 @@ func runOutputList(ctx context.Context, req plugin.Request) (view.View, error) {
 		names = append(names, n)
 	}
 	sort.Strings(names)
-	t := view.Table{Columns: []view.Column{col("Name"), col("Type"), col("Value")}}
+	t := view.Table{Columns: []view.Column{col("Name"), {Name: "Type", Priority: 1}, col("Value")}}
 	for _, n := range names {
 		o := outs[n]
 		value := format.Clip(plain(o.Value), 120)
@@ -172,7 +172,7 @@ func runStateList(ctx context.Context, req plugin.Request) (view.View, error) {
 		return nil, verr
 	}
 	filter := strings.TrimSpace(req.String("filter"))
-	t := view.Table{Columns: []view.Column{col("Address"), col("Type"), col("Module")}}
+	t := view.Table{Columns: []view.Column{col("Address"), {Name: "Type", Priority: 1}, {Name: "Module", Priority: 2}}}
 	sc := bufio.NewScanner(bytes.NewReader(raw))
 	for sc.Scan() {
 		addr := strings.TrimSpace(sc.Text())
