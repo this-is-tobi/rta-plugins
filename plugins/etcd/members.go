@@ -242,17 +242,20 @@ func unreachableWhy(err error) string {
 }
 
 func membersTable(rows []memberRow, lead leaderView) view.Table {
+	// Eleven columns fit no terminal, and the raft figures are the ones to go:
+	// Behind and Health are what they add up to, and are never given up.
+	id, name := memberColumns("Member", rows, func(r memberRow) string { return r.name })
 	t := view.Table{Columns: []view.Column{
-		{Name: "Member"},
-		{Name: "Name", Kind: view.KindName},
+		id,
+		name,
 		{Name: "Role"},
-		{Name: "Version"},
-		{Name: "Term", Kind: view.KindNumber},
-		{Name: "Index", Kind: view.KindNumber},
-		{Name: "Applied", Kind: view.KindNumber},
+		{Name: "Version", Priority: 2},
+		{Name: "Term", Kind: view.KindNumber, Priority: 3},
+		{Name: "Index", Kind: view.KindNumber, Priority: 4},
+		{Name: "Applied", Kind: view.KindNumber, Priority: 5},
 		{Name: "Behind", Kind: view.KindNumber},
-		{Name: "Revision", Kind: view.KindNumber},
-		{Name: "DB", Kind: view.KindBytes},
+		{Name: "Revision", Kind: view.KindNumber, Priority: 6},
+		{Name: "DB", Kind: view.KindBytes, Priority: 1},
 		{Name: "Health", Kind: view.KindStatus},
 	}}
 	for _, r := range rows {
