@@ -506,7 +506,7 @@ func Plugin() plugin.Plugin {
 				"by name, and `skew` when the kubelets span minor versions), the pods not serving " +
 				"(Failed, Pending, Unknown, stuck terminating, or Running without every container ready) " +
 				"by the reason they give, and serving pods restarted over 10 times, deployments short of " +
-				"their replicas, TLS certificates expired or expiring within 30 days, quotas over 80%, " +
+				"replicas or stuck, TLS certificates expired or expiring within 30 days, quotas over 80%, " +
 				"pod-slot headroom from the schedulable nodes' own max-pods and the context with the " +
 				"kubelet versions. A finished Job (Succeeded) is not a pod that is not serving, and a " +
 				"cordoned node is reported, not counted as not ready: neither is a fault. `detail` adds " +
@@ -524,9 +524,9 @@ func Plugin() plugin.Plugin {
 				"failure.",
 			Agent: "`status` is the verdict (ok, or warn or fail with the worst facts), then the nodes (not Ready, under " +
 				"pressure, cordoned, kubelet skew), pods not serving by reason and serving pods over 10 restarts, " +
-				"deployments short of replicas, expired or expiring TLS certificates, quotas over 80%, pod-slot " +
+				"deployments short of replicas or stuck, expired or expiring TLS certificates, quotas over 80%, pod-slot " +
 				"headroom from the schedulable nodes' max-pods, and the context. A finished Job and a cordoned node " +
-				"are not faults. `detail` adds the server, the namespaces and the pods themselves. `namespace` is " +
+				"are not faults. `detail` adds the server, the namespaces and the pods. `namespace` is " +
 				"an array: each is read with a call of its own (at most 30), none reads every namespace; " +
 				"named ones have no pod slots, and an unreadable or missing one is said. " +
 				"Secrets (keys included) at most every 15 minutes. Without node access the rest answers.",

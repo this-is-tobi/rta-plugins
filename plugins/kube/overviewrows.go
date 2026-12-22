@@ -547,7 +547,7 @@ func (p *overviewPage) readDeployments() {
 	}
 	down := 0
 	for _, d := range deps {
-		if d.Status.ReadyReplicas >= desired(d) {
+		if shortfall(d) == "" {
 			continue
 		}
 		p.short = append(p.short, d)
@@ -574,8 +574,7 @@ func (p *overviewPage) readDeployments() {
 		label := fmt.Sprintf("%d short: ", len(p.short))
 		names := make([]string, len(p.short))
 		for i, d := range p.short {
-			names[i] = fmt.Sprintf("%s %d/%d", labelOf(d.Metadata.Namespace, d.Metadata.Name, p.withNS()),
-				d.Status.ReadyReplicas, desired(d))
+			names[i] = labelOf(d.Metadata.Namespace, d.Metadata.Name, p.withNS()) + " " + shortfall(d)
 		}
 		room := rowRoom - missWidth(miss) - utf8.RuneCountInString(head) - sepWidth - utf8.RuneCountInString(label)
 		head += " · " + label + fitList(names, room, noMore, true)

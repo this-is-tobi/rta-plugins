@@ -68,12 +68,42 @@ type deploymentItem struct {
 	Metadata meta `json:"metadata"`
 	Spec     struct {
 		Replicas *int `json:"replicas"`
+		Paused   bool `json:"paused"`
 	} `json:"spec"`
 	Status struct {
 		ReadyReplicas     int `json:"readyReplicas"`
 		UpdatedReplicas   int `json:"updatedReplicas"`
 		AvailableReplicas int `json:"availableReplicas"`
+		Conditions        []struct {
+			Type   string `json:"type"`
+			Status string `json:"status"`
+		} `json:"conditions"`
 	} `json:"status"`
+}
+
+// shortfall is what a deployment lacks of what it was asked for, or nothing: its
+// ready replicas against the ones it wants, or where those are all there, that
+// they are the old ones and the new will not come. The controller keeps a pod it
+// was to replace until the new one is ready, so a rollout on an image that does
+// not start has every replica, and one whose pods a quota refuses has not even a
+// pod that is not ready. Its conditions are what says so: it stopped waiting for
+// the rollout, or it cannot create the pods of it. A rollout under way has neither.
+// One a person paused is not asked for them: they still say what they said before
+// the pause.
+func shortfall(d deploymentItem) string {
+	ready, want := d.Status.ReadyReplicas, desired(d)
+	if ready < want {
+		return fmt.Sprintf("%d/%d", ready, want)
+	}
+	if want == 0 || d.Spec.Paused {
+		return ""
+	}
+	for _, c := range d.Status.Conditions {
+		if c.Type == "Progressing" && c.Status == "False" || c.Type == "ReplicaFailure" && c.Status == "True" {
+			return "rollout stuck"
+		}
+	}
+	return ""
 }
 
 // runNamespaceList lists the namespaces, or those of them a call names.

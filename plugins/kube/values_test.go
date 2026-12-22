@@ -49,11 +49,8 @@ func TestTheCellsCarryWhatTheirTextWasMadeFrom(t *testing.T) {
 		t.Errorf("an age of 26h reads %q valued %q", aged.Text, aged.Value)
 	}
 
-	two := 2
 	deployments := deploymentTable([]deploymentItem{
-		{Metadata: meta{Name: "web", CreationTimestamp: time.Now().Add(-3 * time.Hour)}, Spec: struct {
-			Replicas *int `json:"replicas"`
-		}{&two}},
+		{Metadata: meta{Name: "web", CreationTimestamp: time.Now().Add(-3 * time.Hour)}},
 		{Metadata: meta{Name: "job"}},
 	}, false)
 	if len(deployments.Values) != 2 || deployments.Values[0] == nil || deployments.Values[0][4] == "" || deployments.Values[1] != nil {
