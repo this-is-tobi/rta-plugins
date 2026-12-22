@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"net/textproto"
 	"net/url"
 	"strings"
 
@@ -61,6 +62,10 @@ func (s *session) unanswered(u *url.URL, err error) *view.Error {
 		return view.Errorf("openstack.redirect.refused", "%s answered with a redirect to an address that does not parse", at).
 			WithHint("the service, or a proxy in front of it, sends that address, and it is theirs to fix; " + s.listed())
 	}
+	if unreadHeader(err) {
+		return view.Errorf("openstack.response.malformed", "%s answered with a header that does not parse", at).
+			WithHint("the service, or a proxy in front of it, sends that header, and it is theirs to fix; " + s.listed())
+	}
 	var redirect *plugin.RedirectRefusal
 	if errors.As(err, &redirect) {
 		if redirect.Reason == plugin.RedirectLoop {
@@ -73,7 +78,6 @@ func (s *session) unanswered(u *url.URL, err error) *view.Error {
 	unread := view.Errorf("openstack.conn.failed", "could not reach %s: %v", at, err).WithHint(s.listed())
 	var netErr net.Error
 	var dnsErr *net.DNSError
-	var opErr *net.OpError
 	switch {
 	case errors.Is(err, context.DeadlineExceeded):
 		return s.late(at)
@@ -82,8 +86,13 @@ func (s *session) unanswered(u *url.URL, err error) *view.Error {
 			WithHint(sf.DNSHint(dnsErr.Name) + "; " + s.listed())
 	// Whatever failed at the proxy says nothing of the service, its
 	// certificate included, and Go's own words name the proxy's address.
-	case errors.As(err, &opErr) && opErr.Op == "proxyconnect":
-		return unread
+	case plugin.AtProxy(err):
+		variable := "HTTPS_PROXY"
+		if u.Scheme == "http" {
+			variable = "HTTP_PROXY"
+		}
+		return unread.WithHint("the proxy " + variable + " names did not take the call, and NO_PROXY naming " + u.Hostname() +
+			" reaches the service without it; " + s.listed())
 	case plugin.CertUntrusted(err):
 		if strings.TrimSpace(s.req.String("ca-file")) != "" {
 			return view.Errorf("openstack.tls.untrusted", "%s presented a certificate the CA in %s does not vouch for", at,
@@ -124,6 +133,21 @@ func (s *session) unanswered(u *url.URL, err error) *view.Error {
 		return s.late(at)
 	}
 	return unread
+}
+
+// unreadRedirect reports whether err is Go's for a redirect to an address it
+// could not parse. It has no type, and quotes the address whole, with the
+// credential or the signature it holds.
+func unreadRedirect(err error) bool {
+	return strings.Contains(err.Error(), "failed to parse Location header")
+}
+
+// unreadHeader reports whether err is Go's for an answer with a header that
+// does not parse, which it quotes whole: a Location with a control character in
+// it is one, refused before it is read as an address (unreadRedirect).
+func unreadHeader(err error) bool {
+	var said textproto.ProtocolError
+	return errors.As(err, &said) && strings.HasPrefix(string(said), "malformed MIME header")
 }
 
 func (s *session) late(at string) *view.Error {
