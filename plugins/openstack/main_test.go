@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -215,6 +216,38 @@ func TestAServerInErrorSaysWhy(t *testing.T) {
 	}
 	if got := v.(view.Table).Rows[0][1]; got != "unattached" {
 		t.Errorf("status = %q, want unattached", got)
+	}
+}
+
+// What is down is declared a failure, whatever holds it: an address attached to a
+// port reaches nothing while it is down.
+func TestAStatusIsDeclaredForWhatItMeans(t *testing.T) {
+	f := newFakeCloud(t, map[string]string{
+		"/compute/v2.1/servers/detail": `{"servers":[{"id":"1","name":"a","status":"ACTIVE"},{"id":"2","name":"b","status":"ERROR"},
+			{"id":"3","name":"c","status":"SHELVED_OFFLOADED"},{"id":"4","name":"d","status":"UNKNOWN"},{"id":"5","name":"e","status":"HARD_REBOOT"}]}`,
+		"/network/v2.0/networks": `{"networks":[{"id":"1","status":"ACTIVE"},{"id":"2","status":"DOWN"},{"id":"3","status":"ERROR"},{"id":"4","status":"BUILD"}]}`,
+		"/network/v2.0/floatingips": `{"floatingips":[{"id":"1","status":"ACTIVE","port_id":"p"},{"id":"2","status":"DOWN","port_id":"p"},
+			{"id":"3","status":"ERROR","port_id":"p"},{"id":"4","status":"DOWN"}]}`,
+	})
+	for id, want := range map[string][]string{
+		"openstack.server.list":     {"ok", "fail", "off", "unknown", "info"},
+		"openstack.network.list":    {"ok", "fail", "fail", "info"},
+		"openstack.floatingip.list": {"ok", "fail", "fail", "warn"},
+	} {
+		v, err := run(t, id, appCred(f))
+		if err != nil {
+			t.Fatal(err)
+		}
+		table := v.(view.Table)
+		if len(table.Rows) != len(want) {
+			t.Fatalf("%s: %d rows, want %d", id, len(table.Rows), len(want))
+		}
+		at := slices.IndexFunc(table.Columns, func(c view.Column) bool { return c.Kind == view.KindStatus })
+		for i, word := range want {
+			if got := table.Value(i, at); got != word {
+				t.Errorf("%s: %q is declared %q, want %q", id, table.Rows[i][at], got, word)
+			}
+		}
 	}
 }
 

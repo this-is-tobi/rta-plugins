@@ -166,8 +166,23 @@ func serverCell(status string) view.Cell {
 		return view.Status(word, "fail")
 	case "SHUTOFF", "SUSPENDED", "PAUSED", "SHELVED", "SHELVED_OFFLOADED":
 		return view.Status(strings.ReplaceAll(word, "_", " "), "off")
+	case "UNKNOWN":
+		return view.Status(word, "unknown")
 	}
 	return view.Status(strings.ReplaceAll(word, "_", " "), "info")
+}
+
+// networkCell is how Neutron says a network or a floating address is: ACTIVE,
+// DOWN, ERROR, or BUILD while it is made.
+func networkCell(status string) view.Cell {
+	word := strings.ToLower(status)
+	switch status {
+	case "ACTIVE":
+		return view.Status(word, "ok")
+	case "DOWN", "ERROR":
+		return view.Status(word, "fail")
+	}
+	return view.Status(word, "info")
 }
 
 // --- networks --------------------------------------------------------------
@@ -209,11 +224,7 @@ func runNetworkList(ctx context.Context, req plugin.Request) (view.View, error) 
 		t := view.Table{Columns: []view.Column{col("Name"), {Name: "Status", Kind: view.KindStatus}, col("Shared"),
 			col("External"), {Name: "Subnets", Kind: view.KindNumber}, {Name: "MTU", Kind: view.KindNumber}, col("ID")}}
 		for _, n := range answer.Networks {
-			status := view.Status(strings.ToLower(n.Status), "info")
-			if n.Status == "ACTIVE" {
-				status = view.Status("active", "ok")
-			}
-			t.Add(view.Plain(n.Name), status, view.Plain(yesNo(n.Shared)), view.Plain(yesNo(n.External)),
+			t.Add(view.Plain(n.Name), networkCell(n.Status), view.Plain(yesNo(n.Shared)), view.Plain(yesNo(n.External)),
 				view.Count(len(n.Subnets)), view.Count(n.MTU), view.Plain(n.ID))
 		}
 		if hasNext(answer.Links) {
