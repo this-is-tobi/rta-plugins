@@ -302,11 +302,13 @@ func TestAURLThatCannotBeUsedIsNotRepeated(t *testing.T) {
 		"a token as the user":       {"https://hunter2@ghe.internal/api/v3", "holds a user or a password"},
 		"a token in the query":      {"https://ghe.internal/api/v3?access_token=hunter2", "carries a query or a fragment"},
 		"a token in the fragment":   {"https://ghe.internal/api/v3#hunter2", "carries a query or a fragment"},
-		"a password and a bad port": {"https://ann:hunter2@ghe.internal:port/api/v3", "is not a GitHub URL"},
-		"a password with a percent": {"https://ann:hunter2%@ghe.internal/api/v3", "is not a GitHub URL"},
-		"a password and no scheme":  {"ann:hunter2@ghe.internal/api/v3", "is not a GitHub URL"},
-		"a password, not over http": {"ftp://ann:hunter2@ghe.internal/api/v3", "is not a GitHub URL"},
-		"no scheme":                 {"ghe.internal/api/v3", "is not a GitHub URL"},
+		"a password and a bad port": {"https://ann:hunter2@ghe.internal:port/api/v3", "does not parse as a URL"},
+		"a password with a percent": {"https://ann:hunter2%@ghe.internal/api/v3", "does not parse as a URL"},
+		"a password and no scheme":  {"ann:hunter2@ghe.internal/api/v3", "is not an http:// or https:// URL"},
+		"a password, not over http": {"ftp://ann:hunter2@ghe.internal/api/v3", "is not an http:// or https:// URL"},
+		"a token beside the host":   {"https://ghe.internal;t=hunter2/api/v3", "holds a setting beside its host"},
+		"no scheme":                 {"ghe.internal/api/v3", "is not an http:// or https:// URL"},
+		"no host":                   {"https:///api/v3", "names no host"},
 	} {
 		_, verr := reach(t, "github.release.list", plugin.Inputs{Caller: map[string]any{"url": tc.url, "token": fakeToken, "repo": "o/r"}})
 		if code(verr) != "github.url.invalid" || verr.Input != "url" || verr.Message != "--url "+tc.says ||
@@ -371,8 +373,8 @@ func TestTheURLARedirectIsRefusedWithReadsTheAPI(t *testing.T) {
 			t.Cleanup(front.Close)
 			in := map[string]any{"url": front.URL + path.asked, "ca-file": ca.file, "token": fakeToken, "repo": "o/r"}
 			_, verr := reach(t, "github.release.list", plugin.Inputs{Caller: in})
-			if code(verr) != "github.redirect.refused" {
-				t.Errorf("%s, from %q to %q: %s, want github.redirect.refused", name, path.asked, path.now, told(verr))
+			if code(verr) != "github.redirect.refused" || strings.Contains(verr.Hint, "the REST API's base") {
+				t.Errorf("%s, from %q to %q: %s, want github.redirect.refused with the url alone", name, path.asked, path.now, told(verr))
 				continue
 			}
 			_, rest, _ := strings.Cut(verr.Hint, "--url ")
@@ -404,15 +406,16 @@ func TestARedirectAwayFromTheAPIOffersNoURL(t *testing.T) {
 	to = strings.Replace(front.URL, "http://", "https://", 1) + "/login?state=hunter2"
 	forward := forwarded(map[string]any{"url": front.URL, "token": fakeToken})
 	forward.Caller = map[string]any{"repo": "o/r"}
-	if _, verr := reach(t, "github.release.list", forward); code(verr) != "github.redirect.refused" || !strings.Contains(verr.Hint, "tunnel-tls: true") {
-		t.Errorf("to https through a forward: %s, want github.redirect.refused naming tunnel-tls", told(verr))
+	if _, verr := reach(t, "github.release.list", forward); code(verr) != "github.redirect.refused" || !strings.Contains(verr.Hint, "tunnel-tls: true") ||
+		strings.Contains(verr.Hint, "--url") {
+		t.Errorf("to https through a forward: %s, want github.redirect.refused naming tunnel-tls and not --url", told(verr))
 	}
 }
 
-// Go says a redirect it could not parse in words that quote it, and any other
-// failure with the address of the request that failed, which a redirect within
-// the server may have signed. Neither is repeated: whoever holds a signed
-// address reads what it opens.
+// Go says a redirect or a header it could not parse in words that quote it, and
+// any other failure with the address of the request that failed, which a
+// redirect within the server may have signed. None is repeated: whoever holds a
+// signed address reads what it opens.
 func TestAnAddressAServerGaveIsNeverRepeated(t *testing.T) {
 	ca := newAuthority(t)
 	cert := ca.issue(t, time.Now().Add(time.Hour), "127.0.0.1")
@@ -424,15 +427,22 @@ func TestAnAddressAServerGaveIsNeverRepeated(t *testing.T) {
 		w.Header().Set("Location", to)
 		w.WriteHeader(http.StatusFound)
 	}
-	storage := serveTLS(t, cert, func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Location", "https://logs.internal:9x/log?sig=hunter2")
-		w.WriteHeader(http.StatusFound)
-	})
+	sending := func(location string) *httptest.Server {
+		return serveTLS(t, cert, func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Location", location)
+			w.WriteHeader(http.StatusFound)
+		})
+	}
+	const garbled = "https://logs.internal/log?sig=hunter2\x01"
+	storage, garbling := sending("https://logs.internal:9x/log?sig=hunter2"), sending(garbled)
 	ghe := serveTLS(t, cert, redirects)
 	for _, tc := range []struct{ name, id, to, code, says string }{
 		{"no address", "github.release.list", "https://ann:hunter2@logs.internal:9x/", "github.redirect.refused", ghe.URL},
 		{"no address for a log", "github.log.get", "https://logs.internal:9x/log?sig=hunter2", "github.redirect.refused", ghe.URL},
 		{"no address from the storage", "github.log.get", storage.URL + "/log?sig=hunter2", "github.redirect.refused", strings.TrimPrefix(storage.URL, "https://")},
+		{"no header", "github.release.list", garbled, "github.response.malformed", ghe.URL},
+		{"no header for a log", "github.log.get", garbled, "github.response.malformed", ghe.URL},
+		{"no header from the storage", "github.log.get", garbling.URL + "/log?sig=hunter2", "github.response.malformed", strings.TrimPrefix(garbling.URL, "https://")},
 		{"dropped after a redirect", "github.log.get", "/dropped?sig=hunter2", "github.conn.failed", ghe.URL},
 	} {
 		to = tc.to
@@ -478,7 +488,9 @@ func TestAServerThatSpeaksOnlyTLSIsSaidToBeOne(t *testing.T) {
 // that work, and never handed to the host: kept as GitHub's, it would vouch for
 // the proxy when it answers as GitHub, and be sent the token. Beside an http://
 // url it is the one certificate the call meets, and the CA in ca-file is what
-// vouches for it, as for the storage of the same server.
+// vouches for it, as for the storage of the same server: named, it is where a
+// proxy's own CA goes, and this machine's trust store, which it stands in for,
+// is not.
 func TestAProxysCertificateIsNeverTakenForGitHubs(t *testing.T) {
 	ca, soon := newAuthority(t), time.Now().Add(time.Hour)
 	good, strange := ca.issue(t, soon, "127.0.0.1"), newAuthority(t).issue(t, soon, "127.0.0.1")
@@ -491,13 +503,13 @@ func TestAProxysCertificateIsNeverTakenForGitHubs(t *testing.T) {
 		says, never     string
 	}{
 		{"http, the CA that issued it", plain, ca.file, good, nil, "", "", ""},
-		{"http, another CA", plain, ca.file, strange, nil, "github.proxy.tls", "--ca-file", "HTTPS_PROXY"},
-		{"http, no CA", plain, "", good, nil, "github.proxy.tls", "--ca-file", "HTTPS_PROXY"},
+		{"http, another CA", plain, ca.file, strange, nil, "github.proxy.tls", "belongs in --ca-file", "belongs in this machine's"},
+		{"http, no CA", plain, "", good, nil, "github.proxy.tls", "belongs in this machine's own trust store", "--ca-file"},
 		{"http, expired", plain, ca.file, ca.issue(t, time.Now().Add(-time.Hour), "127.0.0.1"), nil, "github.proxy.tls", "renewed", "--ca-file"},
 		{"http, for another name", plain, ca.file, ca.issue(t, soon, "proxy.corp"), nil, "github.proxy.tls", "reissued", "--ca-file"},
-		{"https, nothing vouches for it", secure, "", good, nil, "github.proxy.tls", "HTTPS_PROXY", "--ca-file"},
+		{"https, nothing vouches for it", secure, "", good, nil, "github.proxy.tls", "an http:// proxy carries the call", "--ca-file"},
 		{"https, beside a server trusted on first use", secure, "", good, newAuthority(t).issue(t, soon, "ghe.internal").Certificate,
-			"github.proxy.tls", "HTTPS_PROXY", "--ca-file"},
+			"github.proxy.tls", "an http:// proxy carries the call", "--ca-file"},
 	} {
 		proxy := serveTLS(t, tc.proxy, func(w http.ResponseWriter, r *http.Request) {
 			if r.URL.String() != plain+"/user" || tc.code != "" {
@@ -518,7 +530,7 @@ func TestAProxysCertificateIsNeverTakenForGitHubs(t *testing.T) {
 		verr = s.get(context.Background(), "user", nil, nil)
 		if code(verr) != tc.code {
 			t.Errorf("%s: %s, want %q", tc.name, told(verr), tc.code)
-		} else if verr != nil && (!strings.Contains(verr.Message, "_PROXY names presented") || len(verr.Presented) != 0 ||
+		} else if verr != nil && (!strings.HasPrefix(verr.Message, "the proxy ") || len(verr.Presented) != 0 ||
 			!strings.Contains(verr.Hint, "NO_PROXY naming ghe.internal ") ||
 			!strings.Contains(told(verr), tc.says) || strings.Contains(told(verr), tc.never)) {
 			t.Errorf("%s: %s, presenting %d certificates; want the proxy named, %s and not %s, the way round it, and none to keep",
@@ -528,7 +540,8 @@ func TestAProxysCertificateIsNeverTakenForGitHubs(t *testing.T) {
 }
 
 // A server whose certificate nothing here vouches for is refused with what it
-// presented, for the operator to trust, and reached once they have.
+// presented, for the operator to trust, and reached once they have. Not beside
+// a CA they named, which is the only one that vouches for it then.
 func TestAnEnterpriseServersOwnCertificateCanBeTrusted(t *testing.T) {
 	cert := newAuthority(t).issue(t, time.Now().Add(time.Hour), "127.0.0.1")
 	srv := serveTLS(t, cert, func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(`[]`)) })
@@ -539,6 +552,12 @@ func TestAnEnterpriseServersOwnCertificateCanBeTrusted(t *testing.T) {
 	}
 	if _, verr = reach(t, "github.release.list", in, verr.Presented...); verr != nil {
 		t.Errorf("the certificate trusted: %s", told(verr))
+	}
+	in.Caller["ca-file"] = newAuthority(t).file
+	if _, verr = reach(t, "github.release.list", in); code(verr) != "github.tls.untrusted" || verr.Input != "ca-file" ||
+		len(verr.Presented) != 0 || strings.Contains(verr.Hint, "proxy") {
+		t.Errorf("a CA that is not its own: %s, presenting %d certificates; want github.tls.untrusted on ca-file, none to trust past it and no proxy named",
+			told(verr), len(verr.Presented))
 	}
 }
 
@@ -619,9 +638,9 @@ func TestTheCAFileIsReadForTheStorageOfAPlainServer(t *testing.T) {
 }
 
 // The storage may answer on GitHub's own hostname, at a port of its own, and is
-// the storage there as well: pointing url at it, as the refusal of a redirect
-// to https says to, would send it the token. What is refused is the API sent on
-// to https: on https's own port, or on the port that was asked. A redirect for
+// the storage there as well: refused as a redirect of the API's to https, the
+// log could not be read. What is refused is the API sent on to https: on
+// https's own port, or on the port that was asked. A redirect for
 // the path that was asked for is the API's wherever it leads, under the base it
 // was asked at or another: asked there without the token, it answers that a log
 // it has is not there to read.
@@ -647,6 +666,7 @@ func TestALogsStorageMayBeOnGitHubsOwnHostname(t *testing.T) {
 		{"the path that was asked for", storage.URL + asked, "github.redirect.refused"},
 		{"that path on another host", strings.Replace(storage.URL, "127.0.0.1", "localhost", 1) + asked, "github.redirect.refused"},
 		{"that path, escaped", storage.URL + strings.Replace(asked, "/9/", "/%39/", 1), "github.redirect.refused"},
+		{"that path, a slash after it", storage.URL + asked + "/", "github.redirect.refused"},
 		{"that path under another base", storage.URL + strings.TrimPrefix(asked, "/api/v3"), "github.redirect.refused"},
 		{"another base on another host", strings.Replace(storage.URL, "127.0.0.1", "localhost", 1) + "/ghe" + asked, "github.redirect.refused"},
 	} {

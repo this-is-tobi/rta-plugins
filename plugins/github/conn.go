@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"io"
@@ -94,9 +93,7 @@ func connect(req plugin.Request) (*session, *view.Error) {
 		}
 		client.Transport = transport
 	}
-	s := &session{req: req, base: base, http: client, token: req.String("token")}
-	client.CheckRedirect = s.checkRedirect
-	return s, nil
+	return &session{req: req, base: base, http: client, token: req.String("token")}, nil
 }
 
 // apiBase is where the REST API answers: url as the operator wrote it, and
@@ -109,30 +106,13 @@ func connect(req plugin.Request) (*session, *view.Error) {
 func apiBase(req plugin.Request) (string, *view.Error) {
 	target, verr := service.Target(req)
 	if verr != nil {
-		return "", unusableURL(req, verr)
+		return "", verr.WithHint(verr.Hint + "; a GitHub Enterprise Server has its API at https://<host>/api/v3")
 	}
 	if req.Tunnel() != plugin.TunnelNone && target.Path == "" &&
 		!strings.HasPrefix(strings.TrimSpace(req.String("tls-server-name")), "api.") {
 		target.Path = "/api/v3"
 	}
 	return target.String(), nil
-}
-
-// unusableURL is service's refusal of the url setting without the value, which
-// service quotes. A url is refused for the credential somebody typed into it as
-// much as for its form, as a user, in a query, or beside a port that does not
-// parse, and a refusal is printed and recorded.
-func unusableURL(req plugin.Request, verr *view.Error) *view.Error {
-	what := "is not a GitHub URL"
-	u, err := url.Parse(strings.TrimSpace(req.String("url")))
-	if err == nil && u.Host != "" && (u.Scheme == "http" || u.Scheme == "https") {
-		what = "carries a query or a fragment"
-		if u.User != nil {
-			what = "holds a user or a password"
-		}
-	}
-	return view.Errorf(verr.Code, "%s %s", req.Surface().SettingName("url"), what).
-		WithHint(verr.Hint + "; a GitHub Enterprise Server has its API at https://<host>/api/v3").WithInput("url")
 }
 
 func withSession(ctx context.Context, req plugin.Request,
@@ -263,56 +243,6 @@ func (s *session) request(ctx context.Context, method, path string, query url.Va
 	return httpReq, nil
 }
 
-// checkRedirect follows what service does, a redirect to where the token was
-// going, and gives the refusal of any other the url to set instead. Service
-// keeps the scheme and the host of where one leads, and the API is at a path
-// below them: typed without it, or with the path it had before, the url reached
-// a server with nothing to read.
-func (s *session) checkRedirect(next *http.Request, via []*http.Request) error {
-	err := service.Redirects.CheckRedirect(next, via)
-	var refusal *plugin.RedirectRefusal
-	if !errors.As(err, &refusal) {
-		return err
-	}
-	if base := s.movedTo(via[len(via)-1].URL, next.URL); base != nil {
-		refusal.To = base
-		return refusal
-	}
-	verr := refusal.Refusal(s.req, service.Namespace, "url", service.RedirectHint)
-	if s.req.Tunnel() != plugin.TunnelNone ||
-		(refusal.Reason != plugin.RedirectElsewhere && refusal.Reason != plugin.RedirectUpgrade) {
-		return verr
-	}
-	return verr.WithHint("the path changed as well, as it does on the way to a sign-in page, so the redirect does not say " +
-		"where the API is now: " + s.req.Surface().SettingName("url") + " is the REST API's base, https://<host>/api/v3 " +
-		"for a GitHub Enterprise Server")
-}
-
-// movedTo is the API's base at the other end of a redirect from asked to next
-// that sends the API itself on: what stands there before the request's own
-// path, or the base as it is when no path changed. Nil for one that leads to
-// anything else, whose path can hold a token and is no url's.
-func (s *session) movedTo(asked, next *url.URL) *url.URL {
-	base, err := url.Parse(s.base)
-	if err != nil {
-		return nil
-	}
-	path := base.EscapedPath()
-	if next.Path != asked.Path {
-		rest, below := strings.CutPrefix(asked.EscapedPath(), path)
-		before, same := strings.CutSuffix(next.EscapedPath(), rest)
-		if !below || !same {
-			return nil
-		}
-		path = before
-	}
-	there := &url.URL{Scheme: next.Scheme, Host: next.Host, RawPath: path}
-	if there.Path, err = url.PathUnescape(path); err != nil {
-		return nil
-	}
-	return there
-}
-
 func (s *session) classifyStatus(resp *http.Response, body []byte) *view.Error {
 	// A server that speaks only TLS says so to a call in the clear, most of them
 	// in a 400: a failure to connect, which service words, and no answer of the
@@ -374,15 +304,10 @@ func (s *session) classifyStatus(resp *http.Response, body []byte) *view.Error {
 		WithHint(sf.SettingsHint("github.overview"))
 }
 
-// refused words a call to GitHub that ended before an answer came back.
+// refused words a call to GitHub that ended before an answer came back, as
+// service does, and adds what service cannot know.
 func (s *session) refused(err error) *view.Error {
-	if verr := s.proxyUnverified(err); verr != nil {
-		return verr
-	}
-	if unreadRedirect(err) {
-		return view.Errorf("github.redirect.refused", "%s answered with a redirect to an address that does not parse", s.reached()).
-			WithHint(brokenRedirect)
-	}
+	sf := s.req.Surface()
 	verr := service.Refusal(s.req, err)
 	if verr == nil {
 		// The reason alone: Go puts the address of the request before it, which a
@@ -391,54 +316,34 @@ func (s *session) refused(err error) *view.Error {
 		if errors.As(err, &urlErr) {
 			err = urlErr.Err
 		}
-		return view.Errorf("github.conn.failed", "could not reach %s: %v", s.base, err).
-			WithHint(s.req.Surface().SettingsHint("github.overview"))
+		return view.Errorf("github.conn.failed", "could not reach %s: %v", s.base, err).WithHint(sf.SettingsHint("github.overview"))
 	}
+	var dnsErr *net.DNSError
+	var moved *plugin.RedirectRefusal
+	switch {
 	// Service names no input for a name that did not resolve. It is url's to
 	// correct when the resolver answered that url's own host does not exist:
 	// through a proxy the name asked about is the proxy's, and a resolver that
 	// failed says nothing of the name.
-	var dnsErr *net.DNSError
-	if errors.As(err, &dnsErr) && dnsErr.IsNotFound && strings.EqualFold(dnsErr.Name, plugin.HostOf(s.base)) {
+	case errors.As(err, &dnsErr) && dnsErr.IsNotFound && strings.EqualFold(dnsErr.Name, plugin.HostOf(s.base)):
 		return verr.WithInput("url")
+	// Service names url and offers no address for it when the redirect does not
+	// say where the API is, as one to a page that signs somebody in does not.
+	// What such an address looks like is GitHub's own to say.
+	case errors.As(err, &moved) && strings.Contains(verr.Hint, sf.SettingName("url")) && !strings.Contains(verr.Hint, moved.To.String()):
+		return verr.WithHint(verr.Hint + "; " + sf.SettingName("url") + " is the REST API's base, https://<host>/api/v3 for a " +
+			"GitHub Enterprise Server")
+	// Service refuses ca-file beside an http:// url, and so sends every reader to
+	// this machine's own trust store for a proxy's CA. Here ca-file stands in for
+	// that store on the way to such a url (connect), and a CA added to the store
+	// changes nothing.
+	case plugin.AtProxy(err) && plugin.CertUntrusted(err) && strings.TrimSpace(s.req.String("ca-file")) != "":
+		return verr.WithHint("the CA that issued it belongs in " + sf.SettingName("ca-file") + ", which is what the proxy is checked " +
+			"against in place of this machine's own trust store; and NO_PROXY naming " + plugin.HostOf(s.base) +
+			" reaches GitHub without the proxy")
 	}
 	return verr
 }
-
-// proxyUnverified is the refusal of an https:// proxy whose certificate does
-// not verify, or nil for any other failure.
-//
-// **Asked before service, which says every certificate is GitHub's**, and hands
-// it to the host to be kept as such. What is trusted for GitHub is what the
-// proxy is checked against too, so a proxy kept in its place would verify, and
-// then answer as GitHub and be sent the token.
-func (s *session) proxyUnverified(err error) *view.Error {
-	var opErr *net.OpError
-	var verifyErr *tls.CertificateVerificationError
-	if !errors.As(err, &opErr) || opErr.Op != "proxyconnect" || !errors.As(opErr, &verifyErr) {
-		return nil
-	}
-	variable := "HTTPS_PROXY"
-	fix := "Go checks an https:// proxy with the TLS settings meant for the server behind it: an http:// proxy carries the " +
-		"call with its TLS still end to end"
-	if strings.HasPrefix(s.base, "http://") {
-		variable, fix = "HTTP_PROXY", "the proxy's own certificate is what has to be renewed, or reissued for the name HTTP_PROXY gives it"
-		if plugin.CertUntrusted(err) {
-			fix = s.req.Surface().SettingName("ca-file") + " names the CA it is checked against, in place of this machine's own trust store"
-		}
-	}
-	return view.Errorf("github.proxy.tls", "the proxy %s names presented a certificate that does not verify: %v", variable, verifyErr.Err).
-		WithHint(fix + ", and NO_PROXY naming " + plugin.HostOf(s.base) + " reaches GitHub without the proxy")
-}
-
-// unreadRedirect reports whether err is Go's for a redirect to an address it
-// could not parse. It has no type, and quotes the address whole, with the
-// credential or the signature it holds.
-func unreadRedirect(err error) bool {
-	return strings.Contains(err.Error(), "failed to parse Location header")
-}
-
-const brokenRedirect = "the server, or a proxy in front of it, sends that address, and it is theirs to fix"
 
 // tokenSources says where the token is read from, in the words of the
 // surface that will act on it.
