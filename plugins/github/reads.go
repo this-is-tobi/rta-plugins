@@ -172,8 +172,11 @@ func runRepoList(ctx context.Context, req plugin.Request) (view.View, error) {
 		if verr != nil {
 			return nil, verr
 		}
-		t := view.Table{Columns: []view.Column{col("Repository"), col("Visibility"), col("Default branch"),
-			col("Language"), {Name: "Open issues + PRs", Kind: view.KindNumber}, timeCol("Pushed")}}
+		// Visibility is the last to go: a repository that is public and should
+		// not be is the one thing here that cannot wait for a wider terminal.
+		t := view.Table{Columns: []view.Column{col("Repository"), {Name: "Visibility", Priority: 1},
+			{Name: "Default branch", Priority: 3}, {Name: "Language", Priority: 4},
+			{Name: "Open issues + PRs", Kind: view.KindNumber, Priority: 2}, timeCol("Pushed")}}
 		for _, r := range repos {
 			name := r.FullName
 			if r.Archived {
@@ -232,8 +235,9 @@ func runIssueList(ctx context.Context, req plugin.Request) (view.View, error) {
 		if verr != nil {
 			return nil, verr
 		}
-		t := view.Table{Columns: []view.Column{{Name: "#", Kind: view.KindNumber}, col("Title"), {Name: "State", Kind: view.KindStatus},
-			col("Author"), col("Labels"), {Name: "Comments", Kind: view.KindNumber}, timeCol("Updated"), repoCol()}}
+		t := view.Table{Columns: []view.Column{numberCol(), titleCol(), {Name: "State", Kind: view.KindStatus},
+			{Name: "Author", Priority: 2}, {Name: "Labels", Priority: 4}, {Name: "Comments", Kind: view.KindNumber, Priority: 3},
+			{Name: "Updated", Kind: view.KindTimestamp, Priority: 1}, repoCol()}}
 		repo := listedRepo(path)
 		for _, i := range issues {
 			t.Add(view.Count(i.Number), view.Plain(format.Clip(i.Title, 80)), stateCell(i.State),
@@ -508,7 +512,12 @@ const commentsShown = 5
 // way. A thread that could not be read leaves the page standing, its reason
 // on the table beside whatever was read before it.
 func (s *session) latestComments(ctx context.Context, issuePath string, count int) view.Table {
-	t := view.Table{Columns: []view.Column{col("Author"), timeCol("When"), col("Comment")}}
+	// Whole, because an issue is opened to learn where it stands, and its last
+	// comment cut at the width reads as the whole of it: "fixed on main" with
+	// the rest of the sentence, "but only for the CLI", gone. What is drawn whole
+	// is its first 200 characters, which is all the table holds of a comment: a
+	// few lines of it, however long it was written.
+	t := view.Table{Columns: []view.Column{col("Author"), timeCol("When"), {Name: "Comment", Whole: true}}}
 	if count == 0 {
 		return finish(t, "no comments")
 	}
@@ -578,8 +587,9 @@ func runPRList(ctx context.Context, req plugin.Request) (view.View, error) {
 		if verr != nil {
 			return nil, verr
 		}
-		t := view.Table{Columns: []view.Column{{Name: "#", Kind: view.KindNumber}, col("Title"), {Name: "State", Kind: view.KindStatus},
-			col("Author"), col("Head"), col("Base"), col("Draft"), timeCol("Updated"), repoCol()}}
+		t := view.Table{Columns: []view.Column{numberCol(), titleCol(), {Name: "State", Kind: view.KindStatus},
+			{Name: "Author", Priority: 3}, {Name: "Head", Priority: 5}, {Name: "Base", Priority: 4}, {Name: "Draft", Priority: 2},
+			{Name: "Updated", Kind: view.KindTimestamp, Priority: 1}, repoCol()}}
 		repo := listedRepo(path)
 		for _, p := range prs {
 			t.Add(view.Count(p.Number), view.Plain(format.Clip(p.Title, 80)), stateCell(prState(p)), view.Plain(p.User.Login),
@@ -766,8 +776,16 @@ func runRunList(ctx context.Context, req plugin.Request) (view.View, error) {
 		if verr := s.get(ctx, path+"/actions/runs", q, &runs); verr != nil {
 			return nil, verr
 		}
-		t := view.Table{Columns: []view.Column{col("Workflow"), col("Branch"), col("Event"),
-			{Name: "Result", Kind: view.KindStatus}, timeCol("Started"), col("ID"), repoCol()}}
+		// Most of a repository's runs are of one workflow, so the branch is what
+		// tells whose each is, and goes after the id does. In the runs of one
+		// branch every row repeats it.
+		branch, runID := view.Column{Name: "Branch", Priority: 1}, runIDCol()
+		runID.Priority = 2
+		if q.Has("branch") {
+			branch.Priority = 5
+		}
+		t := view.Table{Columns: []view.Column{col("Workflow"), branch, {Name: "Event", Priority: 4},
+			{Name: "Result", Kind: view.KindStatus}, {Name: "Started", Kind: view.KindTimestamp, Priority: 3}, runID, repoCol()}}
 		repo := listedRepo(path)
 		for _, r := range runs.Runs {
 			t.Add(view.Plain(r.Name), view.Plain(r.HeadBranch), view.Plain(r.Event), runCell(r),

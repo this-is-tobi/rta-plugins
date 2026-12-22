@@ -59,8 +59,11 @@ func runRunShow(ctx context.Context, req plugin.Request) (view.View, error) {
 		if verr := s.get(ctx, path+"/actions/runs/"+strconv.Itoa(req.Int("id"))+"/jobs", q, &answer); verr != nil {
 			return nil, verr
 		}
+		// Job ID declares nothing. As an id it would be given up before the
+		// failed step is cut, and it is the next thing typed: the page is read
+		// to find which job's log to fetch.
 		t := view.Table{Columns: []view.Column{col("Job"), {Name: "Result", Kind: view.KindStatus},
-			{Name: "Duration", Kind: view.KindDuration}, col("Failed step"), col("Job ID")}}
+			{Name: "Duration", Kind: view.KindDuration, Priority: 1}, col("Failed step"), col("Job ID")}}
 		for _, j := range answer.Jobs {
 			t.Add(view.Plain(j.Name), runCell(runRep{Status: j.Status, Conclusion: j.Conclusion}), duration(j.StartedAt, j.CompletedAt),
 				view.Plain(failedStep(j.Steps)), view.Plain(strconv.FormatInt(j.ID, 10)))
@@ -189,7 +192,7 @@ func runReleaseList(ctx context.Context, req plugin.Request) (view.View, error) 
 		if verr != nil {
 			return nil, verr
 		}
-		t := view.Table{Columns: []view.Column{col("Tag"), col("Title"), col("Kind"), col("Author"), timeCol("Published")}}
+		t := view.Table{Columns: []view.Column{col("Tag"), col("Title"), col("Kind"), {Name: "Author", Priority: 1}, timeCol("Published")}}
 		for _, r := range rels {
 			kind := "release"
 			switch {

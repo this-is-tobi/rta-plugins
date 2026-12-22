@@ -158,8 +158,27 @@ func timeCol(name string) view.Column { return view.Column{Name: name, Kind: vie
 // this column, enter on a list read with --repo other/x opened the record of
 // that number in the repository the checkout or the config names. Every row
 // of one listing says the same, so a narrow screen gives the column up first,
-// and the row still holds it.
-func repoCol() view.Column { return view.Column{Name: "Repo", Priority: 1} }
+// before any the listing ranks, and the row still holds it. A list that crosses
+// repositories names the column itself: there it is half of which row this is.
+func repoCol() view.Column { return view.Column{Name: "Repo", Priority: 9} }
+
+// numberCol is what an issue or a pull request is opened by, and titleCol what
+// it is about. The number is first in the row and names it to nobody: a record
+// headed "1412" said what to type and not what it was, and a narrow screen cut
+// the title to a few words to keep the columns around it whole.
+//
+// For a list of one repository. One that crosses them names this column itself
+// too, and declares no id: an id is given up before the columns beside it are
+// cut, and a repository with a long name left its issues with no number.
+func numberCol() view.Column {
+	return view.Column{Name: "#", Kind: view.KindNumber, Role: view.RoleID}
+}
+
+func titleCol() view.Column { return view.Column{Name: "Title", Role: view.RoleTitle} }
+
+// runIDCol is what a run is opened, retried and cancelled by, beside the
+// workflow and the branch a person knows it by.
+func runIDCol() view.Column { return view.Column{Name: "ID", Role: view.RoleID} }
 
 // listedRepo is the owner/name a request path is for, as a person writes it.
 func listedRepo(path string) string { return unescape(strings.TrimPrefix(path, "repos/")) }
