@@ -201,8 +201,10 @@ func runProjectList(ctx context.Context, req plugin.Request) (view.View, error) 
 		if verr != nil {
 			return nil, verr
 		}
-		t := view.Table{Columns: []view.Column{col("Project"), col("Visibility"), col("Default branch"),
-			{Name: "Open issues", Kind: view.KindNumber}, timeCol("Last activity")}}
+		// Visibility is the last to go: a project that is public and should not
+		// be is the one thing here that cannot wait for a wider terminal.
+		t := view.Table{Columns: []view.Column{col("Project"), {Name: "Visibility", Priority: 1},
+			{Name: "Default branch", Priority: 3}, {Name: "Open issues", Kind: view.KindNumber, Priority: 2}, timeCol("Last activity")}}
 		for _, p := range projects {
 			name := p.PathWithNamespace
 			if p.Archived {
@@ -257,8 +259,9 @@ func runIssueList(ctx context.Context, req plugin.Request) (view.View, error) {
 		if verr != nil {
 			return nil, verr
 		}
-		t := view.Table{Columns: []view.Column{{Name: "#", Kind: view.KindNumber}, col("Title"), {Name: "State", Kind: view.KindStatus},
-			col("Author"), col("Labels"), {Name: "Comments", Kind: view.KindNumber}, timeCol("Updated"), projectCol()}}
+		t := view.Table{Columns: []view.Column{numberCol("#"), titleCol(), {Name: "State", Kind: view.KindStatus},
+			{Name: "Author", Priority: 2}, {Name: "Labels", Priority: 4}, {Name: "Comments", Kind: view.KindNumber, Priority: 3},
+			{Name: "Updated", Kind: view.KindTimestamp, Priority: 1}, projectCol()}}
 		listed := listedProject(path)
 		for _, i := range issues {
 			// A confidential issue's title is often the part that matters, and a
@@ -462,7 +465,12 @@ const notesRead = 20
 // GitLab's records of changes left out. A thread that could not be read
 // leaves the page standing, its reason on the table.
 func (s *session) latestComments(ctx context.Context, issuePath string, count int) view.Table {
-	t := view.Table{Columns: []view.Column{col("Author"), timeCol("When"), col("Comment")}}
+	// Whole, because an issue is opened to learn where it stands, and its last
+	// comment cut at the width reads as the whole of it: "fixed on main" with
+	// the rest of the sentence, "but only for the runner", gone. What is drawn
+	// whole is its first 200 characters, which is all the table holds of a
+	// comment: a few lines of it, however long it was written.
+	t := view.Table{Columns: []view.Column{col("Author"), timeCol("When"), {Name: "Comment", Whole: true}}}
 	if count == 0 {
 		return finish(t, "no comments")
 	}
@@ -540,8 +548,9 @@ func runMRList(ctx context.Context, req plugin.Request) (view.View, error) {
 		if verr != nil {
 			return nil, verr
 		}
-		t := view.Table{Columns: []view.Column{{Name: "!", Kind: view.KindNumber}, col("Title"), {Name: "State", Kind: view.KindStatus},
-			col("Author"), col("Source"), col("Target"), col("Draft"), timeCol("Updated"), projectCol()}}
+		t := view.Table{Columns: []view.Column{numberCol("!"), titleCol(), {Name: "State", Kind: view.KindStatus},
+			{Name: "Author", Priority: 3}, {Name: "Source", Priority: 5}, {Name: "Target", Priority: 4}, {Name: "Draft", Priority: 2},
+			{Name: "Updated", Kind: view.KindTimestamp, Priority: 1}, projectCol()}}
 		listed := listedProject(path)
 		for _, m := range mrs {
 			t.Add(view.Count(m.IID), view.Plain(format.Clip(m.Title, 80)), stateCell(m.State), view.Plain(m.Author.Username),
@@ -689,8 +698,16 @@ func runPipelineList(ctx context.Context, req plugin.Request) (view.View, error)
 		if verr != nil {
 			return nil, verr
 		}
-		t := view.Table{Columns: []view.Column{col("ID"), col("Ref"), col("Source"), {Name: "Status", Kind: view.KindStatus},
-			timeCol("Created"), projectCol()}}
+		// A pipeline is known by the ref it ran on, and opened, retried and
+		// canceled by its id. In the pipelines of one ref every row repeats it,
+		// and the id is the one name left.
+		id, ref := view.Column{Name: "ID", Role: view.RoleID}, view.Column{Name: "Ref", Role: view.RoleTitle}
+		if q.Has("ref") {
+			id.Role, ref = view.RoleTitle, view.Column{Name: "Ref", Priority: 3}
+		}
+		t := view.Table{Columns: []view.Column{id, ref,
+			{Name: "Source", Priority: 2}, {Name: "Status", Kind: view.KindStatus},
+			{Name: "Created", Kind: view.KindTimestamp, Priority: 1}, projectCol()}}
 		listed := listedProject(path)
 		for _, p := range pipelines {
 			t.Add(view.Plain(strconv.FormatInt(p.ID, 10)), view.Plain(p.Ref), view.Plain(p.Source), pipelineCell(p.Status),

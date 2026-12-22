@@ -150,9 +150,25 @@ func timeCol(name string) view.Column { return view.Column{Name: name, Kind: vie
 // came from, and the TUI fills an input from the column named for it: without
 // this column, enter on a list read with --project other/x opened the record
 // of that number in the project the checkout or the config names. Every row of
-// one listing says the same, so a narrow screen gives the column up first, and
-// the row still holds it.
-func projectCol() view.Column { return view.Column{Name: "Project", Priority: 1} }
+// one listing says the same, so a narrow screen gives the column up first,
+// before any the listing ranks, and the row still holds it. A list that crosses
+// projects names the column itself: there it is half of which row this is.
+func projectCol() view.Column { return view.Column{Name: "Project", Priority: 9} }
+
+// numberCol is what an issue (#) or a merge request (!) is opened by, and
+// titleCol what it is about. The number is first in the row and names it to
+// nobody: a record headed "1412" said what to type and not what it was, and a
+// narrow screen cut the title to a few words to keep the columns around it
+// whole.
+//
+// For a list of one project. One that crosses them names this column itself
+// too, and declares no id: an id is given up before the columns beside it are
+// cut, and a project with a long path left its issues with no number.
+func numberCol(sigil string) view.Column {
+	return view.Column{Name: sigil, Kind: view.KindNumber, Role: view.RoleID}
+}
+
+func titleCol() view.Column { return view.Column{Name: "Title", Role: view.RoleTitle} }
 
 // listedProject is the full path a request path is for, as a person writes it.
 func listedProject(path string) string {
