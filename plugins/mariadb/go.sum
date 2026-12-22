@@ -89,8 +89,8 @@ github.com/spf13/pflag v1.1.0/go.mod h1:McXfInJRrz4CZXVZOBLb0bTZqETkiAhM9Iw0y3An
 github.com/stretchr/objx v0.1.0/go.mod h1:HFkY916IF+rwdDfMAkV7OtwuqBVzrE8GR6GFx+wExME=
 github.com/stretchr/testify v1.7.2 h1:4jaiDzPyXQvSd7D0EjG45355tLlV3VOECpq10pLC+8s=
 github.com/stretchr/testify v1.7.2/go.mod h1:R6va5+xMeoiuVRoj+gSkQ7d3FALtqAAGI1FQKckRals=
-github.com/this-is-tobi/rta v0.76.0 h1:F09l2U/rGcSzpYecsQbCglTm1F6lg08L8tb30VcNDNA=
-github.com/this-is-tobi/rta v0.76.0/go.mod h1:A24zUtE/FMhabIjMJO6rGVuIwp4Is+Y8xZ5EG6SJo1c=
+github.com/this-is-tobi/rta v0.77.0 h1:ARVrb7duW+5LoRWCOaQ+dUj4TdK+PUntegcLafjxdXs=
+github.com/this-is-tobi/rta v0.77.0/go.mod h1:A24zUtE/FMhabIjMJO6rGVuIwp4Is+Y8xZ5EG6SJo1c=
 github.com/this-is-tobi/rta-plugins/plugins/mysql v0.16.1 h1:x5Ba0Ec/RIZ/H+My73KUjX7YCOZh5G/0iHdKKfmCboI=
 github.com/this-is-tobi/rta-plugins/plugins/mysql v0.16.1/go.mod h1:2CHEQOhZXGume/Na6TX6tADFYm6azPcoPtO3kBElzso=
 github.com/xo/terminfo v1.0.0 h1:2ZpYzqWzyyytjk3TP6aJVDhkMAkc99/1xKQdA3TDTBY=
