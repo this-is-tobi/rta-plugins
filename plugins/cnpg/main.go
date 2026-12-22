@@ -225,6 +225,18 @@ func (s selection) leading(cols ...view.Column) []view.Column {
 	return append([]view.Column{{Name: "Namespace"}}, cols...)
 }
 
+// problemCol is the column of a table of problems that names the row's own
+// object, a backup or a volume. It names the row, unless the table has a row for
+// a namespace that could not be read: that one has no object, and holds a dash
+// there. The namespace then names them all, as the column they lead with, since
+// "— fail" over a reason does not say what failed.
+func problemCol[T any](name string, unread []outcome[T]) view.Column {
+	if len(unread) > 0 {
+		return view.Column{Name: name}
+	}
+	return view.Column{Name: name, Role: view.RoleTitle}
+}
+
 // lead is leading for a row, of text or of cells that carry their values: the
 // namespace ahead of cells, in the wide read.
 func lead[T any](s selection, namespace T, cells ...T) []T {

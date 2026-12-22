@@ -209,14 +209,16 @@ func runStorage(ctx context.Context, req plugin.Request) (view.View, error) {
 		items = append(items, o.got.Items...)
 	}
 	// The Cluster column is for the read that does not name exactly one: with a
-	// name it would say the same thing on every row.
-	cols := []view.Column{{Name: "Volume"}, {Name: "Instance"}, {Name: "Holds"},
+	// name it would say the same thing on every row. A narrow screen gives up
+	// even so both it and the instance, which CloudNativePG names a volume
+	// after, and before them the phase, which is what the status is read from.
+	cols := []view.Column{{Name: "Volume", Role: view.RoleTitle}, {Name: "Instance", Priority: 1}, {Name: "Holds"},
 		{Name: "Status", Kind: view.KindStatus},
 		{Name: "Requested", Kind: view.KindBytes}, {Name: "Capacity", Kind: view.KindBytes},
-		{Name: "Class"}, {Name: "Phase"}}
+		{Name: "Class", Priority: 2}, {Name: "Phase", Priority: 4}}
 	showCluster := len(names) != 1
 	if showCluster {
-		cols = append([]view.Column{{Name: "Cluster"}}, cols...)
+		cols = append([]view.Column{{Name: "Cluster", Priority: 3}}, cols...)
 	}
 	t := view.Table{Columns: s.leading(cols...)}
 	for _, p := range pvcsFor(items) {
@@ -269,7 +271,7 @@ func volumeSelector(names []string) string {
 // volume in it, and then each volume that is not as it was asked for.
 func storageProblems(s selection, items []pvc, unread []outcome[pvcList]) view.Table {
 	t := view.Table{Columns: s.leading(
-		view.Column{Name: "Volume"}, view.Column{Name: "Status", Kind: view.KindStatus}, view.Column{Name: "Detail"},
+		problemCol("Volume", unread), view.Column{Name: "Status", Kind: view.KindStatus}, view.Column{Name: "Detail"},
 	)}
 	for _, o := range unread {
 		t.Rows = append(t.Rows, lead(s, o.scope.namespace, "—", "fail", o.reason()))

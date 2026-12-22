@@ -624,7 +624,7 @@ func (p *showPage) schedules(ctx context.Context, s selection, c cluster) {
 		return
 	}
 	t := view.Table{Columns: []view.Column{
-		{Name: "Schedule"}, {Name: "Status", Kind: view.KindStatus}, {Name: "Cron"}, {Name: "Method"},
+		{Name: "Schedule"}, {Name: "Status", Kind: view.KindStatus}, {Name: "Cron"}, {Name: "Method", Priority: 1},
 		{Name: "Last ran", Kind: view.KindTimestamp}, {Name: "Next runs", Kind: view.KindTimestamp}, {Name: "Error"},
 	}}
 	for _, sb := range mine {
