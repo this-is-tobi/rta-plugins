@@ -169,6 +169,7 @@ func statementFailure(err error, req plugin.Request) *view.Error {
 func activityCapability() plugin.Capability {
 	return cap(plugin.Capability{
 		ID:       engine.NS + ".activity",
+		Title:    "Activity",
 		Summary:  "What every connected session is doing right now",
 		Keywords: []string{"processlist", "processes", "locks", "blocking", "connections", "queries"},
 		Examples: []plugin.Example{

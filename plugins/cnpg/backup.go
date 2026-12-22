@@ -224,6 +224,7 @@ const backupListLimit = 100
 func backupListCapability() plugin.Capability {
 	return cap(plugin.Capability{
 		ID:       "cnpg.backup.list",
+		Title:    "Backups",
 		Summary:  "Backups taken of a cluster: when, how, where they went, and what failed",
 		Keywords: []string{"barman", "snapshot", "restore", "pitr", "archive"},
 		Examples: []plugin.Example{

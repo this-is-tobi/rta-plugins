@@ -163,6 +163,7 @@ func stateCell(state string) view.Cell {
 func projectListCapability() plugin.Capability {
 	return cap(plugin.Capability{
 		ID:       "gitlab.project.list",
+		Title:    "Projects",
 		Summary:  "A group's projects, or the token's own, most recently active first",
 		Keywords: []string{"repositories", "repos", "groups"},
 		Examples: []plugin.Example{{Title: "a group's projects, subgroups included", Inputs: map[string]any{"group": "platform"}}},
@@ -222,6 +223,7 @@ func runProjectList(ctx context.Context, req plugin.Request) (view.View, error) 
 func issueListCapability() plugin.Capability {
 	return cap(plugin.Capability{
 		ID:       "gitlab.issue.list",
+		Title:    "Issues",
 		Summary:  "A project's issues, most recently updated first",
 		Keywords: []string{"bugs", "tickets", "backlog"},
 		Examples: []plugin.Example{{Title: "closed issues labelled bug", Inputs: map[string]any{"state": "closed", "label": "bug"}}},
@@ -504,6 +506,7 @@ func (s *session) latestComments(ctx context.Context, issuePath string, count in
 func mrListCapability() plugin.Capability {
 	return cap(plugin.Capability{
 		ID:       "gitlab.mr.list",
+		Title:    "Merge requests",
 		Summary:  "A project's merge requests, most recently updated first",
 		Keywords: []string{"mrs", "pulls", "review"},
 		Examples: []plugin.Example{{Title: "open merge requests into main", Inputs: map[string]any{"target": "main"}}},
@@ -649,6 +652,7 @@ func firstOf(candidates ...string) string {
 func pipelineListCapability() plugin.Capability {
 	return cap(plugin.Capability{
 		ID:       "gitlab.pipeline.list",
+		Title:    "Pipelines",
 		Summary:  "A project's CI pipelines, newest first",
 		Keywords: []string{"builds", "jobs"},
 		Examples: []plugin.Example{{Title: "failed pipelines on main", Inputs: map[string]any{"ref": "main", "status": "failed"}}},

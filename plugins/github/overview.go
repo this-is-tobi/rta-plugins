@@ -22,6 +22,7 @@ func overviewCapability() plugin.Capability {
 	number := map[string]string{"number": "#"}
 	return cap(plugin.Capability{
 		ID:       "github.overview",
+		Title:    "Reviews and issues",
 		Summary:  "Reviews waiting on you, issues assigned to you, and the repository's red workflows, incidents and recent issues",
 		Keywords: []string{"summary", "status", "ratelimit", "whoami", "ci"},
 		Refresh:  5 * time.Minute,

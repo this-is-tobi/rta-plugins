@@ -32,6 +32,7 @@ type secgroupRep struct {
 func secgroupListCapability() plugin.Capability {
 	return cap(plugin.Capability{
 		ID:       "openstack.secgroup.list",
+		Title:    "Security groups",
 		Summary:  "The project's security groups, one row per rule: what each lets in and out",
 		Keywords: []string{"firewall", "ports", "ingress", "egress"},
 		Examples: []plugin.Example{{Title: "one group's rules", Inputs: map[string]any{"group": "web"}}},
@@ -132,6 +133,7 @@ type floatingRep struct {
 func floatingipListCapability() plugin.Capability {
 	return cap(plugin.Capability{
 		ID:       "openstack.floatingip.list",
+		Title:    "Floating IPs",
 		Summary:  "The project's floating addresses, and which are attached to nothing",
 		Keywords: []string{"public", "ips", "neutron"},
 		Description: "Each floating address, the fixed address it points at, and its status. One attached to no " +

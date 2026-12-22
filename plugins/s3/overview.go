@@ -79,6 +79,7 @@ const walkKeys = 2000
 func overviewCapability() plugin.Capability {
 	return cap(plugin.Capability{
 		ID:         "s3.overview",
+		Title:      "Object storage",
 		Summary:    "Whether an endpoint or a bucket is healthy, at a glance",
 		Keywords:   []string{"summary", "status", "minio", "region"},
 		Safety:     plugin.Read,

@@ -12,6 +12,7 @@ import (
 func sessionListCapability() plugin.Capability {
 	return cap(plugin.Capability{
 		ID:       "keycloak.session.list",
+		Title:    "Sessions",
 		Summary:  "Who is signed in: sessions per client, or the sessions of one user or one client",
 		Keywords: []string{"active", "online", "logins", "logout"},
 		Examples: []plugin.Example{

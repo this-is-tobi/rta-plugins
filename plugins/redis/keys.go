@@ -41,6 +41,7 @@ func patternField() plugin.Field {
 func keyListCapability() plugin.Capability {
 	return cap(plugin.Capability{
 		ID:       "redis.key.list",
+		Title:    "Keys",
 		Summary:  "Key names matching a pattern — never their contents",
 		Keywords: []string{"keys", "scan", "glob", "ls"},
 		Examples: []plugin.Example{

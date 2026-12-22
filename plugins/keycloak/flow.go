@@ -19,6 +19,7 @@ import (
 func flowListCapability() plugin.Capability {
 	return cap(plugin.Capability{
 		ID:         "keycloak.flow.list",
+		Title:      "Login flows",
 		Summary:    "The authentication flows, and which one each kind of login is bound to",
 		Keywords:   []string{"authentication", "login", "browser", "mfa", "bindings"},
 		Safety:     plugin.Read,

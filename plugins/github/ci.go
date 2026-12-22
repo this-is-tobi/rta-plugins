@@ -225,6 +225,7 @@ type releaseRep struct {
 func releaseListCapability() plugin.Capability {
 	return cap(plugin.Capability{
 		ID:          "github.release.list",
+		Title:       "Releases",
 		Summary:     "A repository's releases, newest first",
 		Keywords:    []string{"tags", "versions", "changelog"},
 		Description: "Each release's tag, title, whether it is a draft or a pre-release, who published it and when.",

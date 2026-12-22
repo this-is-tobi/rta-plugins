@@ -79,6 +79,7 @@ type serverRep struct {
 func serverListCapability() plugin.Capability {
 	return cap(plugin.Capability{
 		ID:       "openstack.server.list",
+		Title:    "Servers",
 		Summary:  "The project's servers: state, flavor, addresses and zone",
 		Keywords: []string{"instances", "vms", "nova", "compute"},
 		Examples: []plugin.Example{{Title: "servers in error", Inputs: map[string]any{"status": "ERROR"}}},
@@ -184,6 +185,7 @@ type networkRep struct {
 func networkListCapability() plugin.Capability {
 	return cap(plugin.Capability{
 		ID:          "openstack.network.list",
+		Title:       "Networks",
 		Summary:     "The networks the project sees: its own, shared ones and external ones",
 		Keywords:    []string{"neutron", "subnets", "networking"},
 		Description: "Each network's name, status, whether it is shared or external (where floating addresses come from), its subnet count and MTU.",
@@ -249,6 +251,7 @@ type volumeRep struct {
 func volumeListCapability() plugin.Capability {
 	return cap(plugin.Capability{
 		ID:          "openstack.volume.list",
+		Title:       "Volumes",
 		Summary:     "The project's block storage volumes: state, size, type and what they are attached to",
 		Keywords:    []string{"cinder", "disks"},
 		Examples:    []plugin.Example{{Title: "volumes nothing uses", Inputs: map[string]any{"status": "available"}}},
@@ -308,6 +311,7 @@ func volumeCell(status string) view.Cell {
 func overviewCapability() plugin.Capability {
 	return cap(plugin.Capability{
 		ID:       "openstack.overview",
+		Title:    "Cloud project",
 		Summary:  "One project at a glance: servers in error, and how much of each quota is spent",
 		Keywords: []string{"summary", "status", "limits"},
 		Refresh:  5 * time.Minute,

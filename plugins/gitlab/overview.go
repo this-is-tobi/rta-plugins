@@ -20,6 +20,7 @@ func overviewCapability() plugin.Capability {
 	}
 	return cap(plugin.Capability{
 		ID:       "gitlab.overview",
+		Title:    "Reviews and issues",
 		Summary:  "Reviews waiting on you, issues assigned to you, and the project's red pipeline, incidents and recent issues",
 		Keywords: []string{"summary", "status", "whoami", "ci"},
 		Refresh:  5 * time.Minute,

@@ -69,6 +69,7 @@ func plain(raw json.RawMessage) string {
 func outputListCapability() plugin.Capability {
 	return cap(plugin.Capability{
 		ID:         "terraform.output.list",
+		Title:      "Outputs",
 		Summary:    "The working directory's outputs, with every sensitive value withheld",
 		Keywords:   []string{"values", "tfvars"},
 		Safety:     plugin.Read,
@@ -154,6 +155,7 @@ func runOutputGet(ctx context.Context, req plugin.Request) (view.View, error) {
 func stateListCapability() plugin.Capability {
 	return cap(plugin.Capability{
 		ID:          "terraform.state.list",
+		Title:       "Resources",
 		Summary:     "Every resource the state tracks, by address",
 		Keywords:    []string{"resources", "inventory"},
 		Safety:      plugin.Read,
@@ -209,6 +211,7 @@ func split(addr string) (string, string) {
 func workspaceListCapability() plugin.Capability {
 	return cap(plugin.Capability{
 		ID:          "terraform.workspace.list",
+		Title:       "Workspaces",
 		Summary:     "The workspaces of the working directory, and which one is selected",
 		Keywords:    []string{"environments", "selected"},
 		Safety:      plugin.Read,
@@ -349,6 +352,7 @@ func actionCell(action string) view.Cell {
 func overviewCapability() plugin.Capability {
 	return cap(plugin.Capability{
 		ID:         "terraform.overview",
+		Title:      "Infrastructure",
 		Summary:    "The working directory at a glance: tool version, workspace, resources and outputs",
 		Keywords:   []string{"summary", "status"},
 		Safety:     plugin.Read,

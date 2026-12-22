@@ -17,6 +17,7 @@ import (
 func statusCapability() plugin.Capability {
 	return cap(plugin.Capability{
 		ID:         engine.NS + ".status",
+		Title:      "Connection",
 		Summary:    "Whether the database answers, and what it is",
 		Keywords:   []string{"ping", "alive", "version", "connection"},
 		Safety:     plugin.Read,
@@ -154,6 +155,7 @@ func statusPairs(info serverInfo, req plugin.Request) []view.Pair {
 func overviewCapability() plugin.Capability {
 	return cap(plugin.Capability{
 		ID:         engine.NS + ".overview",
+		Title:      "Database server",
 		Summary:    "Everything about this connection at a glance",
 		Keywords:   []string{"summary", "health", "dashboard"},
 		Safety:     plugin.Read,
@@ -328,6 +330,7 @@ func detailedOverview(ctx context.Context, db *sql.DB, req plugin.Request) (view
 func databaseListCapability() plugin.Capability {
 	return cap(plugin.Capability{
 		ID:         engine.NS + ".database.list",
+		Title:      "Databases",
 		Summary:    "List databases on this server, with their sizes",
 		Keywords:   []string{"db", "catalog", "schemas"},
 		Safety:     plugin.Read,

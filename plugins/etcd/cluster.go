@@ -28,6 +28,7 @@ const overviewRefresh = time.Minute
 func overviewCapability() plugin.Capability {
 	return cap(plugin.Capability{
 		ID:         "etcd.overview",
+		Title:      "Cluster",
 		Summary:    "Whether this cluster is healthy, and what it is made of",
 		Keywords:   []string{"summary", "status", "version", "leader", "quorum"},
 		Safety:     plugin.Read,
@@ -467,6 +468,7 @@ func leaseID(id int64) string { return fmt.Sprintf("%016x", id) }
 func memberListCapability() plugin.Capability {
 	return cap(plugin.Capability{
 		ID:         "etcd.member.list",
+		Title:      "Members",
 		Summary:    "Who is in this cluster, and how each one is reachable",
 		Keywords:   []string{"peers", "nodes", "raft", "leader", "learner"},
 		Safety:     plugin.Read,
@@ -550,6 +552,7 @@ func joinURLs(urls []string) string {
 func leaseListCapability() plugin.Capability {
 	return cap(plugin.Capability{
 		ID:       "etcd.lease.list",
+		Title:    "Leases",
 		Summary:  "Outstanding leases and how long each has left",
 		Keywords: []string{"ttl", "expiry", "expire", "keepalive"},
 		Examples: []plugin.Example{

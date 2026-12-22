@@ -46,6 +46,7 @@ const overviewRefresh = time.Minute
 func overviewCapability() plugin.Capability {
 	return cap(plugin.Capability{
 		ID:         "vault.overview",
+		Title:      "Secrets server",
 		Summary:    "Whether this Vault serves, and what the token can do",
 		Keywords:   []string{"summary", "status", "health", "version", "seal", "raft"},
 		Safety:     plugin.Read,

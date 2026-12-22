@@ -21,6 +21,7 @@ import (
 func clientListCapability() plugin.Capability {
 	return cap(plugin.Capability{
 		ID:         "keycloak.client.list",
+		Title:      "Clients",
 		Summary:    "Every client: public or confidential, which grants it may use, whether it enforces PKCE",
 		Keywords:   []string{"applications", "apps", "oidc", "saml", "oauth"},
 		Safety:     plugin.Read,

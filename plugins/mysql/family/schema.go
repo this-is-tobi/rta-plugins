@@ -83,6 +83,7 @@ func noDatabase(message string, req plugin.Request, how string) *view.Error {
 func tableListCapability() plugin.Capability {
 	return cap(plugin.Capability{
 		ID:       engine.NS + ".table.list",
+		Title:    "Tables",
 		Summary:  "List tables with their row estimates and sizes",
 		Keywords: []string{"relations", "disk", "space"},
 		Examples: []plugin.Example{

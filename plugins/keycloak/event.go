@@ -18,6 +18,7 @@ import (
 func eventListCapability() plugin.Capability {
 	return cap(plugin.Capability{
 		ID:       "keycloak.event.list",
+		Title:    "Login events",
 		Summary:  "Login events, newest first: logins, failures, token refreshes, who and from where",
 		Keywords: []string{"audit", "bruteforce", "history", "security", "authentication"},
 		Examples: []plugin.Example{
@@ -83,6 +84,7 @@ func runEventList(ctx context.Context, req plugin.Request) (view.View, error) {
 func eventAdminCapability() plugin.Capability {
 	return cap(plugin.Capability{
 		ID:       "keycloak.event.admin",
+		Title:    "Admin events",
 		Summary:  "Admin events, newest first: what was created, changed or deleted in the realm, by whom",
 		Keywords: []string{"audit", "changes", "history", "who", "security"},
 		// Write, and no record to name: the log is the one thing it returns, so

@@ -15,6 +15,7 @@ import (
 func sealStatusCapability() plugin.Capability {
 	return cap(plugin.Capability{
 		ID:         "vault.seal.status",
+		Title:      "Seal",
 		Summary:    "Whether Vault is initialized, sealed, and what it takes to unseal it",
 		Keywords:   []string{"unseal", "initialized", "shamir", "ha", "leader"},
 		Safety:     plugin.Read,

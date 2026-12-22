@@ -175,6 +175,7 @@ const overviewRefresh = time.Minute
 func overviewCapability() plugin.Capability {
 	return cap(plugin.Capability{
 		ID:         "qdrant.overview",
+		Title:      "Vector database",
 		Summary:    "What this instance is and what it holds",
 		Keywords:   []string{"summary", "version", "health", "status"},
 		Safety:     plugin.Read,
@@ -577,6 +578,7 @@ func gradeOf(state string) grade {
 func collectionListCapability() plugin.Capability {
 	return cap(plugin.Capability{
 		ID:         "qdrant.collection.list",
+		Title:      "Collections",
 		Summary:    "Every collection, with its size and index status",
 		Keywords:   []string{"indexes", "vectors", "embeddings", "catalog"},
 		Safety:     plugin.Read,
