@@ -107,11 +107,11 @@ func slowlogView(ctx context.Context, c *client, req plugin.Request) (view.View,
 		return nil, classify(err, c.addr, c.req)
 	}
 	t := view.Table{Columns: []view.Column{
-		{Name: "ID"},
+		{Name: "ID", Role: view.RoleID},
 		{Name: "When", Kind: view.KindTimestamp},
 		{Name: "Took", Kind: view.KindDuration},
-		{Name: "Client"},
-		{Name: "Command"},
+		{Name: "Client", Priority: 1},
+		{Name: "Command", Role: view.RoleTitle},
 	}}
 	for _, e := range r.items {
 		// Each entry: id, unix time, microseconds, [argv...], and on 4.0+
