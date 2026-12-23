@@ -491,8 +491,9 @@ func TestAServerThatAnswersNothingIsAnErrorAndNotAPageOfRefusals(t *testing.T) {
 }
 
 // A role without pg_monitor is shown a standby's row with nothing in it. An ok
-// over that would be a verdict about a thing nobody could see, so the status
-// says it could not be read, and the replication row keeps counting it.
+// over that would be a verdict about a thing nobody could see, and a warning would
+// stay for good over a role that has no business in pg_monitor, so the status says it
+// is hidden in a word that has no colour, and the replication row keeps counting it.
 func TestAStandbyTheRoleMayNotSeeIsNamedInTheStatusAndNeverPaintedOk(t *testing.T) {
 	hidden := answer{match: "s.sync_state", rows: [][]any{
 		{int32(101), "walreceiver", nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil},
@@ -500,7 +501,7 @@ func TestAStandbyTheRoleMayNotSeeIsNamedInTheStatusAndNeverPaintedOk(t *testing.
 	q := primaryScript()
 	q.script = append(script{hidden}, q.script...)
 	rows := glance(t, q)
-	if got, want := valueOf(rows, "status"), "warn — standby state could not be read"; got != want {
+	if got, want := valueOf(rows, "status"), "partial — standby state hidden from this role"; got != want {
 		t.Errorf("status = %q, want %q", got, want)
 	}
 	if got, want := valueOf(rows, "replication"), "primary, 1 hidden from this role"; got != want {
@@ -518,7 +519,7 @@ func TestAnUpstreamTheRoleMayNotSeeIsNamedInTheStatus(t *testing.T) {
 		answer{match: "pg_control_checkpoint", rows: [][]any{{int32(1)}}},
 		answer{match: "s.sync_state"}, answer{match: "r.slot_type"})
 	rows := glance(t, q)
-	if got, want := valueOf(rows, "status"), "warn — upstream could not be read"; got != want {
+	if got, want := valueOf(rows, "status"), "partial — upstream hidden from this role"; got != want {
 		t.Errorf("status = %q, want %q", got, want)
 	}
 	if got, want := valueOf(rows, "replication"), "standby, upstream hidden from this role"; got != want {
@@ -526,12 +527,36 @@ func TestAnUpstreamTheRoleMayNotSeeIsNamedInTheStatus(t *testing.T) {
 	}
 }
 
+// What is hidden is the last thing the status has to say: trouble that was read, and
+// a read that failed, both come before it.
+func TestWhatTheRoleMayNotSeeNeverHidesTroubleThatWasRead(t *testing.T) {
+	blind := sessionRow{max: 40}
+	failing := archiverRow{mode: "on", failed: 1, failedWAL: "000000010000000000000001", failedAt: time.Now().Add(-time.Minute)}
+	q := primaryScript()
+	q.script = append(script{blind.answer(), archiverAnswer(failing)}, q.script...)
+	if got, want := valueOf(glance(t, q), "status"), "fail — WAL archiving is failing"; got != want {
+		t.Errorf("status = %q, want %q", got, want)
+	}
+	q = primaryScript()
+	q.script = append(script{blind.answer()}, q.script...)
+	q.refuse, q.err = "pg_stat_archiver", errors.New("connection reset")
+	if got, want := valueOf(glance(t, q), "status"), "warn — archiver could not be read"; got != want {
+		t.Errorf("status = %q, want %q", got, want)
+	}
+}
+
 func TestAServerTooOldForReplicationSaysSoInsteadOfLeavingTheRowOut(t *testing.T) {
 	q := askingScript(databaseAnswer("app", "8 MB", 1), typical.answer(),
 		archiverAnswer(archivedAgo(time.Minute)), cacheAnswer(99, nil), serverAnswer("130023", false))
 	rows := glance(t, q)
-	if got := valueOf(rows, "replication"); !strings.HasPrefix(got, "could not be read — ") || !strings.Contains(got, "14") {
-		t.Errorf("replication = %q, want it to say replication is read from 14 on", got)
+	if got, want := valueOf(rows, "replication"), "not read, it needs PostgreSQL 14 or newer"; got != want {
+		t.Errorf("replication = %q, want %q", got, want)
+	}
+	if got, want := valueOf(rows, "status"), "partial — replication not read before PostgreSQL 14"; got != want {
+		t.Errorf("status = %q, want %q", got, want)
+	}
+	if got := gradedRows(rows); got != "" {
+		t.Errorf("graded rows = %q, want none: asking again reads no more", got)
 	}
 	if got := valueOf(rows, "up since"); got == "<no such row>" {
 		t.Error("an old server still knows when it started")

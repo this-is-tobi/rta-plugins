@@ -120,11 +120,15 @@ func (s sessionFacts) share() int64 {
 	return s.total * 100 / s.max
 }
 
-const noStatsRole = "role sees only its own (no pg_read_all_stats)"
+// hiddenFromRole is the words for what PostgreSQL shows only to a role with more
+// rights than this one.
+const hiddenFromRole = "hidden from this role"
+
+const noStatsRole = hiddenFromRole + " (needs pg_read_all_stats)"
 
 func (s sessionFacts) text() string {
 	if !s.seesAll {
-		return view.CouldNotRead(noStatsRole)
+		return noStatsRole
 	}
 	line := fmt.Sprintf("%d of %d", s.total, s.max)
 	parts := []string{fmt.Sprintf("%d active", s.active)}
@@ -139,7 +143,7 @@ func (s sessionFacts) text() string {
 
 func (s sessionFacts) oldestText() string {
 	if !s.seesAll {
-		return view.CouldNotRead(noStatsRole)
+		return noStatsRole
 	}
 	if s.oldest == nil {
 		return "none"
@@ -241,9 +245,6 @@ func archiverLine(a archiverFacts, found *view.Verdict) view.Pair {
 
 // note adds what the sessions say is wrong to the verdict.
 func (s sessionFacts) note(found *view.Verdict) {
-	if !s.seesAll {
-		return
-	}
 	switch why := fmt.Sprintf("%d%% of max_connections", s.share()); s.connectionsGrade() {
 	case gradeFail:
 		found.Fail(why)
@@ -255,6 +256,8 @@ func (s sessionFacts) note(found *view.Verdict) {
 // connectionsGrade is how close the server is to refusing a connection.
 func (s sessionFacts) connectionsGrade() string {
 	switch share := s.share(); {
+	case !s.seesAll:
+		return ""
 	case share >= connectionsFail:
 		return gradeFail
 	case share >= connectionsWarn:
@@ -296,9 +299,9 @@ func firstReason(detail string) string {
 
 // hiddenFrom is what a role without pg_monitor is not shown of the replication
 // it summarises. The summary already counts such a standby as hidden, and the
-// status says it too: a row that is ok because nothing could be seen of it is
-// the quiet half of a failure, which the attention list refuses to paint green
-// for the same reason.
+// status says it too: an ok because nothing could be seen of it is the quiet half
+// of a failure, which the attention list refuses to paint green for the same
+// reason.
 func hiddenFrom(f replicationFacts) []string {
 	var what []string
 	for _, s := range f.standbys {
