@@ -14,7 +14,7 @@ import (
 // lines of it: the verdict first, then the live counts, then the settings, and
 // the identity of the realm last, in one row.
 
-var glanceKeys = []string{"status", "users", "client sessions", "brute force", "ssl required",
+var glanceKeys = []string{"status", "failed logins", "sessions", "users", "brute force", "ssl required",
 	"self-registration", "events", "realm"}
 
 func pairsInOrder(t *testing.T, v view.View) []view.Pair {
@@ -127,7 +127,7 @@ func TestAnUnreadRowIsAWarningInTheVerdict(t *testing.T) {
 	f = newFakeKeycloak(t)
 	aRealm(t, f, obj{"bruteForceProtected": true})
 	f.deny = []string{"/users/count", "/client-session-stats"}
-	if got, want := statusOf(t, f), "warn — users, client sessions could not be read"; got != want {
+	if got, want := statusOf(t, f), "warn — sessions, users could not be read"; got != want {
 		t.Errorf("status = %q, want %q", got, want)
 	}
 
@@ -157,7 +157,7 @@ func TestTheDetailedGlanceKeepsWhatTheCompactOneMovedAndLeadsWithTheVerdict(t *t
 	for i, p := range got {
 		keys[i] = p.Key
 	}
-	want := []string{"status", "users", "clients", "client sessions", "brute force", "ssl required",
+	want := []string{"status", "failed logins", "sessions", "users", "clients", "brute force", "ssl required",
 		"self-registration", "events", "realm", "browser flow", "version"}
 	if !slices.Equal(keys, want) {
 		t.Fatalf("rows = %v, want %v", keys, want)

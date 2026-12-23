@@ -89,6 +89,7 @@ func TestACallWhoseTokenTheAdminAPIRefusedOnAnyReadIsTheRefusalAndNotARow(t *tes
 		detail        bool
 	}{
 		"the overview's user count":      {"keycloak.overview", "/users/count", false},
+		"the overview's failed logins":   {"keycloak.overview", "/events", false},
 		"the overview's client sessions": {"keycloak.overview", "/client-session-stats", false},
 		"the overview's clients":         {"keycloak.overview", "/clients", true},
 		"the overview's flows":           {"keycloak.overview", "/authentication/flows", true},

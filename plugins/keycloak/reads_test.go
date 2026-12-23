@@ -49,11 +49,12 @@ func TestOverviewSaysWhatTheRealmIs(t *testing.T) {
 	f := newFakeKeycloak(t)
 	got := pairs(t, run(t, f, "keycloak.overview", map[string]any{}))
 	for key, want := range map[string]string{
-		"realm":           "demo · enabled",
-		"users":           "3",
-		"client sessions": "none",
-		"brute force":     "off",
-		"events":          "login on · admin on",
+		"realm":         "demo · enabled",
+		"users":         "3",
+		"sessions":      "none",
+		"failed logins": "none in 24h",
+		"brute force":   "off",
+		"events":        "login on · admin on",
 	} {
 		if got[key] != want {
 			t.Errorf("%s = %q, want %q", key, got[key], want)

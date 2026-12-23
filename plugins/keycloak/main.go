@@ -40,6 +40,8 @@
 // names the accounts it is about — who holds an administrative role, the first
 // few without a second factor — is the finding; it is a handful, and never the
 // directory.
+// keycloak.overview says how many logins failed and no more: it reads the same
+// events as keycloak.event.list, into a shape with no field for who or from where.
 //
 // Two things a read could return are never returned. A client's secret:
 // a client representation carries it to anyone with view-clients, and this
