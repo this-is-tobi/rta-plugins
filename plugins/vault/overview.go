@@ -72,8 +72,10 @@ func overviewCapability() plugin.Capability {
 			"left, so one that something renews is not warned about on its way round. A token with a period " +
 			"is told of its explicit max TTL as well, which no renewal moves. One that never expires, as a " +
 			"root token, says so.\n\n" +
-			"A sealed or uninitialized Vault is its state alone: nothing else it could be asked would " +
-			"answer. Reading the token spends one of its uses, which a token with a use limit is told, and " +
+			"A sealed or uninitialized Vault is its state alone, since nothing else it could be asked would " +
+			"answer: how many key shares it has been given of how many it needs, or which seal has not " +
+			"opened it, and the next step. A key share is never read, shown or asked for.\n\n" +
+			"Reading the token spends one of its uses, which a token with a use limit is told, and " +
 			"such a token is read for nothing else: every other row is a use more. A Vault that has not " +
 			"answered in ten seconds is a timeout.\n\n" +
 			"The rows are four requests: the seal status, the leader, the token and, for raft storage, the " +
@@ -82,7 +84,7 @@ func overviewCapability() plugin.Capability {
 		Agent: "Whether the Vault serves, worst first: `status` is `ok`, or `warn` or `fail` and the worst fact. " +
 			"Then this node (active or standby, and the leader), the raft cluster's health, when the token " +
 			"expires (a warning near its end) and its policies. A row the token may not read says so, which is no fault of the " +
-			"Vault's. Sealed is one row. Reading the token spends one use. `detail` adds counts of secret " +
+			"Vault's. Sealed is its state alone: `status` says sealed and why, `next` what opens it. Reading the token spends one use. `detail` adds counts of secret " +
 			"engines and auth methods, and the names of the policies defined.",
 		Actions: []plugin.Action{{Key: "enter", Label: "show", Target: "vault.policy.get", Source: plugin.ActionRow,
 			Bare: true, Section: "policies"}},
@@ -314,7 +316,7 @@ func unreadWhy(verr *view.Error) string {
 // token's lifetime in seconds. The detail adds what the Vault holds, under them.
 func (r vaultRead) rows(now time.Time) view.KeyValue {
 	if r.stopped {
-		return view.KeyValue{Pairs: []view.Pair{{Key: view.StatusKey, Value: r.stateText()}}}
+		return view.KeyValue{Pairs: stoppedRows(r.seal)}
 	}
 	var found view.Verdict
 	var rows []view.Pair
@@ -382,25 +384,12 @@ func (r vaultRead) rows(now time.Time) view.KeyValue {
 	return view.KeyValue{Pairs: append([]view.Pair{found.Line()}, rows...), Numbers: numbers}
 }
 
-// stateText is the seal state, the version and the storage: what the Vault is.
-// For a Vault that is sealed or not initialized it is the page, and the word the
-// theme colours red or amber leads it.
+// stateText is what a Vault that serves is: unsealed, its version and its storage.
 func (r vaultRead) stateText() string {
-	state := "unsealed"
-	if r.seal.Sealed {
-		state = "sealed"
+	if what := whatItIs(r.seal); what != "" {
+		return "unsealed · " + what
 	}
-	if !r.seal.Initialized {
-		state = "not initialized"
-	}
-	text := state + " · " + r.seal.Version
-	if r.stopped {
-		return text
-	}
-	if r.seal.StorageType != "" {
-		text += " · " + plugin.ListedName(r.seal.StorageType) + " storage"
-	}
-	return text
+	return "unsealed"
 }
 
 // nodeLine is whether the node asked is the one serving, and who is when it is

@@ -278,7 +278,9 @@ Whether this Vault is worth talking to at all, in a few rows, worst first — ne
 
 A token is near its end in the last tenth of what a renewal gives it, or its last week where that is less. What renews a token does so earlier, Vault's own client with a third of its life left, so one that something renews is not warned about on its way round. A token with a period is told of its explicit max TTL as well, which no renewal moves. One that never expires, as a root token, says so.
 
-A sealed or uninitialized Vault is its state alone: nothing else it could be asked would answer. Reading the token spends one of its uses, which a token with a use limit is told, and such a token is read for nothing else: every other row is a use more. A Vault that has not answered in ten seconds is a timeout.
+A sealed or uninitialized Vault is its state alone, since nothing else it could be asked would answer: how many key shares it has been given of how many it needs, or which seal has not opened it, and the next step. A key share is never read, shown or asked for.
+
+Reading the token spends one of its uses, which a token with a use limit is told, and such a token is read for nothing else: every other row is a use more. A Vault that has not answered in ten seconds is a timeout.
 
 The rows are four requests: the seal status, the leader, the token and, for raft storage, the raft state. `detail` makes three more, for how many secret engines and auth methods the Vault has and the policies defined on it, by name.
 
@@ -372,7 +374,7 @@ A snapshot from a different cluster is refused by Vault itself unless `force` sk
 
 ## vault.seal.status
 
-Where the vault is and what it would take to open it, without opening it or touching a single secret. Answerable before authentication even matters — a sealed Vault refuses every token, including a valid one, so this is the first thing worth checking when anything else here fails.
+Where the vault is and what it would take to open it, without opening it or touching a single secret. Answerable before authentication even matters — a sealed Vault refuses every token, including a valid one, so this is the first thing worth checking when anything else here fails. A sealed Vault says how many key shares it has been given of how many it needs, or which seal opens it where shares do not.
 
 | Field                 | Value                                                                                                                                                                                                                                                                                                                  |
 |-----------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
