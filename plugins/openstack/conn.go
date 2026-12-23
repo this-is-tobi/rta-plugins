@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -358,13 +357,10 @@ func (s *session) call(ctx context.Context, method, u string, body []byte, out a
 }
 
 func (s *session) classifyAuth(u *url.URL, code int, body []byte) *view.Error {
-	// A server that speaks only TLS says so to a call in the clear, most of them
-	// in a 400: a failure to connect, which service words, and no answer of
-	// Keystone's.
-	if said := errors.New(string(body)); code == http.StatusBadRequest && plugin.TLSExpected(said) {
-		if verr := service.Refusal(s.req, said); verr != nil {
-			return verr
-		}
+	// A TLS port's answer to a call in the clear, and a proxy's to one it did not
+	// carry: neither is Keystone's.
+	if verr := service.AnswerRefusal(s.req, code, body); verr != nil {
+		return verr
 	}
 	sf := s.req.Surface()
 	detail := apiMessage(body)
@@ -438,14 +434,7 @@ func (s *session) refused(u *url.URL, err error) *view.Error {
 		return view.Errorf("openstack.conn.failed", "could not reach %s: %v", s.reached(u), err).
 			WithHint(sf.SettingsHint("openstack.overview"))
 	}
-	var dnsErr *net.DNSError
 	switch {
-	// Service names no input for a name that did not resolve. It is url's to
-	// correct when the resolver answered that url's own host does not exist:
-	// through a proxy the name asked about is the proxy's, and a resolver that
-	// failed says nothing of the name.
-	case errors.As(err, &dnsErr) && dnsErr.IsNotFound && strings.EqualFold(dnsErr.Name, s.base.Hostname()):
-		return verr.WithInput("url")
 	// Service names url and offers no address for it when the redirect does not
 	// say where Keystone is, as one to a page that signs somebody in does not.
 	// Where a cloud states that address is OpenStack's own to say.
