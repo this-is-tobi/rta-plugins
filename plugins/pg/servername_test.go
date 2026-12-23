@@ -13,8 +13,6 @@ import (
 	"io"
 	"math/big"
 	"net"
-	"os"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -24,14 +22,15 @@ import (
 	"github.com/this-is-tobi/rta/pkg/plugin"
 )
 
-// The forward turns sslmode off, and a CA or a name to check turns TLS back
+// The forward turns TLS off, and a CA or a name to check turns TLS back
 // on over it, at verify-full: the one mode that checks a name, which a
 // forward's end never is. Nothing else on the line says TLS, so without this
 // a certificate behind a profile's forward could not be verified at all.
 func TestAServerNameOrACATurnsTLSOnOverAForward(t *testing.T) {
 	ca := testCA(t)
+	cert, key := pairIn(t, t.TempDir(), "client")
 	forwarded := func(extra map[string]any) plugin.Request {
-		values := map[string]any{"host": "127.0.0.1", "port": 54321, "sslmode": "disable"}
+		values := map[string]any{"host": "127.0.0.1", "port": 54321, "tls": "disable"}
 		for k, v := range extra {
 			values[k] = v
 		}
@@ -43,20 +42,24 @@ func TestAServerNameOrACATurnsTLSOnOverAForward(t *testing.T) {
 		tunnel plugin.Tunnel
 		want   string
 	}{
-		{"nothing asks for TLS", nil, plugin.TunnelKube, "sslmode='disable'"},
-		{"a name", map[string]any{"tls-server-name": "db.internal"}, plugin.TunnelKube, "sslmode='verify-full'"},
-		{"a CA", map[string]any{"sslrootcert": ca}, plugin.TunnelKube, "sslmode='verify-full'"},
+		{"nothing asks for TLS", nil, plugin.TunnelKube, "disable"},
+		{"a name", map[string]any{"tls-server-name": "db.internal"}, plugin.TunnelKube, "verify-full"},
+		{"a CA", map[string]any{"ca-file": ca}, plugin.TunnelKube, "verify-full"},
+		{"this machine's CAs", map[string]any{"ca-file": "system"}, plugin.TunnelKube, "verify-full"},
+		{"a client pair", map[string]any{"cert-file": cert, "key-file": key}, plugin.TunnelKube, "verify-full"},
 		{"a name through an ssh forward", map[string]any{"tls-server-name": "db.internal"}, plugin.TunnelSSH,
-			"sslmode='verify-full'"},
-		{"a name, direct and disabled", map[string]any{"tls-server-name": "db.internal"}, plugin.TunnelNone,
-			"sslmode='disable'"},
+			"verify-full"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := forwarded(tc.extra).WithProfile("prod", tc.tunnel)
-			if got := dsn(r); !strings.Contains(got, tc.want) {
-				t.Errorf("dsn = %s, want %s", got, tc.want)
+			cfg, verr := configOf(r)
+			if verr != nil {
+				t.Fatal(verr)
 			}
-			if env := childEnv(r); !slices.Contains(env, "PGSSLMODE="+strings.Trim(strings.TrimPrefix(tc.want, "sslmode="), "'")) {
+			if verifies := cfg.TLSConfig != nil && !cfg.TLSConfig.InsecureSkipVerify; verifies != (tc.want == "verify-full") {
+				t.Errorf("the certificate and its name are checked: %v, want what %s does", verifies, tc.want)
+			}
+			if env := childEnv(r); !slices.Contains(env, "PGSSLMODE="+tc.want) {
 				t.Errorf("the child's mode is not the connection's: %v", env)
 			}
 		})
@@ -65,27 +68,26 @@ func TestAServerNameOrACATurnsTLSOnOverAForward(t *testing.T) {
 
 // A name beside a connection that would not check it is refused, since a
 // name given is an operator expecting a check: beside disable the call goes
-// in the clear, beside the modes below verify-full no name is checked, and
-// libpq's children can be told a name only beside an address.
+// in the clear, and beside the modes below verify-full no name is checked.
 func TestAServerNameBesideAConnectionThatChecksNoNameIsRefused(t *testing.T) {
+	ca := testCA(t)
 	for _, tc := range []struct {
 		name   string
 		values map[string]any
 		tunnel plugin.Tunnel
 		code   string
 	}{
-		{"disabled", map[string]any{"host": "10.0.0.5", "sslmode": "disable"}, plugin.TunnelNone, "pg.tls.name.plaintext"},
-		{"prefer", map[string]any{"host": "10.0.0.5", "sslmode": "prefer"}, plugin.TunnelNone, "pg.tls.name.unchecked"},
-		{"verify-ca", map[string]any{"host": "10.0.0.5", "sslmode": "verify-ca"}, plugin.TunnelNone, "pg.tls.name.unchecked"},
-		{"a host that is a name", map[string]any{"host": "db.internal", "sslmode": "verify-full"}, plugin.TunnelNone,
-			"pg.tls.name.host"},
-		{"verify-full at an address", map[string]any{"host": "10.0.0.5", "sslmode": "verify-full"}, plugin.TunnelNone, ""},
-		{"a forward", map[string]any{"host": "127.0.0.1", "sslmode": "disable"}, plugin.TunnelKube, ""},
-		{"an IPv6 address", map[string]any{"host": "::1", "sslmode": "verify-full"}, plugin.TunnelNone, ""},
+		{"disabled", map[string]any{"host": "10.0.0.5", "tls": "disable"}, plugin.TunnelNone, "pg.tls.name.unused"},
+		{"prefer", map[string]any{"host": "10.0.0.5", "tls": "prefer"}, plugin.TunnelNone, "pg.tls.name.unused"},
+		{"verify-ca", map[string]any{"host": "10.0.0.5", "tls": "verify-ca", "ca-file": ca}, plugin.TunnelNone, "pg.tls.name.unused"},
+		{"a host that is a name", map[string]any{"host": "db.internal", "tls": "verify-full"}, plugin.TunnelNone, ""},
+		{"verify-full at an address", map[string]any{"host": "10.0.0.5", "tls": "verify-full"}, plugin.TunnelNone, ""},
+		{"a forward", map[string]any{"host": "127.0.0.1", "tls": "disable"}, plugin.TunnelKube, ""},
+		{"an IPv6 address", map[string]any{"host": "::1", "tls": "verify-full"}, plugin.TunnelNone, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			tc.values["tls-server-name"] = "svc.example.internal"
-			verr := checkServerName(reqFor(t, "pg.status", tc.values).WithProfile("prod", tc.tunnel))
+			verr := checkTransport(reqFor(t, "pg.status", tc.values).WithProfile("prod", tc.tunnel))
 			switch {
 			case tc.code == "" && verr != nil:
 				t.Errorf("refused: %s: %s", verr.Code, verr.Message)
@@ -101,7 +103,7 @@ func TestAServerNameBesideAConnectionThatChecksNoNameIsRefused(t *testing.T) {
 // address and checks the name, which is what the driver does with the name on
 // its TLS configuration; both are handed the same one.
 func TestTheChildrenCheckTheNameTheDriverChecks(t *testing.T) {
-	values := map[string]any{"host": "127.0.0.1", "port": 54321, "sslmode": "disable",
+	values := map[string]any{"host": "127.0.0.1", "port": 54321, "tls": "disable",
 		"tls-server-name": "svc.example.internal"}
 	r := reqFor(t, "pg.dump", values).WithProfile("prod", plugin.TunnelKube)
 	if args := dumpArgs(r); !slices.Contains(args, "--host=svc.example.internal") {
@@ -129,26 +131,26 @@ func TestTheChildrenCheckTheNameTheDriverChecks(t *testing.T) {
 }
 
 // What a dump's restore line carries to reach the same server again through
-// a forward: the profile, and what turned TLS on there, never an sslmode the
+// a forward: the profile, and what turned TLS on there, never a mode the
 // host would refuse beside the profile.
 func TestTheRestoreLineCarriesWhatTurnedTLSOnOverAForward(t *testing.T) {
 	ca := testCA(t)
-	r := reqFor(t, "pg.dump", map[string]any{"host": "127.0.0.1", "port": 54321, "sslmode": "disable",
-		"sslrootcert": ca, "tls-server-name": "svc.example.internal"}).WithProfile("prod", plugin.TunnelKube)
+	r := reqFor(t, "pg.dump", map[string]any{"host": "127.0.0.1", "port": 54321, "tls": "disable",
+		"ca-file": ca, "tls-server-name": "svc.example.internal"}).WithProfile("prod", plugin.TunnelKube)
 	line := restoreCommand(r, "/backups/app.dump")
-	for _, want := range []string{"--profile prod", "--sslrootcert " + ca, "--tls-server-name svc.example.internal"} {
+	for _, want := range []string{"--profile prod", "--ca-file " + ca, "--tls-server-name svc.example.internal"} {
 		if !strings.Contains(line, want) {
 			t.Errorf("restore line = %q, want %q in it", line, want)
 		}
 	}
-	for _, unwanted := range []string{"--sslmode", "--host", "--port"} {
+	for _, unwanted := range []string{"--tls ", "--host", "--port"} {
 		if strings.Contains(line, unwanted) {
 			t.Errorf("restore line = %q names %s, which the profile's forward fills or forces", line, unwanted)
 		}
 	}
-	direct := restoreCommand(reqFor(t, "pg.dump", map[string]any{"host": "10.0.0.5", "sslmode": "verify-full",
-		"sslrootcert": ca, "tls-server-name": "svc.example.internal"}), "/backups/app.dump")
-	for _, want := range []string{"--sslmode verify-full", "--sslrootcert " + ca, "--tls-server-name svc.example.internal"} {
+	direct := restoreCommand(reqFor(t, "pg.dump", map[string]any{"host": "10.0.0.5", "tls": "verify-full",
+		"ca-file": ca, "tls-server-name": "svc.example.internal"}), "/backups/app.dump")
+	for _, want := range []string{"--tls verify-full", "--ca-file " + ca, "--tls-server-name svc.example.internal"} {
 		if !strings.Contains(direct, want) {
 			t.Errorf("direct restore line = %q, want %q in it", direct, want)
 		}
@@ -173,7 +175,7 @@ func TestACertificateForAnotherNameIsNamedAsThat(t *testing.T) {
 		!strings.Contains(message, "the certificate behind profile prod (through its kube: forward) is for "+
 			"svc.example.internal, b, c and 1 more, not for 127.0.0.1") ||
 		!strings.Contains(hint, "the name the server answers as instead: --tls-server-name") ||
-		strings.Contains(hint, "--sslmode") || strings.Contains(hint, "verify-ca") {
+		strings.Contains(hint, "--tls ") || strings.Contains(hint, "verify-ca") {
 		t.Errorf("through a forward: %s %q %q", code, message, hint)
 	}
 
@@ -186,19 +188,18 @@ func TestACertificateForAnotherNameIsNamedAsThat(t *testing.T) {
 		}
 	}
 
-	code, _, hint = refuse(map[string]any{"host": "10.0.0.5", "sslmode": "verify-full"}, plugin.TunnelNone, plugin.SurfaceCLI)
-	if code != "pg.tls.name" || !strings.Contains(hint, "--tls-server-name checks the certificate for a name it carries") {
+	code, _, hint = refuse(map[string]any{"host": "10.0.0.5", "tls": "verify-full"}, plugin.TunnelNone, plugin.SurfaceCLI)
+	if code != "pg.tls.name" || !strings.Contains(hint, "--tls-server-name checks it for one of those names in place of 127.0.0.1, as strictly") {
 		t.Errorf("an address, directly: %s %q, want the name setting offered", code, hint)
 	}
-	code, _, hint = refuse(map[string]any{"host": "db.internal", "sslmode": "verify-full"}, plugin.TunnelNone, plugin.SurfaceCLI)
-	if code != "pg.tls.name" || !strings.Contains(hint, "--host is the name the certificate is checked against") ||
-		strings.Contains(hint, "tls-server-name") {
-		t.Errorf("a name, directly: %s %q, want the host named and no name setting", code, hint)
+	code, _, hint = refuse(map[string]any{"host": "db.internal", "tls": "verify-full"}, plugin.TunnelNone, plugin.SurfaceCLI)
+	if code != "pg.tls.name" || !strings.Contains(hint, "or reach the server by one of them") {
+		t.Errorf("a name, directly: %s %q, want the name setting and the host offered", code, hint)
 	}
-	code, message, hint = refuse(map[string]any{"host": "127.0.0.1", "sslmode": "disable", "tls-server-name": "other"},
+	code, message, hint = refuse(map[string]any{"host": "127.0.0.1", "tls": "disable", "tls-server-name": "other"},
 		plugin.TunnelKube, plugin.SurfaceCLI)
-	if code != "pg.tls.name" || !strings.Contains(message, "not 127.0.0.1") ||
-		!strings.Contains(hint, "--tls-server-name is the name the certificate is checked against") {
+	if code != "pg.tls.name" || !strings.Contains(message, "not for 127.0.0.1") ||
+		!strings.Contains(hint, "the certificate is checked for the name in --tls-server-name") {
 		t.Errorf("a name given and not matched: %s %q %q", code, message, hint)
 	}
 }
@@ -213,7 +214,7 @@ func TestTheDriverChecksTheCertificateForTheNameGiven(t *testing.T) {
 	host, port, _ := net.SplitHostPort(addr)
 	portNumber, _ := strconv.Atoi(port)
 	through := func(extra map[string]any) plugin.Request {
-		values := map[string]any{"host": host, "port": portNumber, "sslmode": "disable", "sslrootcert": ca}
+		values := map[string]any{"host": host, "port": portNumber, "tls": "disable", "ca-file": ca}
 		for k, v := range extra {
 			values[k] = v
 		}
@@ -234,7 +235,7 @@ func TestTheDriverChecksTheCertificateForTheNameGiven(t *testing.T) {
 	}
 
 	_, verr = connect(context.Background(), through(map[string]any{"tls-server-name": "other.example.internal"}))
-	if verr == nil || verr.Code != "pg.tls.name" || !strings.Contains(verr.Hint, "--tls-server-name is the name") {
+	if verr == nil || verr.Code != "pg.tls.name" || !strings.Contains(verr.Hint, "checked for the name in --tls-server-name") {
 		t.Errorf("a name the certificate is not for: %v, want pg.tls.name naming the setting", verr)
 	}
 }
@@ -266,6 +267,48 @@ func newCA(t *testing.T) (issuer, []byte) {
 	return issuer{cert, key}, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
 }
 
+// certFor is a server's certificate, issued by ca for hosts, each a name or an
+// address.
+func certFor(t *testing.T, ca issuer, hosts ...string) tls.Certificate {
+	t.Helper()
+	return serverCert(t, &ca, hosts)
+}
+
+// selfSigned is a server's certificate that no CA issued.
+func selfSigned(t *testing.T, hosts ...string) tls.Certificate {
+	t.Helper()
+	return serverCert(t, nil, hosts)
+}
+
+func serverCert(t *testing.T, ca *issuer, hosts []string) tls.Certificate {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := &x509.Certificate{
+		SerialNumber: big.NewInt(2), Subject: pkix.Name{CommonName: "a server"},
+		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour),
+		KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+	}
+	for _, host := range hosts {
+		if ip := net.ParseIP(host); ip != nil {
+			tmpl.IPAddresses = append(tmpl.IPAddresses, ip)
+		} else {
+			tmpl.DNSNames = append(tmpl.DNSNames, host)
+		}
+	}
+	by := issuer{cert: tmpl, key: key}
+	if ca != nil {
+		by = *ca
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, by.cert, &key.PublicKey, by.key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}
+}
+
 // pgBehindAForward serves what PostgreSQL's TLS does and no more: it answers
 // the SSL request with S, speaks TLS with a certificate for
 // svc.example.internal issued by a CA written to a file whose path it returns
@@ -273,30 +316,14 @@ func newCA(t *testing.T) (issuer, []byte) {
 func pgBehindAForward(t *testing.T) (addr, caFile string) {
 	t.Helper()
 	ca, caPEM := newCA(t)
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	leaf, err := x509.CreateCertificate(rand.Reader, &x509.Certificate{
-		SerialNumber: big.NewInt(2), Subject: pkix.Name{CommonName: "svc.example.internal"},
-		DNSNames:  []string{"svc.example.internal"},
-		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour),
-		KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
-	}, ca.cert, &key.PublicKey, ca.key)
-	if err != nil {
-		t.Fatal(err)
-	}
-	caFile = filepath.Join(t.TempDir(), "ca.pem")
-	if err := os.WriteFile(caFile, caPEM, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	caFile = caFileOf(t, caPEM)
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = l.Close() })
 	config := &tls.Config{MinVersion: tls.VersionTLS12,
-		Certificates: []tls.Certificate{{Certificate: [][]byte{leaf}, PrivateKey: key}}}
+		Certificates: []tls.Certificate{certFor(t, ca, "svc.example.internal")}}
 	go func() {
 		for {
 			conn, err := l.Accept()

@@ -63,7 +63,7 @@ func TestEveryCapabilityStaysOffTheAutomaticDashboard(t *testing.T) {
 // the others rather than running its own query first.
 func TestOverviewDeclaresTheSharedConnectionFields(t *testing.T) {
 	c := findCapability(t, "pg.overview")
-	want := []string{"host", "port", "user", "database", "sslmode", "password"}
+	want := []string{"host", "port", "user", "database", "tls", "password"}
 	have := map[string]bool{}
 	for _, f := range c.Inputs {
 		have[f.Name] = true

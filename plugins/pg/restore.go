@@ -80,7 +80,7 @@ func runRestore(ctx context.Context, req plugin.Request) (view.View, error) {
 	if verr := checkTransport(req); verr != nil {
 		return nil, verr
 	}
-	if verr := checkChildForward(req); verr != nil {
+	if verr := checkChildren(req); verr != nil {
 		return nil, verr
 	}
 	tool, verr := lookupRestoreTool(format)
@@ -285,7 +285,9 @@ func restoreArgs(req plugin.Request, format dumpFormat, path string) []string {
 // insisted on and the files it used. createdb takes none of them as a flag,
 // and a line pasted without them connected to a server that asks for a client
 // certificate with none, or to one that insists on TLS without it, and was
-// refused for the very thing the restore had been given.
+// refused for the very thing the restore had been given. A CA the profile read
+// for the restore is the one thing the line cannot carry, its file gone with the
+// call, and the reader is told what to put in its place.
 //
 // **Every value is one word of the line, as a shell reads it
 // (plugin.ShellWord).** The line is pasted, and a database named `my db` was
@@ -303,7 +305,12 @@ func createdbHint(req plugin.Request) string {
 		host, _ := childHost(req)
 		words := append(pasteEnv(req), "createdb", "--host="+plugin.ShellWord(host), "--port="+strconv.Itoa(req.Int("port")),
 			user, name)
-		return "`" + strings.Join(words, " ") + "` makes it, then restore again"
+		missing := ""
+		if req.Temporary("ca-file") {
+			missing = " — once PGSSLROOTCERT names a file holding the CA, which this call read from where the profile " +
+				"keeps it and kept no copy of —"
+		}
+		return "`" + strings.Join(words, " ") + "` makes it" + missing + ", then restore again"
 	}
 	return "`createdb " + user + " " + name + "` makes it, run " +
 		"against the server profile " + req.Profile() + " reaches — the " + string(req.Tunnel()) + ": forward " +
@@ -321,7 +328,7 @@ func createdbHint(req plugin.Request) string {
 // between this count and the child process, and what catches that race is
 // the tool's own "already exists" errors, classified below.
 func checkTarget(ctx context.Context, req plugin.Request, format dumpFormat) (source, *view.Error) {
-	conn, verr := connect(ctx, req)
+	conn, verr := preflight(ctx, req)
 	if verr != nil {
 		// The driver has already classified an absent database (SQLSTATE
 		// 3D000), but its hint points at `pg database list`, which is the
@@ -519,6 +526,7 @@ func skewHint(format dumpFormat, v versions, stderr string) string {
 // on — classifyDump's job, for the failures that only happen in this
 // direction.
 func classifyRestore(err error, stderr string, req plugin.Request, format dumpFormat, v versions) *view.Error {
+	stderr = sayable(stderr, req)
 	msg := func(needles ...string) string {
 		if line := lineMatching(stderr, needles...); line != "" {
 			return line

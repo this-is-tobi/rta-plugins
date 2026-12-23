@@ -55,7 +55,7 @@ func TestAnOverviewWhoseCredentialTheServerRefusedIsTheRefusalAndNotAPage(t *tes
 				continue
 			}
 			values := map[string]any{"host": "127.0.0.1", "port": port, "user": "rta", "password": "wrong",
-				"database": "app", "sslmode": "disable"}
+				"database": "app", "tls": "disable"}
 			if id == "pg.overview" {
 				values["detail"] = detail
 			}

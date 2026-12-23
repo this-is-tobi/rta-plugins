@@ -350,47 +350,65 @@ func TestTheRestoreLineReachesTheServerAgainByItsProfile(t *testing.T) {
 }
 
 // The restore connects as protected as the dump did. A dump over verify-full
-// printed a line with no sslmode, which ran at prefer on a machine whose
+// printed a line with no mode, which ran at prefer on a machine whose
 // config said nothing: the password went to a server nothing had verified.
-// A looser mode stays off the line, disable above all, since that is what a
-// tunnel forces for the forward alone — and the password never goes on it.
+// The disable a tunnel forces stays off the line, since it is for the forward
+// alone — and the password never goes on it.
 func TestTheRestoreConnectsAsProtectedAsTheDump(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		values  map[string]any
+		tunnel  plugin.Tunnel
 		want    []string
 		without []string
 	}{
 		{
 			name:   "a verified dump",
-			values: map[string]any{"sslmode": "verify-full", "sslrootcert": "/etc/pg/ca.pem"},
-			want:   []string{"--sslmode verify-full", "--sslrootcert /etc/pg/ca.pem"},
+			values: map[string]any{"tls": "verify-full", "ca-file": "/etc/pg/ca.pem"},
+			want:   []string{"--tls verify-full", "--ca-file /etc/pg/ca.pem"},
 		},
 		{
 			name:   "a dump that required TLS",
-			values: map[string]any{"sslmode": "require"},
-			want:   []string{"--sslmode require"},
+			values: map[string]any{"tls": "require"},
+			want:   []string{"--tls require"},
 		},
 		{
 			name:   "a dump that checked the chain alone",
-			values: map[string]any{"sslmode": "verify-ca", "sslrootcert": "/etc/pg/ca.pem"},
-			want:   []string{"--sslmode verify-ca", "--sslrootcert /etc/pg/ca.pem"},
+			values: map[string]any{"tls": "verify-ca", "ca-file": "/etc/pg/ca.pem"},
+			want:   []string{"--tls verify-ca", "--ca-file /etc/pg/ca.pem"},
 		},
 		{
 			name:    "the default",
 			values:  map[string]any{},
-			without: []string{"--sslmode", "--sslrootcert"},
+			without: []string{"--tls", "--ca-file"},
+		},
+		{
+			name:   "TLS off, as the operator said",
+			values: map[string]any{"tls": "disable"},
+			want:   []string{"--tls disable"},
 		},
 		{
 			name:    "TLS off, as a tunnel forces it",
-			values:  map[string]any{"sslmode": "disable"},
-			without: []string{"--sslmode"},
+			values:  map[string]any{"tls": "disable"},
+			tunnel:  plugin.TunnelKube,
+			without: []string{"--tls"},
+		},
+		{
+			name:    "a tunnel, and TLS on over it",
+			values:  map[string]any{"tls": "disable", "ca-file": "/etc/pg/ca.pem", "tls-server-name": "db.internal"},
+			tunnel:  plugin.TunnelKube,
+			want:    []string{"--ca-file /etc/pg/ca.pem", "--tls-server-name db.internal"},
+			without: []string{"--tls "},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			tc.values["host"] = "db.internal"
 			tc.values["password"] = "hunter2"
-			got := restoreCommand(reqFor(t, "pg.dump", tc.values), "/backups/app.dump")
+			r := reqFor(t, "pg.dump", tc.values)
+			if tc.tunnel != plugin.TunnelNone {
+				r = r.WithProfile("prod", tc.tunnel)
+			}
+			got := restoreCommand(r, "/backups/app.dump")
 			for _, w := range tc.want {
 				if !strings.Contains(got, w) {
 					t.Errorf("restore = %q, missing %q", got, w)

@@ -56,7 +56,7 @@ func tlsDir(t *testing.T) string {
 
 func tlsValues(t *testing.T, extra map[string]any) map[string]any {
 	t.Helper()
-	values := map[string]any{"sslmode": "verify-full", "sslrootcert": filepath.Join(tlsDir(t), "ca.crt")}
+	values := map[string]any{"tls": "verify-full", "ca-file": filepath.Join(tlsDir(t), "ca.crt")}
 	for k, v := range extra {
 		values[k] = v
 	}
@@ -97,8 +97,8 @@ func clientCertValues(t *testing.T, extra map[string]any) map[string]any {
 	}
 	values := map[string]any{
 		"host": "127.0.0.1", "port": p, "user": "postgres", "password": "",
-		"sslmode": "verify-ca", "sslrootcert": filepath.Join(dir, "ca.crt"),
-		"sslcert": filepath.Join(dir, "client.crt"), "sslkey": filepath.Join(dir, "client.key"),
+		"tls": "verify-ca", "ca-file": filepath.Join(dir, "ca.crt"),
+		"cert-file": filepath.Join(dir, "client.crt"), "key-file": filepath.Join(dir, "client.key"),
 	}
 	for k, v := range extra {
 		values[k] = v
@@ -169,9 +169,9 @@ func TestTLSClientCertificateIsPresentedByTheDriverAndTheChildren(t *testing.T) 
 		extra map[string]any
 		code  string
 	}{
-		"none": {map[string]any{"sslcert": "", "sslkey": ""}, "pg.tls.client.required"},
-		"other CA": {map[string]any{"sslcert": filepath.Join(dir, "other-client.crt"),
-			"sslkey": filepath.Join(dir, "other-client.key")}, "pg.tls.client.auth.failed"},
+		"none": {map[string]any{"cert-file": "", "key-file": ""}, "pg.tls.client.required"},
+		"other CA": {map[string]any{"cert-file": filepath.Join(dir, "other-client.crt"),
+			"key-file": filepath.Join(dir, "other-client.key")}, "pg.tls.client.auth.failed"},
 	} {
 		_, verr := connect(ctx, reqFor(t, "pg.status", clientCertValues(t, tc.extra)))
 		if verr == nil || verr.Code != tc.code || strings.Contains(verr.Hint, "password") {
@@ -179,7 +179,7 @@ func TestTLSClientCertificateIsPresentedByTheDriverAndTheChildren(t *testing.T) 
 		}
 	}
 	_, verr = connect(ctx, reqFor(t, "pg.status", clientCertValues(t,
-		map[string]any{"sslkey": filepath.Join(dir, "client-enc.key")})))
+		map[string]any{"key-file": filepath.Join(dir, "client-enc.key")})))
 	if verr == nil || verr.Code != "pg.tls.client.key.encrypted" {
 		t.Errorf("a key under a passphrase: %v, want pg.tls.client.key.encrypted", verr)
 	}
@@ -220,7 +220,7 @@ func TestTLSClientCertificateIsPresentedByTheDriverAndTheChildren(t *testing.T) 
 	// setting, before a child is ever run.
 	_, err := runFullDump(ctx, reqFor(t, "pg.dump", clientCertValues(t, map[string]any{
 		"database": src, "out": filepath.Join(t.TempDir(), "none.sql"), "format": "plain",
-		"sslcert": "", "sslkey": "",
+		"cert-file": "", "key-file": "",
 	})))
 	var refused *view.Error
 	if !errors.As(err, &refused) || refused.Code != "pg.tls.client.required" {
@@ -249,19 +249,19 @@ func TestTLSHomeFindsWhatLibpqWouldAndBothClientsAgree(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	bare := map[string]any{"sslmode": "verify-ca", "sslrootcert": "", "sslcert": "", "sslkey": ""}
+	bare := map[string]any{"tls": "verify-ca", "ca-file": "", "cert-file": "", "key-file": ""}
 
 	_, verr := connect(ctx, reqFor(t, "pg.status", clientCertValues(t, bare)))
 	if verr == nil || verr.Code != "pg.tls.ca.missing" {
 		t.Fatalf("verify-ca with the files only under the home directory: %v, want pg.tls.ca.missing", verr)
 	}
 	_, verr = connect(ctx, reqFor(t, "pg.status", clientCertValues(t,
-		map[string]any{"sslmode": "require", "sslrootcert": "", "sslcert": "", "sslkey": ""})))
+		map[string]any{"tls": "require", "ca-file": "", "cert-file": "", "key-file": ""})))
 	if verr == nil || verr.Code != "pg.tls.client.required" {
 		t.Fatalf("require with the files only under the home directory: %v, want pg.tls.client.required", verr)
 	}
 
-	home2 := map[string]any{"sslmode": "verify-ca", "sslrootcert": "", "sslcert": "", "sslkey": "", "ssl-home": true}
+	home2 := map[string]any{"tls": "verify-ca", "ca-file": "", "cert-file": "", "key-file": "", "ssl-home": true}
 	conn, verr := connect(ctx, reqFor(t, "pg.status", clientCertValues(t, home2)))
 	if verr != nil {
 		t.Fatalf("ssl-home: %s: %s\n%s", verr.Code, verr.Message, verr.Hint)

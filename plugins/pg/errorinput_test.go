@@ -52,7 +52,7 @@ func runOn(t *testing.T, id string, values map[string]any) error {
 // a fake server's, or one nothing listens on for a call refused before it
 // dials.
 func at(port int, values map[string]any) map[string]any {
-	out := map[string]any{"host": "127.0.0.1", "port": port, "user": "rta", "database": "app", "sslmode": "disable"}
+	out := map[string]any{"host": "127.0.0.1", "port": port, "user": "rta", "database": "app", "tls": "disable"}
 	for k, v := range values {
 		out[k] = v
 	}
@@ -245,29 +245,33 @@ func TestARefusalOfOneInputNamesIt(t *testing.T) {
 				return refusal(classify(fmt.Errorf("hostname resolving error: %w", errors.Join(notFound)),
 					reqFor(t, "pg.status", map[string]any{"host": "db.invalid"})))
 			}},
-		{name: "a CA file that is not there", id: "pg.status", code: "pg.tls.ca.unreadable", input: "sslrootcert",
+		{name: "a CA file that is not there", id: "pg.status", code: "pg.tls.ca.unreadable", input: "ca-file",
 			run: func(t *testing.T) error {
-				return runOn(t, "pg.status", at(1, map[string]any{"sslmode": "verify-full", "sslrootcert": absent}))
+				return runOn(t, "pg.status", at(1, map[string]any{"tls": "verify-full", "ca-file": absent}))
 			}},
-		{name: "a CA file that is a directory", id: "pg.status", code: "pg.tls.ca.unreadable", input: "sslrootcert",
+		{name: "a CA file that is a directory", id: "pg.status", code: "pg.tls.ca.unreadable", input: "ca-file",
 			run: func(t *testing.T) error {
-				return runOn(t, "pg.status", at(1, map[string]any{"sslmode": "verify-full", "sslrootcert": dir}))
+				return runOn(t, "pg.status", at(1, map[string]any{"tls": "verify-full", "ca-file": dir}))
 			}},
-		{name: "a CA file that holds no certificate", id: "pg.status", code: "pg.tls.ca.invalid", input: "sslrootcert",
+		{name: "a CA file that holds no certificate", id: "pg.status", code: "pg.tls.ca.invalid", input: "ca-file",
 			run: func(t *testing.T) error {
-				return runOn(t, "pg.status", at(1, map[string]any{"sslmode": "verify-full", "sslrootcert": notACert}))
+				return runOn(t, "pg.status", at(1, map[string]any{"tls": "verify-full", "ca-file": notACert}))
 			}},
-		{name: "a client certificate that is not there", id: "pg.status", code: "pg.tls.client.unreadable", input: "sslcert",
+		{name: "a client certificate that is not there", id: "pg.status", code: "pg.tls.cert.unreadable", input: "cert-file",
 			run: func(t *testing.T) error {
-				return runOn(t, "pg.status", at(1, map[string]any{"sslmode": "require", "sslcert": absent, "sslkey": key}))
+				return runOn(t, "pg.status", at(1, map[string]any{"tls": "require", "cert-file": absent, "key-file": key}))
 			}},
-		{name: "a client key that is not there", id: "pg.status", code: "pg.tls.client.unreadable", input: "sslkey",
+		{name: "a client key that is not there", id: "pg.status", code: "pg.tls.key.unreadable", input: "key-file",
 			run: func(t *testing.T) error {
-				return runOn(t, "pg.status", at(1, map[string]any{"sslmode": "require", "sslcert": cert, "sslkey": absent}))
+				return runOn(t, "pg.status", at(1, map[string]any{"tls": "require", "cert-file": cert, "key-file": absent}))
 			}},
-		{name: "a client key under a passphrase", id: "pg.status", code: "pg.tls.client.key.encrypted", input: "sslkey",
+		{name: "a certificate and a key that are not a pair", id: "pg.status", code: "pg.tls.pair.invalid", input: "cert-file",
 			run: func(t *testing.T) error {
-				return runOn(t, "pg.status", at(1, map[string]any{"sslmode": "require", "sslcert": cert, "sslkey": locked}))
+				return runOn(t, "pg.status", at(1, map[string]any{"tls": "require", "cert-file": cert, "key-file": otherKey}))
+			}},
+		{name: "a client key under a passphrase", id: "pg.status", code: "pg.tls.client.key.encrypted", input: "key-file",
+			run: func(t *testing.T) error {
+				return runOn(t, "pg.status", at(1, map[string]any{"tls": "require", "cert-file": cert, "key-file": locked}))
 			}},
 		{name: "a table the database does not have", id: "pg.table.rows", code: "pg.table.missing", input: "table",
 			run: func(t *testing.T) error {
@@ -394,14 +398,10 @@ func TestARefusalOfOneInputNamesIt(t *testing.T) {
 					t.Fatal(err)
 				}
 				fileOf(t, filepath.Join(home, ".postgresql"), "root.crt", "not a certificate\n", 0o644)
-				return runOn(t, "pg.status", at(1, map[string]any{"sslmode": "verify-full", "ssl-home": true}))
+				return runOn(t, "pg.status", at(1, map[string]any{"tls": "verify-full", "ssl-home": true}))
 			}},
-		{name: "verify-ca and no CA named", id: "pg.status", code: "pg.tls.ca.missing",
-			run: func(t *testing.T) error { return runOn(t, "pg.status", at(1, map[string]any{"sslmode": "verify-ca"})) }},
-		{name: "a certificate and a key that are not a pair", id: "pg.status", code: "pg.tls.client.invalid",
-			run: func(t *testing.T) error {
-				return runOn(t, "pg.status", at(1, map[string]any{"sslmode": "require", "sslcert": cert, "sslkey": otherKey}))
-			}},
+		{name: "verify-ca and no CA named", id: "pg.status", code: "pg.tls.ca.missing", input: "ca-file",
+			run: func(t *testing.T) error { return runOn(t, "pg.status", at(1, map[string]any{"tls": "verify-ca"})) }},
 		{name: "a statement the server cancelled", id: "pg.query", code: "pg.query.failed",
 			run: func(t *testing.T) error { return runOn(t, "pg.query", statement("57014", map[string]any{})) }},
 		{name: "a statement the role may not run", id: "pg.query", code: "pg.denied",
@@ -453,11 +453,11 @@ func TestAFileThatIsThereAndCannotBeReadNamesNoInput(t *testing.T) {
 		name, id, code string
 		values         map[string]any
 	}{
-		{"the CA", "pg.status", "pg.tls.ca.unreadable", at(1, map[string]any{"sslmode": "verify-full", "sslrootcert": caFile})},
-		{"the client certificate", "pg.status", "pg.tls.client.unreadable",
-			at(1, map[string]any{"sslmode": "require", "sslcert": shutCert, "sslkey": key})},
-		{"the client key", "pg.status", "pg.tls.client.unreadable",
-			at(1, map[string]any{"sslmode": "require", "sslcert": cert, "sslkey": shutKey})},
+		{"the CA", "pg.status", "pg.tls.ca.unreadable", at(1, map[string]any{"tls": "verify-full", "ca-file": caFile})},
+		{"the client certificate", "pg.status", "pg.tls.cert.unreadable",
+			at(1, map[string]any{"tls": "require", "cert-file": shutCert, "key-file": key})},
+		{"the client key", "pg.status", "pg.tls.key.unreadable",
+			at(1, map[string]any{"tls": "require", "cert-file": cert, "key-file": shutKey})},
 		{"the dump", "pg.restore", "pg.restore.unreadable", map[string]any{"file": dump}},
 	} {
 		verr := refusedBy(t, c.id, runOn(t, c.id, c.values))

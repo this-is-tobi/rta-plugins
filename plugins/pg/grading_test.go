@@ -330,7 +330,7 @@ func TestTheBackupDestinationIsNeverCallerChosen(t *testing.T) {
 // fields from cap() and a change to connFields would move all of them at
 // once.
 func TestTheConnectionIsNeverCallerChosen(t *testing.T) {
-	must := []string{"host", "port", "user", "database", "sslmode", "password"}
+	must := []string{"host", "port", "user", "database", "tls", "password"}
 	for _, c := range Plugin().Capabilities {
 		for _, f := range c.Inputs {
 			if slices.Contains(must, f.Name) && !f.Local {

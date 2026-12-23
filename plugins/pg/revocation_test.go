@@ -27,18 +27,18 @@ func TestARevocationListSSLHomeWouldFindIsRefusedWhereTheServerIsVerified(t *tes
 	ca := testCA(t)
 
 	for _, mode := range []string{"verify-ca", "verify-full"} {
-		verr := checkTransport(reqFor(t, "pg.status", map[string]any{"sslmode": mode, "sslrootcert": ca, "ssl-home": true}))
+		verr := checkTransport(reqFor(t, "pg.status", map[string]any{"tls": mode, "ca-file": ca, "ssl-home": true}))
 		if verr == nil || verr.Code != "pg.tls.crl.unsupported" || !strings.Contains(verr.Message, list) ||
-			!strings.Contains(verr.Hint, "drop --ssl-home and name the files with --sslrootcert, --sslcert and --sslkey") {
+			!strings.Contains(verr.Hint, "drop --ssl-home and name the files with --ca-file, --cert-file and --key-file") {
 			t.Errorf("%s with a list there: %v, want pg.tls.crl.unsupported naming the file and the way out", mode, verr)
 		}
 	}
 	for name, values := range map[string]map[string]any{
-		"ssl-home off":    {"sslmode": "verify-full", "sslrootcert": ca},
-		"nothing checked": {"sslmode": "prefer", "ssl-home": true},
-		"plaintext":       {"sslmode": "disable", "ssl-home": true},
+		"ssl-home off":    {"tls": "verify-full", "ca-file": ca},
+		"nothing checked": {"tls": "prefer", "ssl-home": true},
+		"plaintext":       {"tls": "disable", "ssl-home": true},
 	} {
-		if verr := checkRevocation(reqFor(t, "pg.status", values)); verr != nil {
+		if verr := checkTransport(reqFor(t, "pg.status", values)); verr != nil {
 			t.Errorf("%s: %s: %s, want it left alone", name, verr.Code, verr.Message)
 		}
 	}

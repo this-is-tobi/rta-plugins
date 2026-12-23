@@ -57,21 +57,21 @@ func TestTheListingARefusalOffersReachesTheServerItCameFrom(t *testing.T) {
 func TestTheListingARefusalOffersCarriesTheTLSTheCallUsed(t *testing.T) {
 	ca := testCA(t)
 	missing := &pgconn.PgError{Code: "3D000"}
-	direct := classify(missing, reqFor(t, "pg.status", map[string]any{"host": "10.0.0.5", "sslmode": "verify-full",
-		"sslrootcert": ca, "tls-server-name": "db.internal"}))
-	for _, want := range []string{"--sslmode verify-full", "--sslrootcert " + ca, "--tls-server-name db.internal"} {
+	direct := classify(missing, reqFor(t, "pg.status", map[string]any{"host": "10.0.0.5", "tls": "verify-full",
+		"ca-file": ca, "tls-server-name": "db.internal"}))
+	for _, want := range []string{"--tls verify-full", "--ca-file " + ca, "--tls-server-name db.internal"} {
 		if !strings.Contains(direct.Hint, want) {
 			t.Errorf("direct: hint = %q, want %q in it", direct.Hint, want)
 		}
 	}
-	forwarded := classify(missing, reqFor(t, "pg.status", map[string]any{"host": "127.0.0.1", "sslrootcert": ca,
+	forwarded := classify(missing, reqFor(t, "pg.status", map[string]any{"host": "127.0.0.1", "ca-file": ca,
 		"tls-server-name": "db.internal"}).WithProfile("prod", plugin.TunnelKube))
-	for _, want := range []string{"--profile prod", "--sslrootcert " + ca, "--tls-server-name db.internal"} {
+	for _, want := range []string{"--profile prod", "--ca-file " + ca, "--tls-server-name db.internal"} {
 		if !strings.Contains(forwarded.Hint, want) {
 			t.Errorf("forwarded: hint = %q, want %q in it", forwarded.Hint, want)
 		}
 	}
-	if strings.Contains(forwarded.Hint, "--sslmode") {
-		t.Errorf("forwarded: hint = %q spells an sslmode the host would refuse beside the profile", forwarded.Hint)
+	if strings.Contains(forwarded.Hint, "--tls ") {
+		t.Errorf("forwarded: hint = %q spells a mode the host would refuse beside the profile", forwarded.Hint)
 	}
 }
