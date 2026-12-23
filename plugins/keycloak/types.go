@@ -89,6 +89,14 @@ type realmRep struct {
 	ClientAuthenticationFlow  string `json:"clientAuthenticationFlow"`
 }
 
+// partial is whether Keycloak answered with the little it tells a client that has
+// some role of the realm and not view-realm: the realm's name, and of late
+// whether brute force is detected (RealmAdminResource.getRealm). What it leaves
+// out decodes as false and as nothing, so a realm that is well read as disabled,
+// with its events off. The SSL requirement tells the two answers apart: a whole
+// one always states it.
+func (r realmRep) partial() bool { return r.SSLRequired == "" }
+
 type userRep struct {
 	ID                     string              `json:"id"`
 	Username               string              `json:"username"`

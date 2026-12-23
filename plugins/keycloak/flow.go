@@ -71,8 +71,16 @@ func (s *session) flowTable(ctx context.Context) (view.View, *view.Error) {
 		if !f.TopLevel {
 			continue
 		}
-		t.Add(append([]view.Cell{nameCell(f.Alias)},
-			view.PlainRow(strings.Join(bindings[f.Alias], ", "), yesNo(f.BuiltIn), f.Description)...)...)
+		bound := strings.Join(bindings[f.Alias], ", ")
+		if realm.partial() {
+			bound = "unknown"
+		}
+		t.Add(append([]view.Cell{nameCell(f.Alias)}, view.PlainRow(bound, yesNo(f.BuiltIn), f.Description)...)...)
+	}
+	// A flow bound to nothing does nothing, which is not to be read off a realm
+	// that did not say.
+	if realm.partial() {
+		t.Warnings = append(t.Warnings, *s.settingsDenied())
 	}
 	return finish(withEmpty(t, "no flows")), nil
 }

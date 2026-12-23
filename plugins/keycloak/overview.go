@@ -148,34 +148,26 @@ func (s *session) glance(ctx context.Context, detail bool) (view.KeyValue, glanc
 		unreadRow("client sessions", "a session count that is not a number")
 	}
 
-	add("brute force", onOff(realm.BruteForceProtected))
-	add("ssl required", realm.SSLRequired)
-	add("self-registration", yesNo(realm.RegistrationAllowed)+" · verify email: "+yesNo(realm.VerifyEmail))
-	add("events", "login "+onOff(realm.EventsEnabled)+" · admin "+onOff(realm.AdminEventsEnabled))
+	state := ""
+	if realm.partial() {
+		unreadRow("settings", s.settingsDenied().Message)
+	} else {
+		add("brute force", onOff(realm.BruteForceProtected))
+		add("ssl required", realm.SSLRequired)
+		add("self-registration", yesNo(realm.RegistrationAllowed)+" · verify email: "+yesNo(realm.VerifyEmail))
+		add("events", "login "+onOff(realm.EventsEnabled)+" · admin "+onOff(realm.AdminEventsEnabled))
 
-	state := "enabled"
-	if !realm.Enabled {
-		state = "disabled"
-		fails = append(fails, "realm disabled")
-	}
-	if !realm.BruteForceProtected {
-		warns = append(warns, "brute force off")
-	}
-	if realm.SSLRequired == "none" {
-		warns = append(warns, "ssl not required")
-	}
-	switch {
-	case !realm.EventsEnabled && !realm.AdminEventsEnabled:
-		warns = append(warns, "events off")
-	case !realm.EventsEnabled:
-		warns = append(warns, "login events off")
-	case !realm.AdminEventsEnabled:
-		warns = append(warns, "admin events off")
+		state = " · enabled"
+		if !realm.Enabled {
+			state = " · disabled"
+			fails = append(fails, "realm disabled")
+		}
+		warns = append(warns, realm.protectionsOff()...)
 	}
 
 	// The realm is who this is, the one row of identity, and it comes last: it
 	// is the part of the page that never changes between two refreshes.
-	add("realm", listed(realm.Realm)+" · "+state)
+	add("realm", listed(realm.Realm)+state)
 	if detail {
 		add("browser flow", listed(realm.BrowserFlow))
 		// The version is on /admin/serverinfo, which Keycloak answers in full
@@ -191,6 +183,27 @@ func (s *session) glance(ctx context.Context, detail bool) (view.KeyValue, glanc
 		}
 	}
 	return view.KeyValue{Pairs: append([]view.Pair{{Key: "status", Value: glanceVerdict(fails, warns, unread)}}, rows...)}, reads, nil
+}
+
+// protectionsOff is what the realm leaves open that the audit grades, in the few
+// words a verdict has.
+func (r realmRep) protectionsOff() []string {
+	var off []string
+	if !r.BruteForceProtected {
+		off = append(off, "brute force off")
+	}
+	if r.SSLRequired == "none" {
+		off = append(off, "ssl not required")
+	}
+	switch {
+	case !r.EventsEnabled && !r.AdminEventsEnabled:
+		off = append(off, "events off")
+	case !r.EventsEnabled:
+		off = append(off, "login events off")
+	case !r.AdminEventsEnabled:
+		off = append(off, "admin events off")
+	}
+	return off
 }
 
 // glanceVerdict is ok, or the worst grade and the facts that earn it: the
