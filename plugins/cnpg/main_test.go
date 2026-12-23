@@ -350,6 +350,51 @@ func TestSatisfiedConditionsAreNotReported(t *testing.T) {
 	}
 }
 
+// The operator turns the condition of the last backup False when a backup starts,
+// with this reason and this message, and True or False again when it ends
+// (BackupStartingCondition and BuildClusterBackupFailedCondition,
+// https://github.com/cloudnative-pg/cloudnative-pg/blob/main/api/v1/cluster_conditions.go):
+// a nightly backup is no trouble while it runs, and one that failed is.
+func TestABackupThatIsRunningIsNotAProblem(t *testing.T) {
+	c := healthy()
+	c.Status.Conditions = []condition{{Type: "LastBackupSucceeded", Status: "False",
+		Reason: "BackupStarted", Message: "New Backup starting up"}}
+	if got := problemsIn(t, c); len(got) != 0 {
+		t.Errorf("a cluster being backed up is told %v", got)
+	}
+	c.Status.Conditions[0].Reason, c.Status.Conditions[0].Message = "LastBackupFailed", "exit status 4"
+	if got := problemsIn(t, c)["LastBackupSucceeded"]; !strings.Contains(got, "exit status 4") {
+		t.Errorf("a backup that failed is told %q, want why", got)
+	}
+}
+
+// Nor on the page of how the backups are arranged, which has the condition whole.
+func TestTheArrangementOfARunningBackupIsNotAFailedOne(t *testing.T) {
+	for reason, want := range map[string]string{"BackupStarted": "info", "LastBackupFailed": "fail"} {
+		c := healthy()
+		c.Status.Conditions = []condition{{Type: "LastBackupSucceeded", Status: "False", Reason: reason}}
+		var page showPage
+		page.conditions(c)
+		if got := page.sections[0].View.(view.Table).Rows[0][1]; got != want {
+			t.Errorf("%s is graded %q, want %q", reason, got, want)
+		}
+	}
+}
+
+// Every condition but one is named for what is well
+// (https://github.com/cloudnative-pg/cloudnative-pg/blob/main/api/v1/cluster_types.go).
+func TestTheConditionNamedForATroubleIsOneWhenItIsTrue(t *testing.T) {
+	c := healthy()
+	c.Status.Conditions = []condition{{Type: "NoPromotableInstance", Status: "False"}}
+	if got := problemsIn(t, c); len(got) != 0 {
+		t.Errorf("a cluster that can fail over is told %v", got)
+	}
+	c.Status.Conditions[0].Status, c.Status.Conditions[0].Reason = "True", "OnlyDivergedInstances"
+	if got := problemsIn(t, c)["NoPromotableInstance"]; !strings.Contains(got, "OnlyDivergedInstances") {
+		t.Errorf("a cluster no instance of can take over is told %q", got)
+	}
+}
+
 // The list reads a real kubectl answer end to end, so the JSON field names
 // are checked against the CRD rather than assumed.
 func TestTheListReadsWhatKubectlActuallyPrints(t *testing.T) {

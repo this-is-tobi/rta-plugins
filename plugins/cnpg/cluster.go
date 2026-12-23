@@ -415,12 +415,12 @@ func (c cluster) singleNode() bool {
 	return c.Status.Topology.NodesUsed == 1 && c.Status.ReadyInstances > 1
 }
 
-// notTrue is every condition that is not satisfied, which is the only half
+// unmet is every condition that says something is wrong, which is the only half
 // worth printing: a list where every row says True is a list nobody reads.
-func (c cluster) notTrue() []condition {
+func (c cluster) unmet() []condition {
 	var out []condition
 	for _, cond := range c.Status.Conditions {
-		if cond.Status != "True" {
+		if cond.unmet() {
 			out = append(out, cond)
 		}
 	}
@@ -428,9 +428,35 @@ func (c cluster) notTrue() []condition {
 	return out
 }
 
-// continuousArchiving is the condition the operator keeps for whether WAL is
-// reaching the place it is archived to.
-const continuousArchiving = "ContinuousArchiving"
+const (
+	// continuousArchiving is the condition the operator keeps for whether WAL is
+	// reaching the place it is archived to.
+	continuousArchiving = "ContinuousArchiving"
+	// lastBackupSucceeded is the one it keeps of the backups, and backupStarted the
+	// reason it gives it while one runs.
+	lastBackupSucceeded = "LastBackupSucceeded"
+	backupStarted       = "BackupStarted"
+	// noPromotableInstance is the one that is named for the trouble: every instance
+	// has diverged and none can take over.
+	noPromotableInstance = "NoPromotableInstance"
+)
+
+// unmet is whether the condition says something is wrong, which nearly all of them
+// say by not being True.
+//
+// Two do not. The operator sets the one of the last backup to False when a backup
+// starts and leaves it there until the backup ends, so a cluster in the middle of
+// its nightly backup was a warning for as long as that took. And the one that is
+// named for a trouble has it when it is True.
+func (c condition) unmet() bool {
+	switch {
+	case c.Type == noPromotableInstance:
+		return c.Status == "True"
+	case c.Type == lastBackupSucceeded && c.Reason == backupStarted:
+		return false
+	}
+	return c.Status != "True"
+}
 
 // archivingFailing is the operator saying that WAL is not reaching its
 // destination, which is the failure that fills the volume a database writes its

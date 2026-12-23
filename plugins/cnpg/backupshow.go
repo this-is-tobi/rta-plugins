@@ -50,7 +50,7 @@ const (
 // conditionsOfBackups are the two conditions of a Cluster that are about
 // backups, shown beside the arrangement because they are its verdict: whether
 // the WAL is reaching the store, and whether the last backup worked.
-var conditionsOfBackups = []string{continuousArchiving, "LastBackupSucceeded"}
+var conditionsOfBackups = []string{continuousArchiving, lastBackupSucceeded}
 
 // secretRef is a reference to a Secret, decoded as its name and nothing else.
 // The key inside the Secret is not part of the question and a struct without a
@@ -657,10 +657,12 @@ func (p *showPage) conditions(c cluster) {
 				continue
 			}
 			status := "warn"
-			switch cond.Status {
-			case "True":
+			switch {
+			case cond.Status == "True":
 				status = "ok"
-			case "False":
+			case !cond.unmet():
+				status = "info"
+			case cond.Status == "False":
 				status = "fail"
 			}
 			t.Rows = append(t.Rows, []string{cond.Type, status, orDash(cond.Reason), orDash(firstLine(cond.Message))})
