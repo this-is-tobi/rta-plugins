@@ -534,7 +534,7 @@ func TestEveryClassifiedFailureNamesTheNextStep(t *testing.T) {
 		{"refused", &net.OpError{Op: "dial", Err: os.NewSyscallError("connect", syscall.ECONNREFUSED)}, "pg.conn.refused"},
 		{"unknown host", &net.DNSError{Err: "no such host", Name: "db.internal"}, "pg.host.unknown"},
 		{"timed out", context.DeadlineExceeded, "pg.timeout"},
-		{"no TLS", errors.New("server does not support SSL"), "pg.tls.unsupported"},
+		{"no TLS", errors.New("tls error: server refused TLS connection"), "pg.tls.unsupported"},
 		{"untrusted CA", x509.UnknownAuthorityError{}, "pg.tls.untrusted"},
 		{"anything else", errors.New("something unexpected"), "pg.conn.failed"},
 	}

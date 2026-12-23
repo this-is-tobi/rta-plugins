@@ -549,10 +549,11 @@ func classify(err error, req plugin.Request) *view.Error {
 		}
 		return unknown
 	}
-	if strings.Contains(err.Error(), "SSL is not enabled") ||
-		strings.Contains(err.Error(), "server does not support SSL") {
-		return view.Errorf("pg.tls.unsupported", "%s does not offer TLS", req.Reached(where)).
-			WithHint(sf.SettingTo("sslmode", "disable") + " if that is expected on this network")
+	// pgx's own words for a server that answered the request for TLS with a no,
+	// which it gives no type to. A PgError was read above, so nothing here is a
+	// sentence a server chose.
+	if strings.Contains(err.Error(), "server refused TLS connection") {
+		return tlsUnsupported(req)
 	}
 	// Only verify-ca and verify-full get here: prefer and require without a
 	// CA verify nothing, and checkRootCert refuses either beside one, and
@@ -728,6 +729,24 @@ func tlsRequired(req plugin.Request) *view.Error {
 		WithHint("a forward runs the connection in the clear, the hop off this machine inside " + carrier +
 			" — " + sf.SettingName("sslrootcert", "tls-server-name") + " each turn TLS on over it, at verify-full, " +
 			"with the name the certificate is for in " + sf.SettingName("tls-server-name"))
+}
+
+// tlsUnsupported is pg.tls.unsupported: the server was asked for TLS and has
+// none to offer.
+//
+// The way back to a plain connection is the mode, except through a forward,
+// where the mode is the host's and TLS is on because one of the settings that
+// ask for it there is set (transportOf): naming the mode sent the reader to a
+// setting that opens no forward at all, as tlsRequired says.
+func tlsUnsupported(req plugin.Request) *view.Error {
+	sf := req.Surface()
+	refused := view.Errorf("pg.tls.unsupported", "%s does not offer TLS", req.Reached(address(req)))
+	if req.Tunnel() == plugin.TunnelNone {
+		return refused.WithHint(sf.SettingTo("sslmode", "disable") + " if that is expected on this network")
+	}
+	return refused.WithHint("a forward runs the connection in the clear until one of " +
+		sf.SettingName("sslrootcert", "tls-server-name", "sslcert", "sslkey") + " asks for TLS over it: for a server " +
+		"that has none, leave them out of that profile, or empty the one that comes from elsewhere in its set:")
 }
 
 // address is host and port as one address, an IPv6 literal bracketed, for
