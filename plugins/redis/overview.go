@@ -29,10 +29,12 @@ func overviewCapability() plugin.Capability {
 		Description: "The state of this server in a few rows, worst first. `status` leads and is `ok`, or " +
 			"`warn` or `fail` followed by the worst fact: memory against maxmemory and what happens at " +
 			"the ceiling, clients against maxclients, whether the last RDB save, the last AOF " +
-			"rewrite and the last AOF write succeeded, and the replication link. Then each of those in a line, the " +
+			"rewrite and the last AOF write succeeded, the replication link, and on a cluster node " +
+			"whether the cluster serves every slot. Then each of those in a line, the " +
 			"evictions and the slow log's length when either is not zero, and last the role, the " +
-			"version and the uptime. It is the default sections of INFO and the length of the slow " +
-			"log: a user without `+slowlog|len` gets that row saying so, ungraded, and the rest.\n\n" +
+			"version and the uptime. It is the default sections of INFO, the length of the slow " +
+			"log and, where INFO says the server is in a cluster, CLUSTER INFO: a user without " +
+			"`+slowlog|len` or `+cluster|info` gets that row saying so, ungraded, and the rest.\n\n" +
 			"Memory is the row to watch. A server at maxmemory with `noeviction` refuses every " +
 			"write while answering reads, which looks like a working cache from anywhere except " +
 			"here; one with an eviction policy quietly loses keys instead, and the evicted count is " +
@@ -50,7 +52,7 @@ func overviewCapability() plugin.Capability {
 			"backlog. The hit ratio counts since the server started, or its counters were reset.",
 		Agent: "A few rows, worst first: `status` is `ok`, or `warn` or `fail` and the worst fact. Then " +
 			"memory against maxmemory, clients against maxclients, the last RDB save, AOF rewrite and AOF write, the " +
-			"replication link, evictions and the slow log's length when not zero, and the role, version " +
+			"replication link, the cluster's state on a cluster node, evictions and the slow log's length when not zero, and the role, version " +
 			"and uptime. Memory is the row to watch: at maxmemory with `noeviction` every write is " +
 			"refused while reads answer; with an eviction policy keys are lost quietly. `detail` adds " +
 			"INFO in full, graded: a row per replica (offset, bytes unacknowledged, whether it could " +
@@ -162,7 +164,7 @@ func overviewView(ctx context.Context, c *client, req plugin.Request) (view.View
 		return nil, verr
 	}
 	now := time.Now()
-	summary := compactOverview(in, now, readSlowLog(ctx, c))
+	summary := compactOverview(in, now, readSlowLog(ctx, c), readCluster(ctx, c, in))
 	if !detail {
 		return summary, nil
 	}
@@ -279,6 +281,77 @@ func refused(err error) bool {
 	return asServerError(err, &srv) && strings.HasPrefix(srv.msg, "NOPERM")
 }
 
+// clusterSlots is how many hash slots a Redis cluster has.
+const clusterSlots = 16384
+
+// clusterState is what CLUSTER INFO says of the cluster a node belongs to, or
+// why it did not say. Its zero value is a server in no cluster.
+type clusterState struct {
+	fields  map[string]string
+	unread  string
+	refused bool
+}
+
+// readCluster asks only a server that INFO says is in a cluster: a standalone
+// one answers the command with an error.
+func readCluster(ctx context.Context, c *client, in info) clusterState {
+	if in.get("cluster_enabled") != "1" {
+		return clusterState{}
+	}
+	r, err := c.do(ctx, "CLUSTER", "INFO")
+	if err != nil {
+		return clusterState{unread: unreadReason(err, "CLUSTER INFO"), refused: refused(err)}
+	}
+	return clusterState{fields: clusterFields(r.text())}
+}
+
+func clusterFields(raw string) map[string]string {
+	out := map[string]string{}
+	for _, line := range strings.Split(raw, "\n") {
+		if k, v, ok := strings.Cut(strings.TrimRight(line, "\r"), ":"); ok {
+			out[k] = v
+		}
+	}
+	return out
+}
+
+// clusterRow grades the state this node sees. Failing slots are a failure
+// whatever the state says: with cluster-require-full-coverage off the state
+// stays ok while those slots refuse their writes. A slot only suspected to be
+// failing (pfail) is said and not graded, being one node's lost ping until the
+// others agree.
+func clusterRow(cs clusterState) (string, []finding) {
+	switch {
+	case cs.unread != "":
+		return view.CouldNotRead(cs.unread), nil
+	case cs.fields == nil:
+		return "", nil
+	}
+	num := func(key string) int {
+		n, _ := strconv.Atoi(cs.fields[key])
+		return n
+	}
+	failing, assigned := num("cluster_slots_fail"), num("cluster_slots_assigned")
+	why := ""
+	switch {
+	case failing > 0:
+		why = fmt.Sprintf("%d of %d slots failing", failing, clusterSlots)
+	case cs.fields["cluster_state"] == "ok":
+	case assigned < clusterSlots:
+		why = fmt.Sprintf("%d of %d slots unassigned", clusterSlots-assigned, clusterSlots)
+	default:
+		why = "this node sees the cluster as down"
+	}
+	if why != "" {
+		return "fail — " + why, []finding{{true, "cluster down, " + why}}
+	}
+	text := fmt.Sprintf("ok, %d of %d slots, %s", assigned, clusterSlots, format.CountOf(num("cluster_known_nodes"), "node"))
+	if suspected := num("cluster_slots_pfail"); suspected > 0 {
+		text += fmt.Sprintf(", %d suspected failing", suspected)
+	}
+	return text, nil
+}
+
 // compactOverview is the answer a tile and an agent read by default, built from
 // INFO and the slow log's length alone.
 //
@@ -292,11 +365,12 @@ func refused(err error) bool {
 // is a cache working as configured at any fullness, and its evictions are in
 // the row below for whoever wants to know. A server with no maxmemory has no
 // ceiling to be near and is not graded on its size.
-func compactOverview(in info, now time.Time, slow slowLog) view.KeyValue {
+func compactOverview(in info, now time.Time, slow slowLog, cs clusterState) view.KeyValue {
 	memory, memoryFound := memoryRow(in)
 	clients, clientsFound := clientsRow(in)
 	persistence, persistenceFound := persistenceRow(in, now)
 	replication, replicationFound := replicationRow(in)
+	cluster, clusterFound := clusterRow(cs)
 	pressure, unread := pressureRows(in, slow)
 
 	// The order a finding wins in among equals, which is the order to read
@@ -306,8 +380,11 @@ func compactOverview(in info, now time.Time, slow slowLog) view.KeyValue {
 	if in.get("loading") == "1" {
 		found.Warn("loading its dataset")
 	}
-	for _, fs := range [][]finding{memoryFound, clientsFound, persistenceFound, replicationFound} {
+	for _, fs := range [][]finding{clusterFound, memoryFound, clientsFound, persistenceFound, replicationFound} {
 		note(&found, fs)
+	}
+	if cs.unread != "" && !cs.refused {
+		found.Unread("cluster")
 	}
 	if unread != "" && !slow.refused {
 		found.Unread("slow log")
@@ -320,6 +397,12 @@ func compactOverview(in info, now time.Time, slow slowLog) view.KeyValue {
 		}
 		rows = append(rows, view.Pair{Key: key, Value: value, Status: gradeOf(fs), Figure: figure})
 	}
+	// A cluster that is down goes ahead of everything; a healthy one is a fact
+	// about the server like the replication beside it.
+	down := len(clusterFound) > 0
+	if down {
+		add("cluster", cluster, "", clusterFound)
+	}
 	numbers := map[string]float64{"connected_clients": float64(in.int("connected_clients"))}
 	memoryFigure := ""
 	if share, ok := usageShare(in.int("used_memory"), in.int("maxmemory")); ok {
@@ -329,6 +412,12 @@ func compactOverview(in info, now time.Time, slow slowLog) view.KeyValue {
 	add("clients", clients, "connected_clients", clientsFound)
 	add("persistence", persistence, "", persistenceFound)
 	add("replication", replication, "", replicationFound)
+	if !down {
+		add("cluster", cluster, "", nil)
+		if cs.refused {
+			rows[len(rows)-1].Status = view.StatusPlain
+		}
+	}
 	add("pressure", pressure, "", nil)
 	if unread != "" {
 		add("slow log", view.CouldNotRead(unread), "", nil)
