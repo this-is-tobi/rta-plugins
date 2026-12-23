@@ -85,6 +85,34 @@ func TestANospaceAlarmIsOneTroubleWithTheStepsToClearIt(t *testing.T) {
 	assertFitsATile(t, kv)
 }
 
+// Read down the members table, one full member was a failure of all three.
+func TestAnAlarmIsOnTheRowOfTheMemberItIsAbout(t *testing.T) {
+	alarm := "memberID:" + strconv.FormatUint(idFollower, 10) + " alarm:NOSPACE"
+	_, rows, lead := sized(t, 2<<30, 3<<20)
+	for i := range rows {
+		rows[i].st.Errors = []string{alarm}
+	}
+	health := func() map[uint64]string {
+		out := map[uint64]string{}
+		table := membersTable(rows, lead)
+		for i, r := range rows {
+			out[r.id] = table.Rows[i][len(table.Columns)-1]
+		}
+		return out
+	}
+	if got := health(); got[idLeader] != "ok" || got[idFollower] != "fail — NOSPACE alarm" || got[idCutOff] != "ok" {
+		t.Errorf("health = %v, want the full member's alone to fail", got)
+	}
+	for i := range rows {
+		if rows[i].id == idFollower {
+			rows[i].st, rows[i].why = nil, "no answer within 2s"
+		}
+	}
+	if got, want := health()[idLeader], "fail — NOSPACE alarm on "+hexID(idFollower); got != want {
+		t.Errorf("health = %q, want %q where the member itself does not answer", got, want)
+	}
+}
+
 func TestAMemberNamedLikeAGradeDoesNotColourTheLeaderRow(t *testing.T) {
 	st := statusOfJSON(t, statusLeader)
 	rows, lead := rowsOf(t, strings.ReplaceAll(memberListThree, `"dbwp-oth-eh1"`, `"fail"`), map[uint64]string{
