@@ -561,6 +561,12 @@ func childEnv(req plugin.Request) []string {
 	}
 	env = append(env, "PGSSLROOTCERT="+orUnreadable(root), "PGSSLCERT="+orUnreadable(cert),
 		"PGSSLKEY="+orUnreadable(key), "PGSSLCRL="+unreadable)
+	// libpq's gssencmode is prefer when nothing says, and it goes before
+	// sslmode: wherever a Kerberos ticket is at hand and the server takes one,
+	// the connection is encrypted with it and no TLS is asked for, so a mode
+	// that checks the certificate checked nothing. The driver has no such mode,
+	// and a server that takes nothing else refused the pre-flight already.
+	env = append(env, "PGGSSENCMODE=disable")
 	// The bound dsn() gives the in-process connect, given to the child the
 	// way libpq reads it, in the same seconds. pgx connecting first proves
 	// the server was there a moment ago, and nothing about the child's own
