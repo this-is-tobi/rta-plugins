@@ -63,8 +63,8 @@ func TestWhatItSaysNamesWhatItsSurfaceGives(t *testing.T) {
 		},
 		{
 			name: "a certificate nothing here trusts",
-			cli:  "which turns verification off — the CA that issued it belongs in --ca-file (a self-signed",
-			other: "which turns verification off — the CA that issued it belongs in the operator's `ca-file` " +
+			cli:  "rather than verification turned off: the CA that issued it belongs in --ca-file (a self-signed",
+			other: "rather than verification turned off: the CA that issued it belongs in the operator's `ca-file` " +
 				"setting (a self-signed",
 			surface: plugin.SurfaceMCP,
 			say: func(sf plugin.Surface) string {
@@ -73,11 +73,11 @@ func TestWhatItSaysNamesWhatItsSurfaceGives(t *testing.T) {
 		},
 		{
 			name:    "a CA beside a mode that never verifies",
-			cli:     "--ca-file names a CA, and --tls preferred never verifies against one\n--tls true verifies",
-			other:   "the ca-file box names a CA, and the tls box set to preferred never verifies against one",
+			cli:     "--ca-file names a CA, and --tls prefer checks no certificate\n--tls verify-full checks",
+			other:   "the ca-file box names a CA, and the tls box set to prefer checks no certificate",
 			surface: plugin.SurfaceTUI,
 			say: func(sf plugin.Surface) string {
-				_, verr := tlsConfig(req(t, "mysql.overview", map[string]any{"ca-file": "/etc/mysql/ca.pem"}).WithSurface(sf))
+				_, verr := transport(req(t, "mysql.overview", map[string]any{"ca-file": "/etc/mysql/ca.pem"}).WithSurface(sf))
 				return refusal(verr)
 			},
 		},

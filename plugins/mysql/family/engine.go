@@ -62,9 +62,10 @@ type Engine struct {
 	// toolSkewHint is the hint for a client that does not know a flag this
 	// one passed, which names the other plugin when that is the way out.
 	toolSkewHint string
-	// pinsTLS is whether verify-ca hands the child the fingerprint of the
+	// pinsTLS is whether the child is handed the fingerprint of the
 	// certificate the pre-flight verified (pin.go), for a client that has no
-	// mode checking a chain without the name.
+	// mode checking a chain without the name, nor one accepting a certificate
+	// trusted on first use.
 	pinsTLS bool
 }
 
@@ -91,8 +92,9 @@ type dialect interface {
 	vendorPairs(vars map[string]string) []view.Pair
 	gtidOf(row map[string]string) gtidState
 	clusterOf(ctx context.Context, db *sql.DB) clusterPart
-	// tlsArgs is the client's flags for the plugin's tls input.
-	tlsArgs(req plugin.Request) []string
+	// tlsArgs is the client's flags for the transport security of the
+	// connection made before it runs.
+	tlsArgs(plan *plugin.TLSPlan) []string
 	// sourceNote is what the dump's receipt adds to the source it describes,
 	// read from db just before the dump; empty when there is nothing to add.
 	sourceNote(ctx context.Context, db *sql.DB, sf plugin.Surface) string

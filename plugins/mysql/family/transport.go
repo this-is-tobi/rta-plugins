@@ -7,73 +7,50 @@ import (
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
-// tlsMode is the tls a call connects with: the setting's, except over a
-// forward, where the host forces tls to false and a CA or a name to check
-// asks for TLS all the same.
+// transport is how a call's settings have its server checked, the host and
+// every file they name read, or the refusal of what cannot be used.
 //
-// **A kube: or ssh: forward turns tls off, and these turn it back on over
-// it.** The host forces the TLS role to false beside a forward (it is
-// EndpointTLS) and refuses a caller's own, so the plugin reads what the
-// operator can still say: a CA to verify against, a name to check. Each is a
-// request for TLS that nothing else answers, as plugins/pg's sslrootcert and
-// tls-server-name are, and what it asks for is true: the one mode that checks
-// the name, which a forward's end (127.0.0.1) never is, so the refusal for a
-// certificate that is for another name (plugin.ForwardNameRefusal) has the
-// setting that cures it. Never verify-ca, which checks the chain alone: a name
-// given is a name that has to hold, and a forward is no reason to check less.
-func tlsMode(req plugin.Request) string {
-	if req.Tunnel() != plugin.TunnelNone && (caFile(req) != "" || serverName(req) != "") {
-		return "true"
+// Refused before anything dials, and before a dump or a restore's dry run
+// describes a child that would be refused the same way.
+func transport(req plugin.Request) (*plugin.TLSPlan, *view.Error) {
+	service := engine.service()
+	if _, verr := service.Target(req); verr != nil {
+		return nil, verr
 	}
-	return req.String("tls")
+	return service.TLS(req)
+}
+
+// withoutCallsCA is a client's argv or its own words without the path of a CA
+// written for this call alone (Request.Temporary). The client is given that
+// file, and the dry run that shows the argv and the refusal that quotes the
+// client both outlive it.
+func withoutCallsCA(req plugin.Request, text string) string {
+	path := plugin.ExpandHome(req.String("ca-file"))
+	if path == "" || !req.Temporary("ca-file") {
+		return text
+	}
+	return strings.ReplaceAll(text, path, "<the CA the profile reads for each call>")
 }
 
 // serverName is the name the certificate is checked for in place of the
 // host's, or "" for the host.
 func serverName(req plugin.Request) string { return strings.TrimSpace(req.String("tls-server-name")) }
 
-// checkedName is the name the server's certificate is checked for: the one
-// tls-server-name gives, or the host.
-func checkedName(req plugin.Request) string {
-	if name := serverName(req); name != "" {
-		return name
+// tlsFiles is the client's flags for the files a plan names, the CA and the
+// client pair, which MySQL's client and MariaDB's spell alike. The plan names
+// a CA only under a mode that reads one.
+func tlsFiles(plan *plugin.TLSPlan) []string {
+	var args []string
+	for _, file := range []struct{ flag, path string }{
+		{"--ssl-ca=", plan.CAFile},
+		{"--ssl-cert=", plan.CertFile},
+		{"--ssl-key=", plan.KeyFile},
+	} {
+		if file.path != "" {
+			args = append(args, file.flag+file.path)
+		}
 	}
-	return req.String("host")
-}
-
-// nameSetting names the setting a certificate's name came from, for the hint
-// that says which to change.
-func nameSetting(req plugin.Request) string {
-	if serverName(req) != "" {
-		return req.Surface().SettingName("tls-server-name")
-	}
-	return req.Surface().SettingName("host")
-}
-
-// checkServerName refuses tls-server-name beside a connection that would not
-// check it. The name is what a certificate is verified for, so it means
-// something at true alone: beside false the call goes in the clear with the
-// name unread, and beside preferred, skip-verify and verify-ca no name is
-// checked at all, so a name given was an operator expecting a check that
-// never ran. Over a forward the mode is true already (tlsMode).
-func checkServerName(req plugin.Request) *view.Error {
-	name := serverName(req)
-	if name == "" {
-		return nil
-	}
-	sf := req.Surface()
-	switch mode := tlsMode(req); mode {
-	case "true":
-		return nil
-	case "false":
-		return view.Errorf(engine.NS+".tls.name.plaintext", "%s names a certificate to check, and this call would "+
-			"reach the server without TLS", sf.SettingName("tls-server-name")).
-			WithHint(sf.SettingTo("tls", "true") + " checks the certificate for that name")
-	default:
-		return view.Errorf(engine.NS+".tls.name.unchecked", "%s names a certificate to check, and %s never checks a name",
-			sf.SettingName("tls-server-name"), sf.SettingTo("tls", mode)).
-			WithHint(sf.SettingTo("tls", "true") + " checks the certificate for that name, and nothing weaker does")
-	}
+	return args
 }
 
 // checkClientTLS refuses, before anything dials, a dump or a restore whose

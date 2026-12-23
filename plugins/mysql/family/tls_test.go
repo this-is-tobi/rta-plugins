@@ -201,14 +201,13 @@ func readPacket(r io.Reader) ([]byte, byte, error) {
 	return payload, h[3], err
 }
 
-// A server behind a CA of its own was reachable with tls=true only by
-// giving that up for skip-verify, which checks nothing: no input named a CA
-// to verify against. ca-file is that input, and the refusal it answers
-// names it — not the mode that turns verification off.
+// A server behind a CA of its own is reached under verify-full by naming that
+// CA in ca-file, and the refusal it answers names the input — not the mode
+// that turns verification off.
 func TestACAFileVerifiesAServerWithAPrivateCA(t *testing.T) {
 	ca := newPrivateCA(t)
 	port := tlsServer(t, ca.serverCert(t))
-	conn := map[string]any{"host": "127.0.0.1", "port": port, "tls": "true"}
+	conn := map[string]any{"host": "127.0.0.1", "port": port, "tls": "verify-full"}
 
 	_, verr := connect(context.Background(), req(t, "mysql.status", conn))
 	if verr == nil {
@@ -217,10 +216,9 @@ func TestACAFileVerifiesAServerWithAPrivateCA(t *testing.T) {
 	if verr.Code != "mysql.tls.untrusted" {
 		t.Fatalf("code = %s, want mysql.tls.untrusted: %s", verr.Code, verr.Message)
 	}
-	if !strings.Contains(verr.Hint, "rather than --tls skip-verify, which turns verification off — "+
-		"the CA that issued it belongs in --ca-file") || !strings.Contains(verr.Hint, "replaces the system's") {
-		t.Errorf("hint = %q, want the CA named in --ca-file, what naming one replaces, and skip-verify "+
-			"named as what it is not", verr.Hint)
+	if !strings.Contains(verr.Hint, "wants that CA rather than verification turned off") ||
+		!strings.Contains(verr.Hint, "--ca-file") || !strings.Contains(verr.Hint, "replaces the system's") {
+		t.Errorf("hint = %q, want the CA named in --ca-file and what naming one replaces", verr.Hint)
 	}
 
 	conn["ca-file"] = writeFile(t, "ca.pem", ca.pem)
@@ -237,38 +235,38 @@ func TestACAFileVerifiesAServerWithAPrivateCA(t *testing.T) {
 // failed.
 func TestWhatTheServerSaysAboutTLSIsNamedAsThat(t *testing.T) {
 	_, verr := connect(context.Background(), req(t, "mysql.status", map[string]any{
-		"host": "127.0.0.1", "port": fakeServer(t, nil), "tls": "true",
+		"host": "127.0.0.1", "port": fakeServer(t, nil), "tls": "verify-full",
 	}))
 	if verr == nil || verr.Code != "mysql.tls.unsupported" {
 		t.Fatalf("err = %v, want mysql.tls.unsupported", verr)
 	}
-	if !strings.Contains(verr.Hint, "--tls false if that is expected") {
-		t.Errorf("hint = %q, want --tls false named", verr.Hint)
+	if !strings.Contains(verr.Hint, "--tls disable if that is expected") {
+		t.Errorf("hint = %q, want --tls disable named", verr.Hint)
 	}
 
 	// Through a forward tls is the forward's own, and given by the caller it
 	// opens none: what turned TLS on there is what the profile holds.
 	_, verr = connect(context.Background(), req(t, "mysql.status", map[string]any{
-		"host": "127.0.0.1", "port": fakeServer(t, nil), "tls": "false", "tls-server-name": "db.internal",
+		"host": "127.0.0.1", "port": fakeServer(t, nil), "tls": "disable", "tls-server-name": "db.internal",
 	}).WithProfile("prod", plugin.TunnelKube))
 	if verr == nil || verr.Code != "mysql.tls.unsupported" {
 		t.Fatalf("through a forward: err = %v, want mysql.tls.unsupported", verr)
 	}
-	if !strings.Contains(verr.Hint, "--ca-file and --tls-server-name each turn it back on") || strings.Contains(verr.Hint, "--tls ") {
+	if !strings.Contains(verr.Hint, "--ca-file, --tls-server-name, --cert-file and --key-file each turn it back on") || strings.Contains(verr.Hint, "--tls ") {
 		t.Errorf("hint = %q, want what turned TLS on over the forward named, and no tls to give", verr.Hint)
 	}
 
 	required := classify(&mysql.MySQLError{Number: 3159, Message: "Connections using insecure transport are prohibited"},
-		req(t, "mysql.status", map[string]any{"tls": "false"}))
-	if required.Code != "mysql.tls.required" || !strings.Contains(required.Hint, "--tls true connects over it") {
-		t.Errorf("3159 = %s: %s, want mysql.tls.required naming --tls true", required.Code, required.Hint)
+		req(t, "mysql.status", map[string]any{"tls": "disable"}))
+	if required.Code != "mysql.tls.required" || !strings.Contains(required.Hint, "--tls verify-full connects over it") {
+		t.Errorf("3159 = %s: %s, want mysql.tls.required naming --tls verify-full", required.Code, required.Hint)
 	}
 
-	// Through a forward, tls true given by the caller opens no forward, and
+	// Through a forward, a mode given by the caller opens no forward, and
 	// the call goes to the default host instead: the forward is named as
 	// what carries no TLS, and the way on is the CA or the name in the profile.
 	forwarded := classify(&mysql.MySQLError{Number: 3159, Message: "Connections using insecure transport are prohibited"},
-		req(t, "mysql.status", map[string]any{"host": "127.0.0.1", "port": 54321, "tls": "false"}).
+		req(t, "mysql.status", map[string]any{"host": "127.0.0.1", "port": 54321, "tls": "disable"}).
 			WithProfile("prod", plugin.TunnelKube))
 	if forwarded.Code != "mysql.tls.required" || !strings.Contains(forwarded.Message,
 		"profile prod (through its kube: forward) accepts connections over TLS only, and the forward carries none") {
@@ -287,13 +285,16 @@ func TestACAFileThatDidNotIssueTheCertificateIsNamed(t *testing.T) {
 	port := tlsServer(t, newPrivateCA(t).serverCert(t))
 	other := writeFile(t, "other-ca.pem", newPrivateCA(t).pem)
 	_, verr := connect(context.Background(), req(t, "mysql.status", map[string]any{
-		"host": "127.0.0.1", "port": port, "tls": "true", "ca-file": other,
+		"host": "127.0.0.1", "port": port, "tls": "verify-full", "ca-file": other,
 	}))
 	if verr == nil || verr.Code != "mysql.tls.untrusted" {
 		t.Fatalf("err = %v, want mysql.tls.untrusted", verr)
 	}
-	if !strings.Contains(verr.Hint, other) || !strings.Contains(verr.Hint, "does not hold the CA that issued it") {
-		t.Errorf("hint = %q, want %s named as not holding the issuer", verr.Hint, other)
+	if !strings.Contains(verr.Message, "the CA in --ca-file does not vouch for") || verr.Input != "ca-file" {
+		t.Errorf("%q names %q, want the CA in --ca-file said not to vouch for it", verr.Message, verr.Input)
+	}
+	if strings.Contains(verr.Hint, "belongs in --ca-file") {
+		t.Errorf("hint = %q sends the reader to name the CA they named", verr.Hint)
 	}
 }
 
@@ -310,17 +311,17 @@ func TestACertificateForAnotherNameIsNamedAsThat(t *testing.T) {
 		name, message, hint, ca string
 		cert                    tls.Certificate
 	}{
-		{"another name", "a certificate for db.internal, not 127.0.0.1", "reach the server by one it carries",
+		{"another name", "is for db.internal, not for 127.0.0.1", "--tls-server-name checks it for one of those names",
 			caFile, ca.certFor(t, "db.internal", nil, "db.internal")},
-		{"no name", "a certificate that names no host, 127.0.0.1 or any other",
-			"--tls true reaches the server once its certificate is reissued with 127.0.0.1 among them",
+		{"no name", "a certificate that names no host",
+			"reissued with 127.0.0.1 among them, or --tls verify-ca checks it against the CA in --ca-file",
 			caFile, ca.certFor(t, "MySQL_Server_Auto_Generated_Server_Certificate", nil)},
 		{"no name, and no CA named for it", "a certificate that names no host", "reissued with 127.0.0.1",
 			"", ca.certFor(t, "MySQL_Server_Auto_Generated_Server_Certificate", nil)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, verr := connect(context.Background(), req(t, "mysql.status", map[string]any{
-				"host": "127.0.0.1", "port": tlsServer(t, tc.cert), "tls": "true", "ca-file": tc.ca,
+				"host": "127.0.0.1", "port": tlsServer(t, tc.cert), "tls": "verify-full", "ca-file": tc.ca,
 			}))
 			if verr == nil || verr.Code != "mysql.tls.name" {
 				t.Fatalf("err = %v, want mysql.tls.name", verr)
@@ -342,14 +343,14 @@ func TestACAFileThatCannotBeUsedSaysWhatItMustHold(t *testing.T) {
 	for _, tc := range []struct {
 		name, path, code, hint string
 	}{
-		{"missing", filepath.Join(dir, "absent.pem"), "mysql.tls.ca.unreadable", "holding the CA's certificate in PEM"},
-		{"a directory", dir, "mysql.tls.ca.unreadable", "holding the CA's certificate in PEM"},
+		{"missing", filepath.Join(dir, "absent.pem"), "mysql.tls.ca.unreadable", "is a path on this machine"},
+		{"a directory", dir, "mysql.tls.ca.unreadable", "is a path on this machine"},
 		{"a private key", key, "mysql.tls.ca.invalid", "wants a PEM certificate"},
 		{"DER", der, "mysql.tls.ca.invalid", "wants a PEM certificate"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, verr := connect(context.Background(), req(t, "mysql.status", map[string]any{
-				"host": "127.0.0.1", "port": 1, "tls": "true", "ca-file": tc.path,
+				"host": "127.0.0.1", "port": 1, "tls": "verify-full", "ca-file": tc.path,
 			}))
 			if verr == nil || verr.Code != tc.code {
 				t.Fatalf("err = %v, want %s", verr, tc.code)
@@ -361,34 +362,28 @@ func TestACAFileThatCannotBeUsedSaysWhatItMustHold(t *testing.T) {
 	}
 }
 
-// preferred and skip-verify negotiate TLS and verify nothing, so a CA named
-// beside either would read as a verified connection and be none. Refused,
-// naming the mode that reads it. false negotiates nothing to verify, and is
-// what a tunnel forces for the forward alone, so the CA a config names for
-// direct connections goes unread there rather than refusing every call.
+// prefer and require negotiate TLS and verify nothing, and disable negotiates
+// none, so a CA named beside any of them would read as a verified connection
+// and be none. Refused, naming the mode that reads it and the setting to clear.
 func TestACAFileIsRefusedBesideAModeThatNeverVerifies(t *testing.T) {
 	ca := writeFile(t, "ca.pem", newPrivateCA(t).pem)
-	for _, mode := range []string{"preferred", "skip-verify"} {
+	for _, mode := range []string{"disable", "prefer", "require"} {
 		_, verr := connect(context.Background(), req(t, "mysql.status", map[string]any{
 			"host": "127.0.0.1", "port": 1, "tls": mode, "ca-file": ca,
 		}))
 		if verr == nil || verr.Code != "mysql.tls.ca.unused" {
 			t.Fatalf("tls=%s: err = %v, want mysql.tls.ca.unused", mode, verr)
 		}
-		if !strings.Contains(verr.Hint, "--tls true verifies the server against it") {
-			t.Errorf("tls=%s: hint = %q, want --tls true named", mode, verr.Hint)
+		if !strings.Contains(verr.Hint, "--tls verify-full checks") || !strings.Contains(verr.Hint, "clear --ca-file") {
+			t.Errorf("tls=%s: hint = %q, want --tls verify-full and the setting to clear named", mode, verr.Hint)
 		}
-	}
-	if cfg, verr := tlsConfig(req(t, "mysql.status", map[string]any{"tls": "false", "ca-file": ca})); cfg != nil || verr != nil {
-		t.Errorf("tls=false: got %v, %v, want no TLS and no refusal", cfg, verr)
 	}
 }
 
 // verify-ca checks the chain against ca-file and not the name: the one
 // verified way to the certificate a server generates for itself, which names
-// no host for true to check, and which only skip-verify reached before, by
-// checking nothing. The chain still counts: a CA that did not issue the
-// certificate is refused as untrusted, the file named.
+// no host for verify-full to check. The chain still counts: a CA that did not
+// issue the certificate is refused as untrusted, the setting named.
 func TestVerifyCAChecksTheChainAndNotTheName(t *testing.T) {
 	ca := newPrivateCA(t)
 	caFile := writeFile(t, "ca.pem", ca.pem)
@@ -410,8 +405,8 @@ func TestVerifyCAChecksTheChainAndNotTheName(t *testing.T) {
 	_, verr := connect(context.Background(), req(t, "mysql.status", map[string]any{
 		"host": "127.0.0.1", "port": tlsServer(t, generated), "tls": "verify-ca", "ca-file": other,
 	}))
-	if verr == nil || verr.Code != "mysql.tls.untrusted" || !strings.Contains(verr.Hint, other) {
-		t.Errorf("a CA that did not issue it: %v, want mysql.tls.untrusted naming %s", verr, other)
+	if verr == nil || verr.Code != "mysql.tls.untrusted" || verr.Input != "ca-file" {
+		t.Errorf("a CA that did not issue it: %v, want mysql.tls.untrusted naming ca-file", verr)
 	}
 }
 
@@ -445,16 +440,17 @@ func TestVerifyCAWithoutACAIsRefused(t *testing.T) {
 
 // The dump and the restore verify the server against the CA the pre-flight
 // connection did: the child is handed it as --ssl-ca, resolved as this
-// process resolved it, and the restore line a dump's receipt prints carries
-// it beside true, so the line does not refuse the server the dump verified.
+// process resolved it, since the child resolves no ~ in it, and the restore
+// line a dump's receipt prints carries
+// it beside the mode, so the line does not refuse the server the dump verified.
 func TestTheCAGoesWhereverTheConnectionDoes(t *testing.T) {
-	home, _ := os.UserHomeDir()
-	want := filepath.Join(home, "ca.pem")
-	for _, mode := range []string{"true", "verify-ca"} {
+	want := writeFile(t, "ca.pem", newPrivateCA(t).pem)
+	t.Setenv("HOME", filepath.Dir(want))
+	for _, mode := range []string{"verify-full", "verify-ca"} {
 		values := map[string]any{"host": "db.internal", "database": "app", "tls": mode, "ca-file": "~/ca.pem"}
 		for name, args := range map[string][]string{
-			"dump":    dumpArgs(req(t, "mysql.dump", values)),
-			"restore": restoreArgs(req(t, "mysql.restore", values)),
+			"dump":    dumpArgv(t, req(t, "mysql.dump", values)),
+			"restore": restoreArgv(t, req(t, "mysql.restore", values)),
 		} {
 			if !slices.Contains(args, "--ssl-ca="+want) {
 				t.Errorf("tls %s, %s: argv = %q, want --ssl-ca=%s", mode, name, args, want)
@@ -462,10 +458,10 @@ func TestTheCAGoesWhereverTheConnectionDoes(t *testing.T) {
 		}
 		line := restoreCommand(req(t, "mysql.dump", values), "/backups/app.sql")
 		if !strings.Contains(line, "--tls "+mode+" --ca-file "+want) {
-			t.Errorf("restore line = %q, want --ca-file %s beside --tls %s", line, want, mode)
+			t.Errorf("restore line = %q, want the CA beside --tls %s", line, mode)
 		}
 	}
-	values := map[string]any{"host": "db.internal", "database": "app", "tls": "true", "ca-file": ""}
+	values := map[string]any{"host": "db.internal", "database": "app", "tls": "verify-full", "ca-file": ""}
 	if line := restoreCommand(req(t, "mysql.dump", values), "/backups/app.sql"); strings.Contains(line, "--ca-file") {
 		t.Errorf("restore line = %q names a CA nobody gave", line)
 	}
@@ -504,7 +500,7 @@ func TestTheDryRunRefusesTheCAAsTheRunWould(t *testing.T) {
 // hint that does send the reader to a CA file says what naming one costs.
 func TestOnlyAnUnknownIssuerIsAnsweredWithTheCA(t *testing.T) {
 	sdktest.VerifierSystem(t, "darwin")
-	r := req(t, "mysql.overview", map[string]any{"host": "db.internal", "tls": "true"})
+	r := req(t, "mysql.overview", map[string]any{"host": "db.internal", "tls": "verify-full"})
 	closing := string(rune(0x201d))
 	for _, tc := range []struct {
 		name string
@@ -562,7 +558,7 @@ func TestOnlyAnUnknownIssuerIsAnsweredWithTheCA(t *testing.T) {
 // a string that came from somewhere else.
 func TestTheSystemsWordsAreNotAVerdictUnderAnotherVerifier(t *testing.T) {
 	sdktest.VerifierSystem(t, "linux")
-	r := req(t, "mysql.overview", map[string]any{"host": "db.internal", "tls": "true"})
+	r := req(t, "mysql.overview", map[string]any{"host": "db.internal", "tls": "verify-full"})
 	for _, verdict := range []sdktest.Verdict{
 		sdktest.VerdictNotTrusted, sdktest.VerdictRevoked, sdktest.VerdictNotStandardsCompliant,
 	} {

@@ -16,11 +16,11 @@ import (
 
 var surfaces = []plugin.Surface{plugin.SurfaceCLI, plugin.SurfaceMCP, plugin.SurfaceTUI}
 
-// verdictRequest is a call that asks for TLS at true with no CA named: the one
-// in which the system's verifier answers.
+// verdictRequest is a call that asks for TLS at verify-full with no CA named:
+// the one in which the system's verifier answers.
 func verdictRequest(t *testing.T, surface plugin.Surface) plugin.Request {
 	t.Helper()
-	return req(t, "mysql.overview", map[string]any{"host": "db.internal", "tls": "true"}).WithSurface(surface)
+	return req(t, "mysql.overview", map[string]any{"host": "db.internal", "tls": "verify-full"}).WithSurface(surface)
 }
 
 // namedLeaf is the certificate a handshake that reached the system's verifier
@@ -30,11 +30,11 @@ func namedLeaf() *x509.Certificate { return &x509.Certificate{DNSNames: []string
 // noWayRound fails for every setting a refusal of a certificate the system's
 // checks caught could offer in their place. A CA file runs Go's verifier
 // instead, which checks no revocation and none of Apple's policy, and every
-// mode below true checks less than the name and the chain: whoever followed
+// mode below verify-full checks less than the name and the chain: whoever followed
 // the hint connected to the server the check had caught.
 func noWayRound(t *testing.T, r plugin.Request, hint string) {
 	t.Helper()
-	for _, offered := range []string{"ca-file", "skip-verify", "verify-ca", "preferred", r.Surface().SettingTo("tls", "false")} {
+	for _, offered := range []string{"ca-file", "require", "verify-ca", "prefer", r.Surface().SettingTo("tls", "disable")} {
 		if strings.Contains(hint, offered) {
 			t.Errorf("hint = %q offers %q, a way round the check that refused the certificate", hint, offered)
 		}

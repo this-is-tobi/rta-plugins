@@ -58,7 +58,7 @@ func onPath(t *testing.T, names ...string) {
 // refusingServer listens on loopback as a server that answers every login
 // with the error number given — a database it does not have, an account it
 // does not know — and returns the port. It offers no TLS, which the default
-// tls, preferred, takes as it is.
+// tls, prefer, takes as it is.
 func refusingServer(t *testing.T, number uint16, message string) int {
 	t.Helper()
 	ln, err := stdnet.Listen("tcp", "127.0.0.1:0")
@@ -203,12 +203,12 @@ func TestARefusalOfOneInputNamesIt(t *testing.T) {
 		{"a dump onto a file that is there", "mysql.dump",
 			withClient(engine.dumpTools[0], handler(map[string]any{"database": "app", "out": taken})), "mysql.dump.exists", "out"},
 		{"a CA file that is not there", "mysql.status",
-			handler(map[string]any{"tls": "true", "ca-file": absent}), "mysql.tls.ca.unreadable", "ca-file"},
+			handler(map[string]any{"tls": "verify-full", "ca-file": absent}), "mysql.tls.ca.unreadable", "ca-file"},
 		{"a directory for a CA file", "mysql.dump",
 			handler(map[string]any{"database": "app", "out": filepath.Join(dir, "b.sql"), "tls": "verify-ca", "ca-file": dir}),
 			"mysql.tls.ca.unreadable", "ca-file"},
 		{"a CA file that holds no certificate", "mysql.restore",
-			handler(map[string]any{"database": "app", "file": dump, "tls": "true", "ca-file": notPEM}),
+			handler(map[string]any{"database": "app", "file": dump, "tls": "verify-full", "ca-file": notPEM}),
 			"mysql.tls.ca.invalid", "ca-file"},
 		{"no database to restore into", "mysql.restore",
 			handler(map[string]any{"file": dump}), "mysql.restore.nodatabase", "database"},
@@ -282,13 +282,13 @@ func TestARefusalOfOneInputNamesIt(t *testing.T) {
 
 		// Two settings at odds.
 		{"verify-ca with no CA to verify against", "mysql.status",
-			handler(map[string]any{"tls": "verify-ca"}), "mysql.tls.ca.missing", ""},
+			handler(map[string]any{"tls": "verify-ca"}), "mysql.tls.ca.missing", "ca-file"},
 		{"a CA beside a mode that never reads one", "mysql.status",
-			handler(map[string]any{"tls": "preferred", "ca-file": notPEM}), "mysql.tls.ca.unused", ""},
+			handler(map[string]any{"tls": "prefer", "ca-file": notPEM}), "mysql.tls.ca.unused", "ca-file"},
 		{"a name to check over a connection without TLS", "mysql.status",
-			handler(map[string]any{"tls": "false", "tls-server-name": "db.internal"}), "mysql.tls.name.plaintext", ""},
+			handler(map[string]any{"tls": "disable", "tls-server-name": "db.internal"}), "mysql.tls.name.unused", "tls-server-name"},
 		{"a name to check, for a client that checks none", "mysql.dump",
-			handler(map[string]any{"database": "app", "out": filepath.Join(dir, "d.sql"), "tls": "true", "tls-server-name": "db.internal"}),
+			handler(map[string]any{"database": "app", "out": filepath.Join(dir, "d.sql"), "tls": "verify-full", "tls-server-name": "db.internal"}),
 			"mysql.tls.client.name", ""},
 	} {
 		t.Run(c.id+": "+c.name, func(t *testing.T) {
@@ -313,7 +313,7 @@ func TestAFileThatCannotBeReadNamesNoInput(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err := capabilityByID(t, "mysql.status").Run(ctx,
-		req(t, "mysql.status", map[string]any{"tls": "true", "ca-file": shut}))
+		req(t, "mysql.status", map[string]any{"tls": "verify-full", "ca-file": shut}))
 	if code, input := refusal(t, "mysql.status", err); code != "mysql.tls.ca.unreadable" || input != "" {
 		t.Errorf("a CA file this process may not read: %s naming %q, want mysql.tls.ca.unreadable naming none", code, input)
 	}
