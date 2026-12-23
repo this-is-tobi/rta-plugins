@@ -37,8 +37,6 @@ import (
 // all — the suite reported a pass for capabilities it had not run.
 func TestConformance(t *testing.T) {
 	sdktest.Check(t, Plugin(), sdktest.WithInputs(conformanceInputs), sdktest.WithSource("."),
-		sdktest.Skip(sdktest.RuleService, "pg",
-			"its connection is older than plugin.Service and has not moved to one yet"),
 		sdktest.Skip(sdktest.RuleDryRunOffline, "pg.query", disclosed),
 		sdktest.Skip(sdktest.RuleDryRunOffline, "pg.table.rows", disclosed))
 }
@@ -94,39 +92,43 @@ func req(t *testing.T, values map[string]any) plugin.Request {
 	return plugin.NewRequest(plugin.Resolve(c, plugin.Inputs{Caller: values}), false, false)
 }
 
-// A password containing '@' or '/' produces a different connection string
-// under URL parsing, and the failure is an authentication error naming
-// nothing. Key=value with quoting is why this is not built as a URL.
-func TestDSNSurvivesAwkwardPasswords(t *testing.T) {
+// A password holding '@', '/', a quote or a backslash reaches the driver whole,
+// and none of it is in the string the driver quotes in what it refuses, whose
+// own redaction stops at the first quote.
+func TestAnAwkwardPasswordReachesTheDriverWholeAndNoConnectionString(t *testing.T) {
 	for _, pw := range []string{"p@ss/word", "with 'quote'", `back\slash`, "sp ace"} {
-		got := dsn(req(t, map[string]any{"password": pw, "host": "db.internal"}))
-		if !strings.Contains(got, "password=") {
-			t.Errorf("password missing for %q: %s", pw, got)
+		r := req(t, map[string]any{"password": pw, "host": "db.internal"})
+		cfg, verr := configOf(r)
+		if verr != nil {
+			t.Fatalf("%q: %v", pw, verr)
 		}
-		// The host must still parse as its own field: an unescaped quote
-		// would run the password into the next key.
-		if !strings.Contains(got, "host='db.internal'") {
-			t.Errorf("password %q corrupted the rest of the DSN: %s", pw, got)
+		if cfg.Password != pw || cfg.Host != "db.internal" {
+			t.Errorf("%q reached the driver as %q, for host %q", pw, cfg.Password, cfg.Host)
+		}
+		if strings.Contains(cfg.ConnString(), pw) || strings.Contains(cfg.ConnString(), " password=") {
+			t.Errorf("%q is in the string the driver quotes: %s", pw, cfg.ConnString())
 		}
 	}
 }
 
-// An empty password is absent rather than empty: libpq treats `password=”`
-// as "authenticate with the empty string", which fails differently from
-// "no password offered" on a trust-configured server.
-func TestAnEmptyPasswordIsOmitted(t *testing.T) {
-	if got := dsn(req(t, map[string]any{})); strings.Contains(got, " password=") {
-		t.Errorf("an unset password was sent as empty: %s", got)
+// What a role or a database holds stays inside its own value.
+func TestAnAwkwardRoleOrDatabaseIsOneValueOfTheConnectionString(t *testing.T) {
+	for _, name := range []string{"a b", "it's", `back\slash`, "x' host='elsewhere"} {
+		cfg, verr := configOf(req(t, map[string]any{"user": name, "database": name, "host": "db.internal"}))
+		if verr != nil {
+			t.Fatalf("%q: %v", name, verr)
+		}
+		if cfg.User != name || cfg.Database != name || cfg.Host != "db.internal" {
+			t.Errorf("%q reached the driver as user %q, database %q, host %q", name, cfg.User, cfg.Database, cfg.Host)
+		}
 	}
 }
 
-// sslrootcert rides the DSN exactly where libpq expects to find it — pgx's
-// own ParseConfig reads this key directly, which is the whole reason it is
-// spelled this and not something rta invented.
-func TestDSNCarriesSSLRootCert(t *testing.T) {
-	got := dsn(req(t, map[string]any{"sslrootcert": "/etc/rta/pg-ca.crt"}))
-	if !strings.Contains(got, "sslrootcert='/etc/rta/pg-ca.crt'") {
-		t.Errorf("sslrootcert missing or unquoted: %s", got)
+// No password is no password: nothing is found for one that was not given.
+func TestNoPasswordIsNoneGiven(t *testing.T) {
+	cfg, verr := configOf(req(t, map[string]any{}))
+	if verr != nil || cfg.Password != "" {
+		t.Errorf("an unset password became one: %v", verr)
 	}
 }
 
@@ -144,7 +146,7 @@ func TestTheDSNAlwaysRefusesTheAmbientPassfile(t *testing.T) {
 	for _, password := range []string{"", "hunter2"} {
 		got := dsn(req(t, map[string]any{
 			"host": "db.internal", "port": 5432, "user": "postgres",
-			"database": "postgres", "sslmode": "prefer", "password": password,
+			"database": "postgres", "tls": "prefer", "password": password,
 		}))
 		if !strings.Contains(got, "passfile=''") {
 			t.Errorf("password=%q: dsn does not refuse the ambient passfile: %s", password, got)
@@ -217,26 +219,27 @@ func TestADialIsReadByItsOwnErrorNotByTheWrapper(t *testing.T) {
 
 // A CA beside a mode that does not verify by its own name is refused, never
 // applied: prefer never reads it in pgx, and in libpq it falls back to
-// plaintext when the certificate does not verify; require verifies only for
-// as long as the file is named. disable stands, since a tunnel forces it, and
-// the two verify modes are what read it.
-func TestSSLRootCertIsRefusedBesideAModeThatDoesNotVerify(t *testing.T) {
+// plaintext when the certificate does not verify; require verifies in libpq
+// only for as long as the file is named; and disable is in the clear, which
+// says nothing of the CA the operator expected checked. The two verify modes
+// are what read it.
+func TestACAIsRefusedBesideAModeThatDoesNotVerify(t *testing.T) {
 	ca := testCA(t)
 	for mode, want := range map[string]string{
-		"prefer": "pg.tls.ca.unused", "require": "pg.tls.ca.implied",
-		"disable": "", "verify-ca": "", "verify-full": "",
+		"prefer": "pg.tls.ca.unused", "require": "pg.tls.ca.unused",
+		"disable": "pg.tls.ca.unused", "verify-ca": "", "verify-full": "",
 	} {
-		got := checkRootCert(req(t, map[string]any{"sslmode": mode, "sslrootcert": ca}))
+		got := checkTransport(req(t, map[string]any{"tls": mode, "ca-file": ca}))
 		switch {
 		case want == "" && got != nil:
-			t.Errorf("sslmode %s: refused a CA it reads or never negotiates for: %s", mode, got.Code)
+			t.Errorf("%s: refused a CA it reads: %s", mode, got.Code)
 		case want != "" && (got == nil || got.Code != want):
-			t.Errorf("sslmode %s: %v, want %s", mode, got, want)
-		case want != "" && !strings.Contains(got.Hint, "--sslmode verify-"):
-			t.Errorf("sslmode %s: the hint %q names no mode that verifies against it", mode, got.Hint)
+			t.Errorf("%s: %v, want %s", mode, got, want)
+		case want != "" && !strings.Contains(got.Hint, "--tls verify-"):
+			t.Errorf("%s: the hint %q names no mode that verifies against it", mode, got.Hint)
 		}
-		if got := checkRootCert(req(t, map[string]any{"sslmode": mode})); got != nil && mode != "verify-ca" {
-			t.Errorf("sslmode %s with no CA: refused as %s", mode, got.Code)
+		if got := checkTransport(req(t, map[string]any{"tls": mode})); got != nil && mode != "verify-ca" {
+			t.Errorf("%s with no CA: refused as %s", mode, got.Code)
 		}
 	}
 }
@@ -284,7 +287,6 @@ func testCA(t *testing.T) string {
 // A CA file the verify modes cannot use is refused as that, before anything
 // dials: left to pgx, it came back as a connection that failed, quoting the
 // whole connection string, from a failure that never reached the network.
-// Beside disable it is never read, as a tunnel forces disable.
 func TestACAFileThatCannotBeUsedIsNamedAsThat(t *testing.T) {
 	dir := t.TempDir()
 	key := filepath.Join(dir, "server.key")
@@ -295,55 +297,26 @@ func TestACAFileThatCannotBeUsedIsNamedAsThat(t *testing.T) {
 		filepath.Join(dir, "absent.pem"): "pg.tls.ca.unreadable",
 		key:                              "pg.tls.ca.invalid",
 	} {
-		values := map[string]any{"host": "127.0.0.1", "port": 1, "sslmode": "verify-full", "sslrootcert": path}
+		values := map[string]any{"host": "127.0.0.1", "port": 1, "tls": "verify-full", "ca-file": path}
 		if _, got := connect(context.Background(), req(t, values)); got == nil || got.Code != want ||
-			!strings.Contains(got.Hint, "--sslrootcert") {
-			t.Errorf("%s: %v, want %s naming --sslrootcert", filepath.Base(path), got, want)
-		}
-		values["sslmode"] = "disable"
-		if got := checkRootCert(req(t, values)); got != nil {
-			t.Errorf("%s beside disable: refused as %s, though nothing reads it", filepath.Base(path), got.Code)
+			!strings.Contains(got.Hint, "--ca-file") {
+			t.Errorf("%s: %v, want %s naming --ca-file", filepath.Base(path), got, want)
 		}
 	}
 }
 
 // system is this machine's whole trust store, taken beside verify-full alone:
-// libpq refuses it beside anything weaker, and pgx turns the weaker mode into
-// verify-full unasked. disable stands, as beside a file, since a tunnel
-// forces it; TestDisableLeavesTheCAOutOfTheConnection covers what follows.
+// libpq refuses it beside anything weaker, and every CA in it issues to anyone
+// for a name they control.
 func TestTheSystemStoreIsTakenBesideVerifyFullAlone(t *testing.T) {
-	for _, mode := range []string{"prefer", "require", "verify-ca"} {
-		got := checkRootCert(req(t, map[string]any{"sslmode": mode, "sslrootcert": "system"}))
-		if got == nil || got.Code != "pg.tls.ca.system" || !strings.Contains(got.Message, "--sslmode verify-full") {
-			t.Errorf("sslmode %s beside the system store: %v, want pg.tls.ca.system naming verify-full", mode, got)
+	for _, mode := range []string{"disable", "prefer", "require", "verify-ca"} {
+		got := checkTransport(req(t, map[string]any{"tls": mode, "ca-file": "system"}))
+		if got == nil || got.Code != "pg.tls.ca.system" || !strings.Contains(got.Message, "--tls verify-full") {
+			t.Errorf("%s beside the system store: %v, want pg.tls.ca.system naming verify-full", mode, got)
 		}
 	}
-	if got := checkRootCert(req(t, map[string]any{"sslmode": "verify-full", "sslrootcert": "system"})); got != nil {
+	if got := checkTransport(req(t, map[string]any{"tls": "verify-full", "ca-file": "system"})); got != nil {
 		t.Errorf("verify-full beside the system store: refused as %s", got.Code)
-	}
-	got := classify(x509.UnknownAuthorityError{},
-		req(t, map[string]any{"sslmode": "verify-full", "sslrootcert": "system"}))
-	if !strings.Contains(got.Hint, "no CA in this machine's trust store") {
-		t.Errorf("an untrusted certificate beside the system store: %q, want it named as the store", got.Hint)
-	}
-}
-
-// disable reads no CA, and is what a tunnel forces beside whatever the config
-// names for direct connections, so the CA stays out of the connection: pgx
-// reads a named file before it looks at the mode, and turns disable into
-// verify-full beside system, and libpq refuses system beside disable.
-func TestDisableLeavesTheCAOutOfTheConnection(t *testing.T) {
-	for _, ca := range []string{"system", "/nonexistent/ca.pem"} {
-		values := map[string]any{"sslmode": "disable", "sslrootcert": ca}
-		if got := checkRootCert(req(t, values)); got != nil {
-			t.Errorf("%s beside disable: refused as %s", ca, got.Code)
-		}
-		if got := dsn(req(t, values)); !strings.Contains(got, "sslrootcert=''") {
-			t.Errorf("%s beside disable reached the driver: %s", ca, got)
-		}
-		if env := childEnv(reqFor(t, "pg.dump", values)); !slices.Contains(env, "PGSSLROOTCERT="+unreadable) {
-			t.Errorf("%s beside disable reached the child: %v", ca, env)
-		}
 	}
 }
 
@@ -351,14 +324,14 @@ func TestDisableLeavesTheCAOutOfTheConnection(t *testing.T) {
 // dry run: pgx would check the chain against this machine's own store and no
 // name, which any certificate a public CA issued passes. verify-full with no
 // file keeps the store, since it checks the name as well.
-func TestVerifyCAWithoutASSLRootCertIsRefused(t *testing.T) {
+func TestVerifyCAWithoutACAIsRefused(t *testing.T) {
 	values := func(extra map[string]any) map[string]any {
-		extra["host"], extra["port"], extra["sslmode"] = "127.0.0.1", 1, "verify-ca"
+		extra["host"], extra["port"], extra["tls"] = "127.0.0.1", 1, "verify-ca"
 		return extra
 	}
 	_, verr := connect(context.Background(), req(t, values(map[string]any{})))
-	if verr == nil || verr.Code != "pg.tls.ca.missing" || !strings.Contains(verr.Hint, "--sslrootcert names it") {
-		t.Fatalf("connect: %v, want pg.tls.ca.missing naming --sslrootcert", verr)
+	if verr == nil || verr.Code != "pg.tls.ca.missing" || !strings.Contains(verr.Hint, "--ca-file names it") {
+		t.Fatalf("connect: %v, want pg.tls.ca.missing naming --ca-file", verr)
 	}
 	dir := t.TempDir()
 	fixture := filepath.Join(dir, "app.sql")
@@ -378,7 +351,7 @@ func TestVerifyCAWithoutASSLRootCertIsRefused(t *testing.T) {
 			t.Errorf("%s dry run: %v, want pg.tls.ca.missing", id, err)
 		}
 	}
-	if got := checkRootCert(req(t, map[string]any{"sslmode": "verify-full"})); got != nil {
+	if got := checkRootCert(req(t, map[string]any{"tls": "verify-full"})); got != nil {
 		t.Errorf("verify-full with no file: refused as %s, though it checks the name", got.Code)
 	}
 }
@@ -389,7 +362,7 @@ func TestVerifyCAWithoutASSLRootCertIsRefused(t *testing.T) {
 func TestTheUnverifiedCAIsRefusedBeforeAnythingRuns(t *testing.T) {
 	values := func(extra map[string]any) map[string]any {
 		extra["host"], extra["port"] = "127.0.0.1", 1
-		extra["sslmode"], extra["sslrootcert"] = "prefer", "/etc/rta/pg-ca.crt"
+		extra["tls"], extra["ca-file"] = "prefer", "/etc/rta/pg-ca.crt"
 		return extra
 	}
 	if _, verr := connect(context.Background(), req(t, values(map[string]any{}))); verr == nil ||
@@ -418,45 +391,40 @@ func TestTheUnverifiedCAIsRefusedBeforeAnythingRuns(t *testing.T) {
 }
 
 // With the CA named, the certificate nothing here trusts is one that CA did
-// not issue, and the hint says so of the file rather than asking for it.
+// not issue, and the refusal says so of the setting rather than asking for it.
 func TestAnUntrustedCertificateNamesTheCAThatDidNotIssueIt(t *testing.T) {
 	got := classify(x509.UnknownAuthorityError{},
-		req(t, map[string]any{"sslmode": "verify-full", "sslrootcert": "/etc/rta/pg-ca.crt"}))
-	if got.Code != "pg.tls.untrusted" || !strings.Contains(got.Hint, "/etc/rta/pg-ca.crt, which --sslrootcert names") {
-		t.Errorf("%s: %q, want the hint to name the CA file that did not vouch for it", got.Code, got.Hint)
+		req(t, map[string]any{"tls": "verify-full", "ca-file": "/etc/rta/pg-ca.crt"}))
+	if got.Code != "pg.tls.untrusted" || !strings.Contains(got.Message, "a certificate the CA in --ca-file does not vouch for") {
+		t.Errorf("%s: %q, want the CA that did not vouch for it named", got.Code, got.Message)
 	}
 }
 
-// sslrootcert is resolved as every other path this plugin reads, a leading ~
+// ca-file is resolved as every other path this plugin reads, a leading ~
 // to the home directory and the rest made absolute, and the one resolution
-// goes wherever the connection does: the driver's connection string, the
-// child's PGSSLROOTCERT, and the restore line a dump's receipt prints. system
-// is libpq's word for the trust store, and stays that word.
-func TestSSLRootCertIsResolvedWhereverItGoes(t *testing.T) {
+// goes wherever the connection does: what the Service reads for the driver, the
+// child's PGSSLROOTCERT, and the restore line a dump's receipt prints.
+func TestTheCAFileIsResolvedWhereverItGoes(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	want := filepath.Join(home, "ca.pem")
-	values := map[string]any{"host": "db.internal", "sslmode": "verify-full", "sslrootcert": "~/ca.pem"}
-	if got := dsn(req(t, values)); !strings.Contains(got, "sslrootcert='"+want+"'") {
-		t.Errorf("dsn = %s, want sslrootcert='%s'", got, want)
+	values := map[string]any{"host": "db.internal", "tls": "verify-full", "ca-file": "~/ca.pem"}
+	r := reqFor(t, "pg.dump", values)
+	if got := transportOf(r).asked(r).String("ca-file"); got != want {
+		t.Errorf("the driver's CA is read from %q, want %q", got, want)
 	}
-	if env := childEnv(reqFor(t, "pg.dump", values)); !slices.Contains(env, "PGSSLROOTCERT="+want) {
+	if env := childEnv(r); !slices.Contains(env, "PGSSLROOTCERT="+want) {
 		t.Errorf("the child's env = %v, want PGSSLROOTCERT=%s", env, want)
 	}
-	if line := restoreCommand(reqFor(t, "pg.dump", values), "/backups/app.dump"); !strings.Contains(line,
-		"--sslrootcert "+want) {
-		t.Errorf("restore line = %q, want --sslrootcert %s", line, want)
-	}
-	values["sslrootcert"] = "system"
-	if got := dsn(req(t, values)); !strings.Contains(got, "sslrootcert='system'") {
-		t.Errorf("dsn = %s, want the trust store named as libpq names it", got)
+	if line := restoreCommand(r, "/backups/app.dump"); !strings.Contains(line, "--ca-file "+want) {
+		t.Errorf("restore line = %q, want --ca-file %s", line, want)
 	}
 }
 
-// Unset, the three TLS files are sent empty, and an empty value is a value:
+// Unset, the three TLS files are given to pgx empty, and an empty value is a value:
 // it overrides what pgx would otherwise fill in from ~/.postgresql, and from
 // PGSSLROOTCERT and its siblings when the binary is run by hand, which is how
-// a root.crt nobody named made sslmode=require verify, and a postgresql.crt
+// a root.crt nobody named made require verify, and a postgresql.crt
 // nobody named was presented to a server the operator never pointed it at.
 // libpq, which pg_dump, psql and pg_restore run on, reads an empty value as
 // unset and searches its directory all the same, so its children are handed a
@@ -472,6 +440,13 @@ func TestNoTLSFileIsLeftToBeFound(t *testing.T) {
 		if got := dsn(req(t, map[string]any{})); !strings.Contains(got, want) {
 			t.Errorf("dsn = %s, want %s so nothing is filled in", got, want)
 		}
+	}
+	cfg, verr := configOf(req(t, map[string]any{"tls": "require"}))
+	if verr != nil {
+		t.Fatal(verr)
+	}
+	if c := cfg.TLSConfig; c.RootCAs != nil || len(c.Certificates) > 0 || c.GetClientCertificate != nil {
+		t.Error("the driver was given a file nobody named")
 	}
 	env := childEnv(reqFor(t, "pg.dump", map[string]any{}))
 	for _, name := range []string{"PGSSLROOTCERT", "PGSSLCERT", "PGSSLKEY", "PGSSLCRL"} {
@@ -490,14 +465,14 @@ func TestNoTLSFileIsLeftToBeFound(t *testing.T) {
 // rejected password does, and the reader was sent to check a password
 // nothing had checked. It is named as what it is; through a forward, whose
 // disable is every call's, the forward is named as what carries no TLS, and
-// no sslmode is offered, since given by the caller one opens no forward.
+// no mode is offered, since given by the caller one opens no forward.
 func TestAConnectionTakenOnlyOverTLSIsNotAPasswordRefused(t *testing.T) {
 	hba := &pgconn.PgError{Code: "28000",
 		Message: `no pg_hba.conf entry for host "172.17.0.1", user "app", database "app", no encryption`}
-	values := map[string]any{"host": "127.0.0.1", "port": 54321, "sslmode": "disable"}
+	values := map[string]any{"host": "127.0.0.1", "port": 54321, "tls": "disable"}
 
 	direct := classify(hba, req(t, values))
-	if direct.Code != "pg.tls.required" || !strings.Contains(direct.Hint, "--sslmode verify-full connects over it") {
+	if direct.Code != "pg.tls.required" || !strings.Contains(direct.Hint, "--tls verify-full connects over it") {
 		t.Errorf("directly: %s %q, want pg.tls.required naming verify-full", direct.Code, direct.Hint)
 	}
 	forwarded := classify(hba, req(t, values).WithProfile("prod", plugin.TunnelKube))
@@ -505,9 +480,9 @@ func TestAConnectionTakenOnlyOverTLSIsNotAPasswordRefused(t *testing.T) {
 		!strings.Contains(forwarded.Message, "profile prod (through its kube: forward) accepts this connection over TLS only, and the forward carries none") {
 		t.Errorf("through a forward: %s %q, want the forward named", forwarded.Code, forwarded.Message)
 	}
-	if !strings.Contains(forwarded.Hint, "--sslrootcert and --tls-server-name each turn TLS on over it") ||
-		strings.Contains(forwarded.Hint, "--sslmode") {
-		t.Errorf("hint = %q, want what turns TLS on over a forward named and no sslmode to give", forwarded.Hint)
+	if !strings.Contains(forwarded.Hint, "--ca-file and --tls-server-name each turn TLS on over it") ||
+		strings.Contains(forwarded.Hint, "--tls ") {
+		t.Errorf("hint = %q, want what turns TLS on over a forward named and no mode to give", forwarded.Hint)
 	}
 
 	for _, other := range []*pgconn.PgError{{Code: "28000", Message: "role \"app\" is not permitted to log in"},
@@ -556,7 +531,7 @@ func TestEveryClassifiedFailureNamesTheNextStep(t *testing.T) {
 
 // A certificate is answered with the CA to name only when it is an unknown
 // issuer's, as Go's own verifier types it, which it does on every system.
-// macOS's own verifier, asked whenever no sslrootcert is named, gives most of
+// macOS's own verifier, asked whenever no ca-file is named, gives most of
 // its verdicts untyped, and every one was read as untrusted: a revoked
 // certificate was answered with the CA file that turns the system's
 // revocation check off. Those verdicts are verdict_test.go's, which injects
@@ -591,12 +566,12 @@ func TestOnlyAnUnknownIssuerIsAnsweredWithTheCA(t *testing.T) {
 				if !strings.Contains(verr.Message, words) {
 					t.Errorf("message = %q, want the verifier's own words in it", verr.Message)
 				}
-				if strings.Contains(verr.Hint, "sslrootcert") {
+				if strings.Contains(verr.Hint, "ca-file") {
 					t.Errorf("hint = %q sends the reader to a CA for a reason no CA cures", verr.Hint)
 				}
 				return
 			}
-			if !strings.Contains(verr.Hint, "--sslrootcert") || !strings.Contains(verr.Hint, "replaces the system's") {
+			if !strings.Contains(verr.Hint, "--ca-file") || !strings.Contains(verr.Hint, "replaces the system's") {
 				t.Errorf("hint = %q, want the CA file named and what naming one replaces", verr.Hint)
 			}
 		})
@@ -683,7 +658,7 @@ func TestTheBuildInstructionIsRunnable(t *testing.T) {
 // the general hint asks the wrong question about it: "is the server up" is
 // not a question about a port on this machine. Measured against a real
 // CloudNativePG cluster through `kubectl port-forward` — PostgreSQL TLS kills
-// the forward on the first clean disconnect, and `psql --sslmode=require`
+// the forward on the first clean disconnect, and `psql "sslmode=require"`
 // kills it identically, so this is the transport rather than rta. What is
 // rta's is that `prefer` is the default, so it happens on the first call.
 func TestARefusedLoopbackPortBlamesTheForwardNotTheServer(t *testing.T) {
@@ -698,7 +673,7 @@ func TestARefusedLoopbackPortBlamesTheForwardNotTheServer(t *testing.T) {
 		if !strings.Contains(verr.Hint, "port-forward") {
 			t.Errorf("%s: hint does not mention a port-forward: %s", host, verr.Hint)
 		}
-		if !strings.Contains(verr.Hint, "sslmode") {
+		if !strings.Contains(verr.Hint, "`tls: disable` is what survives") {
 			t.Errorf("%s: hint does not name the setting that survives: %s", host, verr.Hint)
 		}
 	}

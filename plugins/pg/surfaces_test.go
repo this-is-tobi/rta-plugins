@@ -61,8 +61,8 @@ func TestWhatItSaysNamesWhatItsSurfaceGives(t *testing.T) {
 		},
 		{
 			name:    "a server that offers no TLS",
-			cli:     "--sslmode disable if that is expected on this network",
-			other:   "the operator's `sslmode` set to disable if that is expected on this network",
+			cli:     "--tls disable if that is expected on this network",
+			other:   "the operator's `tls` set to disable if that is expected on this network",
 			surface: plugin.SurfaceMCP,
 			say: func(sf plugin.Surface) string {
 				return refusal(classify(errors.New("tls error: server refused TLS connection"),
@@ -71,8 +71,8 @@ func TestWhatItSaysNamesWhatItsSurfaceGives(t *testing.T) {
 		},
 		{
 			name:    "a certificate nothing here trusts",
-			cli:     "it belongs in --sslrootcert (a self-signed certificate is its own CA)",
-			other:   "it belongs in the operator's `sslrootcert` setting (a self-signed certificate is its own CA)",
+			cli:     "it belongs in --ca-file (a self-signed certificate is its own CA)",
+			other:   "it belongs in the operator's `ca-file` setting (a self-signed certificate is its own CA)",
 			surface: plugin.SurfaceMCP,
 			say: func(sf plugin.Surface) string {
 				return refusal(classify(x509.UnknownAuthorityError{}, reqFor(t, "pg.status", nil).WithSurface(sf)))

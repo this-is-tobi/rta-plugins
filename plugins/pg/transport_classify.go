@@ -34,13 +34,13 @@ func clientCertRequired(where string, req plugin.Request) *view.Error {
 	t, sf := transportOf(req), req.Surface()
 	if t.clientCert == "" {
 		return view.Errorf("pg.tls.client.required", "%s requires a client certificate, and none was presented", where).
-			WithHint(sf.SettingName("sslcert", "sslkey") + " name the certificate and its key, issued by a CA the " +
+			WithHint(sf.SettingName("cert-file", "key-file") + " name the certificate and its key, issued by a CA the " +
 				"server trusts for clients (its ssl_ca_file), and " + sf.SettingName("ssl-home") +
 				" reads the pair libpq looks for under ~/.postgresql")
 	}
 	return view.Errorf("pg.tls.client.auth.failed", "%s refused the client certificate %s", where, t.clientCert).
 		WithHint("it requires one issued by a CA in its ssl_ca_file, still valid, and named for the role it " +
-			"logs in — " + t.clientSetting(sf, "sslcert") + " names this one")
+			"logs in — " + t.clientSetting(sf, "cert-file") + " names this one")
 }
 
 // clientCertRole is pg.tls.client.role.denied: the certificate was accepted, and
@@ -87,22 +87,22 @@ func childTLS(stderr string, req plugin.Request) *view.Error {
 		return view.Errorf("pg.tls.ca.system", "%s", line("root certificate file")).
 			WithHint("this libpq is older than 16, which does not know the word system for this machine's own " +
 				"CAs: install a newer client, or name the CA that issued the server's certificate in " +
-				sf.SettingName("sslrootcert"))
+				sf.SettingName("ca-file"))
 	case strings.Contains(stderr, "root certificate file") && strings.Contains(stderr, "does not exist"):
-		return view.Errorf("pg.tls.ca.unreadable", "%s", line("root certificate file")).
-			WithHint(t.rootSetting(sf) + " names a file on this machine, read by the tool rta runs as well as by rta, " +
-				"holding the CA's certificate in PEM")
+		return t.reworded(req, view.Errorf("pg.tls.ca.unreadable", "%s", line("root certificate file")).
+			WithHint(sf.SettingName("ca-file")+" names a file on this machine, read by the tool rta runs as well as by rta, "+
+				"holding the CA's certificate in PEM"))
 	case strings.Contains(stderr, "has group or world access"):
 		return view.Errorf("pg.tls.client.key.perms", "%s", line("has group or world access")).
 			WithHint("libpq refuses a private key that group or others can read: `chmod 600` on the file that " +
-				t.clientSetting(sf, "sslkey") + " names")
+				t.clientSetting(sf, "key-file") + " names")
 	case strings.Contains(stderr, "could not load private key file"), strings.Contains(stderr, "could not read private key file"):
-		return view.Errorf("pg.tls.client.invalid", "%s", line("private key file")).
-			WithHint(t.clientSetting(sf, "sslkey") + " wants the PEM private key the certificate in " +
-				t.clientSetting(sf, "sslcert") + " was issued for, without a passphrase")
+		return view.Errorf("pg.tls.pair.invalid", "%s", line("private key file")).
+			WithHint(t.clientSetting(sf, "key-file") + " wants the PEM private key the certificate in " +
+				t.clientSetting(sf, "cert-file") + " was issued for, without a passphrase")
 	case strings.Contains(stderr, "could not open certificate file"), strings.Contains(stderr, "could not read certificate file"):
-		return view.Errorf("pg.tls.client.unreadable", "%s", line("certificate file")).
-			WithHint(t.clientSetting(sf, "sslcert") + " names a file on this machine holding the client certificate in PEM")
+		return view.Errorf("pg.tls.cert.unreadable", "%s", line("certificate file")).
+			WithHint(t.clientSetting(sf, "cert-file") + " names a file on this machine holding the client certificate in PEM")
 	case strings.Contains(stderr, "requires a valid client certificate"), strings.Contains(stderr, "alert certificate required"),
 		strings.Contains(stderr, "alert unknown ca"), strings.Contains(stderr, "alert bad certificate"):
 		return clientCertRequired(where, req)
@@ -114,7 +114,7 @@ func childTLS(stderr string, req plugin.Request) *view.Error {
 				"tool check; " + sf.SettingName("host") + " is what they check when no name is given")
 	case strings.Contains(stderr, "certificate verify failed"):
 		return view.Errorf("pg.tls.untrusted", "%s", line("certificate verify failed")).
-			WithHint("the tool did not trust the certificate the server presented — " + sf.CAHint("sslrootcert"))
+			WithHint("the tool did not trust the certificate the server presented — " + sf.CAHint("ca-file"))
 	}
 	return nil
 }

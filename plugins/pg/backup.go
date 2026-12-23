@@ -12,6 +12,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -88,7 +90,7 @@ func runFullDump(ctx context.Context, req plugin.Request) (view.View, error) {
 	if verr := checkTransport(req); verr != nil {
 		return nil, verr
 	}
-	if verr := checkChildForward(req); verr != nil {
+	if verr := checkChildren(req); verr != nil {
 		return nil, verr
 	}
 
@@ -262,7 +264,7 @@ func (s source) describe(req plugin.Request) string {
 // it, so a failure to reach it is a classified error rather than a child
 // process exiting oddly after a file has already been created.
 func describeSource(ctx context.Context, req plugin.Request) (source, *view.Error) {
-	conn, verr := connect(ctx, req)
+	conn, verr := preflight(ctx, req)
 	if verr != nil {
 		return source{}, verr
 	}
@@ -279,6 +281,25 @@ func describeSource(ctx context.Context, req plugin.Request) (source, *view.Erro
 		return source{}, classify(err, req)
 	}
 	return s, nil
+}
+
+// preflight is connect for a dump or a restore, whose tool connects after it
+// with what libpq can be told: a refusal that offers more than that sent its
+// reader to the next one (checkChildren). So a server nothing vouches for is not
+// offered to be trusted on first use, and a certificate for another name than a
+// host that is one is not offered a second name to be checked for.
+func preflight(ctx context.Context, req plugin.Request) (*pgx.Conn, *view.Error) {
+	conn, verr := connect(ctx, req)
+	if verr == nil {
+		return conn, nil
+	}
+	sf := req.Surface()
+	if verr.Code == "pg.tls.name" && serverName(req) == "" && !ipLiteral(hostOf(req)) &&
+		strings.Contains(verr.Hint, sf.SettingName("tls-server-name")) {
+		verr = verr.WithHint(sf.SettingName("host") + " is the name the certificate is checked for: reach the server " +
+			"by one it carries, or have it reissued with this one among its subject alternative names")
+	}
+	return nil, verr.WithPresented(nil)
 }
 
 // consistencyOf states the guarantee the dump actually carries.
@@ -526,18 +547,16 @@ func childEnv(req plugin.Request) []string {
 		env = append(env, "PGPASSWORD="+pw)
 	}
 	t := transportOf(req)
-	if t.mode != "" {
-		env = append(env, "PGSSLMODE="+t.mode)
-	}
+	env = append(env, "PGSSLMODE="+t.mode)
 	// The name the certificate is checked for, given the way libpq takes one:
 	// the child's host is that name (childHost) and this is the address it
 	// connects to.
 	if _, hostaddr := childHost(req); hostaddr != "" {
 		env = append(env, "PGHOSTADDR="+hostaddr)
 	}
-	// **The same files dsn() hands the driver, and a path that is not there
-	// for each one nobody named.** The same keywords, carried the only way a
-	// subprocess reads them — pg_dump has no connection-string argument for a
+	// **The same files the driver is given (secured), and a path that is not
+	// there for each one nobody named.** Carried the only way a subprocess
+	// reads them — pg_dump has no connection-string argument for a
 	// single value like these, only PG* environment variables and its own
 	// -h/-p/-U/-d. libpq reads an empty value as unset and falls back to the
 	// file under ~/.postgresql (the passfile's lesson, below), so a file no
@@ -547,17 +566,10 @@ func childEnv(req plugin.Request) []string {
 	// empty one. The revocation list is closed the same way, since pgx has no
 	// way to read one and a libpq that did would refuse a connection the
 	// pre-flight had made.
-	//
-	// Left out under disable, for dsn()'s reason and libpq's own: it refuses
-	// system beside disable outright.
-	root, cert, key := t.childRoot(), t.clientCert, t.clientKey
-	if t.mode == "disable" {
-		root, cert, key = "", "", ""
-	}
-	env = append(env, "PGSSLROOTCERT="+orUnreadable(root), "PGSSLCERT="+orUnreadable(cert),
-		"PGSSLKEY="+orUnreadable(key), "PGSSLCRL="+unreadable)
+	env = append(env, "PGSSLROOTCERT="+orUnreadable(t.childRoot()), "PGSSLCERT="+orUnreadable(t.clientCert),
+		"PGSSLKEY="+orUnreadable(t.clientKey), "PGSSLCRL="+unreadable)
 	// libpq's gssencmode is prefer when nothing says, and it goes before
-	// sslmode: wherever a Kerberos ticket is at hand and the server takes one,
+	// the mode: wherever a Kerberos ticket is at hand and the server takes one,
 	// the connection is encrypted with it and no TLS is asked for, so a mode
 	// that checks the certificate checked nothing. The driver has no such mode,
 	// and a server that takes nothing else refused the pre-flight already.
@@ -600,6 +612,7 @@ const childTimeoutHint = "rta's own connection reached the server a moment befor
 // the same job classify does for the driver, for the failures that only
 // happen out here.
 func classifyDump(err error, stderr string, req plugin.Request) *view.Error {
+	stderr = sayable(stderr, req)
 	// **Report the line that explains it, not the last one.** pg_dump ends a
 	// failure with `detail: The command was: COPY ...`, so the last line is
 	// reliably the least informative — the replica-conflict path first
@@ -741,16 +754,14 @@ func contentsOf(req plugin.Request) string {
 // connection flags are spelled out so the line works on a machine whose rta
 // config does not already point at this server.
 //
-// **So is the transport's protection, when the dump had any.** sslmode
-// travels when it is stricter than prefer, and sslrootcert beside it, which
-// only verify-ca and verify-full can carry — checkRootCert refuses it beside
-// require before any dump runs. Left out, the line connected however the
-// config where it was pasted said, prefer on a machine with none: a dump
-// taken over verify-full printed a restore that sent the password to a
-// server nothing had verified. A looser sslmode is left out on purpose — the
-// default is at least as protected, a stricter config there still wins, and
-// disable is what a tunnel forces for the forward alone, which a line that
-// spelled it would carry to a restore with no tunnel. Never the password.
+// **So is the transport's protection.** Any mode but prefer, which is what a
+// line that says nothing gets, and the files and the name beside it. Left out,
+// the line connected however the config where it was pasted said, prefer on a
+// machine with none: a dump taken over verify-full printed a restore that sent
+// the password to a server nothing had verified. disable among them, when the
+// operator said it, and never when a forward did: that one is the forward's
+// alone, and a line that spelled it would carry it to a restore with no tunnel.
+// Never the password.
 //
 // Spelled by the request's surface, like every call this plugin names: the
 // command line at a terminal, with the path quoted when a shell would split
@@ -772,11 +783,11 @@ func restoreCommand(req plugin.Request, path string) string {
 	return req.Surface().Call("pg.restore", args...)
 }
 
-// verifiesOrRequires reports whether sslmode insists on TLS: require and the
+// verifiesOrRequires reports whether mode insists on TLS: require and the
 // two that verify, the modes stricter than the prefer every call defaults to.
-func verifiesOrRequires(sslmode string) bool {
-	switch sslmode {
-	case "require", "verify-ca", "verify-full":
+func verifiesOrRequires(mode string) bool {
+	switch mode {
+	case plugin.TLSRequire, plugin.TLSVerifyCA, plugin.TLSVerifyFull:
 		return true
 	}
 	return false

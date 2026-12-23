@@ -159,12 +159,12 @@ func TestTheChildCannotFallBackToAnAmbientPassfile(t *testing.T) {
 	}
 }
 
-// pg_dump has no single-value connection-string argument the way the
-// in-process driver's DSN does — PGSSLROOTCERT is the only way the same CA
-// dsn() writes for pg.query reaches pg_dump too, so an operator's sslrootcert
-// is not honoured for queries and silently ignored for backups.
-func TestTheChildGetsSSLRootCert(t *testing.T) {
-	env := childEnv(reqFor(t, "pg.dump", map[string]any{"sslrootcert": "/etc/rta/pg-ca.crt"}))
+// pg_dump has no argument for a root certificate — PGSSLROOTCERT is the only
+// way the CA pg.query checks the server against reaches it too, so an
+// operator's ca-file is not honoured for queries and silently ignored for
+// backups.
+func TestTheChildGetsTheCA(t *testing.T) {
+	env := childEnv(reqFor(t, "pg.dump", map[string]any{"ca-file": "/etc/rta/pg-ca.crt"}))
 	var found bool
 	for _, kv := range env {
 		if kv == "PGSSLROOTCERT=/etc/rta/pg-ca.crt" {
@@ -183,7 +183,7 @@ func TestTheChildGetsSSLRootCert(t *testing.T) {
 // has no such thing to ask for, so neither has the child.
 func TestTheChildAsksForTheTLSTheModeNamesAndNotForKerberosEncryption(t *testing.T) {
 	for _, mode := range []string{"disable", "prefer", "require", "verify-full"} {
-		if env := childEnv(reqFor(t, "pg.dump", map[string]any{"sslmode": mode})); !slices.Contains(env, "PGGSSENCMODE=disable") {
+		if env := childEnv(reqFor(t, "pg.dump", map[string]any{"tls": mode})); !slices.Contains(env, "PGGSSENCMODE=disable") {
 			t.Errorf("%s: the child may encrypt with a Kerberos ticket in place of TLS: %v", mode, env)
 		}
 	}

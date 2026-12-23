@@ -16,11 +16,11 @@ func TestAServerThatOffersNoTLSIsNamedAsThat(t *testing.T) {
 	port, logins := fakePG(t, nil)
 	for _, mode := range []string{"require", "verify-full"} {
 		_, verr := connect(context.Background(), reqFor(t, "pg.status",
-			map[string]any{"host": "127.0.0.1", "port": port, "sslmode": mode, "password": "not" + "-sent"}))
+			map[string]any{"host": "127.0.0.1", "port": port, "tls": mode, "password": "not" + "-sent"}))
 		if verr == nil || verr.Code != "pg.tls.unsupported" || !strings.Contains(verr.Message, "does not offer TLS") {
 			t.Fatalf("%s: got %v, want pg.tls.unsupported", mode, verr)
 		}
-		if !strings.Contains(verr.Hint, "--sslmode disable") {
+		if !strings.Contains(verr.Hint, "--tls disable") {
 			t.Errorf("%s: hint = %q, want the mode that asks for no TLS", mode, verr.Hint)
 		}
 	}
@@ -35,11 +35,11 @@ func TestAServerThatOffersNoTLSIsNamedAsThat(t *testing.T) {
 func TestAServerThatOffersNoTLSBehindAForwardIsNotAnsweredWithTheMode(t *testing.T) {
 	port, _ := fakePG(t, nil)
 	_, verr := connect(context.Background(), reqFor(t, "pg.status", map[string]any{"host": "127.0.0.1", "port": port,
-		"sslmode": "disable", "tls-server-name": "db.internal"}).WithProfile("prod", plugin.TunnelSSH))
+		"tls": "disable", "tls-server-name": "db.internal"}).WithProfile("prod", plugin.TunnelSSH))
 	if verr == nil || verr.Code != "pg.tls.unsupported" {
 		t.Fatalf("got %v, want pg.tls.unsupported", verr)
 	}
-	if strings.Contains(verr.Hint, "--sslmode") || !strings.Contains(verr.Hint, "--tls-server-name") {
+	if strings.Contains(verr.Hint, "--tls ") || !strings.Contains(verr.Hint, "--tls-server-name") {
 		t.Errorf("hint = %q, want the setting that turned TLS on and not the mode the forward sets", verr.Hint)
 	}
 }

@@ -34,7 +34,7 @@ func TestATLSRefusalTheServerGaveNamesTheProfileAndNotTheEndOfItsForward(t *test
 		"TLS required":   {&pgconn.PgError{Code: "28000", Message: "no pg_hba.conf entry, no encryption"}, nil, "pg.tls.required"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			values := map[string]any{"host": "127.0.0.1", "port": 54321, "sslmode": "disable"}
+			values := map[string]any{"host": "127.0.0.1", "port": 54321, "tls": "disable"}
 			for k, v := range tc.values {
 				values[k] = v
 			}

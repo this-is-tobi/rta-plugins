@@ -35,15 +35,15 @@
 //	    - id: pg.overview
 //
 // A server that asks for a client certificate (pg_hba.conf's `clientcert`) is
-// reached with `sslcert` and `sslkey`, and one whose certificate a CA of its
-// own issued with `sslrootcert`. Those are the files used and the only ones:
+// reached with `cert-file` and `key-file`, and one whose certificate a CA of its
+// own issued with `ca-file`. Those are the files used and the only ones:
 // nothing is looked up under `~/.postgresql`, where libpq looks unasked and
 // pgx and libpq find different files, so that a pre-flight could pass on one
 // pair and the pg_dump behind it connect with another, or none. `ssl-home` asks
 // for libpq's search by name; rta then does it once and hands the driver and
 // every tool the same paths. The trade is that a file you did not name is a
 // file that can change what a connection proves — a `root.crt` there turns
-// `sslmode: require` into a verifying one, a `postgresql.crt` presents a
+// `tls: require` into a verifying one, a `postgresql.crt` presents a
 // certificate to every server — and a revocation list there is refused, since
 // the driver has no way to read one and a tool that did would refuse a
 // connection the pre-flight had made, so nothing could honour it.
@@ -52,11 +52,11 @@
 // for a forward. PostgreSQL TLS kills a forward on the first clean disconnect
 // — the trailing close_notify reaches a socket PostgreSQL has already closed,
 // kubectl reads the reset as `lost connection to pod`, and exits.
-// `psql --sslmode=require` does it too, so it is the transport rather than
+// `psql "sslmode=require"` does it too, so it is the transport rather than
 // this plugin, and nothing is lost by turning it off: that hop is already
 // inside the API server's TLS.
 //
-// A server that insists on TLS is the exception, and a CA (`sslrootcert`) or a
+// A server that insists on TLS is the exception, and a CA (`ca-file`) or a
 // name to check (`tls-server-name`) in the profile turns it on over the
 // forward, at verify-full, with the certificate checked for that name: a
 // forward ends at 127.0.0.1, which a service's certificate does not name. A
@@ -419,6 +419,9 @@ func Plugin() plugin.Plugin {
 		Summary: "PostgreSQL: connection health, replication, schema, rows and activity",
 		Version: version,
 		Runs:    []plugin.Program{{Name: "pg_dump"}, {Name: "pg_restore"}, {Name: "psql"}},
+		// libpq's own words for them, until the settings of a connection were
+		// the ones every plugin has.
+		Renamed: map[string]string{"sslmode": "tls", "sslrootcert": "ca-file", "sslcert": "cert-file", "sslkey": "key-file"},
 		Capabilities: []plugin.Capability{
 			cap(plugin.Capability{
 				ID:         "pg.status",

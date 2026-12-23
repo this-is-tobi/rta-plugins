@@ -24,7 +24,7 @@ import (
 //
 // What each is owed is not the same. A revoked certificate is answered in the
 // system's words with no way round it: a CA file replaces the system's checks
-// with Go's verifier, which checks no revocation, and a lesser sslmode checks
+// with Go's verifier, which checks no revocation, and a lesser mode checks
 // nothing, so either would be the way to the server the check had caught. A
 // certificate the system does not trust is the one a CA file is the cure for,
 // at the cost the hint says. One Apple's policy refuses is answered with the
@@ -39,11 +39,11 @@ var verdictCalls = []struct {
 	values map[string]any
 	tunnel plugin.Tunnel
 }{
-	{"direct, no CA named", map[string]any{"host": "db.internal", "port": 5432, "sslmode": "verify-full"},
+	{"direct, no CA named", map[string]any{"host": "db.internal", "port": 5432, "tls": "verify-full"},
 		plugin.TunnelNone},
 	{"direct, the system's own store", map[string]any{"host": "db.internal", "port": 5432,
-		"sslmode": "verify-full", "sslrootcert": "system"}, plugin.TunnelNone},
-	{"through a kube forward", map[string]any{"host": "127.0.0.1", "port": 54321, "sslmode": "disable",
+		"tls": "verify-full", "ca-file": "system"}, plugin.TunnelNone},
+	{"through a kube forward", map[string]any{"host": "127.0.0.1", "port": 54321, "tls": "disable",
 		"tls-server-name": "db.internal"}, plugin.TunnelKube},
 }
 
@@ -73,7 +73,7 @@ func refusalOf(t *testing.T, err error, r plugin.Request) *view.Error {
 // less: the two ways to a server a refused certificate must not have.
 func noWayRound(t *testing.T, what, text string) {
 	t.Helper()
-	for _, forbidden := range []string{"sslrootcert", "CA", "disable", "prefer", "require", "verify-ca"} {
+	for _, forbidden := range []string{"ca-file", "CA", "disable", "prefer", "require", "verify-ca"} {
 		if strings.Contains(text, forbidden) {
 			t.Errorf("%s offers %q, a way round a refusal that has none: %q", what, forbidden, text)
 		}
@@ -120,7 +120,7 @@ func TestACertificateTheSystemDoesNotTrustIsAnsweredWithTheCAAndWhatItCosts(t *t
 				if verr.Code != "pg.tls.untrusted" || !strings.Contains(verr.Message, "a certificate nothing here trusts") {
 					t.Errorf("got %s %q, want it read as untrusted", verr.Code, verr.Message)
 				}
-				if !strings.Contains(verr.Hint, "--sslrootcert") || !strings.Contains(verr.Hint, "replaces the system's") ||
+				if !strings.Contains(verr.Hint, "--ca-file") || !strings.Contains(verr.Hint, "replaces the system's") ||
 					!strings.Contains(verr.Hint, "revocation") {
 					t.Errorf("hint = %q, want the CA file's setting named and what naming one gives up", verr.Hint)
 				}
@@ -172,25 +172,36 @@ func TestACertificateApplesPolicyRefusesIsAnsweredWithTheRuleAndNeverACAFile(t *
 }
 
 // The hint beside a refusal that is none of the ones with a cure of their own
-// says what a certificate is checked for, and names sslmode's verify-full as
-// the mode that checks the host too. Through a forward sslmode is not the
-// caller's: the host sets it to disable and refuses one given, so the hint sent
-// its reader to a setting that opens no forward at all, for a certificate
-// that was being checked at verify-full already.
+// says what a certificate is checked for. Through a forward the mode is not the
+// caller's: the host sets it to disable and refuses one given, so a hint naming
+// it sent its reader to a setting that opens no forward at all, for a
+// certificate that was being checked at verify-full already. And the host is a
+// forward's end there, which nobody gave.
 func TestARefusedCertificateThroughAForwardDoesNotOfferTheModeTheHostRefuses(t *testing.T) {
 	sdktest.VerifierSystem(t, "darwin")
+	ca := testCA(t)
 	for name, err := range map[string]error{
 		"an expired certificate": &tls.CertificateVerificationError{Err: x509.CertificateInvalidError{
 			Cert: leafValidFor(time.Hour, time.Now()), Reason: x509.Expired}},
 		"a revoked one": sdktest.SystemVerdict("db.internal", sdktest.VerdictRevoked),
 	} {
 		forwarded := refusalOf(t, err, verdictRequest(t, verdictCalls[2].values, verdictCalls[2].tunnel))
-		if forwarded.Code != "pg.tls.rejected" || strings.Contains(forwarded.Hint, "sslmode") {
-			t.Errorf("%s through a forward: %s %q, want a hint that names no sslmode", name, forwarded.Code, forwarded.Hint)
+		if forwarded.Code != "pg.tls.rejected" || strings.Contains(forwarded.Hint, "--tls ") ||
+			!strings.Contains(forwarded.Hint, "the name in --tls-server-name, its dates") {
+			t.Errorf("%s through a forward: %s %q, want what it is checked for and no mode", name, forwarded.Code, forwarded.Hint)
 		}
 		direct := refusalOf(t, err, verdictRequest(t, verdictCalls[0].values, verdictCalls[0].tunnel))
-		if !strings.Contains(direct.Hint, "--sslmode verify-full for the host in --host too") {
-			t.Errorf("%s directly: hint = %q, want verify-full named as the mode that checks the host", name, direct.Hint)
+		if !strings.Contains(direct.Hint, "checked for the host in --host, its dates") {
+			t.Errorf("%s directly: hint = %q, want the host named among what it is checked for", name, direct.Hint)
+		}
+		for what, r := range map[string]plugin.Request{
+			"under verify-ca": reqFor(t, "pg.status", map[string]any{"host": "db.internal", "tls": "verify-ca", "ca-file": ca}),
+			"through a forward with no name": reqFor(t, "pg.status", map[string]any{"host": "127.0.0.1", "tls": "disable",
+				"ca-file": ca}).WithProfile("prod", plugin.TunnelKube),
+		} {
+			if got := refusalOf(t, err, r); strings.Contains(got.Hint, "--host") || !strings.Contains(got.Hint, "its dates") {
+				t.Errorf("%s %s: hint = %q names a host the certificate was not checked for", name, what, got.Hint)
+			}
 		}
 	}
 }
@@ -223,7 +234,7 @@ func TestAnUnknownIssuerIsAnsweredWithTheCAOnEverySystem(t *testing.T) {
 			sdktest.VerifierSystem(t, system)
 			verr := refusalOf(t, errors.Join(errors.New("tls"), x509.UnknownAuthorityError{}),
 				verdictRequest(t, verdictCalls[0].values, plugin.TunnelNone))
-			if verr.Code != "pg.tls.untrusted" || !strings.Contains(verr.Hint, "--sslrootcert") ||
+			if verr.Code != "pg.tls.untrusted" || !strings.Contains(verr.Hint, "--ca-file") ||
 				!strings.Contains(verr.Hint, "replaces the system's") {
 				t.Errorf("got %s %q, want the CA file named and what it replaces", verr.Code, verr.Hint)
 			}

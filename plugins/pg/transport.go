@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/this-is-tobi/rta/pkg/plugin"
+	"github.com/this-is-tobi/rta/pkg/view"
 )
 
 // Which TLS files and names a call connects with, decided once.
@@ -21,23 +22,23 @@ import (
 // way to. A pre-flight that passed on one set of files was followed by a
 // child that connected with another, or was refused for a key the pre-flight
 // never questioned, and a ~/.postgresql/root.crt nobody named turned
-// sslmode=require into a verifying one on both.
+// `require` into a verifying mode on both.
 //
 // So nothing is found. The files a call uses are the ones its settings name,
-// handed to the driver in the connection string and to every child in its
-// environment, and where no file is named the child is pointed at a path
-// that does not exist, since libpq reads an empty value as "use the default"
-// (the passfile's lesson, childEnv). ssl-home is the one switch that asks for
-// libpq's own defaults back, and it asks by name: this resolves them here,
-// once, and both clients are handed the result.
+// read by the Service for the driver (secured) and handed to every child in its
+// environment (childEnv), and where no file is named the child is pointed at a
+// path that does not exist, since libpq reads an empty value as "use the
+// default" (the passfile's lesson, childEnv). ssl-home is the one switch that
+// asks for libpq's own defaults back, and it asks by name: this resolves them
+// here, once, and both clients are handed the result.
 type transport struct {
-	// mode is the sslmode the connection and every child use: the setting's,
+	// mode is the mode the connection and every child use: the setting's,
 	// except over a forward, where the host forces disable and one of the
 	// settings below asks for TLS all the same.
 	mode string
-	// rootCert is "", "system", or a path.
+	// rootCert is "", systemStore, or a path.
 	rootCert string
-	// clientCert and clientKey are paths, or both empty.
+	// clientCert and clientKey are paths, or empty.
 	clientCert, clientKey string
 	// serverName is the name the certificate is checked for in place of the
 	// host's, or "".
@@ -50,32 +51,62 @@ type transport struct {
 	fromHome struct{ root, client bool }
 }
 
-// transportOf resolves the TLS side of req's connection.
+// systemStore is the word ca-file takes for this machine's own CAs: libpq's,
+// which its tools are handed as it is.
+//
+// What it says beside naming none is that nothing else vouches for the server:
+// it is a CA named, so neither the root certificate ssl-home would find nor a
+// certificate trusted on first use stands in for it.
+const systemStore = "system"
+
+// transportOf resolves the TLS side of req's connection. No file is read, so
+// that every line this plugin hands its reader can ask it (reachArgs).
 func transportOf(req plugin.Request) transport {
 	t := transport{
-		mode:       req.String("sslmode"),
-		rootCert:   rootCert(req),
-		clientCert: resolvedPath(req.String("sslcert")),
-		clientKey:  resolvedPath(req.String("sslkey")),
+		mode:       req.String("tls"),
+		rootCert:   resolvedPath(req.String("ca-file")),
+		clientCert: resolvedPath(req.String("cert-file")),
+		clientKey:  resolvedPath(req.String("key-file")),
 		serverName: serverName(req),
 	}
-	// **A kube: or ssh: forward turns sslmode off, and these turn TLS back on
-	// over it.** The host forces sslmode to disable beside a forward (it is
+	if t.mode == "" {
+		t.mode = plugin.TLSPrefer
+	}
+	// **A kube: or ssh: forward turns TLS off, and these turn it back on
+	// over it.** The host forces the mode to disable beside a forward (it is
 	// the TLS role), and refuses a caller's own, so the plugin reads what the
 	// operator can still say: a CA to verify against, a name to check, a
 	// client certificate to present. Each is a request for TLS that nothing
-	// else answers, as etcd's ca-file and tls-server-name are, and what it
-	// asks for is verify-full: the one mode that checks the name, which a
-	// forward's end (127.0.0.1) never is, so the refusal for a certificate
-	// that is for another name (plugin.ForwardNameRefusal) has the setting that cures it.
+	// else answers, and what it asks for is verify-full, as the Service has
+	// it: the one mode that checks the name, which a forward's end (127.0.0.1)
+	// never is, so the refusal for a certificate that is for another name
+	// (plugin.ForwardNameRefusal) has the setting that cures it.
 	if req.Tunnel() != plugin.TunnelNone &&
 		(t.serverName != "" || t.rootCert != "" || t.clientCert != "" || t.clientKey != "") {
-		t.mode, t.forwardTLS = "verify-full", true
+		t.mode, t.forwardTLS = plugin.TLSVerifyFull, true
 	}
-	if req.Bool("ssl-home") && t.mode != "disable" {
+	if req.Bool("ssl-home") && t.mode != plugin.TLSDisable {
 		t.addHomeDefaults()
 	}
 	return t
+}
+
+// asked is req as the Service reads it: the settings it knows, holding what was
+// decided here where that is not what the operator wrote. The mode among them,
+// so the connection and the children cannot be given two.
+//
+// A CA written for this call alone keeps the value it has, which is what marks
+// it as that (Request.Temporary) for the words of a refusal about it.
+func (t transport) asked(req plugin.Request) plugin.Request {
+	set := map[string]any{"tls": t.mode, "cert-file": t.clientCert, "key-file": t.clientKey}
+	switch {
+	case t.rootCert == systemStore:
+		set["ca-file"] = ""
+		req = req.WithTrusted(nil)
+	case !req.Temporary("ca-file"):
+		set["ca-file"] = t.rootCert
+	}
+	return req.With(set)
 }
 
 // addHomeDefaults fills in, from libpq's own directory, what no setting
@@ -118,13 +149,17 @@ func exists(path string) bool {
 }
 
 // resolvedPath is a path setting with a leading ~ resolved and made
-// absolute, or "" when it names nothing: rootCert's rule, for the same
-// reason. One resolution for every place the path goes, so the driver, the
-// children and the restore line a dump prints cannot name different files.
+// absolute, or "" when it names nothing. One resolution for every place the
+// path goes, so the driver, the children and the restore line a dump prints
+// cannot name different files, and a line pasted in another directory still
+// names this one. Passed through as typed, as it once was, ~/ca.pem reached
+// libpq as a path under a directory named ~, and a CA sitting in the operator's
+// home was answered "no such file or directory". systemStore is a word and no
+// path, which made absolute would become a file named system here.
 func resolvedPath(p string) string {
 	p = strings.TrimSpace(p)
-	if p == "" {
-		return ""
+	if p == "" || p == systemStore {
+		return p
 	}
 	if abs, err := plugin.AbsPath(p); err == nil {
 		return abs
@@ -137,72 +172,43 @@ func resolvedPath(p string) string {
 func serverName(req plugin.Request) string { return strings.TrimSpace(req.String("tls-server-name")) }
 
 // childHost is what a libpq child is told to connect to: the host as it is,
-// and no hostaddr, or, when a name is given to check the certificate for, that
-// name as its host and the address as its hostaddr. libpq connects to the
-// hostaddr and checks the certificate for the host it was given beside it,
+// and no hostaddr, or, when another name is given to check the certificate
+// for, that name as its host and the address as its hostaddr. libpq connects to
+// the hostaddr and checks the certificate for the host it was given beside it,
 // which is the one way to say "dial this address, check that name" to it, and
 // the in-process connection does the same thing by setting the name on its TLS
-// configuration (checkAs). checkServerName has refused a host that is not an
+// configuration (secured). checkChildName has refused a host that is not an
 // address.
 func childHost(req plugin.Request) (host, hostaddr string) {
-	host = req.String("host")
-	if name := serverName(req); name != "" {
+	host = hostOf(req)
+	if name := serverName(req); name != "" && name != host {
 		return name, strings.Trim(host, "[]")
 	}
 	return host, ""
 }
 
-// reachArgs points a call this one hands its reader at the server it reached
-// (Request.ReachArgs): the profile whenever there was one, since the password
-// may be the profile's and no other layer holds it, and the host and port only
-// when the host opened no forward — through one they were 127.0.0.1 and a port
-// that closed with the call, and the profile reaches the server again. Then
-// the role and the database, which decide what the call may see, and how the
-// connection was protected, that being what the server may insist on: over a
-// forward what turned TLS on there (the CA, the name, the client pair), since
-// the mode is the host's and forced and a line spelling it would be refused
-// beside the profile; reached directly, the mode when it insists on TLS, the CA
-// beside it, the name, the client pair by the settings that named it, and
-// ssl-home when that is what found them, since a call that searches the home
-// of the shell it is pasted into presents whatever it finds there. Never the
-// password. To an agent the profile alone: the rest is Local, and the bridge
-// drops what an agent sends.
+// reachArgs points a call this one hands its reader at the server it reached,
+// and has it checked the same way: the Service's (Service.ReachArgs), then the
+// role and the database, which decide what the call may see, and ssl-home when it
+// was asked for, since what it found is named by no setting of its own.
 //
-// **Without them, the call named reached another server.** Pasted, it ran
-// against whatever the configuration there names, and a database "not found"
-// was looked for again somewhere it was never going to be.
+// systemStore is added here: the Service names a file by its whole path, and it
+// is a word and no file.
 func reachArgs(req plugin.Request) []plugin.Arg {
+	system := resolvedPath(req.String("ca-file")) == systemStore
+	asked := req
+	if system {
+		asked = req.With(map[string]any{"ca-file": ""})
+	}
+	args := service.ReachArgs(asked, "user", "database")
 	if req.Surface() == plugin.SurfaceMCP {
-		return req.ReachArgs()
+		return args
 	}
-	args := req.ReachArgs(plugin.Arg{Name: "host", Value: req.String("host")},
-		plugin.Arg{Name: "port", Value: req.Int("port")})
-	args = append(args, plugin.Arg{Name: "user", Value: req.String("user")},
-		plugin.Arg{Name: "database", Value: req.String("database")})
-	t := transportOf(req)
-	namedRoot := t.rootCert != "" && !t.fromHome.root
-	switch {
-	case req.Tunnel() != plugin.TunnelNone:
-		if namedRoot {
-			args = append(args, plugin.Arg{Name: "sslrootcert", Value: t.rootCert})
-		}
-	case verifiesOrRequires(t.mode):
-		args = append(args, plugin.Arg{Name: "sslmode", Value: t.mode})
-		if namedRoot {
-			args = append(args, plugin.Arg{Name: "sslrootcert", Value: t.rootCert})
-		}
+	if system {
+		args = append(args, plugin.Arg{Name: "ca-file", Value: systemStore})
 	}
-	if t.serverName != "" {
-		args = append(args, plugin.Arg{Name: "tls-server-name", Value: t.serverName})
-	}
-	if t.mode != "disable" {
-		if t.clientCert != "" && !t.fromHome.client {
-			args = append(args, plugin.Arg{Name: "sslcert", Value: t.clientCert},
-				plugin.Arg{Name: "sslkey", Value: t.clientKey})
-		}
-		if req.Bool("ssl-home") {
-			args = append(args, plugin.Arg{Name: "ssl-home", Value: true})
-		}
+	if req.Bool("ssl-home") && transportOf(req).mode != plugin.TLSDisable {
+		args = append(args, plugin.Arg{Name: "ssl-home", Value: true})
 	}
 	return args
 }
@@ -225,6 +231,9 @@ func nextCall(req plugin.Request, id string, args ...plugin.Arg) string {
 // when it insists on TLS, the files the call used however it found them, and
 // the address behind the name its certificate was checked for. For a command
 // that has no flag for them, as createdb has none.
+//
+// Every one of them but a CA the profile read for this call, whose file is gone
+// by the time the line is pasted: createdbHint says so in words.
 func pasteEnv(req plugin.Request) []string {
 	t := transportOf(req)
 	var env []string
@@ -234,11 +243,12 @@ func pasteEnv(req plugin.Request) []string {
 	if _, hostaddr := childHost(req); hostaddr != "" {
 		env = append(env, "PGHOSTADDR="+plugin.ShellWord(hostaddr))
 	}
-	if t.mode == "disable" {
-		return env
+	root := t.childRoot()
+	if req.Temporary("ca-file") {
+		root = ""
 	}
 	for _, file := range []struct{ name, path string }{
-		{"PGSSLROOTCERT", t.childRoot()}, {"PGSSLCERT", t.clientCert}, {"PGSSLKEY", t.clientKey},
+		{"PGSSLROOTCERT", root}, {"PGSSLCERT", t.clientCert}, {"PGSSLKEY", t.clientKey},
 	} {
 		if file.path != "" {
 			env = append(env, file.name+"="+plugin.ShellWord(file.path))
@@ -252,8 +262,8 @@ func pasteEnv(req plugin.Request) []string {
 // there: it checks this machine's own store, and libpq 16 and later takes the
 // word for the same thing.
 func (t transport) childRoot() string {
-	if t.rootCert == "" && t.mode == "verify-full" {
-		return "system"
+	if t.rootCert == "" && t.mode == plugin.TLSVerifyFull {
+		return systemStore
 	}
 	return t.rootCert
 }
@@ -278,3 +288,35 @@ func ipLiteral(host string) bool { return net.ParseIP(strings.Trim(host, "[]")) 
 // list is "none", and for a root certificate is none too under the modes that
 // do not verify.
 const unreadable = "/nonexistent/rta-refuses-ambient-tls-files"
+
+// reworded is a refusal of the Service's in the words of what the reader has to
+// change, where that is not the setting the Service read the file from.
+//
+// **A file ssl-home found is in no setting of its own.** The Service is handed
+// its path as though ca-file or cert-file named it (asked), and told to look
+// at a ca-file they never wrote, a reader finds nothing there: the refusal names
+// the file and the switch that found it, and no input, since the box a form
+// would reopen on holds nothing to change.
+func (t transport) reworded(req plugin.Request, verr *view.Error) *view.Error {
+	sf, told := req.Surface(), *verr
+	say := func(was, is string) {
+		told.Message = strings.ReplaceAll(told.Message, was, is)
+		told.Hint = strings.ReplaceAll(told.Hint, was, is)
+	}
+	found := " which " + sf.SettingName("ssl-home") + " found,"
+	if t.fromHome.root {
+		say(sf.SettingName("ca-file"), t.rootCert+","+found)
+		if told.Input == "ca-file" {
+			told.Input = ""
+		}
+	}
+	if t.fromHome.client {
+		say(sf.SettingName("cert-file", "key-file"), t.clientCert+" and "+t.clientKey+","+found)
+		say(sf.SettingName("cert-file"), t.clientCert+","+found)
+		say(sf.SettingName("key-file"), t.clientKey+","+found)
+		if told.Input == "cert-file" || told.Input == "key-file" {
+			told.Input = ""
+		}
+	}
+	return &told
+}

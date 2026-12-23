@@ -37,12 +37,12 @@ func TestADumpOrARestoreOverTLSThroughAKubeForwardIsRefused(t *testing.T) {
 			refused bool
 		}{
 			{"a name through a kube forward", map[string]any{"tls-server-name": "db.internal"}, plugin.TunnelKube, true},
-			{"a CA through a kube forward", map[string]any{"sslrootcert": ca}, plugin.TunnelKube, true},
+			{"a CA through a kube forward", map[string]any{"ca-file": ca}, plugin.TunnelKube, true},
 			{"nothing asking for TLS through a kube forward", nil, plugin.TunnelKube, false},
 			{"a name through an ssh tunnel", map[string]any{"tls-server-name": "db.internal"}, plugin.TunnelSSH, false},
 		} {
 			t.Run(id+"/"+tc.name, func(t *testing.T) {
-				values := map[string]any{"host": "127.0.0.1", "port": 54321, "database": "app", "sslmode": "disable"}
+				values := map[string]any{"host": "127.0.0.1", "port": 54321, "database": "app", "tls": "disable"}
 				if id == "pg.dump" {
 					values["out"] = dump
 				} else {
