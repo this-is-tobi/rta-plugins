@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/sdk/sdktest"
@@ -168,6 +169,25 @@ func TestPipelineJobsReadInStageOrderWithTheirReason(t *testing.T) {
 	rows := v.(view.Table).Rows
 	if len(rows) != 3 || rows[0][1] != "build" || rows[1][4] != "script failure" || rows[1][3] != "1m1s" {
 		t.Errorf("rows = %v", rows)
+	}
+}
+
+// A row says how long ago, which is what a list is gone through for, and carries when
+// beside it: a sort and -o json go by the time and not by the words.
+func TestAListingSaysHowLongAgoAndKeepsWhen(t *testing.T) {
+	at := time.Now().Add(-49 * time.Hour).UTC().Truncate(time.Second)
+	srv := fakeGitLab(t, map[string]string{"/projects/g%2Fp/pipelines": `[{"id":1,"ref":"main","status":"success","created_at":"` + at.Format(time.RFC3339) + `"}]`})
+	v, err := run(t, "gitlab.pipeline.list", map[string]any{"url": srv.URL, "token": fakeToken, "project": "g/p"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tbl := v.(view.Table)
+	i := slices.IndexFunc(tbl.Columns, func(c view.Column) bool { return c.Kind == view.KindTimestamp })
+	if got := tbl.Rows[0][i]; got != "2d ago" {
+		t.Errorf("the row says %q", got)
+	}
+	if got := tbl.Values[0][i]; got != at.Format(time.RFC3339) {
+		t.Errorf("the time beside it is %q, want %s", got, at.Format(time.RFC3339))
 	}
 }
 
