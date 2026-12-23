@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -279,13 +278,10 @@ func (s *session) send(ctx context.Context, method, u string, query url.Values, 
 }
 
 func (s *session) classifyStatus(resp *http.Response, body []byte) *view.Error {
-	// A server that speaks only TLS says so to a call in the clear, most of them
-	// in a 400: a failure to connect, which service words, and no answer of the
-	// API's.
-	if said := errors.New(string(body)); resp.StatusCode == http.StatusBadRequest && plugin.TLSExpected(said) {
-		if verr := service.Refusal(s.req, said); verr != nil {
-			return verr
-		}
+	// A TLS port's answer to a call in the clear, and a proxy's to one it did not
+	// carry: neither is the API's.
+	if verr := service.AnswerRefusal(s.req, resp.StatusCode, body); verr != nil {
+		return verr
 	}
 	detail := apiMessage(body)
 	sf := s.req.Surface()
@@ -341,15 +337,8 @@ func (s *session) refused(err error) *view.Error {
 		}
 		return view.Errorf("gitlab.conn.failed", "could not reach %s: %v", s.base, err).WithHint(sf.SettingsHint("gitlab.overview"))
 	}
-	var dnsErr *net.DNSError
 	var moved *plugin.RedirectRefusal
 	switch {
-	// Service names no input for a name that did not resolve. It is url's to
-	// correct when the resolver answered that url's own host does not exist:
-	// through a proxy the name asked about is the proxy's, and a resolver that
-	// failed says nothing of the name.
-	case errors.As(err, &dnsErr) && dnsErr.IsNotFound && strings.EqualFold(dnsErr.Name, plugin.HostOf(s.base)):
-		return verr.WithInput("url")
 	// Service names url and offers no address for it when the redirect does not
 	// say where the API is, as one to a page that signs somebody in does not.
 	// What such an address looks like is GitLab's own to say.
