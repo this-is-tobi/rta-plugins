@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -178,9 +179,12 @@ func s3ObjectGetCapability() plugin.Capability {
 		Keywords:   []string{"download", "cat", "fetch", "file"},
 		NeedsGrant: true, Scope: "key",
 		Description: "An object that is text comes back as it is, up to 1 MiB — a larger one is refused " +
-			"rather than cut short — and one that is not comes back as a hex dump of its first 256 bytes.\n\n" +
+			"rather than cut short. A PNG, a JPEG or a GIF is a picture, up to 32 MiB, whatever its key " +
+			"ends in: drawn where a screen can, and the file itself in a pipe. Anything else comes back " +
+			"as a hex dump of its first 256 bytes.\n\n" +
 			boundBucketNote,
 		Agent: "A text object comes back as it is, up to 1 MiB (a larger one is refused, not cut short); a " +
+			"picture as its format and size, which the person sees drawn and you do not; any other " +
 			"binary one as a hex dump of its first 256 bytes. Needs a grant naming the key. " +
 			boundBucketAgentNote,
 		Run: runObjectGet,
@@ -196,8 +200,13 @@ func s3ObjectGetCapability() plugin.Capability {
 // --out exists for the rest, and streams rather than buffering.
 const maxInline = 1 << 20 // 1 MiB
 
+// maxPicture is how large a picture may be to be shown, which takes the whole of it. A
+// photograph is a few of these, and what decodes it has a bound of its own on how many
+// pixels there are. --out is for the rest, as it is for a text.
+const maxPicture = 32 << 20
+
 // maxDumped mirrors http.get's bound on a body that is not text: a binary
-// object is identified by its first bytes — PNG, gzip and a DER certificate
+// object is identified by its first bytes — PDF, gzip and a DER certificate
 // all announce themselves in the first line — and --out is where the rest is
 // read, so the dump is sixteen lines rather than a mebibyte of hex.
 const maxDumped = 256
@@ -266,20 +275,44 @@ func runObjectGet(ctx context.Context, req plugin.Request) (view.View, error) {
 		if err != nil {
 			return nil, classify(err, req)
 		}
-		if len(body) > maxInline {
-			return nil, view.Errorf("s3.object.toolarge", "%s is larger than %d bytes", address(bucket, key), maxInline).
+		tooLarge := func(bound int64) *view.Error {
+			return view.Errorf("s3.object.toolarge", "%s is larger than %s", address(bucket, key), format.Bytes(bound)).
 				WithHint(outHint(req, bucket, key))
+		}
+		var notDrawn []view.Error
+		if beginsAsPicture(body) {
+			if body, err = io.ReadAll(io.LimitReader(io.MultiReader(bytes.NewReader(body), obj), maxPicture+1)); err != nil {
+				return nil, classify(err, req)
+			}
+			if len(body) > maxPicture {
+				return nil, tooLarge(maxPicture)
+			}
+			picture := view.Image{Data: body, Alt: address(bucket, key)}
+			_, unreadable := picture.Info()
+			if unreadable == nil {
+				return picture, nil
+			}
+			notDrawn = append(notDrawn, *unreadable)
+		} else if len(body) > maxInline {
+			return nil, tooLarge(maxInline)
 		}
 		// An object is somebody else's bytes, and every renderer strips
 		// control characters on the way to a terminal, so an image or an
 		// archive printed as it came read as a few stray letters, and to an
 		// agent as the same letters with nothing saying anything was lost.
 		if !format.PlainText(body) {
-			return view.Text{Body: format.Dump(body, maxDumped)}, nil
+			return view.Text{Body: format.Dump(body, maxDumped), Warnings: notDrawn}, nil
 		}
 		return view.TextOf(key, string(body)), nil
 	}
 	return withClient(ctx, req, onDrawnKey(req, "s3.object.get", true, run))
+}
+
+// beginsAsPicture is whether bytes start as a picture rta draws, which is all that is
+// asked of the first of them: whether the rest is one is for Info, of the whole.
+func beginsAsPicture(beginning []byte) bool {
+	_, bad := view.Image{Data: beginning}.Info()
+	return bad == nil || bad.Code == "core.image.unreadable"
 }
 
 // s3.object.set is Write+NeedsGrant, the same overwrite risk kv.set is

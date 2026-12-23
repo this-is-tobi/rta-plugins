@@ -425,7 +425,7 @@ func TestAnObjectIsNamedByAnAddressWhoseKeyIsQuotedWhenItNeedsIt(t *testing.T) {
 			{"a preview of get", "s3.object.get", runObjectGet, true, map[string]any{"out": "got.bin"},
 				bucketContents{}, "would write " + name.address + " to got.bin", false},
 			{"get of an object too large to print", "s3.object.get", runObjectGet, false, map[string]any{},
-				bucketContents{object: big}, name.address + " is larger than 1048576 bytes", true},
+				bucketContents{object: big}, name.address + " is larger than 1.0 MiB", true},
 			{"a preview of copy", "s3.object.copy", runObjectCopy, true, map[string]any{"dest-key": "copy"},
 				bucketContents{}, "would copy " + name.address + " to test-bucket/copy", false},
 			{"copy", "s3.object.copy", runObjectCopy, false, map[string]any{"dest-key": "copy"},

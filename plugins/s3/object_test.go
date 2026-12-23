@@ -1,8 +1,11 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"image"
+	"image/png"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -236,6 +239,7 @@ func TestObjectGetDescribesItsOwnBounds(t *testing.T) {
 	for _, want := range []string{
 		fmt.Sprintf("first %d bytes", maxDumped),
 		fmt.Sprintf("up to %d MiB", maxInline>>20),
+		fmt.Sprintf("up to %d MiB", maxPicture>>20),
 	} {
 		if !strings.Contains(desc, want) {
 			t.Errorf("the description never says %q, the bound the handler holds:\n%s", want, desc)
@@ -286,6 +290,15 @@ func objectGetBody(t *testing.T, content string) string {
 
 func objectGet(t *testing.T, key, content string) view.Text {
 	t.Helper()
+	v, err := objectRead(t, key, content)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return v.(view.Text)
+}
+
+func objectRead(t *testing.T, key, content string) (view.View, error) {
+	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// The two headers minio-go refuses an object without.
 		w.Header().Set("Last-Modified", "Mon, 02 Jan 2006 15:04:05 GMT")
@@ -293,10 +306,58 @@ func objectGet(t *testing.T, key, content string) view.Text {
 		_, _ = w.Write([]byte(content))
 	}))
 	defer srv.Close()
-	v, err := runObjectGet(t.Context(), reqFor(t, "s3.object.get", endpointOf(t, srv),
+	return runObjectGet(t.Context(), reqFor(t, "s3.object.get", endpointOf(t, srv),
 		map[string]any{"bucket": "test-bucket", "key": key}))
-	if err != nil {
+}
+
+// aPicture is the file of a small picture, with as many bytes after its end as asked:
+// a decoder stops at the end, so it is the same picture, only heavier.
+func aPicture(t *testing.T, padding int) string {
+	t.Helper()
+	var b bytes.Buffer
+	if err := png.Encode(&b, image.NewGray(image.Rect(0, 0, 3, 2))); err != nil {
 		t.Fatal(err)
 	}
-	return v.(view.Text)
+	return b.String() + strings.Repeat("\x00", padding)
+}
+
+// A picture is shown as one, whatever its key ends in, and whole: a photograph is larger
+// than any text worth printing.
+func TestAnObjectThatIsAPictureIsShownAsOne(t *testing.T) {
+	for name, content := range map[string]string{"small": aPicture(t, 0), "over the bound of a text": aPicture(t, maxInline)} {
+		v, err := objectRead(t, "scans/page 1", content)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		got, ok := v.(view.Image)
+		if !ok {
+			t.Fatalf("%s: %T, want a picture", name, v)
+		}
+		if string(got.Data) != content {
+			t.Errorf("%s: %d bytes, want the %d of the object as they are", name, len(got.Data), len(content))
+		}
+		if want := address("test-bucket", "scans/page 1"); got.Alt != want {
+			t.Errorf("%s: alt = %q, want %q", name, got.Alt, want)
+		}
+	}
+}
+
+// Bytes that begin as a picture and are none are shown as bytes, and it says why they
+// are not drawn.
+func TestAPictureThatCannotBeReadIsShownAsItsBytes(t *testing.T) {
+	got := objectGet(t, "broken.png", aPicture(t, 0)[:12])
+	if !strings.Contains(got.Body, "12 bytes, not plain text") {
+		t.Errorf("body = %q, want a dump", got.Body)
+	}
+	if len(got.Warnings) != 1 || got.Warnings[0].Code != "core.image.unreadable" {
+		t.Errorf("warnings = %+v, want why it is not drawn", got.Warnings)
+	}
+}
+
+func TestAPictureOverTheBoundIsRefusedWithTheWayOut(t *testing.T) {
+	_, err := objectRead(t, "huge.png", aPicture(t, maxPicture))
+	verr, ok := err.(*view.Error)
+	if !ok || verr.Code != "s3.object.toolarge" || !strings.Contains(verr.Message, "32.0 MiB") || !strings.Contains(verr.Hint, "--out") {
+		t.Errorf("err = %+v, want it refused with the bound of a picture and --out", err)
+	}
 }
