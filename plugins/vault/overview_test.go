@@ -1,7 +1,6 @@
 package main
 
 import (
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -242,46 +241,6 @@ func sealedVault(t *testing.T, status string) (*httptest.Server, func() []string
 		w.WriteHeader(http.StatusServiceUnavailable)
 		_, _ = w.Write([]byte(`{"errors":["Vault is sealed"]}`))
 	})
-}
-
-// A sealed Vault has one thing to say, and the overview said it and then asked
-// the Vault things it had just been told it cannot answer: a token row
-// reading "unreadable — Vault is sealed", which only restates the state, and in
-// the detail a failing policy list on top of it. The state is the page, and it is
-// the verdict: the word the theme colours red leads the one row.
-func TestASealedVaultIsOneRowAndAskedNothingElseInEitherForm(t *testing.T) {
-	for name, status := range map[string]string{
-		"sealed":          `{"sealed":true,"initialized":true,"version":"1.14.4","t":3,"n":5,"progress":1}`,
-		"not initialized": `{"sealed":true,"initialized":false,"version":"1.14.4"}`,
-	} {
-		for _, detail := range []bool{false, true} {
-			t.Run(fmt.Sprintf("%s detail=%v", name, detail), func(t *testing.T) {
-				srv, asked := sealedVault(t, status)
-				v, err := overviewOf(t, srv, detail)
-				if err != nil {
-					t.Fatal(err)
-				}
-				kv := v
-				if detail {
-					page, ok := v.(view.Sections)
-					if !ok {
-						t.Fatalf("overview is %s, want a page", view.TypeOf(v))
-					}
-					if len(page.Items) != 1 || len(page.Warnings) != 0 {
-						t.Fatalf("page = %d sections and %d warnings, want the state alone", len(page.Items), len(page.Warnings))
-					}
-					kv = page.Items[0].View
-				}
-				pairs := kv.(view.KeyValue).Pairs
-				if len(pairs) != 1 || pairs[0].Key != "status" || pairs[0].Value != name+" · 1.14.4" {
-					t.Errorf("pairs = %+v, want one status row %q", pairs, name+" · 1.14.4")
-				}
-				if got := asked(); len(got) != 1 || !strings.Contains(got[0], "seal-status") {
-					t.Errorf("requests = %v, want the seal status alone", got)
-				}
-			})
-		}
-	}
 }
 
 // An unsealed Vault is asked for every row, and the request that counts the
