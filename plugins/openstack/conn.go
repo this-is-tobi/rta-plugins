@@ -46,10 +46,6 @@ func connFields() []plugin.Field {
 			fields[i].Help = "PEM bundle of the CA that the certificates of Keystone, and of every service the catalog " +
 				"names, are checked against, in place of this machine's own trust store — read for whichever of them " +
 				"answer over https"
-			// The rta this module pins writes the plugin's reference page as a
-			// built-in's, and refuses there a setting declared as a file a
-			// profile reads for each call. The path is read all the same.
-			fields[i].File = plugin.FileNone
 		case "tls-server-name":
 			fields[i].Help += "; Keystone's alone, each other service being checked for its own host"
 		}
