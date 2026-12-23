@@ -339,6 +339,24 @@ func TestTheRowThatIsTheCauseCarriesTheGradeAndNoOtherDoes(t *testing.T) {
 	}
 }
 
+// Whoever created a database chose its name, and one called failover or warnings
+// is not a failure.
+func TestADatabaseIsNotGradedByTheWordItsNameBeginsWith(t *testing.T) {
+	for _, name := range []string{"failover", "warnings", "error_log"} {
+		q := primaryScript()
+		q.script = append(script{databaseAnswer(name, "8 MB", 3)}, q.script...)
+		if got := gradedRows(glance(t, q)); got != "" {
+			t.Errorf("a database called %s: graded rows = %q, want none", name, got)
+		}
+		q = primaryScript()
+		q.script = append(script{{match: "version()", rows: [][]any{{"PostgreSQL 17", name, name, "8 MB"}}}}, q.script...)
+		v, err := statusView(context.Background(), q, reqFor(t, "pg.status", nil))
+		if got := gradedRows(glanceRows(t, v, err)); got != "" {
+			t.Errorf("the status of a database called %s: graded rows = %q, want none", name, got)
+		}
+	}
+}
+
 func TestTheReplicationRowGivesTheLagInSecondsWhenTheStandbyReportsIt(t *testing.T) {
 	for _, tc := range []struct {
 		lag  any

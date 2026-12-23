@@ -144,7 +144,7 @@ func (o overviewFacts) summary(req plugin.Request) view.KeyValue {
 	if o.databaseErr != nil {
 		unread("database", o.databaseErr, "database")
 	} else {
-		rows = append(rows, view.Pair{Key: "database", Value: o.database.text()})
+		rows = append(rows, view.Pair{Key: "database", Value: o.database.text(), Status: view.StatusPlain})
 	}
 
 	if o.archiverErr != nil {
