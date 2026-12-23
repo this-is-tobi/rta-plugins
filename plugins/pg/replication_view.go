@@ -53,7 +53,7 @@ func tooOldForReplication(s serverFacts, req plugin.Request) *view.Error {
 	number, _, _ := strings.Cut(s.version, " ")
 	return view.Errorf("pg.replication.version",
 		"PostgreSQL %s is too old: replication is read from PostgreSQL 14 and newer", number).
-		WithHint("14 is the oldest release PostgreSQL still maintains and the oldest this is tested against — " +
+		WithHint("14 is the oldest release this reads and is tested against — " +
 			"upgrade, or read pg_stat_replication yourself with " + req.Surface().CapabilityName("pg.query"))
 }
 
