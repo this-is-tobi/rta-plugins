@@ -144,64 +144,25 @@ func unreadSection(id, title string, cols []view.Column, verr *view.Error) view.
 // row's own reference: enter on a row runs with what the row holds, and a
 // list about you crosses projects.
 
-// reviewQuery is the open merge requests waiting on the token user's review:
-// asked and not yet reviewed, a review started and not submitted, or an
-// approval taken back. One the reviewer approved, commented on or asked
-// changes of has gone back to its author until they ask again — as GitHub
-// drops a review request once the review is in, and as GitLab's own merge
-// requests page moves it to the reviewer's inactive list. The REST listing
-// cannot leave those out: its reviewer is whoever is assigned, whatever they
-// did since, and its not[] takes no approver.
-const reviewQuery = `query($first: Int!) { currentUser { reviewRequestedMergeRequests(state: opened, ` +
-	`reviewStates: [UNREVIEWED, REVIEW_STARTED, UNAPPROVED], sort: UPDATED_DESC, first: $first) { ` +
-	`count nodes { iid title draft updatedAt author { username } reference(full: true) } } } }`
-
-// reviewAnswer is reviewQuery's data. CurrentUser is null to a caller GitLab
-// does not know, and Reviews null where GitLab declined the list: an empty
-// list read off either would say nothing waits on a review nobody looked up.
-type reviewAnswer struct {
-	CurrentUser *struct {
-		Reviews *struct {
-			Count int `json:"count"`
-			Nodes []struct {
-				IID       int       `json:"iid,string"`
-				Title     string    `json:"title"`
-				Draft     bool      `json:"draft"`
-				UpdatedAt time.Time `json:"updatedAt"`
-				Author    userRep   `json:"author"`
-				Reference string    `json:"reference"`
-			} `json:"nodes"`
-		} `json:"reviewRequestedMergeRequests"`
-	} `json:"currentUser"`
-}
-
-// readReviews is the review list: what waits on your review, from the GraphQL
-// API. An instance whose GraphQL API cannot say — older than the review state
-// filter, or not where the url input places it — still answers the REST
-// listing of every open merge request naming you as a reviewer, which the list
-// then holds, saying so in a note that grades nothing: the list is all there,
-// with more in it than its title claims.
-func (s *session) readReviews(ctx context.Context, me string, limit int, m *morning) (view.Section, int) {
-	l := reviewList(me, limit)
-	var a reviewAnswer
-	verr := s.graphql(ctx, reviewQuery, map[string]any{"first": limit}, &a)
-	if verr == nil && a.CurrentUser != nil && a.CurrentUser.Reviews != nil {
+// readReviews is the review list: what waits on your review, as readYou found
+// it. An instance whose GraphQL API could not say still answers the REST listing
+// of every open merge request naming you as a reviewer, which the list then
+// holds, saying so in a note that grades nothing: the list is all there, with
+// more in it than its title claims.
+func (s *session) readReviews(ctx context.Context, y you, limit int, m *morning) (view.Section, int) {
+	l := reviewList(y.login, limit)
+	if y.unfiltered == "" {
 		t := view.Table{Columns: l.cols}
-		for _, n := range a.CurrentUser.Reviews.Nodes {
+		for _, n := range y.waiting {
 			t.Add(reviewRow(mrRep{IID: n.IID, Title: n.Title, Draft: n.Draft, UpdatedAt: n.UpdatedAt, Author: n.Author,
 				References: refsRep{Full: n.Reference}})...)
 		}
-		total := a.CurrentUser.Reviews.Count
-		return listSection(l.id, l.title, t, total, l.empty), max(total, len(t.Rows))
-	}
-	why := "it answered no list"
-	if verr != nil {
-		why = verr.Message
+		return listSection(l.id, l.title, t, y.reviews, l.empty), max(y.reviews, len(t.Rows))
 	}
 	m.unfiltered = true
 	note := view.Errorf("gitlab.review.unfiltered",
 		"every open merge request naming you as a reviewer, the ones you already reviewed among them").
-		WithHint("the GraphQL API leaves those out, and this page could not use it: " + why)
+		WithHint("the GraphQL API leaves those out, and this page could not use it: " + y.unfiltered)
 	note.Advisory = true
 	return readList(ctx, s, l, m, reviewRow, *note)
 }

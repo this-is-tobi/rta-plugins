@@ -31,22 +31,24 @@ func overviewCapability() plugin.Capability {
 			"instance's version. With a token, the open merge requests waiting on your review — one you " +
 			"approved, commented on or asked changes of leaves the list until its author asks again, as on " +
 			"GitLab's own merge requests page; an instance whose GraphQL API cannot tell them apart lists every " +
-			"one naming you as a reviewer, and says so — and the issues assigned to you, across every project " +
-			"it sees. With `project`, the default branch's newest finished pipeline " +
+			"one naming you as a reviewer, and says so — the ones you opened, with where their pipeline, review " +
+			"and merge stand (the ones in conflict, failed or ready first, of the thirty last updated), and the " +
+			"issues assigned to you, across every project it sees. With `project`, the default branch's newest finished pipeline " +
 			"when it failed, since when the branch is red (`at least` when no pipeline that passed is among the " +
 			"twenty read) and the commit that broke it, the open incidents — read from `incident-project` when incidents are filed there — " +
 			"the five most recently updated issues, and the project's facts. Each list shows `limit` rows, says " +
 			"how many there are in all, and opens a row's own page.",
 		Agent: "A page: `summary` (`status`: fail for a red default branch, warn for an open incident or a list " +
-			"it could not read, counting the reviews waiting on the token user and the issues assigned to them; " +
-			"then the account and version), then lists of up to `limit` rows: `review` (merge requests waiting on " +
-			"their review; every one naming them as a reviewer where a note says the instance could not tell) and " +
+			"it could not read, with counts; the account, the version), then lists of up to `limit` rows: `review` " +
+			"(merge requests waiting on the token user's review; every one naming them as a reviewer where a note " +
+			"says so), `yours` (their own open merge requests) and " +
 			"`assigned` across projects, with a token; `branch` (the default branch's newest finished " +
 			"pipeline, when it failed, and since when), `incidents` (in `incident-project` when set) and `issues` (the five most " +
 			"recently updated) for `project`; `repository` (its facts). Every row names its Project.",
 		Run: runOverview,
 		Actions: []plugin.Action{
 			show("gitlab.mr.show", "review", map[string]string{"number": "!"}),
+			show("gitlab.mr.show", "yours", map[string]string{"number": "!"}),
 			show("gitlab.issue.show", "assigned", map[string]string{"number": "#"}),
 			show("gitlab.pipeline.show", "branch", nil),
 			show("gitlab.issue.show", "incidents", map[string]string{"number": "#"}),
@@ -60,6 +62,11 @@ func overviewCapability() plugin.Capability {
 	)
 }
 
+// runOverview reads the page one request after another: what is yours in one,
+// then a request for the version, the assigned issues, the incidents and the
+// recent issues each, and four for the project, itself, its pipelines, and the
+// counts of its open issues and merge requests. The account costs one more where
+// the GraphQL API was of no use, and the reviews then another (readYou).
 func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 	return withSession(ctx, req, func(ctx context.Context, s *session) (view.View, error) {
 		var path string
@@ -81,21 +88,28 @@ func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 		limit := req.Int("limit")
 
 		var m morning
-		summary, me, verr := s.summary(ctx)
-		if verr != nil {
-			return nil, verr
+		// A token refused here fails the whole page: every list after would be
+		// refused the same.
+		var y you
+		if s.token != "" {
+			read, verr := s.readYou(ctx, limit, max(limit, mineRead))
+			if verr != nil {
+				return nil, verr
+			}
+			y = read
 		}
+		summary := s.summary(ctx, y.login)
 		page := plugin.NewPage(ctx, req)
 		var lists []view.Section
 		if s.token != "" {
-			review, waiting := s.readReviews(ctx, me, limit, &m)
-			assigned, mine := readList(ctx, s, assignedList(limit), &m, issueRow)
-			m.waiting, m.assigned = waiting, mine
-			lists = append(lists, review, assigned)
+			review, waiting := s.readReviews(ctx, y, limit, &m)
+			assigned, onMe := readList(ctx, s, assignedList(limit), &m, issueRow)
+			m.waiting, m.assigned = waiting, onMe
+			lists = append(lists, review, y.ownSection(limit), assigned)
 		} else {
 			note := view.Errorf("gitlab.overview.anonymous",
-				"without a token, GitLab cannot say who you are: the merge requests waiting on your review "+
-					"and the issues assigned to you are left out").
+				"without a token, GitLab cannot say who you are: the merge requests waiting on your review, "+
+					"the ones you opened and the issues assigned to you are left out").
 				WithHint("a token shows them; it is read from " + tokenSources(req))
 			note.Advisory = true
 			page.Warn(note)
@@ -149,26 +163,20 @@ func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 	})
 }
 
-// summary is who the token is and the instance's version, where the token may
-// read it, and the username the review list asks by. A token the account
-// read refuses fails the whole page: every list after it would be refused
-// the same.
-func (s *session) summary(ctx context.Context) ([]view.Pair, string, *view.Error) {
+// summary is who the token is, login being "" for no token, and the instance's
+// version, where the token may read it.
+func (s *session) summary(ctx context.Context, login string) []view.Pair {
 	if s.token == "" {
-		return []view.Pair{{Key: "account", Value: "anonymous — public projects only"}}, "", nil
+		return []view.Pair{{Key: "account", Value: "anonymous — public projects only"}}
 	}
-	var me userRep
-	if verr := s.get(ctx, "user", nil, &me); verr != nil {
-		return nil, "", verr
-	}
-	rows := []view.Pair{named("account", me.Username)}
+	rows := []view.Pair{named("account", login)}
 	var v struct {
 		Version string `json:"version"`
 	}
 	if verr := s.get(ctx, "version", nil, &v); verr == nil && v.Version != "" {
 		rows = append(rows, view.Pair{Key: "version", Value: v.Version})
 	}
-	return rows, me.Username, nil
+	return rows
 }
 
 // projectFacts is the project at a glance: its path, visibility, default
