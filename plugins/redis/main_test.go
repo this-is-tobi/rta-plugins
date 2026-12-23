@@ -47,9 +47,7 @@ func TestPluginIsValid(t *testing.T) {
 func TestConformance(t *testing.T) {
 	sdktest.Check(t, Plugin(), sdktest.WithInputs(func(string) map[string]map[string]any {
 		return map[string]map[string]any{"redis.key.get": {"key": "absent"}}
-	}), sdktest.WithSource("."),
-		sdktest.Skip(sdktest.RuleService, "redis",
-			"its connection is older than plugin.Service and has not moved to one yet"))
+	}), sdktest.WithSource("."))
 }
 
 // The three certificate paths resolve a leading ~ as every other path a
@@ -85,14 +83,14 @@ func TestTheCertificatePathsResolveTheHomeDirectory(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	cfg, verr := tlsConfig(req(t, "redis.overview", map[string]any{
+	plan, verr := service.TLS(req(t, "redis.overview", map[string]any{
 		"ca-file": "~/cert.pem", "cert-file": "~/cert.pem", "key-file": "~/key.pem",
 	}))
 	if verr != nil {
 		t.Fatalf("paths under ~ were refused: %s: %s", verr.Code, verr.Message)
 	}
-	if cfg.RootCAs == nil || len(cfg.Certificates) != 1 {
-		t.Errorf("the CA or the client pair under ~ was not loaded: %+v", cfg)
+	if cfg := plan.Config; cfg == nil || cfg.RootCAs == nil || len(cfg.Certificates) != 1 {
+		t.Errorf("the CA or the client pair under ~ was not loaded: %+v", plan.Config)
 	}
 }
 

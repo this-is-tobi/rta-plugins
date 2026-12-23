@@ -26,11 +26,11 @@ func TestARefusalNamesWhatItsSurfaceGives(t *testing.T) {
 	}{
 		{
 			name: "a certificate without its key",
-			cli:  "--cert-file given without --key-file",
-			mcp:  "the operator's `cert-file` setting given without the operator's `key-file` setting",
+			cli:  "--cert-file is given without --key-file",
+			mcp:  "the operator's `cert-file` setting is given without the operator's `key-file` setting",
 			refuse: func(sf plugin.Surface) *view.Error {
 				r := req(t, "redis.overview", map[string]any{"cert-file": "/tmp/client.pem"})
-				_, verr := tlsConfig(r.WithSurface(sf))
+				_, verr := service.TLS(r.WithSurface(sf))
 				return verr
 			},
 		},
@@ -40,15 +40,15 @@ func TestARefusalNamesWhatItsSurfaceGives(t *testing.T) {
 			// and only a file with none in it, a private key among them, gets
 			// here.
 			name: "a CA file with no PEM certificate in it",
-			cli:  "--ca-file wants a PEM certificate — the CA's, or a self-signed server's own — and a private key, which belongs in --key-file,",
-			mcp: "the operator's `ca-file` setting wants a PEM certificate — the CA's, or a self-signed server's own — " +
-				"and a private key, which belongs in the operator's `key-file` setting,",
+			cli: "--ca-file wants a PEM certificate, the CA's or a self-signed server's own; a private key or a " +
+				"DER-encoded certificate is not one",
+			mcp: "the operator's `ca-file` setting wants a PEM certificate, the CA's or a self-signed server's own;",
 			refuse: func(sf plugin.Surface) *view.Error {
 				der := filepath.Join(t.TempDir(), "server.der")
 				if err := os.WriteFile(der, []byte{0x30, 0x03, 0x02, 0x01, 0x01}, 0o600); err != nil {
 					t.Fatal(err)
 				}
-				_, verr := tlsConfig(req(t, "redis.overview", map[string]any{"ca-file": der}).WithSurface(sf))
+				_, verr := service.TLS(req(t, "redis.overview", map[string]any{"ca-file": der}).WithSurface(sf))
 				return verr
 			},
 		},
