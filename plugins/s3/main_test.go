@@ -32,8 +32,6 @@ import (
 // all three the moment it was given something to drive them with.
 func TestConformance(t *testing.T) {
 	sdktest.Check(t, Plugin(), sdktest.WithInputs(conformanceInputs), sdktest.WithSource("."),
-		sdktest.Skip(sdktest.RuleService, "s3",
-			"its connection is older than plugin.Service and has not moved to one yet"),
 		sdktest.Skip(sdktest.RuleRedaction, "s3.object.presign",
 			"the URL is the answer, and the grant naming the key is the consent to be handed it"),
 		sdktest.Skip(sdktest.RuleDryRunOffline, "s3.bucket.download", "lists the bucket to say what a copy would move"),
@@ -54,7 +52,7 @@ func TestConformance(t *testing.T) {
 // in a temp directory nobody looks at.
 func conformanceInputs(dir string) map[string]map[string]any {
 	conn := func(m map[string]any) map[string]any {
-		m["address"] = sdktest.Nowhere(dir)
+		m["url"] = "http://" + sdktest.Nowhere(dir)
 		m["access-key"], m["secret-key"] = "conformance", "conformance"
 		return m
 	}
@@ -103,7 +101,7 @@ func TestANameDNSCannotResolveIsNotReadAsNothingListening(t *testing.T) {
 	err := &url.Error{Op: "Get", URL: "http://s3.internal:9000/",
 		Err: &net.OpError{Op: "dial", Net: "tcp",
 			Err: &net.DNSError{Err: "no such host", Name: "s3.internal", IsNotFound: true}}}
-	verr := classify(err, req(t, "s3.overview", map[string]any{"address": "s3.internal:9000"}))
+	verr := classify(err, req(t, "s3.overview", map[string]any{"url": "http://s3.internal:9000"}))
 	if verr.Code != "s3.host.unknown" {
 		t.Errorf("code = %s, want s3.host.unknown: %s", verr.Code, verr.Message)
 	}
@@ -142,7 +140,7 @@ func TestAMalformedBucketNameIsNotReportedAsAConnectionFailure(t *testing.T) {
 func TestAMissingObjectPointsAtAListingTheCLITakes(t *testing.T) {
 	verr := classify(minio.ErrorResponse{Code: minio.NoSuchKey, BucketName: "shop", Key: "k"},
 		req(t, "s3.object.get", map[string]any{"key": "k"}))
-	if want := "`rta s3 object list --bucket shop --address 127.0.0.1:9000` shows what is there"; !strings.Contains(verr.Hint, want) {
+	if want := "`rta s3 object list --bucket shop --url http://127.0.0.1:9000` shows what is there"; !strings.Contains(verr.Hint, want) {
 		t.Errorf("hint = %q, want %q in it", verr.Hint, want)
 	}
 }
@@ -200,7 +198,7 @@ func TestEveryToolActingInTheOperatorsBucketSaysSo(t *testing.T) {
 // plugins/pg and plugins/vault's own classify hold themselves to, against
 // S3's error shapes.
 func TestEveryClassifiedFailureNamesTheNextStep(t *testing.T) {
-	r := req(t, "s3.overview", map[string]any{"address": "s3.internal:9000"})
+	r := req(t, "s3.overview", map[string]any{"url": "http://s3.internal:9000"})
 	dial := func(errno syscall.Errno) error {
 		return &url.Error{Op: "Get", URL: "http://x",
 			Err: &net.OpError{Op: "dial", Net: "tcp", Err: os.NewSyscallError("connect", errno)}}
@@ -261,7 +259,7 @@ func TestEveryClassifiedFailureNamesTheNextStep(t *testing.T) {
 // way around the revocation check. Elsewhere an untyped verdict is never a
 // question of trust, and none is a server that could not be reached.
 func TestACertificateThatFailsVerificationIsNamedForWhy(t *testing.T) {
-	r := req(t, "s3.overview", map[string]any{"address": "s3.internal:9000"})
+	r := req(t, "s3.overview", map[string]any{"url": "http://s3.internal:9000"})
 	gos := func(err error) error { return &tls.CertificateVerificationError{Err: err} }
 	for _, tc := range []struct {
 		name   string
@@ -280,7 +278,7 @@ func TestACertificateThatFailsVerificationIsNamedForWhy(t *testing.T) {
 		{"the system's verifier, a revoked certificate", "darwin",
 			sdktest.SystemVerdict("minio", sdktest.VerdictRevoked), "s3.tls.rejected"},
 		{"a name it is not for", "linux",
-			gos(x509.HostnameError{Certificate: &x509.Certificate{}, Host: "s3.internal"}), "s3.tls.rejected"},
+			gos(x509.HostnameError{Certificate: &x509.Certificate{}, Host: "s3.internal"}), "s3.tls.name"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			sdktest.VerifierSystem(t, tc.system)
@@ -303,7 +301,7 @@ func TestACertificateThatFailsVerificationIsNamedForWhy(t *testing.T) {
 // the dial's words, read first, would have had it.
 func TestACertificatesOwnNamesAreNeverReadAsTheDialsFailure(t *testing.T) {
 	sdktest.VerifierSystem(t, "darwin")
-	r := req(t, "s3.overview", map[string]any{"address": "minio.internal:9000"})
+	r := req(t, "s3.overview", map[string]any{"url": "http://minio.internal:9000"})
 	for _, verdict := range []error{
 		&tls.CertificateVerificationError{Err: x509.HostnameError{
 			Certificate: &x509.Certificate{DNSNames: []string{syscall.ECONNREFUSED.Error()}}, Host: "minio.internal"}},
@@ -313,8 +311,8 @@ func TestACertificatesOwnNamesAreNeverReadAsTheDialsFailure(t *testing.T) {
 		sdktest.SystemVerdict(syscall.EHOSTUNREACH.Error(), sdktest.VerdictNotStandardsCompliant),
 	} {
 		err := &url.Error{Op: "Get", URL: "https://minio.internal:9000/", Err: verdict}
-		if got := classify(err, r); got.Code != "s3.tls.rejected" {
-			t.Errorf("%v: classified %s %q, want s3.tls.rejected", verdict, got.Code, got.Message)
+		if got := classify(err, r); !strings.HasPrefix(got.Code, "s3.tls.") {
+			t.Errorf("%v: classified %s %q, want the certificate refused", verdict, got.Code, got.Message)
 		}
 	}
 }

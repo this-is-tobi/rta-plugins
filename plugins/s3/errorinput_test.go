@@ -19,7 +19,10 @@ import (
 // nothingListens is an endpoint no call here is answered by: the refusals
 // driven against it are made before anything is dialled, and the one that
 // dials it is refused by the loopback interface at once.
-const nothingListens = "127.0.0.1:1"
+const nothingListens = "http://127.0.0.1:1"
+
+// tlsNothing is nothingListens spoken to over TLS, where a CA is read.
+func tlsNothing(*testing.T) string { return "https://127.0.0.1:1" }
 
 // refusingS3 is an S3 that refuses what a call asks for: a HEAD, which has no
 // body to carry a document in, with a bare not found, and every other request
@@ -248,16 +251,18 @@ func TestARefusalOfOneInputNamesIt(t *testing.T) {
 		{name: "a directory holding nothing", id: "s3.bucket.upload",
 			values: func(t *testing.T) map[string]any { return map[string]any{"bucket": "shop", "dir": dirIn(t)} },
 			code:   "s3.upload.empty", input: "dir"},
-		{name: "an address holding a path", id: "s3.object.list",
+		{name: "a url holding a path", id: "s3.object.list",
 			endpoint: func(*testing.T) string { return nothingListens + "/shop" },
 			values:   given(map[string]any{"bucket": "shop"}),
-			code:     "s3.conn.invalid", input: "address"},
+			code:     "s3.url.invalid", input: "url"},
 		{name: "a CA file that is not there", id: "s3.object.list",
-			values: given(map[string]any{"bucket": "shop", "ca-file": absent}),
-			code:   "s3.tls.ca.unreadable", input: "ca-file"},
+			endpoint: tlsNothing,
+			values:   given(map[string]any{"bucket": "shop", "ca-file": absent}),
+			code:     "s3.tls.ca.unreadable", input: "ca-file"},
 		{name: "a CA file holding no certificate", id: "s3.object.list",
-			values: given(map[string]any{"bucket": "shop", "ca-file": notACA}),
-			code:   "s3.tls.ca.invalid", input: "ca-file"},
+			endpoint: tlsNothing,
+			values:   given(map[string]any{"bucket": "shop", "ca-file": notACA}),
+			code:     "s3.tls.ca.invalid", input: "ca-file"},
 
 		{name: "a connection nothing answers", id: "s3.object.list",
 			values: given(map[string]any{"bucket": "shop"}),
@@ -371,7 +376,11 @@ func TestAFileThatCannotBeReadNamesNoInput(t *testing.T) {
 		{"s3.object.set", map[string]any{"bucket": "shop", "key": "k", "file": shut}, "s3.file.unreadable"},
 		{"s3.object.list", map[string]any{"bucket": "shop", "ca-file": shut}, "s3.tls.ca.unreadable"},
 	} {
-		if verr := refusedInput(t, tc.id, reqFor(t, tc.id, nothingListens, tc.values)); verr.Code != tc.code || verr.Input != "" {
+		endpoint := nothingListens
+		if _, tls := tc.values["ca-file"]; tls {
+			endpoint = tlsNothing(t)
+		}
+		if verr := refusedInput(t, tc.id, reqFor(t, tc.id, endpoint, tc.values)); verr.Code != tc.code || verr.Input != "" {
 			t.Errorf("%s: %s naming %q, want %s naming none", tc.id, verr.Code, verr.Input, tc.code)
 		}
 	}

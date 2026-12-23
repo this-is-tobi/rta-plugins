@@ -398,7 +398,7 @@ func compactBuckets(req plugin.Request, scope readScope, reads []bucketRead, pre
 	if len(folded) > 0 {
 		pairs = append(pairs, foldedRow(folded))
 	}
-	return view.KeyValue{Pairs: append(pairs, view.Pair{Key: "address", Value: req.Reached(req.String("address"))})}
+	return view.KeyValue{Pairs: append(pairs, view.Pair{Key: "address", Value: req.Reached(endpoint(req))})}
 }
 
 // bucketValue is the row of one bucket: what could not be read of it, or how
@@ -516,7 +516,7 @@ func detailedBuckets(ctx context.Context, req plugin.Request, scope readScope, r
 	p.Put("status", view.KeyValue{Pairs: []view.Pair{
 		{Key: "status", Value: listVerdict(reads, scope)},
 		{Key: "buckets", Value: bucketsRow(scope)},
-		{Key: "address", Value: req.Reached(req.String("address"))},
+		{Key: "address", Value: req.Reached(endpoint(req))},
 	}})
 	titles := keyset{"status": true}
 	for _, r := range reads {

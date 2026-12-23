@@ -215,7 +215,7 @@ func pressRequest(t *testing.T, id, endpoint, element string, fence plugin.Fence
 	t.Helper()
 	f := bucketInput(t, id)
 	resolved := plugin.Resolve(capabilityOf(t, id), plugin.Inputs{Caller: map[string]any{
-		"address": endpoint, "access-key": "test", "secret-key": "test",
+		"url": endpoint, "access-key": "test", "secret-key": "test",
 	}, Fence: fence})
 	resolved[f.Name] = element
 	return f, plugin.LiveRequest(resolved)
@@ -503,7 +503,7 @@ func TestTheKeystrokeChannelNeverListsTheAccountForABucketList(t *testing.T) {
 	for _, id := range []string{"s3.overview", "s3.bucket.list"} {
 		f := bucketInput(t, id)
 		req := plugin.CompletionRequest(capabilityOf(t, id), map[string]any{
-			"address": endpointOf(t, srv), "access-key": "test", "secret-key": "test", "bucket": "me",
+			"url": endpointOf(t, srv), "access-key": "test", "secret-key": "test", "bucket": "me",
 		})
 		if got := f.Candidates(context.Background(), req); got != nil {
 			t.Errorf("%s: Candidates = %v, want nothing for a live input", id, got)

@@ -10,7 +10,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -34,16 +33,10 @@ func TestCAFileTrustsATunneledServersOwnCertificate(t *testing.T) {
 	if err := os.WriteFile(caPath, pemBytes, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	// s3's own endpoint field is host[:port] with no scheme (client.go's own
-	// comment) — the server's real address, minus the https:// httptest hands back.
-	endpoint := strings.TrimPrefix(srv.URL, "https://")
-
-	// With tls: true but no ca-file: the server's own certificate is not
-	// signed by anything this machine already trusts, so this is a real TLS
-	// failure and has to be classified as one.
-	_, err := runOverview(context.Background(), req(t, "s3.overview", map[string]any{
-		"address": endpoint, "tls": true,
-	}))
+	// With no ca-file: the server's own certificate is not signed by anything
+	// this machine already trusts, so this is a real TLS failure and has to be
+	// classified as one.
+	_, err := runOverview(context.Background(), req(t, "s3.overview", map[string]any{"url": srv.URL}))
 	if err == nil {
 		t.Fatal("a self-signed server was trusted with no ca-file")
 	}
@@ -53,34 +46,15 @@ func TestCAFileTrustsATunneledServersOwnCertificate(t *testing.T) {
 	}
 	// The way past it is the CA. TLS off is not one: this server, like any
 	// that presents a certificate, refuses plain HTTP on the port.
-	if !strings.Contains(verr.Hint, "--ca-file") || strings.Contains(verr.Hint, "false") {
-		t.Errorf("hint = %q, want the CA named in --ca-file and no TLS off", verr.Hint)
-	}
-	// Plain HTTP to it is Go's listener refusing, MinIO's among them, and the
-	// answer names the scheme rather than quoting the refusal as the server's.
-	_, err = runOverview(context.Background(), req(t, "s3.overview", map[string]any{
-		"address": endpoint, "tls": false,
-	}))
-	if verr, ok := err.(*view.Error); !ok || verr.Code != "s3.tls.expected" || !strings.Contains(verr.Hint, "--tls") {
-		t.Fatalf("plain HTTP against a TLS server answered %v, want s3.tls.expected naming --tls", err)
-	}
-	// Through a forward the host turned tls off, and the way out is the
-	// profile's: tls-server-name on its connection. tunnel-tls, which the hint
-	// once named, never reaches an address and changed nothing.
-	_, err = runOverview(context.Background(), req(t, "s3.overview", map[string]any{
-		"address": endpoint, "tls": false,
-	}).WithProfile("lab", plugin.TunnelKube))
-	if verr, ok := err.(*view.Error); !ok || verr.Code != "s3.tls.expected" ||
-		!strings.Contains(verr.Hint, "tls-server-name on that connection") || strings.Contains(verr.Hint, "tunnel-tls") ||
-		!strings.Contains(verr.Message, "to profile lab (through its kube: forward), which speaks only HTTPS") {
-		t.Fatalf("plain HTTP through a forward answered %v, want s3.tls.expected naming tls-server-name", err)
+	if !strings.Contains(verr.Hint, "--ca-file") {
+		t.Errorf("hint = %q, want the CA named in --ca-file", verr.Hint)
 	}
 
 	// With ca-file naming the server's own certificate: the handshake
 	// succeeds and the call reaches the server for a real answer — a
 	// refusal from the fake server, never a TLS trust failure.
 	_, err = runOverview(context.Background(), req(t, "s3.overview", map[string]any{
-		"address": endpoint, "ca-file": caPath,
+		"url": srv.URL, "ca-file": caPath,
 	}))
 	if err == nil {
 		t.Fatal("the fake server was expected to refuse the (unsigned-for-it) request")
@@ -99,7 +73,7 @@ func TestCAFileRejectsAPathWithNoCertificate(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, verr := connect(req(t, "s3.overview", map[string]any{
-		"address": "127.0.0.1:1", "ca-file": notACert,
+		"url": "https://127.0.0.1:1", "ca-file": notACert,
 	}))
 	if verr == nil {
 		t.Fatal("a ca-file with no certificate in it was accepted")
@@ -126,7 +100,7 @@ func TestTheCAFileResolvesTheHomeDirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err := runOverview(context.Background(), req(t, "s3.overview", map[string]any{
-		"address": strings.TrimPrefix(srv.URL, "https://"), "ca-file": "~/ca.pem",
+		"url": srv.URL, "ca-file": "~/ca.pem",
 	}))
 	if verr, ok := err.(*view.Error); !ok || strings.HasPrefix(verr.Code, "s3.tls.") {
 		t.Fatalf("a ca-file under ~ did not verify its own server: %v", err)

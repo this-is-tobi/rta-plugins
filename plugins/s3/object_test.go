@@ -19,14 +19,14 @@ import (
 // (the scheme is the separate --tls bool).
 func endpointOf(t *testing.T, srv *httptest.Server) string {
 	t.Helper()
-	return strings.TrimPrefix(srv.URL, "http://")
+	return srv.URL
 }
 
 // reqFor builds a resolved request for one capability against a fake
 // endpoint, so a handler can be driven end to end without a live S3.
 func reqFor(t *testing.T, capID, endpoint string, values map[string]any) plugin.Request {
 	t.Helper()
-	values["address"] = endpoint
+	values["url"] = endpoint
 	values["access-key"] = "test"
 	values["secret-key"] = "test"
 	return req(t, capID, values)

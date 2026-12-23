@@ -92,11 +92,8 @@ func serverBehindAForward(t *testing.T) (endpoint, caFile string) {
 func TestThroughAForwardTheCertificateIsCheckedForTheNameGiven(t *testing.T) {
 	endpoint, ca := serverBehindAForward(t)
 	list := func(values map[string]any, tunnel plugin.Tunnel) *view.Error {
-		values["address"], values["ca-file"] = endpoint, ca
+		values["url"], values["ca-file"] = "https://"+endpoint, ca
 		values["access-key"], values["secret-key"] = "k", "s"
-		// What the host forces over a forward, and what ca-file and
-		// tls-server-name each turn back on.
-		values["tls"] = false
 		_, err := runBucketList(context.Background(), req(t, "s3.bucket.list", values).WithProfile("lab", tunnel))
 		var verr *view.Error
 		if err != nil && !errors.As(err, &verr) {
@@ -130,15 +127,15 @@ func TestThroughAForwardTheCertificateIsCheckedForTheNameGiven(t *testing.T) {
 	t.Run("a name the certificate is not for", func(t *testing.T) {
 		t.Parallel()
 		verr := list(map[string]any{"tls-server-name": "other.example.internal"}, plugin.TunnelKube)
-		if verr == nil || verr.Code != "s3.tls.rejected" || !strings.Contains(verr.Hint, "the name in --tls-server-name") {
-			t.Errorf("%+v, want s3.tls.rejected naming the setting", verr)
+		if verr == nil || verr.Code != "s3.tls.name" || !strings.Contains(verr.Hint, "the name in --tls-server-name") {
+			t.Errorf("%+v, want s3.tls.name naming the setting", verr)
 		}
 	})
 	t.Run("reached directly", func(t *testing.T) {
 		t.Parallel()
 		verr := list(map[string]any{}, plugin.TunnelNone)
-		if verr == nil || verr.Code != "s3.tls.rejected" || !strings.Contains(verr.Hint, "the host in --address") {
-			t.Errorf("%+v, want s3.tls.rejected naming the endpoint", verr)
+		if verr == nil || verr.Code != "s3.tls.name" || !strings.Contains(verr.Hint, "--tls-server-name") {
+			t.Errorf("%+v, want s3.tls.name naming the setting", verr)
 		}
 	})
 }

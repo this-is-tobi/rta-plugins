@@ -449,7 +449,7 @@ func TestOneBucketInAListIsReadExactlyAsTheSingleBucketWas(t *testing.T) {
 // is the whole of what is done to the list before that, apart from putting it in
 // order: a name trimmed afterwards would be one the fence never held, and read.
 func TestNamesAreUsedExactlyAsTheHostHeldThemToTheFence(t *testing.T) {
-	r := reqFor(t, "s3.overview", "127.0.0.1:1", map[string]any{"bucket": []string{"media", "", " backups", "media", "  "}})
+	r := reqFor(t, "s3.overview", "http://127.0.0.1:1", map[string]any{"bucket": []string{"media", "", " backups", "media", "  "}})
 	if got, want := strings.Join(bucketNames(r), "|"), "  | backups|media"; got != want {
 		t.Errorf("bucketNames = %q, want %q", got, want)
 	}
@@ -546,7 +546,7 @@ func TestAServiceThatFailsEveryBucketIsTheErrorAndOneThatFailsOneIsARow(t *testi
 
 	// And an endpoint nothing listens on, for the detail as for the compact page.
 	for _, detail := range []bool{false, true} {
-		r := reqFor(t, "s3.overview", "127.0.0.1:1", map[string]any{"bucket": []string{"backups", "media"}, "detail": detail})
+		r := reqFor(t, "s3.overview", "http://127.0.0.1:1", map[string]any{"bucket": []string{"backups", "media"}, "detail": detail})
 		_, err = runOverview(context.Background(), r)
 		if verr, ok := err.(*view.Error); !ok || verr.Code != "s3.conn.refused" {
 			t.Fatalf("detail %v: err = %v, want the s3.conn.refused every bucket met", detail, err)
