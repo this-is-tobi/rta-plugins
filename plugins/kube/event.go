@@ -181,13 +181,13 @@ func runEventList(ctx context.Context, req plugin.Request) (view.View, error) {
 	if !req.Bool("normal") {
 		empty = "no warning events in " + l.scopeWords() + " — " + req.Surface().InputName("normal") + " includes the routine ones"
 	}
-	t := withEmpty(eventTable(items, l.wide()), empty)
+	t := withEmpty(eventTable(items, l.wide(), true), empty)
 	// The message is the widest column of a table of events and the one a row
 	// that cannot be read has the most to say in.
 	return withUnread(t, unread, len(t.Columns)-1), nil
 }
 
-func eventTable(events []eventItem, withNS bool) view.Table {
+func eventTable(events []eventItem, withNS, withType bool) view.Table {
 	// An event's reason and message are what the read is for: how often and since
 	// when go before either is cut. The object heads nothing, though an event is
 	// about one: a name is given its room before any other text is, and a pod's is
@@ -200,7 +200,11 @@ func eventTable(events []eventItem, withNS bool) view.Table {
 		view.Column{Name: "last seen", Kind: view.KindDuration},
 		view.Column{Name: "first seen", Kind: view.KindDuration, Priority: 2},
 		view.Column{Name: "count", Kind: view.KindNumber, Priority: 1},
-		view.Column{Name: "type", Kind: view.KindStatus},
+	)
+	if withType {
+		cols = append(cols, view.Column{Name: "type", Kind: view.KindStatus})
+	}
+	cols = append(cols,
 		view.Column{Name: "object"},
 		view.Column{Name: "reason"},
 		view.Column{Name: "message"},
@@ -211,9 +215,11 @@ func eventTable(events []eventItem, withNS bool) view.Table {
 		if withNS {
 			row = append(row, view.Plain(e.Metadata.Namespace))
 		}
-		t.Add(append(row,
-			ageCell(e.lastAt()), ageCell(e.firstAt()), view.Plain(fmt.Sprintf("%d", e.occurrences())),
-			view.Plain(e.Type), view.Plain(e.object()), view.Plain(e.Reason), view.Plain(oneLine(e.Message)))...)
+		row = append(row, ageCell(e.lastAt()), ageCell(e.firstAt()), view.Plain(fmt.Sprintf("%d", e.occurrences())))
+		if withType {
+			row = append(row, view.Plain(e.Type))
+		}
+		t.Add(append(row, view.Plain(e.object()), view.Plain(e.Reason), view.Plain(oneLine(e.Message)))...)
 	}
 	t.Total = len(t.Rows)
 	return t

@@ -101,6 +101,17 @@ func checkNamespaceLabel(v string) *view.Error {
 }
 
 func getRawJSON(ctx context.Context, s selection, path string, out any) *view.Error {
+	verr := rawJSON(ctx, s, path, out)
+	if verr != nil && verr.Code == "kube.notfound" {
+		return verr.WithHint("the metrics-server add-on is not installed on this cluster, " +
+			"or metrics.k8s.io is not yet ready — `" + s.kubectlLine("get", "apiservices") + "` shows whether it is registered")
+	}
+	return verr
+}
+
+// rawJSON is getRawJSON for a path the API server itself serves, of which an add-on
+// that is missing explains nothing.
+func rawJSON(ctx context.Context, s selection, path string, out any) *view.Error {
 	// A second, independent check on the path itself rather than trusting
 	// every caller to have validated its own inputs before building one —
 	// the same belt-and-suspenders fetchSummary's checkNodeName and this
@@ -112,10 +123,6 @@ func getRawJSON(ctx context.Context, s selection, path string, out any) *view.Er
 	}
 	raw, verr := run(ctx, s.sf, rawArgs(s, path)...)
 	if verr != nil {
-		if verr.Code == "kube.notfound" {
-			return verr.WithHint("the metrics-server add-on is not installed on this cluster, " +
-				"or metrics.k8s.io is not yet ready — `" + s.kubectlLine("get", "apiservices") + "` shows whether it is registered")
-		}
 		return verr
 	}
 	if err := json.Unmarshal(raw, out); err != nil {

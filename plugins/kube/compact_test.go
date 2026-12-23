@@ -727,8 +727,8 @@ func TestANarrowedPageSaysItIsOneNamespaceAndNamesNothingOutsideIt(t *testing.T)
 }
 
 // Rule six: the compact page asks the cluster for what it asked for before and
-// one more list, the deployments, and --detail asks for no more than that.
-func TestTheCompactPageAsksForSixListsAndTheDetailedPageForNoOther(t *testing.T) {
+// one more list, the deployments, and --detail for the warning events beside them.
+func TestTheCompactPageAsksForSixListsAndTheDetailedPageForTheEventsToo(t *testing.T) {
 	for _, detail := range []bool{false, true} {
 		t.Run(fmt.Sprintf("detail=%v", detail), func(t *testing.T) {
 			c := anUnwellCluster(t)
@@ -743,6 +743,9 @@ func TestTheCompactPageAsksForSixListsAndTheDetailedPageForNoOther(t *testing.T)
 				}
 			}
 			want := map[string]int{"namespaces": 1, "nodes": 1, "pods": 1, "deployments": 1, "resourcequotas": 1, "secrets": 1}
+			if detail {
+				want["--raw"] = 1
+			}
 			for kind, n := range want {
 				if got[kind] != n {
 					t.Errorf("%s was listed %d times, want %d (all: %v)", kind, got[kind], n, got)
@@ -772,7 +775,7 @@ func TestTheDetailedPageKeepsWhatTheCompactOneMoved(t *testing.T) {
 	}
 	rows := keyValues(t, secs.Items[0].View)
 	for _, key := range []string{"status", "context", "server", "namespace", "cluster", "namespaces", "nodes",
-		"not ready", "cordoned", "under pressure", "pods", "pod slots", "quotas over 80%", "cert expired", "cert expiring soon",
+		"nodes not ready", "pods not ready", "cordoned", "under pressure", "pods", "pod slots", "quotas over 80%", "cert expired", "cert expiring soon",
 		"deployments short", fmt.Sprintf("pods over %d restarts", restartStorm)} {
 		if _, ok := rows[key]; !ok {
 			t.Errorf("the detailed cluster section lost %q (has %v)", key, rows)

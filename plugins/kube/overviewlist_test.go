@@ -900,8 +900,8 @@ func TestTheDetailedPageOfSeveralNamespacesListsWhatItListedAndSaysWhichNamespac
 			t.Errorf("namespace = %q, want %s named", cluster["namespace"], name)
 		}
 	}
-	if !strings.HasPrefix(cluster["pods"], "13, 1 not ready") || cluster["not ready"] != "gitea/gitea-runner-0" {
-		t.Errorf("pods = %q, not ready = %q", cluster["pods"], cluster["not ready"])
+	if !strings.HasPrefix(cluster["pods"], "13, 1 not ready") || cluster["pods not ready"] != "gitea/gitea-runner-0" {
+		t.Errorf("pods = %q, not ready = %q", cluster["pods"], cluster["pods not ready"])
 	}
 }
 
