@@ -162,9 +162,11 @@ func runSnapshot(ctx context.Context, req plugin.Request) (view.View, error) {
 	}
 
 	if req.DryRun {
-		// The preview names the cluster, so an address holding a password is
-		// refused here as it is before a connection.
-		if verr := credentialInAddress(req); verr != nil {
+		// The preview names the cluster and stands for the call, so what would
+		// be refused before a connection is refused here: an address holding a
+		// password, which the preview would repeat, and a certificate file
+		// that cannot be read.
+		if _, verr := connection(req); verr != nil {
 			return nil, verr
 		}
 		return view.Text{Body: "would write a snapshot of " +

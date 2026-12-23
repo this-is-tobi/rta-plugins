@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -79,5 +80,26 @@ func TestAMissingKeyHintReachesTheClusterItRead(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A URL and a socket are addresses etcd takes and the SDK's Service does not, and a
+// call that left one out would go to whatever cluster the configuration there names.
+// An address holding a credential is never handed on, nor a CA read for this call.
+func TestANextCallNamesTheAddressAsItWasTyped(t *testing.T) {
+	for _, tc := range []struct{ address, want string }{
+		{"etcd-0.internal", "address=etcd-0.internal"},
+		{" https://etcd-0.internal:2379 ", "address=https://etcd-0.internal:2379"},
+		{"unix:///run/etcd.sock", "address=unix:///run/etcd.sock"},
+		{"https://root:" + strings.Repeat("s3cr", 3) + "@etcd-0.internal", ""},
+	} {
+		r := req(t, "etcd.overview", map[string]any{"address": tc.address, "ca-file": "/tmp/for-one-call"}).WithTemporary("ca-file")
+		var got []string
+		for _, a := range reachArgs(r) {
+			got = append(got, fmt.Sprintf("%s=%v", a.Name, a.Value))
+		}
+		if joined := strings.Join(got, " "); joined != tc.want {
+			t.Errorf("%q: %q, want %q", tc.address, joined, tc.want)
+		}
 	}
 }

@@ -58,8 +58,6 @@ func req(t *testing.T, capID string, values map[string]any) plugin.Request {
 // short of the description the rule is there to reach.
 func TestConformance(t *testing.T) {
 	sdktest.Check(t, Plugin(), sdktest.WithInputs(conformanceInputs), sdktest.WithSource("."),
-		sdktest.Skip(sdktest.RuleService, "etcd",
-			"its connection is older than plugin.Service and has not moved to one yet"),
 		sdktest.Skip(sdktest.RuleDryRunOffline, "etcd.kv.get",
 			"classified write for what it discloses, so its dry run is the read"))
 }
@@ -308,31 +306,31 @@ func TestTheCertificatePathsResolveTheHomeDirectory(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	cfg, verr := tlsConfig(req(t, "etcd.overview", map[string]any{
+	l, verr := connection(req(t, "etcd.overview", map[string]any{
 		"ca-file": "~/cert.pem", "cert-file": "~/cert.pem", "key-file": "~/key.pem",
 	}))
 	if verr != nil {
 		t.Fatalf("paths under ~ were refused: %s: %s", verr.Code, verr.Message)
 	}
-	if cfg.RootCAs == nil || len(cfg.Certificates) != 1 {
-		t.Errorf("the CA or the client pair under ~ was not loaded: %+v", cfg)
+	if cfg := l.plan.Config; cfg == nil || cfg.RootCAs == nil || len(cfg.Certificates) != 1 {
+		t.Errorf("the CA or the client pair under ~ was not loaded: %+v", l.plan)
 	}
 }
 
 // Half of an mTLS pair is not a partial configuration — it is a connection
 // that fails at handshake with an error naming neither file.
 func TestHalfAnMTLSPairIsRefusedWithTheMissingHalfNamed(t *testing.T) {
-	_, verr := tlsConfig(req(t, "etcd.overview", map[string]any{"cert-file": "/tmp/c.pem"}))
+	_, verr := connection(req(t, "etcd.overview", map[string]any{"cert-file": "/tmp/c.pem"}))
 	if verr == nil || !strings.Contains(verr.Code, "key.missing") {
 		t.Errorf("a certificate with no key was accepted: %v", verr)
 	}
-	_, verr = tlsConfig(req(t, "etcd.overview", map[string]any{"key-file": "/tmp/k.pem"}))
+	_, verr = connection(req(t, "etcd.overview", map[string]any{"key-file": "/tmp/k.pem"}))
 	if verr == nil || !strings.Contains(verr.Code, "cert.missing") {
 		t.Errorf("a key with no certificate was accepted: %v", verr)
 	}
 	// Neither is a working configuration too, but it is a valid one: a cluster
 	// with server-only TLS needs no client pair at all.
-	if _, verr := tlsConfig(req(t, "etcd.overview", map[string]any{})); verr != nil {
+	if _, verr := connection(req(t, "etcd.overview", map[string]any{})); verr != nil {
 		t.Errorf("server-only TLS was refused: %v", verr)
 	}
 }
@@ -570,7 +568,7 @@ func TestACertificateThatFailsVerificationIsNamedForWhy(t *testing.T) {
 	}{
 		{"Go's own verifier", x509.UnknownAuthorityError{}, "etcd.tls.untrusted"},
 		{"no roots to read", x509.SystemRootsError{}, "etcd.tls.untrusted"},
-		{"a name it is not for", x509.HostnameError{Certificate: &x509.Certificate{}, Host: "etcd-0.internal"}, "etcd.tls.rejected"},
+		{"a name it is not for", x509.HostnameError{Certificate: &x509.Certificate{}, Host: "etcd-0.internal"}, "etcd.tls.name"},
 		{"a date it is not valid on", x509.CertificateInvalidError{Cert: &x509.Certificate{}, Reason: x509.Expired}, "etcd.tls.rejected"},
 		// Go's verifier types each reason of its own, and no CA cures one.
 		{"a signature algorithm it refuses", x509.InsecureAlgorithmError(x509.SHA1WithRSA), "etcd.tls.rejected"},
@@ -605,16 +603,16 @@ func TestAHostNoRouteReachesIsNotAPortNobodyIsOn(t *testing.T) {
 		return &stdnet.OpError{Op: "dial", Net: "tcp", Err: os.NewSyscallError("connect", errno)}
 	}
 	for errno, want := range map[syscall.Errno]string{
-		syscall.ENETUNREACH:  "etcd.unreachable",
-		syscall.EHOSTUNREACH: "etcd.unreachable",
-		syscall.EHOSTDOWN:    "etcd.unreachable",
+		syscall.ENETUNREACH:  "etcd.conn.unreachable",
+		syscall.EHOSTUNREACH: "etcd.conn.unreachable",
+		syscall.EHOSTDOWN:    "etcd.conn.unreachable",
 		syscall.ECONNREFUSED: "etcd.conn.refused",
 	} {
 		got := classify(dial(errno), r)
 		if got.Code != want || !strings.Contains(got.Message, "10.0.0.9:2379") {
 			t.Errorf("%v: %s %q, want %s naming the endpoint", errno, got.Code, got.Message, want)
 		}
-		if want == "etcd.unreachable" && !strings.Contains(got.Message, errno.Error()) {
+		if want == "etcd.conn.unreachable" && !strings.Contains(got.Message, errno.Error()) {
 			t.Errorf("%v: %q does not say why", errno, got.Message)
 		}
 	}
@@ -635,12 +633,12 @@ func TestADialIsReadByTheErrorItCarries(t *testing.T) {
 		err  error
 		want string
 	}{
-		{"a dial that timed out", dial(syscall.ETIMEDOUT), "etcd.conn.failed"},
+		{"a dial that timed out", dial(syscall.ETIMEDOUT), "etcd.timeout"},
 		{"a connection reset", dial(syscall.ECONNRESET), "etcd.conn.failed"},
 		{"a refusal flattened into text", errors.New(`connection error: desc = "transport: Error while dialing: ` +
 			`dial tcp 10.0.0.9:2379: connect: ` + syscall.ECONNREFUSED.Error() + `"`), "etcd.conn.refused"},
 		{"no route flattened into text", errors.New("dial tcp 10.0.0.9:2379: connect: " +
-			syscall.EHOSTUNREACH.Error()), "etcd.unreachable"},
+			syscall.EHOSTUNREACH.Error()), "etcd.conn.unreachable"},
 		{"a name whose resolver refused", &stdnet.OpError{Op: "dial", Net: "tcp", Err: &stdnet.DNSError{
 			Err: "dial udp 10.0.0.53:53: connect: " + syscall.ECONNREFUSED.Error(), Name: "etcd-0.internal"}},
 			"etcd.host.unknown"},

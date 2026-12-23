@@ -98,7 +98,7 @@ func TestACertificateNoIssuerHereVouchesForIsAnsweredWithTheCAFileToName(t *test
 		if got.Code != "etcd.tls.untrusted" || !strings.Contains(got.Message, "a certificate nothing here trusts") {
 			t.Errorf("%s: classified %s %q, want it read as untrusted", sf, got.Code, got.Message)
 		}
-		if want := "etcd clusters usually have their own CA: " + sf.CAHint("ca-file"); got.Hint != want {
+		if want := "behind an internal CA, etcd wants that CA rather than verification turned off: " + sf.CAHint("ca-file"); got.Hint != want {
 			t.Errorf("%s: hint %q, want %q", sf, got.Hint, want)
 		}
 		if !strings.Contains(got.Hint, sf.SettingName("ca-file")) {
