@@ -164,6 +164,7 @@ func connect(req plugin.Request) (*vaultapi.Client, *view.Error) {
 				WithHint(req.Surface().SettingName("ca-file") + " is a path on this machine, read by rta rather than by Vault")
 		}
 	}
+	cfg.HttpClient.Transport = unasked{cfg.HttpClient.Transport}
 	client, err := vaultapi.NewClient(cfg)
 	if err != nil {
 		return nil, classify(err, req)
@@ -188,7 +189,12 @@ func (e *redirectRefused) Error() string {
 
 // node is the scheme and host the server named, and nothing of the path or
 // the query it added: where it pointed is the part an operator acts on.
-func (e *redirectRefused) node() string { return e.to.Scheme + "://" + e.to.Host }
+func (e *redirectRefused) node() string {
+	if e.to == nil {
+		return "an address it does not name"
+	}
+	return e.to.Scheme + "://" + e.to.Host
+}
 
 func refuseRedirect(next *http.Request, _ []*http.Request) error {
 	refused := &redirectRefused{to: next.URL}
@@ -196,6 +202,39 @@ func refuseRedirect(next *http.Request, _ []*http.Request) error {
 		refused.status = next.Response.StatusCode
 	}
 	return refused
+}
+
+// unasked is the HTTP client's transport, refusing the redirects net/http hands
+// back as an answer without asking refuseRedirect.
+//
+// **The library takes any 3xx for a call that went well.** A standby never passes
+// a restore on: it answers 307, for the client to send the file to the active
+// node itself. net/http asks about no 307 whose request has a body it can read
+// only once, which a restore's file is, and returns the answer as it came. So the
+// restore of a Vault that had read nothing was reported done.
+type unasked struct{ http.RoundTripper }
+
+func (t unasked) RoundTrip(sent *http.Request) (*http.Response, error) {
+	resp, err := t.RoundTripper.RoundTrip(sent)
+	if err != nil || resp.StatusCode < 300 || resp.StatusCode > 399 || asksOf(sent, resp) {
+		return resp, err
+	}
+	_ = resp.Body.Close()
+	refused := &redirectRefused{status: resp.StatusCode}
+	refused.to, _ = resp.Location()
+	return nil, refused
+}
+
+// asksOf reports whether net/http asks its CheckRedirect about resp: one that
+// names an address, and would not send again a body it cannot read twice.
+func asksOf(sent *http.Request, resp *http.Response) bool {
+	if resp.Header.Get("Location") == "" {
+		return false
+	}
+	if resp.StatusCode == http.StatusTemporaryRedirect || resp.StatusCode == http.StatusPermanentRedirect {
+		return sent.Body == nil || sent.Body == http.NoBody || sent.GetBody != nil
+	}
+	return true
 }
 
 // caBundle is the PEM the CA file at path holds, read here and handed to the
