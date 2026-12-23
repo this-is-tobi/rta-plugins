@@ -896,7 +896,7 @@ func problemTable(c cluster, p pointers) view.Table {
 			add(pvc.what, "warn", joinClipped(pvc.names))
 		}
 	}
-	for _, cond := range c.notTrue() {
+	for _, cond := range c.unmet() {
 		detail := cond.Reason
 		if cond.Message != "" {
 			detail += ": " + cond.Message
