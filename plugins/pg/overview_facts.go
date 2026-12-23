@@ -27,16 +27,6 @@ func upSince(started time.Time) string {
 	return started.UTC().Format("2006-01-02 15:04 UTC") + " (" + format.Uptime(clock().Sub(started)) + ")"
 }
 
-// connectionsWarn and connectionsFail are the shares of max_connections taken
-// at which the glance warns and fails. Rules of thumb, like the replication
-// bands: past the first a deploy or a retry storm exhausts the rest, and past
-// the second what is left is what superuser_reserved_connections holds back on
-// a default server, so an ordinary role is about to be refused.
-const (
-	connectionsWarn = 85
-	connectionsFail = 95
-)
-
 // databaseFacts are the connected database, its size and how many databases
 // the server holds. The count is of the ones a person connects to, the way
 // pg.database.list counts them: templates are not databases anyone has.
@@ -61,98 +51,6 @@ func (d databaseFacts) count() string {
 
 func (d databaseFacts) text() string {
 	return plugin.ListedName(d.name) + " · " + d.size + ", " + d.count()
-}
-
-// sessionFacts are the other sessions of the server, counted as
-// max_connections counts them: every client of every database, and not this
-// one, which is the session counting. The oldest transaction is the one that
-// holds back vacuum and the locks it took, whatever its session is doing now.
-//
-// **A number a role cannot make is not given.** pg_stat_activity shows a role
-// every session's row, and fills in database, type, state, wait event and
-// transaction start only for its own unless it holds pg_read_all_stats: the
-// sessions of others are rows with nothing in them, a count of the client ones
-// among them is a count of this role's own, and it reads as a quiet server when
-// it is a blind one. Such a role is told what it cannot see, and not given a
-// figure to read as the server's connections.
-//
-// Asked as USAGE, the privileges the role has, which is how pg_stat_activity
-// decides what to show; MEMBER is true of a role that belongs to
-// pg_read_all_stats without inheriting its rights, and is shown the same
-// blanks. A superuser has every privilege, so the one question covers it.
-type sessionFacts struct {
-	total, active, idleInTx, waiting, max int64
-	seesAll                               bool
-	oldest                                *int64
-	oldestState                           *string
-}
-
-const sessionsSQL = `
-	with s as (
-		select state, wait_event_type, xact_start
-		from pg_stat_activity
-		where backend_type = 'client backend' and pid <> pg_backend_pid()
-	)
-	select count(*),
-	       count(*) filter (where state = 'active'),
-	       count(*) filter (where state like 'idle in transaction%'),
-	       count(*) filter (where wait_event_type = 'Lock'),
-	       current_setting('max_connections')::bigint,
-	       pg_has_role(current_user, 'pg_read_all_stats', 'USAGE'),
-	       (select extract(epoch from now() - xact_start)::bigint from s
-	         where xact_start is not null order by xact_start limit 1),
-	       (select state from s where xact_start is not null order by xact_start limit 1)
-	from s`
-
-func readSessions(ctx context.Context, conn querier) (sessionFacts, error) {
-	var s sessionFacts
-	err := conn.QueryRow(ctx, sessionsSQL).
-		Scan(&s.total, &s.active, &s.idleInTx, &s.waiting, &s.max, &s.seesAll, &s.oldest, &s.oldestState)
-	return s, err
-}
-
-// share is how much of max_connections is taken, floored so that a server at
-// 94.9% never reads as the 95% that fails.
-func (s sessionFacts) share() int64 {
-	if s.max <= 0 {
-		return 0
-	}
-	return s.total * 100 / s.max
-}
-
-// hiddenFromRole is the words for what PostgreSQL shows only to a role with more
-// rights than this one.
-const hiddenFromRole = "hidden from this role"
-
-const noStatsRole = hiddenFromRole + " (needs pg_read_all_stats)"
-
-func (s sessionFacts) text() string {
-	if !s.seesAll {
-		return noStatsRole
-	}
-	line := fmt.Sprintf("%d of %d", s.total, s.max)
-	parts := []string{fmt.Sprintf("%d active", s.active)}
-	if s.idleInTx > 0 {
-		parts = append(parts, fmt.Sprintf("%d idle in transaction", s.idleInTx))
-	}
-	if s.waiting > 0 {
-		parts = append(parts, fmt.Sprintf("%d waiting on a lock", s.waiting))
-	}
-	return line + " (" + strings.Join(parts, ", ") + ")"
-}
-
-func (s sessionFacts) oldestText() string {
-	if !s.seesAll {
-		return noStatsRole
-	}
-	if s.oldest == nil {
-		return "none"
-	}
-	line := format.Duration(time.Duration(*s.oldest) * time.Second)
-	if s.oldestState != nil && *s.oldestState != "" {
-		line += ", " + *s.oldestState
-	}
-	return line
 }
 
 // archiverFacts are what pg_stat_archiver says, which any role may read: the
@@ -243,29 +141,6 @@ func archiverLine(a archiverFacts, found *view.Verdict) view.Pair {
 	return row
 }
 
-// note adds what the sessions say is wrong to the verdict.
-func (s sessionFacts) note(found *view.Verdict) {
-	switch why := fmt.Sprintf("%d%% of max_connections", s.share()); s.connectionsGrade() {
-	case gradeFail:
-		found.Fail(why)
-	case gradeWarn:
-		found.Warn(why)
-	}
-}
-
-// connectionsGrade is how close the server is to refusing a connection.
-func (s sessionFacts) connectionsGrade() string {
-	switch share := s.share(); {
-	case !s.seesAll:
-		return ""
-	case share >= connectionsFail:
-		return gradeFail
-	case share >= connectionsWarn:
-		return gradeWarn
-	}
-	return ""
-}
-
 // replicationLine is replication on the glance. Healthy, it is the role and how far
 // behind the furthest standby is; where something needs attention it is that
 // instead, which one and why, and how many more there are: a tile has room for the
@@ -320,11 +195,4 @@ func hiddenFrom(f replicationFacts) []string {
 // capabilities beside it would have refused with.
 func whyUnread(err error, req plugin.Request) string {
 	return view.CouldNotRead(classify(err, req).Message)
-}
-
-func sessionPairs(s sessionFacts) []view.Pair {
-	return []view.Pair{
-		{Key: "sessions", Value: s.text(), Status: s.connectionsGrade()},
-		{Key: "oldest xact", Value: s.oldestText()},
-	}
 }
