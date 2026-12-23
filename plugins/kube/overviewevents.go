@@ -77,7 +77,7 @@ func newestWarnings(reads []warningRead) (events []eventItem, cut bool) {
 func (p overviewPage) warningRows() []view.Pair {
 	const key = "warning events"
 	if p.f.eventErr != nil {
-		return []view.Pair{{Key: key, Value: view.CouldNotRead(oneLine(p.f.eventErr.Message)), Status: view.StatusPlain}}
+		return []view.Pair{unreadRow(key, rowFacts{}, p.f.eventErr)}
 	}
 	value := "none"
 	switch events, cut := newestWarnings(p.f.warnings); {
@@ -89,12 +89,7 @@ func (p overviewPage) warningRows() []view.Pair {
 	case len(events) > 0:
 		value = fmt.Sprintf("%d, last %s", len(events), format.RelativeAt(events[0].lastAt(), p.now))
 	}
-	rows := []view.Pair{{Key: key, Value: value, Status: view.StatusPlain}}
-	for _, row := range unreadRows(key, p.f.eventMiss, p.f.eventErr) {
-		row.Status = view.StatusPlain
-		rows = append(rows, row)
-	}
-	return rows
+	return append([]view.Pair{plainRow(key, value)}, unreadRows(key, rowFacts{}, p.f.eventMiss, p.f.eventErr)...)
 }
 
 // warningTable is the last warnings as rows. Without the column of their type,

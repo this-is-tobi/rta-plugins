@@ -326,7 +326,7 @@ func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 
 	p := readOverview(f, names, time.Now())
 	if !detail {
-		return view.KeyValue{Pairs: p.compact(id)}, nil
+		return p.compact(id), nil
 	}
 	return p.detail(id), nil
 }
@@ -388,25 +388,28 @@ func unanswered(sf plugin.Surface, id identity, names []string, e *view.Error, d
 	case "kube.unreachable":
 		answer = "did not answer"
 	}
-	status := view.Pair{Key: "status", Value: "fail — the cluster " + answer}
-	hint := view.Pair{Key: "what to check", Value: hintOf(sf, e)}
+	status := view.StatusLine("fail", "the cluster "+answer)
+	hint := plainRow("what to check", hintOf(sf, e))
+	why := view.Pair{Key: "cluster", Value: oneLine(answer + " — " + e.Message), Status: "fail"}
 	if detail {
-		pairs := []view.Pair{status, {Key: "context", Value: id.context}}
-		if id.server != "" {
-			pairs = append(pairs, view.Pair{Key: "server", Value: id.server})
-		}
-		if id.namespace != "" {
-			pairs = append(pairs, view.Pair{Key: "namespace", Value: id.namespace})
-		}
-		return view.KeyValue{Pairs: append(pairs,
-			view.Pair{Key: "cluster", Value: answer + " — " + e.Message}, hint)}
+		return view.KeyValue{Pairs: append(append([]view.Pair{status}, id.rows()...), why, hint)}
 	}
-	return view.KeyValue{Pairs: []view.Pair{
-		status,
-		{Key: "cluster", Value: format.Clip(oneLine(answer+" — "+e.Message), lineRoom)},
-		hint,
-		{Key: "context", Value: format.Clip(contextRow(id.context, names, nil), lineRoom)},
-	}}
+	why.Value = format.Clip(why.Value, lineRoom)
+	return view.KeyValue{Pairs: []view.Pair{status, why, hint,
+		plainRow("context", format.Clip(contextRow(id.context, names, nil), lineRoom))}}
+}
+
+// rows is where the cluster is, on the detailed page: what the kubeconfig says of
+// it, in names somebody chose.
+func (id identity) rows() []view.Pair {
+	pairs := []view.Pair{plainRow("context", id.context)}
+	if id.server != "" {
+		pairs = append(pairs, plainRow("server", id.server))
+	}
+	if id.namespace != "" {
+		pairs = append(pairs, plainRow("namespace", id.namespace))
+	}
+	return pairs
 }
 
 // hintOf recovers the remedy from a classified error, so the overview can put
@@ -423,7 +426,7 @@ func hintOf(sf plugin.Surface, e *view.Error) string {
 // compact page moved here, and then the tables.
 func (p overviewPage) detail(id identity) view.View {
 	sections := []view.Section{
-		{ID: "cluster", Title: "Cluster", View: view.KeyValue{Pairs: p.clusterRows(id)}},
+		{ID: "cluster", Title: "Cluster", View: view.KeyValue{Pairs: p.clusterRows(id), Numbers: p.numbers()}},
 	}
 	// Every node, not only the troubled ones — unlike pods and deployments
 	// below. There are tens of nodes where there are hundreds of pods, and the
@@ -501,15 +504,12 @@ func allServing(n int) string {
 // returned: every fact read beside it was read successfully, and a namespace
 // whose pods a token cannot list is an ordinary least-privilege answer, not a
 // failed overview.
+//
+// What is wrong has two lines here, how many and which, and the second is the one
+// that is graded: the count of a trouble is no trouble of its own.
 func (p overviewPage) clusterRows(id identity) []view.Pair {
-	pairs := []view.Pair{{Key: "status", Value: p.verdict()}, {Key: "context", Value: id.context}}
-	if id.server != "" {
-		pairs = append(pairs, view.Pair{Key: "server", Value: id.server})
-	}
-	if id.namespace != "" {
-		pairs = append(pairs, view.Pair{Key: "namespace", Value: id.namespace})
-	}
-	pairs = append(pairs, view.Pair{Key: "cluster", Value: "answering"})
+	pairs := append([]view.Pair{p.verdict()}, id.rows()...)
+	pairs = append(pairs, plainRow("cluster", "answering"))
 	pairs = append(pairs, p.namespaceRows()...)
 
 	// Nodes before pods, because a node that is gone explains the pods and not
@@ -525,49 +525,47 @@ func (p overviewPage) clusterRows(id identity) []view.Pair {
 	// identity there is. Quotas and certificates are already treated this way;
 	// this is the same rule.
 	if p.f.nodeErr != nil {
-		pairs = append(pairs, view.Pair{Key: "nodes", Value: view.CouldNotRead(p.f.nodeErr.Message)})
+		pairs = append(pairs, unreadRow("nodes", p.nodes, p.f.nodeErr))
 	} else {
 		notReady, cordoned, pressured := nodeTrouble(p.f.nodes.Items)
-		pairs = append(pairs, view.Pair{Key: "nodes",
-			Value: fmt.Sprintf("%d, %d not ready", len(p.f.nodes.Items), len(notReady))})
+		pairs = append(pairs, plainRow("nodes", fmt.Sprintf("%d, %d not ready", len(p.f.nodes.Items), len(notReady))))
 		if len(notReady) > 0 {
-			pairs = append(pairs, view.Pair{Key: "nodes not ready", Value: truncateBy(notReady, 6, "; ")})
+			pairs = append(pairs, view.Pair{Key: "nodes not ready", Value: truncateBy(notReady, 6, "; "), Status: "fail"})
 		}
 		if len(cordoned) > 0 {
-			pairs = append(pairs, view.Pair{Key: plural(len(cordoned), "cordoned", "cordoned"), Value: truncate(cordoned, 6)})
+			pairs = append(pairs, plainRow("cordoned", truncate(cordoned, 6)))
 		}
 		if len(pressured) > 0 {
-			pairs = append(pairs, view.Pair{Key: plural(len(pressured), "under pressure", "under pressure"), Value: truncate(pressured, 6)})
+			pairs = append(pairs, view.Pair{Key: "under pressure", Value: truncate(pressured, 6), Status: "warn"})
 		}
 	}
 	if p.f.podErr != nil {
-		pairs = append(pairs, view.Pair{Key: "pods", Value: view.CouldNotRead(p.f.podErr.Message)})
+		pairs = append(pairs, unreadRow("pods", p.pods, p.f.podErr))
 	} else {
-		pairs = append(pairs, view.Pair{Key: "pods",
-			Value: fmt.Sprintf("%d, %d not ready", len(p.f.pods), len(p.notReady))})
+		pairs = append(pairs, plainRow("pods", fmt.Sprintf("%d, %d not ready", len(p.f.pods), len(p.notReady))))
 		if len(p.notReady) > 0 {
 			names := make([]string, len(p.notReady))
 			for i, pod := range p.notReady {
 				names[i] = pod.Metadata.Namespace + "/" + pod.Metadata.Name
 			}
-			pairs = append(pairs, view.Pair{Key: "pods not ready", Value: truncate(names, 6)})
+			pairs = append(pairs, view.Pair{Key: "pods not ready", Value: truncate(names, 6), Status: "fail"})
 		}
 		if len(p.failed) > 0 {
 			names := make([]string, len(p.failed))
 			for i, pod := range p.failed {
 				names[i] = joinWords(pod.Metadata.Namespace+"/"+pod.Metadata.Name, endedWords(pod, p.now))
 			}
-			pairs = append(pairs, view.Pair{Key: "pods failed", Value: truncate(names, 6)})
+			pairs = append(pairs, view.Pair{Key: "pods failed", Value: truncate(names, 6), Status: "warn"})
 		}
 		if n := len(p.starting); n > 0 {
-			pairs = append(pairs, view.Pair{Key: "pods starting", Value: strconv.Itoa(n)})
+			pairs = append(pairs, plainRow("pods starting", strconv.Itoa(n)))
 		}
 		if n := len(p.gated); n > 0 {
-			pairs = append(pairs, view.Pair{Key: "pods gated", Value: strconv.Itoa(n)})
+			pairs = append(pairs, plainRow("pods gated", strconv.Itoa(n)))
 		}
 	}
-	pairs = append(pairs, unreadRows("pods", p.f.podMiss, p.f.podErr)...)
-	pairs = append(pairs, view.Pair{Key: "pod slots", Value: p.slots.value})
+	pairs = append(pairs, unreadRows("pods", p.pods, p.f.podMiss, p.f.podErr)...)
+	pairs = append(pairs, p.slotsRow(p.numbers()))
 
 	// The sibling reads above say "could not be read — <why>" when they
 	// fail; these two said nothing at all, so a credential without quota or
@@ -575,13 +573,13 @@ func (p overviewPage) clusterRows(id identity) []view.Pair {
 	// no certificate lines — which is also what a healthy cluster with
 	// neither under pressure looks like.
 	if p.f.depErr != nil {
-		pairs = append(pairs, view.Pair{Key: "deployments", Value: view.CouldNotRead(p.f.depErr.Message)})
+		pairs = append(pairs, unreadRow("deployments", p.deployments, p.f.depErr))
 	} else {
 		if len(p.short) > 0 {
-			pairs = append(pairs, view.Pair{Key: "deployments short", Value: truncate(shortNames(p.short, true), 6)})
+			pairs = append(pairs, view.Pair{Key: "deployments short", Value: truncate(shortNames(p.short, true), 6), Status: p.deployments.grade()})
 		}
 		if len(p.rolling) > 0 {
-			pairs = append(pairs, view.Pair{Key: "deployments rolling out", Value: truncate(shortNames(p.rolling, true), 6)})
+			pairs = append(pairs, plainRow("deployments rolling out", truncate(shortNames(p.rolling, true), 6)))
 		}
 	}
 	if len(p.storm) > 0 {
@@ -589,33 +587,33 @@ func (p overviewPage) clusterRows(id identity) []view.Pair {
 		for i, pod := range p.storm {
 			names[i] = fmt.Sprintf("%s/%s (%d)", pod.Metadata.Namespace, pod.Metadata.Name, healthOf(pod).restarts)
 		}
-		pairs = append(pairs, view.Pair{Key: fmt.Sprintf("pods over %d restarts", restartStorm), Value: truncate(names, 6)})
+		pairs = append(pairs, view.Pair{Key: fmt.Sprintf("pods over %d restarts", restartStorm), Value: truncate(names, 6), Status: "warn"})
 	}
-	pairs = append(pairs, unreadRows("deployments", p.f.depMiss, p.f.depErr)...)
+	pairs = append(pairs, unreadRows("deployments", p.deployments, p.f.depMiss, p.f.depErr)...)
 	if p.f.quotaErr != nil {
-		pairs = append(pairs, view.Pair{Key: "quotas", Value: view.CouldNotRead(p.f.quotaErr.Message)})
+		pairs = append(pairs, unreadRow("quotas", p.quotas, p.f.quotaErr))
 	}
-	pairs = append(pairs, unreadRows("quotas", p.f.quotaMiss, p.f.quotaErr)...)
+	pairs = append(pairs, unreadRows("quotas", p.quotas, p.f.quotaMiss, p.f.quotaErr)...)
 	if p.f.certErr != nil {
-		pairs = append(pairs, view.Pair{Key: "certificates", Value: view.CouldNotRead(p.f.certErr.Message)})
+		pairs = append(pairs, unreadRow("certificates", p.certs, p.f.certErr))
 	}
-	pairs = append(pairs, unreadRows("certificates", p.f.certMiss, p.f.certErr)...)
+	pairs = append(pairs, unreadRows("certificates", p.certs, p.f.certMiss, p.f.certErr)...)
 	if len(p.pressure) > 0 {
 		pairs = append(pairs, view.Pair{
 			Key:   plural(len(p.pressure), "quota over 80%", "quotas over 80%"),
-			Value: truncate(p.pressure, 6)})
+			Value: truncate(p.pressure, 6), Status: "warn"})
 	}
 	for _, row := range []struct {
-		one, many string
-		certs     []tlsCert
+		one, many, grade string
+		certs            []tlsCert
 	}{
-		{"cert expired", "certs expired", p.lapsing.expired},
-		{"cert invalid", "certs invalid", p.lapsing.invalid},
-		{"cert expiring soon", "certs expiring soon", p.lapsing.soon},
+		{"cert expired", "certs expired", "fail", p.lapsing.expired},
+		{"cert invalid", "certs invalid", "fail", p.lapsing.invalid},
+		{"cert expiring soon", "certs expiring soon", "warn", p.lapsing.soon},
 	} {
 		if n := len(row.certs); n > 0 {
 			pairs = append(pairs, view.Pair{Key: plural(n, row.one, row.many),
-				Value: truncate(p.certNames(row.certs, true), 6)})
+				Value: truncate(p.certNames(row.certs, true), 6), Status: row.grade})
 		}
 	}
 	return append(pairs, p.warningRows()...)
