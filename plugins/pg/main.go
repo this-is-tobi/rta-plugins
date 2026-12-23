@@ -903,12 +903,12 @@ func Plugin() plugin.Plugin {
 					"What PostgreSQL hides from an ordinary role is said and not graded: without " +
 					"pg_read_all_stats the sessions and the oldest transaction are not countable, and a " +
 					"standby's state is hidden.\n\n" +
-					"The full page (`detail`) is everything the compact form holds and what it leaves out: the " +
+					"The full page (`detail`) opens with the same rows and adds what they leave out: the " +
 					"server banner, the whole replication page (`pg.replication.status`: positions, " +
-					"standbys with their lag, slots, what needs attention), the sessions and the archiver, " +
-					"the largest tables and current activity — everything pg.status, " +
-					"pg.replication.status, pg.table.list and pg.activity would otherwise take four calls to " +
-					"assemble, through the one connection this call already opened. With a `schema`, or the " +
+					"standbys with their lag, slots, what needs attention), the archiver's counters, the " +
+					"largest tables and current activity — what would otherwise take four calls to " +
+					"assemble, through the one connection this call already opened. A section that could not " +
+					"be read is a line that says why. With a `schema`, or the " +
 					"one a profile fences with `only: schema:`, only its tables are listed.",
 				Agent: "A status row first: ok, warn or fail with the worst fact, or partial where nothing read is " +
 					"wrong and some of it is hidden from this role. Then sessions of max_connections (active, " +
