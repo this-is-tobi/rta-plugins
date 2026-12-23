@@ -30,7 +30,7 @@ func TestTheCompactFormOfAHealthyReplicaLeadsWithItsVerdict(t *testing.T) {
 		for key, want := range map[string]string{
 			"status":      "ok",
 			"up since":    "2026-10-04 21:55 UTC (14d 2h)",
-			"replication": "ok — replica of " + captured().source + ", 0s behind",
+			"replication": "replica of " + captured().source + ", 0s behind",
 			"connections": "12 of 151",
 			"lock waits":  "none",
 			"running":     "3 threads running, 12 slow queries since start",
@@ -97,7 +97,7 @@ func TestAStoppedSQLThreadIsTheVerdictAndTheReplicationRowSaysWhichThread(t *tes
 		if got, want := valueOf(rows, "status"), "fail — replication: SQL thread stopped"; got != want {
 			t.Errorf("status = %q, want %q", got, want)
 		}
-		if got, want := valueOf(rows, "replication"), "fail — SQL thread stopped; SQL errno 1062"; got != want {
+		if got, want := valueOf(rows, "replication"), "SQL thread stopped; SQL errno 1062"; got != want {
 			t.Errorf("replication = %q, want %q", got, want)
 		}
 	})
@@ -108,9 +108,9 @@ func TestAReplicaBehindItsSourceWarnsWithHowFarBehind(t *testing.T) {
 		for _, tc := range []struct {
 			behind, status, replication string
 		}{
-			{"42", "ok", "ok — replica of " + captured().source + ", 42s behind"},
-			{"90", "warn — replication: 1m30s behind", "warn — 1m30s behind"},
-			{"3600", "fail — replication: 1h behind", "fail — 1h behind"},
+			{"42", "ok", "replica of " + captured().source + ", 42s behind"},
+			{"90", "warn — replication: 1m30s behind", "1m30s behind"},
+			{"3600", "fail — replication: 1h behind", "1h behind"},
 		} {
 			f := newOverviewFake(t, scenario("replica"))
 			f.setCell(t, captured().replicaStatus, captured().lagColumn, tc.behind)
@@ -125,12 +125,52 @@ func TestAReplicaBehindItsSourceWarnsWithHowFarBehind(t *testing.T) {
 	})
 }
 
+// gradedRows is the rows a renderer colours for trouble, by their key: the word a row
+// declares, or the one its text begins with.
+func gradedRows(rows []view.Pair) string {
+	var graded []string
+	for i := range rows {
+		if rows[i].Key == view.StatusKey {
+			continue
+		}
+		word := view.KeyValue{Pairs: rows}.GradeWord(i)
+		for _, trouble := range []string{gradeWarn, gradeFail, "could not be read"} {
+			if strings.HasPrefix(word, trouble) {
+				graded = append(graded, rows[i].Key+" "+trouble)
+			}
+		}
+	}
+	return strings.Join(graded, ", ")
+}
+
+// A tile colours a row by its grade and counts the ones that have one, so the row that
+// is the cause declares the grade the verdict has, and no other row does.
+func TestTheRowThatIsTheCauseCarriesTheGradeAndNoOtherDoes(t *testing.T) {
+	forEachEngine(t, func(t *testing.T) {
+		for _, tc := range []struct{ state, threads, want string }{
+			{"replica", "12", ""},
+			{"standalone", "12", ""},
+			{"source", "12", ""},
+			{"sql-error", "12", "replication fail"},
+			{"replica", "130", "connections warn"},
+			{"replica", "150", "connections fail"},
+			{"sql-error", "130", "replication fail, connections warn"},
+		} {
+			f := newOverviewFake(t, scenario(tc.state))
+			f.counters["Threads_connected"] = tc.threads
+			if got := gradedRows(f.compact(t)); got != tc.want {
+				t.Errorf("%s with %s connections: graded rows = %q, want %q", tc.state, tc.threads, got, tc.want)
+			}
+		}
+	})
+}
+
 func TestTheOtherReplicationRolesEachReadAsOneLine(t *testing.T) {
 	forEachEngine(t, func(t *testing.T) {
 		for state, want := range map[string]string{
-			"source":     "ok — source of 1 replica",
-			"standalone": "none — standalone",
-			"monitor":    "none — not a replica, binary log on",
+			"source":     "source of 1 replica",
+			"standalone": "standalone",
+			"monitor":    "not a replica, binary log on",
 		} {
 			if got := valueOf(newOverviewFake(t, scenario(state)).compact(t), "replication"); got != want {
 				t.Errorf("%s: replication = %q, want %q", state, got, want)
@@ -161,10 +201,10 @@ func TestConnectionsAreGradedWhereTheShareIsWorthAWord(t *testing.T) {
 		}{
 			{"12", "ok", "12 of 151"},
 			{"128", "ok", "128 of 151"},
-			{"129", "warn — 85% of max_connections", "warn — 129 of 151 (85%)"},
-			{"143", "warn — 94% of max_connections", "warn — 143 of 151 (94%)"},
-			{"144", "fail — 95% of max_connections", "fail — 144 of 151 (95%)"},
-			{"151", "fail — 100% of max_connections", "fail — 151 of 151 (100%)"},
+			{"129", "warn — 85% of max_connections", "129 of 151, 85%"},
+			{"143", "warn — 94% of max_connections", "143 of 151, 94%"},
+			{"144", "fail — 95% of max_connections", "144 of 151, 95%"},
+			{"151", "fail — 100% of max_connections", "151 of 151, 100%"},
 		} {
 			f := newOverviewFake(t, scenario("standalone"))
 			f.counters["Threads_connected"] = tc.threads
@@ -253,10 +293,10 @@ func TestAnIdleStandaloneServerHasTheFewestRows(t *testing.T) {
 
 func TestAGroupReplicationMemberHasARowOfItsOwnAndStandaloneIsNotItsReplicationRow(t *testing.T) {
 	rows := newOverviewFake(t, scenario("group-primary")).compact(t)
-	if got, want := valueOf(rows, "cluster"), "ok — online, and all 2 members are online"; got != want {
+	if got, want := valueOf(rows, "cluster"), "online, and all 2 members are online"; got != want {
 		t.Errorf("cluster = %q, want %q", got, want)
 	}
-	if got, want := valueOf(rows, "replication"), "none — not a replica"; got != want {
+	if got, want := valueOf(rows, "replication"), "not a replica"; got != want {
 		t.Errorf("replication = %q, want %q", got, want)
 	}
 	if got, want := keysOf(rows), "status,up since,replication,connections,lock waits,cluster,server"; got != want {
@@ -264,7 +304,7 @@ func TestAGroupReplicationMemberHasARowOfItsOwnAndStandaloneIsNotItsReplicationR
 	}
 
 	rows = newOverviewFake(t, scenario("group-minority")).compact(t)
-	if got := valueOf(rows, "cluster"); !strings.HasPrefix(got, "fail — sees 1 member of 2") {
+	if got := valueOf(rows, "cluster"); !strings.HasPrefix(got, "sees 1 member of 2") {
 		t.Errorf("cluster = %q, want the lost majority first", got)
 	}
 	if got, want := valueOf(rows, "status"), "fail — cluster: sees 1 member of 2"; got != want {
@@ -283,10 +323,10 @@ func TestAGroupReplicationMemberHasARowOfItsOwnAndStandaloneIsNotItsReplicationR
 // MariaDB's own clustering layer, beside MySQL's Group Replication above.
 func TestAGaleraNodeHasARowOfItsOwnAndOnlyWhereWsrepIsOn(t *testing.T) {
 	rows := newOverviewFake(t, "mariadb-11.4-galera-synced").compact(t)
-	if got, want := valueOf(rows, "cluster"), "ok — in the primary component and synced with 3 members"; got != want {
+	if got, want := valueOf(rows, "cluster"), "in the primary component and synced with 3 members"; got != want {
 		t.Errorf("cluster = %q, want %q", got, want)
 	}
-	if got, want := valueOf(rows, "replication"), "none — not a replica"; got != want {
+	if got, want := valueOf(rows, "replication"), "not a replica"; got != want {
 		t.Errorf("replication = %q, want %q: a node of a cluster is not a standalone server", got, want)
 	}
 	if got, want := keysOf(rows), "status,up since,replication,connections,lock waits,cluster,server"; got != want {
@@ -299,7 +339,7 @@ func TestAGaleraNodeHasARowOfItsOwnAndOnlyWhereWsrepIsOn(t *testing.T) {
 	}
 
 	rows = newOverviewFake(t, "mariadb-11.4-galera-split").compact(t)
-	if got := valueOf(rows, "cluster"); !strings.HasPrefix(got, "fail — not in the primary component") {
+	if got := valueOf(rows, "cluster"); !strings.HasPrefix(got, "not in the primary component") {
 		t.Errorf("cluster = %q, want the split first", got)
 	}
 	if got, want := valueOf(rows, "status"), "fail — cluster: not in the primary component"; got != want {
@@ -331,7 +371,7 @@ func TestARowTheServerRefusesSaysSoAndTheOthersAreStillThere(t *testing.T) {
 		if got, want := valueOf(rows, "status"), "warn — status variables could not be read"; got != want {
 			t.Errorf("status = %q, want %q", got, want)
 		}
-		if got := valueOf(rows, "replication"); !strings.HasPrefix(got, "ok — replica of ") {
+		if got := valueOf(rows, "replication"); !strings.HasPrefix(got, "replica of ") {
 			t.Errorf("replication = %q, a refused counter read took the replication row with it", got)
 		}
 

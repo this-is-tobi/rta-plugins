@@ -51,28 +51,24 @@ func (i serverInfo) share() int64 {
 	return i.threads * 100 / i.maxConns
 }
 
-// connectionsText leads with the grade once the share is one worth a word, so
-// that the row is coloured by the same rule as a status cell.
-func (i serverInfo) connectionsText() string {
-	line := fmt.Sprintf("%d of %d", i.threads, i.maxConns)
-	switch share := i.share(); {
-	case share >= connectionsFail:
-		return fmt.Sprintf("fail — %s (%d%%)", line, share)
-	case share >= connectionsWarn:
-		return fmt.Sprintf("warn — %s (%d%%)", line, share)
-	}
-	return line
-}
-
-func (i serverInfo) connectionsFinding() finding {
+// connectionsRow is how many of the connections are taken, with the share once it is
+// one worth a warning.
+func (i serverInfo) connectionsRow(found *view.Verdict) view.Pair {
+	row := view.Pair{Key: "connections", Value: fmt.Sprintf("%d of %d", i.threads, i.maxConns)}
 	share := i.share()
+	why := fmt.Sprintf("%d%% of max_connections", share)
 	switch {
 	case share >= connectionsFail:
-		return finding{"fail", fmt.Sprintf("%d%% of max_connections", share)}
+		row.Status = gradeFail
+		found.Fail(why)
 	case share >= connectionsWarn:
-		return finding{"warn", fmt.Sprintf("%d%% of max_connections", share)}
+		row.Status = gradeWarn
+		found.Warn(why)
+	default:
+		return row
 	}
-	return finding{}
+	row.Value += fmt.Sprintf(", %d%%", share)
+	return row
 }
 
 func (i serverInfo) lockWaitsText() string {
@@ -108,45 +104,16 @@ func serverText(address string, i serverInfo) string {
 	return address + " · " + what
 }
 
-// finding is a grade and the few words that name the fact; the status row is
-// made from the worst of them. A finding with no grade is none.
-type finding struct{ grade, text string }
-
-func severity(grade string) int {
-	switch grade {
-	case "fail":
-		return 2
-	case "warn":
-		return 1
-	}
-	return 0
-}
+// The two words a row or the status line is graded by.
+const (
+	gradeWarn = "warn"
+	gradeFail = "fail"
+)
 
 // valueWidth is how much of a line the value of a row has at 80 columns beside
 // the longest key of the compact form (`replication`, `connections`) and the
 // two spaces after it.
 const valueWidth = 66
-
-// statusText is the first row of the compact form: ok, or the grade of the worst
-// fact and the words for it. A fail outranks a warn whichever was noted first,
-// and among equals the first noted stands, so the same server reads the same
-// way twice. Rows that could not be read are a warning of their own, last, since
-// a service failing in a way that was read says more than what could not be.
-func statusText(findings []finding, unreadable []string) string {
-	if len(unreadable) > 0 {
-		findings = append(findings, finding{"warn", strings.Join(unreadable, ", ") + " could not be read"})
-	}
-	var worst finding
-	for _, f := range findings {
-		if worst.grade == "" || severity(f.grade) > severity(worst.grade) {
-			worst = f
-		}
-	}
-	if worst.grade == "" {
-		return "ok"
-	}
-	return worst.grade + " — " + fit(worst.text, valueWidth-len(worst.grade+" — "))
-}
 
 var parenthetical = regexp.MustCompile(` \([^)]*\)`)
 
@@ -172,45 +139,34 @@ func fit(text string, width int) string {
 	return strings.TrimRight(cut, " ,;:—") + "…"
 }
 
-// row is one row of the compact form with what it adds to the verdict: a
-// finding when it is worth a word in the status, and the name the status gives
-// it when it could not be read.
-type row struct {
-	pair       view.Pair
-	finding    finding
-	unreadable string
-}
-
-// graded is a body that leads with its grade, so that the row is coloured by
-// the same rule as a status cell, and the finding the status is made from.
-func graded(key, word, body string) row {
-	r := row{pair: view.Pair{Key: key, Value: word + " — " + fit(body, valueWidth-len(word+" — "))}}
-	if severity(word) > 0 {
-		// The verdict is a few words: the first reason, without the explanation
-		// after its dash, which the row below it has.
-		first, _, _ := strings.Cut(body, "; ")
-		first, _, _ = strings.Cut(first, " — ")
-		r.finding = finding{word, key + ": " + first}
+// graded is a row that declares its grade and does not spend its first words on it: a
+// tile has some twenty columns for a value, and "fail — " is a third of them beside a
+// colour that says the same. What it adds to the verdict is the first of its reasons,
+// without the explanation after its dash, which the row itself has.
+func graded(key, grade, body string, found *view.Verdict) view.Pair {
+	first, _, _ := strings.Cut(body, "; ")
+	first, _, _ = strings.Cut(first, " — ")
+	why := fit(key+": "+first, valueWidth-len(grade+" — "))
+	if grade == gradeFail {
+		found.Fail(why)
+	} else {
+		found.Warn(why)
 	}
-	return r
+	return view.Pair{Key: key, Value: fit(body, valueWidth), Status: grade}
 }
 
-// gradedFacet is a facet as one row. A healthy one says okBody; one that is not
-// says its reasons and leaves the role out, since a reader whose replica has
-// stopped wants the thread and not the name of its source.
-func gradedFacet(key string, f facet, okBody string) row {
+// gradedFacet is a facet as one row. A healthy one says okBody and has no grade, since
+// the line above it says ok once for all of them; one that is not says its reasons and
+// leaves the role out, since a reader whose replica has stopped wants the thread and
+// not the name of its source.
+func gradedFacet(key string, f facet, okBody string, found *view.Verdict) view.Pair {
 	switch f.status {
 	case "ok", "none":
-		return graded(key, f.status, okBody)
-	case "warn", "fail":
-		return graded(key, f.status, firstSet(f.short, f.detail))
+		return view.Pair{Key: key, Value: fit(okBody, valueWidth), Status: view.StatusPlain}
+	case gradeWarn, gradeFail:
+		return graded(key, f.status, firstSet(f.short, f.detail), found)
 	}
-	return graded(key, "warn", join(": ", f.role, f.detail))
-}
-
-// unreadRow is a row whose part the account cannot read, with the reason.
-func unreadRow(key, why string) row {
-	return row{pair: view.Pair{Key: key, Value: view.CouldNotRead(why)}, unreadable: key}
+	return graded(key, gradeWarn, join(": ", f.role, f.detail), found)
 }
 
 // withoutCluster is the state as the replication row reads it: the clustering
@@ -239,9 +195,10 @@ func whyUnread(st state, s section) string {
 	return e.Message
 }
 
-func replicationRowOf(st state) row {
+func replicationRowOf(st state, found *view.Verdict) view.Pair {
 	if st.unread[sectionReplica] != nil {
-		return unreadRow("replication", whyUnread(st, sectionReplica))
+		found.Unread("replication")
+		return view.Pair{Key: "replication", Value: view.CouldNotRead(whyUnread(st, sectionReplica))}
 	}
 	st = st.withoutCluster()
 	channels := make([]channelRow, len(st.channels))
@@ -249,19 +206,21 @@ func replicationRowOf(st state) row {
 		channels[i] = assessChannel(c)
 	}
 	f := summarise(st, channels)
-	return gradedFacet("replication", f, join(", ", f.role, f.brief))
+	return gradedFacet("replication", f, join(", ", f.role, f.brief), found)
 }
 
 // clusterRowOf is the row for a clustering layer, and nil where none is
 // configured: only a Galera node or a Group Replication member has one.
-func clusterRowOf(st state) *row {
+func clusterRowOf(st state, found *view.Verdict) *view.Pair {
+	var row view.Pair
 	switch {
 	case st.unread[sectionCluster] != nil:
-		r := unreadRow("cluster", whyUnread(st, sectionCluster))
-		return &r
+		found.Unread("cluster")
+		row = view.Pair{Key: "cluster", Value: view.CouldNotRead(whyUnread(st, sectionCluster))}
 	case st.cluster.facet != nil:
-		r := gradedFacet("cluster", *st.cluster.facet, st.cluster.facet.detail)
-		return &r
+		row = gradedFacet("cluster", *st.cluster.facet, st.cluster.facet.detail, found)
+	default:
+		return nil
 	}
-	return nil
+	return &row
 }
