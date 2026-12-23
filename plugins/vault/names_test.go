@@ -345,8 +345,8 @@ func TestATokensPoliciesAndDisplayNameAreShownQuotedWhenTheyDoNotDrawAsThemselve
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got := pairsOf(t, ov)["token policies"]; got != tc.policies {
-				t.Errorf("overview token policies = %q, want %q", got, tc.policies)
+			if got := pairsOf(t, ov)["policies"]; got != tc.policies {
+				t.Errorf("overview policies = %q, want %q", got, tc.policies)
 			}
 		})
 	}
