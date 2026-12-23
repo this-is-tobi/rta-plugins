@@ -42,10 +42,6 @@ func connFields() []plugin.Field {
 			fields[i].Help += " — the REST API's base, https://<host>/api/v4 for a self-managed instance"
 		case "ca-file":
 			fields[i].Help += ", or an https:// proxy on the way to an http:// one"
-			// The rta this module pins writes the plugin's reference page as a
-			// built-in's, and refuses there a setting declared as a file a
-			// profile reads for each call. The path is read all the same.
-			fields[i].File = plugin.FileNone
 		}
 	}
 	return append(fields, plugin.Field{Name: "token", Type: plugin.Secret, Local: true, EnvFallback: true,
