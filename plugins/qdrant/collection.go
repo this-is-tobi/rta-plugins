@@ -355,10 +355,16 @@ func compactOverview(version string, cs clusterState, table view.Table, unread [
 		}
 		found.Warn(f.text)
 	}
+	// A credential limited to collections is how a reader is set up, and no fault of
+	// the server's: the row says what it leaves out and is not graded by its words.
+	clusterStatus := ""
+	if cs.note != "" {
+		clusterStatus = view.StatusPlain
+	}
 	return view.KeyValue{Pairs: []view.Pair{
 		found.Line(),
 		{Key: "collections", Value: collections},
-		{Key: "cluster", Value: cluster},
+		{Key: "cluster", Value: cluster, Status: clusterStatus},
 		{Key: "version", Value: version, Status: view.StatusPlain},
 	}, Numbers: map[string]float64{"collections": float64(table.Total)}}
 }
@@ -568,7 +574,7 @@ func clusterRow(cs clusterState, now time.Time) (string, []finding) {
 		return distributedRow(cs, now)
 	}
 	if cs.note != "" {
-		return view.CouldNotRead("this credential reads collections only"), []finding{{false, "cluster state could not be read"}}
+		return view.CouldNotRead("this credential reads collections only"), nil
 	}
 	return "not reported by this server", nil
 }

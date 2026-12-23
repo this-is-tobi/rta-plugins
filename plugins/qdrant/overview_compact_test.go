@@ -202,15 +202,21 @@ func TestAListingTheCredentialMayNotReadIsARowAndNotAnError(t *testing.T) {
 }
 
 // The cluster's own state needs global read access, which a key scoped to
-// collections does not have: the row says so in the words the theme turns amber.
-func TestAClusterStateTheCredentialMayNotReadIsARowAndAWarning(t *testing.T) {
+// collections does not have: the row says so, and a healthy instance read with such a
+// key is not amber for ever.
+func TestAClusterStateTheCredentialMayNotReadIsSaidAndNotGraded(t *testing.T) {
 	f := answering(t, manyRoutes(2, nil), map[string]int{"/cluster": http.StatusForbidden})
 	kv := compactOf(t, f, map[string]any{})
 	if got, want := pair(kv, "cluster"), "could not be read — this credential reads collections only"; got != want {
 		t.Errorf("cluster = %q, want %q", got, want)
 	}
-	if got, want := pair(kv, "status"), "warn — cluster state could not be read"; got != want {
-		t.Errorf("status = %q, want %q", got, want)
+	if got := pair(kv, "status"); got != "ok" {
+		t.Errorf("status = %q, want ok", got)
+	}
+	for i, p := range kv.Pairs {
+		if p.Key == "cluster" && kv.GradeWord(i) != view.StatusPlain {
+			t.Errorf("cluster is graded %q, want a refusal said without a colour", kv.GradeWord(i))
+		}
 	}
 	if got := pair(kv, "collections"); got != "2, all green" {
 		t.Errorf("collections = %q, want the rows that could be read to stand", got)
