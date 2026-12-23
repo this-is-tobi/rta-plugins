@@ -124,3 +124,68 @@ func TestARowOfTheListOpensItsCluster(t *testing.T) {
 		}
 	}
 }
+
+// comingUp is a cluster the operator is creating: no primary yet, no instance, and the
+// condition that says it is not ready.
+func comingUp(created time.Duration) cluster {
+	c := healthy()
+	c.Metadata.CreationTimestamp = time.Now().Add(-created)
+	c.Status.Phase = "Setting up primary"
+	c.Status.CurrentPrimary, c.Status.TargetPrimary = "", ""
+	c.Status.ReadyInstances, c.Status.InstanceNames = 0, nil
+	c.Status.InstancesStatus, c.Status.InstancesReportedState = nil, nil
+	c.Status.Conditions = []condition{{Type: "Ready", Status: "False", Reason: "ClusterIsNotReady"}}
+	return c
+}
+
+// A cluster has no primary for as long as the operator creates it, and that is not one
+// that has lost it. It is said, with its age, and is no fault until it has had the time.
+func TestAClusterThatIsBeingCreatedIsNotOneThatIsDown(t *testing.T) {
+	young := comingUp(3 * time.Minute)
+	if got, want := findingsOf(young), []string{"info primary", "info instances"}; !slices.Equal(got, want) {
+		t.Errorf("findings = %v, want %v", got, want)
+	}
+	if got, want := problemsIn(t, young)["primary"], "there is none yet — the cluster was created 3m ago"; got != want {
+		t.Errorf("primary = %q, want %q", got, want)
+	}
+	if got, want := cellOf(t, clusterTable(t, young), 0, "Status"), "info — being set up"; got != want {
+		t.Errorf("Status = %q, want %q: nothing can be written to it, so it is not ok", got, want)
+	}
+
+	old := comingUp(settingUpFor + time.Minute)
+	if got, want := findingsOf(old), []string{"fail primary", "warn instances"}; !slices.Equal(got, want) {
+		t.Errorf("findings = %v, want %v once it has had the time", got, want)
+	}
+	// A creation the resource does not give is not one a moment ago.
+	undated := comingUp(0)
+	undated.Metadata.CreationTimestamp = time.Time{}
+	if got, want := findingsOf(undated), []string{"fail primary", "warn instances"}; !slices.Equal(got, want) {
+		t.Errorf("findings = %v, want %v for one with no date", got, want)
+	}
+}
+
+// Being young excuses what a cluster has not got yet and nothing else.
+func TestAYoungClusterStillHasTheTroubleThatIsNotItsAge(t *testing.T) {
+	c := comingUp(3 * time.Minute)
+	c.Status.LastSuccessfulBackup = ""
+	if got, want := findingsOf(c), []string{"warn backup", "info primary", "info instances"}; !slices.Equal(got, want) {
+		t.Errorf("findings = %v, want %v", got, want)
+	}
+	if got, want := cellOf(t, clusterTable(t, c), 0, "Status"), "warn — backup"; got != want {
+		t.Errorf("Status = %q, want %q", got, want)
+	}
+	failing := time.Now().Add(-time.Minute)
+	c = healthy()
+	c.Metadata.CreationTimestamp = time.Now().Add(-10 * time.Minute)
+	c.Status.PrimaryFailingSince = &failing
+	if got, want := findingsOf(c), []string{"fail primary"}; !slices.Equal(got, want) {
+		t.Errorf("findings = %v, want %v: it had a primary, and lost it", got, want)
+	}
+	// Ready is said again by nothing here, so it is what is wrong.
+	c = healthy()
+	c.Metadata.CreationTimestamp = time.Now().Add(-10 * time.Minute)
+	c.Status.Conditions = []condition{{Type: "Ready", Status: "False", Reason: "DetachedVolume"}}
+	if got, want := findingsOf(c), []string{"warn Ready"}; !slices.Equal(got, want) {
+		t.Errorf("findings = %v, want %v", got, want)
+	}
+}

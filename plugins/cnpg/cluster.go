@@ -395,6 +395,18 @@ func (c cluster) ready() string {
 // healthy reports whether every instance the spec asks for is ready.
 func (c cluster) healthy() bool { return c.desired() > 0 && c.Status.ReadyInstances >= c.desired() }
 
+// settingUpFor is how long a cluster has to come up before having no primary, or fewer
+// instances than it asks for, is a fault. The operator creates the instances one after
+// the other, each from a job of its own that copies the one before it.
+const settingUpFor = 15 * time.Minute
+
+// settingUp is whether the cluster is young enough for what it has not got yet to be on
+// its way. One whose creation is not given is not.
+func (c cluster) settingUp() bool {
+	created := c.Metadata.CreationTimestamp
+	return !created.IsZero() && time.Since(created) < settingUpFor
+}
+
 // notHealthy names the instances the operator counts as anything but healthy, each
 // with its word for it. One that does not exist yet has no name to give.
 func (c cluster) notHealthy() []string {
