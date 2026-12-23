@@ -249,6 +249,10 @@ func unreachableWhy(err error) string {
 }
 
 func membersTable(rows []memberRow, lead leaderView) view.Table {
+	read := map[uint64]bool{}
+	for _, r := range rows {
+		read[r.id] = r.st != nil
+	}
 	// Eleven columns fit no terminal, and the raft figures are the ones to go:
 	// Behind and Health are what they add up to, and are never given up.
 	id, name := memberColumns("Member", rows, func(r memberRow) string { return r.name })
@@ -277,7 +281,7 @@ func membersTable(rows []memberRow, lead leaderView) view.Table {
 			cells[8] = view.Plain(strconv.FormatInt(r.st.Header.Revision, 10))
 			cells[9] = view.Bytes(r.st.DbSize)
 		}
-		t.Add(append(cells, view.Plain(memberHealth(r, lead)))...)
+		t.Add(append(cells, view.Plain(healthWith(r, lead, errorsOf(r, read))))...)
 	}
 	t.Total = len(t.Rows)
 	return t
@@ -356,28 +360,51 @@ func unapplied(st *clientv3.StatusResponse) uint64 {
 // and a member that names a different leader than the endpoint does is one
 // that has not heard of the change yet, or is on the far side of a split.
 func memberHealth(r memberRow, lead leaderView) string {
-	state, _, long := memberVerdict(r, lead)
+	return healthWith(r, lead, errorsOf(r, nil))
+}
+
+// errorsOf is what the status of r reports, with an alarm about r in the words an
+// operator knows it by, and without those about the members of read, which have a
+// row to say it on: every member lists every alarm of the cluster, and read down the
+// table one full member was a failure of them all. One about a member that did not
+// answer is kept, there being no other row that would say it.
+func errorsOf(r memberRow, read map[uint64]bool) []string {
+	if r.st == nil {
+		return nil
+	}
+	var out []string
+	for _, e := range r.st.Errors {
+		if m := alarmPattern.FindStringSubmatch(e); m != nil {
+			id, _ := strconv.ParseUint(m[1], 10, 64)
+			switch {
+			case id == r.id:
+				e = m[2] + " alarm"
+			case read[id]:
+				continue
+			default:
+				e = m[2] + " alarm on " + hexID(id)
+			}
+		}
+		out = append(out, e)
+	}
+	return out
+}
+
+func healthWith(r memberRow, lead leaderView, errs []string) string {
+	state, _, long := judgeMember(r, lead, errs)
 	if state == "ok" {
 		return "ok"
 	}
 	return state + " — " + long
 }
 
-// memberVerdict is memberHealth's judgement in the two lengths its readers
+// judgeMember is memberHealth's judgement in the two lengths its readers
 // need: long is the cell of the members table, which has the width for the whole
 // reason, and short is the clause of the compact answer's status row, which has
 // the width of a tile and names the member in front of it. state is the word the
-// theme grades the cell by: ok, info, pending, unreachable, warn or fail.
-func memberVerdict(r memberRow, lead leaderView) (state, short, long string) {
-	var errs []string
-	if r.st != nil {
-		errs = r.st.Errors
-	}
-	return judgeMember(r, lead, errs)
-}
-
-// judgeMember is memberVerdict of a member whose status reports errs, which the
-// compact answer takes without the alarms it says in a row of their own.
+// theme grades the cell by: ok, info, pending, unreachable, warn or fail. errs is
+// what the member's status reports, as the caller says it: the compact answer has a
+// row for the alarms and takes the rest.
 func judgeMember(r memberRow, lead leaderView, errs []string) (state, short, long string) {
 	st := r.st
 	if st == nil {
