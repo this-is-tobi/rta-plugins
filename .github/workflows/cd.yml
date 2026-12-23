@@ -231,6 +231,11 @@ jobs:
         released=$(jq -rn 'env.RELEASES | fromjson | map(.plugin) | join(" ")')
         make index-release PLUGINS_RELEASED="$released"
 
+    # Main moves while a release builds, and a push that lost to a merge left
+    # the archives published and the index naming the versions before them.
+    # Nothing else writes index/, so this commit goes on top of whatever came
+    # in. A conflict is a later release of the same plugin, and stops the job:
+    # the index it wrote is the one to keep.
     - name: Commit them
       env:
         RELEASES: ${{ needs.plan.outputs.releases }}
@@ -241,4 +246,9 @@ jobs:
         if git diff --cached --quiet; then echo "index unchanged"; exit 0; fi
         released=$(jq -rn 'env.RELEASES | fromjson | map(.plugin) | join(", ")')
         git commit -m "chore(index): $released"
-        git push origin HEAD:main
+        for _ in 1 2 3 4 5; do
+          if git push origin HEAD:main; then exit 0; fi
+          git pull --rebase origin main
+        done
+        echo "::error::main took none of the pushes: re-run this job"
+        exit 1
