@@ -166,8 +166,8 @@ func serverStatus(ctx context.Context, conn querier, req plugin.Request) (view.K
 	}
 	return view.KeyValue{Pairs: []view.Pair{
 		{Key: "server", Value: server},
-		{Key: "database", Value: plugin.ListedName(db)},
-		{Key: "connected as", Value: plugin.ListedName(user)},
+		{Key: "database", Value: plugin.ListedName(db), Status: view.StatusPlain},
+		{Key: "connected as", Value: plugin.ListedName(user), Status: view.StatusPlain},
 		{Key: "size", Value: size},
 	}}, nil
 }
