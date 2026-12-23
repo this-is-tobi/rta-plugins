@@ -92,7 +92,8 @@ func (s overviewStmt) Query([]driver.Value) (driver.Rows, error) {
 			return nil, f.cErr
 		}
 		var rows [][]string
-		for _, name := range []string{"Uptime", "Threads_connected", "Threads_running", "Innodb_row_lock_current_waits", "Slow_queries"} {
+		for _, name := range []string{"Uptime", "Threads_connected", "Threads_running", "Innodb_row_lock_current_waits", "Slow_queries",
+			"Max_used_connections", "Connection_errors_max_connections"} {
 			if value, ok := f.counters[name]; ok && strings.Contains(s.q, "'"+name+"'") {
 				rows = append(rows, []string{name, value})
 			}
@@ -146,6 +147,7 @@ func quietCounters() map[string]string {
 	return map[string]string{
 		"Uptime": "1217100", "Threads_connected": "12", "Threads_running": "1",
 		"Innodb_row_lock_current_waits": "0", "Slow_queries": "0",
+		"Max_used_connections": "40", "Connection_errors_max_connections": "0",
 	}
 }
 
@@ -252,9 +254,15 @@ func (f *overviewFake) setCell(t *testing.T, statement, column, value string) {
 
 func (f *overviewFake) compact(t *testing.T) []view.Pair {
 	t.Helper()
+	return f.compactView(t).Pairs
+}
+
+func (f *overviewFake) compactView(t *testing.T) view.KeyValue {
+	t.Helper()
 	fixedClock(t)
 	v, err := compactOverview(t.Context(), f.open(t), req(t, engine.NS+".overview", nil))
-	return pairRows(t, v, err)
+	pairRows(t, v, err)
+	return v.(view.KeyValue)
 }
 
 func pairRows(t *testing.T, v view.View, err error) []view.Pair {
