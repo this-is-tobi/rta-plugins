@@ -155,7 +155,7 @@ func hasKeyAfter(ctx context.Context, client *minio.Client, bucket, prefix, key 
 }
 
 // contentsPage is what a bucket holds, as the detail says it.
-func contentsPage(req plugin.Request, prefix string, h held) view.KeyValue {
+func contentsPage(req plugin.Request, prefix string, h held, after time.Duration) view.KeyValue {
 	count := format.CountOf(h.objects, "object")
 	if h.partial {
 		count = strconv.Itoa(h.objects) + "+ objects — read through " + plugin.ListedName(h.last) + " in key order; " +
@@ -165,9 +165,15 @@ func contentsPage(req plugin.Request, prefix string, h held) view.KeyValue {
 	if prefix != "" {
 		pairs = append(pairs, namedLine("prefix", prefix))
 	}
-	pairs = append(pairs, view.Pair{Key: "objects", Value: count})
-	if h.objects > 0 {
-		pairs = append(pairs, h.sizeLine(), h.newestLine("the newest of the keys read, not necessarily of the bucket"))
+	return view.KeyValue{Pairs: append(pairs, h.lines(count, "the newest of the keys read, not necessarily of the bucket", after)...), Numbers: h.numbers()}
+}
+
+// lines are how many objects a bucket holds, and of one that holds any what they take
+// and when the newest was written.
+func (h held) lines(count, ofPart string, after time.Duration) []view.Pair {
+	objects := view.Pair{Key: "objects", Value: count}
+	if h.objects == 0 {
+		return []view.Pair{h.staleLine(objects, after)}
 	}
-	return view.KeyValue{Pairs: pairs, Numbers: h.numbers()}
+	return []view.Pair{objects, h.sizeLine(), h.staleLine(h.newestLine(ofPart), after)}
 }

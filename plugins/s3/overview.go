@@ -83,35 +83,38 @@ func overviewCapability() plugin.Capability {
 		Idempotent: true,
 		Detailed:   true,
 		Refresh:    overviewRefresh,
-		Description: "Whether this endpoint is reachable, and how its buckets are doing. `bucket` is a list of " +
-			"the buckets to read; naming none reads every bucket the credentials can see, within the " +
-			"profile's `only: bucket:` fence when it has one. A list goes in the call, a tile's `with:` or " +
-			"that fence: the config's `bucket` and a profile's `set:` take one name.\n\n" +
-			"One bucket: `status` is `ok`, or `warn` and the rows that could not be read. Then its objects, " +
-			"their size and when the newest was written, from the first page of its keys (`1000+ (first page)` when " +
-			"there are more), versioning, how long its lifecycle rules keep objects, old versions and " +
-			"unfinished uploads (`none`: no rule), its name and creation date. A setting the credentials may not read says so and is " +
-			"no warning. With a `prefix`, only the keys under it. Five requests, every two minutes at most " +
-			"on a tile.\n\n" +
-			"Several, or none named: a row for each bucket, worst first (unreadable, empty, then written " +
-			"longest ago), with when the newest object was written, the size and the count, or `could not be read — <why>`; " +
-			"past eight rows the well ones are one row. One request a bucket, plus the account's listing " +
-			"when none is named. At most " + strconv.Itoa(maxBuckets) + " are read, " + strconv.Itoa(readsAtOnce) +
+		Description: "Whether this endpoint is reachable, and how its buckets are doing: `status` is `ok`, or `warn` " +
+			"and what to look at. `bucket` lists the buckets to read; naming none reads every one the " +
+			"credentials see, within the profile's `only: bucket:` fence. A list goes in the call, a " +
+			"tile's `with:` or that fence: the config's `bucket` and a profile's `set:` take one name.\n\n" +
+			"One bucket: its objects, their size and when the newest was written, from the first page of " +
+			"its keys (`1000+ (first page)` when there are more), versioning, how long its lifecycle " +
+			"rules keep objects, old versions and unfinished uploads (`none`: no rule), its name and " +
+			"creation date. A setting the credentials may not read says so and is no warning. With a " +
+			"`prefix`, only the keys under it. Five requests, every two minutes at most on a tile.\n\n" +
+			"Several, or none named: a row for each with its newest write, size and count, what needs a " +
+			"look first and then the one written longest ago; past eight rows the well ones are one row. " +
+			"One request a bucket, plus the account's listing when none is named. At most " + strconv.Itoa(maxBuckets) + " are read, " + strconv.Itoa(readsAtOnce) +
 			" at a time: a longer list is refused, an account of more reads the first " + strconv.Itoa(maxBuckets) +
 			" by name and says so.\n\n" +
-			"`detail` reads on, to " + strconv.Itoa(walkKeys) + " keys a bucket, and says where it stopped: " +
-			"objects, size and newest write; for several, a table of that for each, with versioning and " +
-			"lifecycle, where enter opens a bucket's tree. A service silent for ten seconds is a timeout, and a bucket of several that has not " +
-			"answered by then a row that says so; the detail has ten seconds more for each " +
-			strconv.Itoa(readsAtOnce) + " buckets.",
+			"`stale-after` answers whether the backup ran: a bucket whose newest object is older, or that " +
+			"holds none, is a warning that names it. Off until set, since most buckets are quiet for good " +
+			"reasons; give it to a tile of the buckets something writes to on a schedule, `36h` for a " +
+			"daily one. A bucket too large to read whole cannot be told of and says so, unless what was " +
+			"read is recent: a `prefix` narrows it.\n\n" +
+			"`detail` reads on, to " + strconv.Itoa(walkKeys) + " keys a bucket, and says where it stopped; of several it " +
+			"is a table, with versioning and retention, where enter opens a bucket's tree. A service silent " +
+			"for ten seconds is a timeout, and a bucket of several that has not answered by then a row that " +
+			"says so; the detail has ten seconds more for each " + strconv.Itoa(readsAtOnce) + " buckets.",
 		Agent: "`bucket` is an array; none reads every bucket the credentials see (at most " +
-			strconv.Itoa(maxBuckets) + ", a request each). One bucket: `status` is `ok`, or `warn` and the rows " +
-			"that could not be read; objects and newest write from the first page of keys (`1000+ (first " +
-			"page)` when more), versioning, retention (`none`: no rule), name and creation date. Several or " +
-			"none: `status`, `buckets`, a row a bucket worst first (`could not be read — why`, `not found`), " +
-			"the endpoint; past eight rows the well ones fold into one. `prefix` holds it to the keys under " +
-			"it. `detail` reads up to " + strconv.Itoa(walkKeys) + " keys of each: count, size, newest write; of " +
-			"several, a table.",
+			strconv.Itoa(maxBuckets) + ", a request each). One bucket: `status` is `ok`, or `warn` and why; " +
+			"objects and newest write from the first page of keys (`1000+ (first page)` when more), " +
+			"versioning, retention (`none`: no rule), name and creation date. Several or none: `status`, " +
+			"`buckets`, a row a bucket worst first (`could not be read — why`, `not found`), the endpoint; " +
+			"past eight rows the well ones fold into one. `prefix` holds it to the keys under it. " +
+			"`stale-after` (`36h`) warns of a bucket with nothing written for longer; `cannot tell` is one " +
+			"read in part. `detail` reads up to " + strconv.Itoa(walkKeys) + " keys of each: count, size, newest " +
+			"write; of several, a table.",
 		// A bucket of the table opens as its tree, which takes one bucket and is
 		// handed the row's. Not this page for that bucket: its own `bucket` is a list,
 		// which a row does not fill.
@@ -121,7 +124,7 @@ func overviewCapability() plugin.Capability {
 	}, optionalBucketField("only these buckets — every bucket the credentials can see when omitted"),
 		plugin.Field{Name: "prefix", Short: "p", Type: plugin.String, Config: "prefix",
 			Help: "with buckets, count only the keys starting with this",
-			Live: true, Suggest: suggestKeys("prefix")})
+			Live: true, Suggest: suggestKeys("prefix")}, staleField)
 }
 
 // runOverview reads one bucket as it always did, and a list of buckets, or none,
@@ -285,9 +288,9 @@ func targetOverview(ctx context.Context, req plugin.Request, client *minio.Clien
 	}
 
 	head := readHead(ctx, req, client, bucket)
-	prefix := req.String("prefix")
+	prefix, after := req.String("prefix"), req.Duration(staleField.Name)
 	if req.Bool("detail") {
-		return detailedBucket(ctx, req, client, bucket, prefix, head)
+		return detailedBucket(ctx, req, client, bucket, prefix, head, after)
 	}
 	page, unread := readFirstPage(ctx, req, client, bucket, prefix)
 	// A deadline that passed while the reads ran leaves every one after it
@@ -296,7 +299,7 @@ func targetOverview(ctx context.Context, req plugin.Request, client *minio.Clien
 	if verr := ctxErr(ctx, req); verr != nil {
 		return nil, verr
 	}
-	return compactBucket(bucket, prefix, head, page, unread), nil
+	return compactBucket(bucket, prefix, head, page, unread, after), nil
 }
 
 // compactBucket is the tile of a bucket.
@@ -306,37 +309,28 @@ func targetOverview(ctx context.Context, req plugin.Request, client *minio.Clien
 // it is. A tile is cut from the bottom, and the page this replaces was four rows
 // that never change: the address, the name, the date it was created and the
 // versioning.
-func compactBucket(bucket, prefix string, head bucketHead, page held, unread *view.Error) view.KeyValue {
-	var found view.Verdict
-	var rows []view.Pair
-	add := func(key, value string) { rows = append(rows, view.Pair{Key: key, Value: value}) }
-
+func compactBucket(bucket, prefix string, head bucketHead, page held, unread *view.Error, after time.Duration) view.KeyValue {
+	rows := []view.Pair{bucketVerdict(page, unread, head, after)}
 	if prefix != "" {
 		rows = append(rows, namedLine("prefix", prefix))
 	}
 	var numbers map[string]float64
 	if unread != nil {
-		add("objects", view.CouldNotRead(unreadWhy(unread)))
-		found.Unread("objects")
+		rows = append(rows, view.Pair{Key: "objects", Value: view.CouldNotRead(unreadWhy(unread))})
 	} else {
 		objects := strconv.Itoa(page.objects)
 		if page.partial {
 			objects += "+ (first page)"
 		}
-		add("objects", objects)
-		if page.objects > 0 {
-			rows = append(rows, page.sizeLine(), page.newestLine("of the first page only"))
-		}
+		rows = append(rows, page.lines(objects, "of the first page only", after)...)
 		numbers = page.numbers()
 	}
 	rows = append(rows, head.settings()...)
-	found.Unread(head.failed()...)
 	name := namedLine("bucket", bucket)
 	if head.created != "" {
 		name.Value += ", created " + head.created
 	}
-	rows = append(rows, name)
-	return view.KeyValue{Pairs: append([]view.Pair{found.Line()}, rows...), Numbers: numbers}
+	return view.KeyValue{Pairs: append(rows, name), Numbers: numbers}
 }
 
 // namedLine is a line whose value is a name somebody else chose, which is not graded
@@ -354,33 +348,20 @@ func addressLine(req plugin.Request) view.Pair {
 // versions and what its rules do, and what it holds counted over the first
 // walkKeys keys. A listing the key may not read is a row that says so and not an
 // error that discards the head; a service that does not answer is the error.
-func detailedBucket(ctx context.Context, req plugin.Request, client *minio.Client, bucket, prefix string, head bucketHead) (view.View, error) {
-	contents, unread, verr := detailContents(ctx, req, client, bucket, prefix)
-	if verr != nil {
-		return nil, verr
+func detailedBucket(ctx context.Context, req plugin.Request, client *minio.Client, bucket, prefix string, head bucketHead, after time.Duration) (view.View, error) {
+	h, unread := walkFirstKeys(ctx, req, client, bucket, prefix)
+	contents := contentsPage(req, prefix, h, after)
+	if unread != nil {
+		if unread.Code == "s3.timeout" || unread.Code == "s3.cancelled" {
+			return nil, unread
+		}
+		contents = view.KeyValue{Pairs: []view.Pair{{Key: "objects", Value: view.CouldNotRead(unreadWhy(unread))}}}
 	}
-	var found view.Verdict
-	found.Unread(append(unread, head.failed()...)...)
-	pairs := append([]view.Pair{found.Line(), addressLine(req), namedLine("bucket", bucket)}, head.rows()...)
+	pairs := append([]view.Pair{bucketVerdict(h, unread, head, after), addressLine(req), namedLine("bucket", bucket)}, head.rows()...)
 	p := plugin.NewPage(ctx, req)
 	p.Put("status", view.KeyValue{Pairs: pairs})
 	p.Put("contents", contents)
 	return p.View(), nil
-}
-
-// detailContents is what the detail says a bucket holds, and the rows of it that
-// could not be read: a listing the key may not read is a row that says so and not
-// an error that discards the head, while a service that does not answer, or a
-// call given up on, is the error.
-func detailContents(ctx context.Context, req plugin.Request, client *minio.Client, bucket, prefix string) (view.KeyValue, []string, *view.Error) {
-	h, verr := walkFirstKeys(ctx, req, client, bucket, prefix)
-	switch {
-	case verr == nil:
-		return contentsPage(req, prefix, h), nil, nil
-	case verr.Code == "s3.timeout" || verr.Code == "s3.cancelled":
-		return view.KeyValue{}, nil, verr
-	}
-	return view.KeyValue{Pairs: []view.Pair{{Key: "objects", Value: view.CouldNotRead(unreadWhy(verr))}}}, []string{"objects"}, nil
 }
 
 // rows are the rows the detail says of a bucket's settings: when it was created, how

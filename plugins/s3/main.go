@@ -34,6 +34,14 @@
 //	    - id: s3.overview
 //	      profile: staging
 //	      with: {bucket: [shop-web, shop-billing]}
+//
+// The buckets something writes to on a schedule are a tile of their own, which
+// warns of the one that stopped (staleField):
+//
+//	dashboard:
+//	  tiles:
+//	    - id: s3.overview
+//	      with: {bucket: [backups, db-dumps], stale-after: 36h}
 package main
 
 import (
