@@ -159,7 +159,7 @@ func (s *session) summary(ctx context.Context) ([]view.Pair, string, *view.Error
 	if verr := s.get(ctx, "user", nil, &me); verr != nil {
 		return nil, "", verr
 	}
-	rows := []view.Pair{{Key: "account", Value: me.Username}}
+	rows := []view.Pair{named("account", me.Username)}
 	var v struct {
 		Version string `json:"version"`
 	}
@@ -174,9 +174,9 @@ func (s *session) summary(ctx context.Context) ([]view.Pair, string, *view.Error
 func (s *session) projectFacts(ctx context.Context, path string, p projectRep, pipelines []pipelineRep,
 	pverr *view.Error, m *morning) view.KeyValue {
 	rows := []view.Pair{
-		{Key: "project", Value: p.PathWithNamespace},
+		named("project", p.PathWithNamespace),
 		{Key: "visibility", Value: p.Visibility},
-		{Key: "default branch", Value: p.DefaultBranch},
+		named("default branch", p.DefaultBranch),
 	}
 	// Both counted from the listings: open_issues_count is left out of the
 	// project for a caller who may not read its issues, anonymous on

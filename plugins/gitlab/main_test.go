@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -213,6 +214,12 @@ func TestPipelineAndJobActionsPostAndCarryNothing(t *testing.T) {
 	}
 	if got["retried job"] != "7" || got["new job"] != "8" || got["status"] != "pending" {
 		t.Errorf("receipt = %v", got)
+	}
+	// A job just asked for is pending, which is what was asked and nothing to look at.
+	for _, key := range []string{"project", "status"} {
+		if got := lineOf(t, v.(view.KeyValue), key); got.Status != view.StatusPlain {
+			t.Errorf("%s = %+v, want it drawn plain", key, got)
+		}
 	}
 	if _, err := run(t, "gitlab.pipeline.retry", in(5)); err != nil {
 		t.Fatal(err)
@@ -542,6 +549,108 @@ func TestEveryListNamesItsRowsProject(t *testing.T) {
 			if row[at] != "g/sub/p" {
 				t.Errorf("%s: a row names project %q, want g/sub/p", id, row[at])
 			}
+		}
+	}
+}
+
+func lineOf(t *testing.T, kv view.KeyValue, key string) view.Pair {
+	t.Helper()
+	at := slices.IndexFunc(kv.Pairs, func(p view.Pair) bool { return p.Key == key })
+	if at < 0 {
+		t.Fatalf("no line %q in %+v", key, kv.Pairs)
+	}
+	return kv.Pairs[at]
+}
+
+func pairsOf(v view.View) []view.Pair {
+	switch v := v.(type) {
+	case view.KeyValue:
+		return v.Pairs
+	case view.Sections:
+		var out []view.Pair
+		for _, s := range v.Items {
+			out = append(out, pairsOf(s.View)...)
+		}
+		return out
+	}
+	return nil
+}
+
+// A line is graded by the word it begins with unless it declares one. A title, a
+// name, a label, a branch and a job are other people's to word, and "Failed logins
+// are not counted" is an issue and not a failure.
+func TestNobodysWordingColoursAPage(t *testing.T) {
+	srv := fakeGitLab(t, map[string]string{
+		"/projects/g%2Fp/issues/1": `{"iid":1,"title":"failing","state":"opened","author":{"username":"failing"},"labels":["failing"],` +
+			`"assignees":[{"username":"failing"}],"milestone":{"title":"failing"},"user_notes_count":0}`,
+		"/projects/g%2Fp/merge_requests/2": `{"iid":2,"title":"failing","state":"opened","author":{"username":"failing"},` +
+			`"source_branch":"failing","target_branch":"main","detailed_merge_status":"ci_must_pass","head_pipeline":{"id":9,"status":"failed"}}`,
+		"/projects/g%2Fp/pipelines/9/jobs": `[{"name":"unit","stage":"failing"}]`,
+	})
+	morning := newMorningGitLab(t)
+	morning.routes["/user"] = reply{body: `{"username":"failing"}`}
+	morning.routes["/projects/g%2Fp"] = reply{body: `{"path_with_namespace":"failing/p","default_branch":"failing","visibility":"public"}`}
+	morning.routes["/projects/g%2Fp/pipelines?ref=failing"] = reply{body: `[]`}
+	morning.routes["/merge_requests?scope=all&state=opened&reviewer_username=failing"] = reply{body: `[]`}
+	for _, tc := range []struct {
+		id, url string
+		extra   map[string]any
+		want    []string
+	}{
+		{"gitlab.issue.show", srv.URL, map[string]any{"number": 1}, []string{"title", "author", "assignees", "labels", "milestone"}},
+		{"gitlab.mr.show", srv.URL, map[string]any{"number": 2}, []string{"title", "author", "branches", "failed"}},
+		{"gitlab.overview", morning.serve().URL, nil, []string{"account", "project", "default branch"}},
+	} {
+		inputs := map[string]any{"url": tc.url, "token": fakeToken, "project": "g/p"}
+		maps.Copy(inputs, tc.extra)
+		v, err := run(t, tc.id, inputs)
+		if err != nil {
+			t.Errorf("%s: %v", tc.id, err)
+			continue
+		}
+		var said []string
+		for _, p := range pairsOf(v) {
+			if !strings.HasPrefix(p.Value, "failing") {
+				continue
+			}
+			said = append(said, p.Key)
+			if p.Status != view.StatusPlain {
+				t.Errorf("%s: %s is %q and declares %q", tc.id, p.Key, p.Value, p.Status)
+			}
+		}
+		if !slices.Equal(said, tc.want) {
+			t.Errorf("%s: other people's words on %v, want %v", tc.id, said, tc.want)
+		}
+	}
+}
+
+// GitLab's words for a pipeline are not the ones a line is graded by: "success"
+// was drawn like nothing in particular and "pending" amber, over a pipeline
+// waiting its turn. A conflict is what only its author can clear.
+func TestAMergeRequestsPageGradesItsPipelineAndItsConflict(t *testing.T) {
+	for _, tc := range []struct {
+		facts           string
+		pipeline, merge string
+	}{
+		{`"detailed_merge_status":"mergeable","head_pipeline":{"id":9,"status":"success"}`, "ok", view.StatusPlain},
+		{`"detailed_merge_status":"ci_still_running","head_pipeline":{"id":9,"status":"pending"}`, "info", view.StatusPlain},
+		{`"detailed_merge_status":"ci_must_pass","head_pipeline":{"id":9,"status":"failed"}`, "fail", view.StatusPlain},
+		{`"has_conflicts":true,"detailed_merge_status":"conflict","head_pipeline":{"id":9,"status":"success"}`, "ok", "warn"},
+		{`"detailed_merge_status":"conflict","head_pipeline":{"id":9,"status":"success"}`, "ok", "warn"},
+	} {
+		srv := fakeGitLab(t, map[string]string{
+			"/projects/g%2Fp/merge_requests/7": `{"iid":7,"title":"t","state":"opened","target_branch":"main",` + tc.facts + `}`,
+			"/projects/g%2Fp/pipelines/9/jobs": `[{"name":"unit","stage":"test"}]`,
+		})
+		v, err := run(t, "gitlab.mr.show", map[string]any{"url": srv.URL, "token": fakeToken, "project": "g/p", "number": 7})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := lineOf(t, v.(view.KeyValue), "pipeline").Status; got != tc.pipeline {
+			t.Errorf("%s: pipeline is graded %q, want %q", tc.facts, got, tc.pipeline)
+		}
+		if got := lineOf(t, v.(view.KeyValue), "merge status").Status; got != tc.merge {
+			t.Errorf("%s: merge status is graded %q, want %q", tc.facts, got, tc.merge)
 		}
 	}
 }
