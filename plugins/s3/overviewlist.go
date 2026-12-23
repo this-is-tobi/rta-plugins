@@ -84,6 +84,8 @@ type readScope struct {
 	// credentials see, of which targets are the first maxBuckets by name.
 	named bool
 	total int
+	// after is how long a bucket may go without a write, and 0 when nobody asked.
+	after time.Duration
 }
 
 func (s readScope) capped() bool { return !s.named && s.total > len(s.targets) }
@@ -119,6 +121,8 @@ type bucketRead struct {
 	// unread is why the bucket's keys could not be read: not there, refused, or a
 	// service that failed it.
 	unread *view.Error
+	// recency is how its newest write stands to what was asked of it.
+	recency recency
 }
 
 // eachAtOnce runs read for each of n, readsAtOnce at a time, and returns when
@@ -187,6 +191,12 @@ func listOverview(caller context.Context, req plugin.Request, client *minio.Clie
 	}
 	if verr := serviceFailure(reads); verr != nil {
 		return nil, verr
+	}
+	scope.after = req.Duration(staleField.Name)
+	for i, r := range reads {
+		if r.unread == nil {
+			reads[i].recency = r.page.recency(scope.after)
+		}
 	}
 	sortByStaleness(reads)
 	if detail {
@@ -262,10 +272,13 @@ func (r bucketRead) troubles() []string {
 	return out
 }
 
-// listVerdict is the status row of a list: ok, or a warning that names the
-// buckets that could not be read, and when it read some of an account's buckets
-// and not all, how many. The ok of an account of forty-one buckets is a claim
-// about the thirty that were read, and the verdict is where that is said.
+// listVerdict is the status row of a list: ok, or a warning that names the buckets
+// nothing was written to for longer than asked, or where there are none of those the
+// ones that could not be read (view.Verdict has why in that order). When it read some
+// of an account's buckets and not all, how many: the ok of an account of forty-one
+// buckets is a claim about the thirty that were read, and the verdict is where that is
+// said. Neither ok nor a warning where one was read in part and its age was asked
+// (cannotTell).
 func listVerdict(reads []bucketRead, scope readScope) view.Pair {
 	var items []string
 	troubled := 0
@@ -276,7 +289,9 @@ func listVerdict(reads []bucketRead, scope readScope) view.Pair {
 		}
 	}
 	word, says := "ok", []string(nil)
-	if len(items) > 0 {
+	if quiet := staleVerdict(reads); quiet != "" {
+		word, says = "warn", append(says, quiet)
+	} else if len(items) > 0 {
 		word = "warn"
 		if joined := strings.Join(items, ", "); len(items) <= 3 && utf8.RuneCountInString(joined) <= 40 {
 			says = append(says, joined+" could not be read")
@@ -286,6 +301,9 @@ func listVerdict(reads []bucketRead, scope readScope) view.Pair {
 	}
 	if scope.capped() {
 		says = append(says, strconv.Itoa(len(scope.targets))+" of "+strconv.Itoa(scope.total)+" buckets read")
+	}
+	if line, found := untoldVerdict(reads, says); found && word == "ok" {
+		return line
 	}
 	return view.StatusLine(word, strings.Join(says, "; "))
 }
@@ -355,7 +373,11 @@ func compactBuckets(req plugin.Request, scope readScope, reads []bucketRead, pre
 		// was cut to the same thing: a name too cut to tell from another is no
 		// name, and the row is long instead (fitName).
 		key := keys.claim(fitName(name, tileWidth-2-utf8.RuneCountInString(value)), name)
-		pairs = append(pairs, view.Pair{Key: key, Value: value})
+		line := view.Pair{Key: key, Value: value}
+		if r.recency == stale {
+			line.Status = "warn"
+		}
+		pairs = append(pairs, line)
 	}
 	if len(folded) > 0 {
 		pairs = append(pairs, foldedRow(folded))
@@ -366,13 +388,20 @@ func compactBuckets(req plugin.Request, scope readScope, reads []bucketRead, pre
 // bucketNumbers are the counts of the page as a program reads them. Never one for each
 // bucket, whose name is not a number's.
 func bucketNumbers(scope readScope, reads []bucketRead) map[string]float64 {
-	unreadable := 0
+	unreadable, quiet := 0, 0
 	for _, r := range reads {
 		if r.unread != nil {
 			unreadable++
 		}
+		if r.recency == stale {
+			quiet++
+		}
 	}
-	return map[string]float64{"buckets": float64(max(scope.total, len(scope.targets))), "buckets_unreadable": float64(unreadable)}
+	n := map[string]float64{"buckets": float64(max(scope.total, len(scope.targets))), "buckets_unreadable": float64(unreadable)}
+	if scope.after > 0 {
+		n["buckets_stale"] = float64(quiet)
+	}
+	return n
 }
 
 // bucketValue is the row of one bucket: what could not be read of it, or when the
@@ -390,28 +419,53 @@ func bucketValue(r bucketRead) string {
 		return view.CouldNotRead(unreadWhy(r.unread))
 	case p.partial && p.objects == 0:
 		return "0+ objects (first page)"
+	case r.recency == untold:
+		return "cannot tell when last written · " + strconv.Itoa(p.objects) + "+ objects · newest read " + format.Ago(p.newest)
 	case p.partial:
 		return strconv.Itoa(p.objects) + "+ objects · over " + format.Bytes(p.bytes) + " · newest " + format.Ago(p.newest) + " or later"
+	case r.recency == stale && p.objects == 0:
+		return p.silence()
 	case p.objects == 0:
 		return "0 objects"
 	}
-	return "newest " + format.Ago(p.newest) + " · " + format.Bytes(p.bytes) + " · " + format.CountOf(p.objects, "object")
+	written := "newest " + format.Ago(p.newest)
+	if r.recency == stale {
+		written = p.silence()
+	}
+	return written + " · " + format.Bytes(p.bytes) + " · " + format.CountOf(p.objects, "object")
 }
 
 // foldedRow is what does not fit a tile, as one row: how many buckets, and that
-// they are all well, or how many are not. What is wrong sorts first, so a row
-// that says some could not be read is only for a tile with more of them than it
+// they are all well, or how many are not and in what way. What is wrong sorts first,
+// so a row that says some are not well is only for a tile with more of them than it
 // has rows, and is graded for them: its text opens with a count.
 func foldedRow(rest []bucketRead) view.Pair {
-	unread := 0
+	quiet, unread, unsaid := 0, 0, 0
 	for _, r := range rest {
-		if r.unread != nil {
+		switch {
+		case r.unread != nil:
 			unread++
+		case r.recency == stale:
+			quiet++
+		case r.recency == untold:
+			unsaid++
 		}
 	}
-	line := view.Pair{Key: "more", Value: format.CountOf(len(rest), "bucket") + ", all ok"}
+	says := []string{format.CountOf(len(rest), "bucket")}
+	if quiet > 0 {
+		says = append(says, strconv.Itoa(quiet)+" not written lately")
+	}
 	if unread > 0 {
-		line.Value = format.CountOf(len(rest), "bucket") + ", " + strconv.Itoa(unread) + " could not be read"
+		says = append(says, strconv.Itoa(unread)+" could not be read")
+	}
+	if unsaid > 0 {
+		says = append(says, "cannot tell for "+strconv.Itoa(unsaid))
+	}
+	if len(says) == 1 {
+		says = append(says, "all ok")
+	}
+	line := view.Pair{Key: "more", Value: strings.Join(says, ", ")}
+	if quiet+unread > 0 {
 		line.Status = "warn"
 	}
 	return line
@@ -429,26 +483,31 @@ func fitName(name string, room int) string {
 }
 
 // sortByStaleness puts the buckets worst first, which for a tile is the order in
-// which it is cut from the bottom: what could not be read, what had a setting that
-// failed, what holds nothing, then the one written longest ago. A backup bucket whose
-// newest object is a week old is a backup that has stopped, and it is the row a glance
-// should find. Last, the ones read in part: the newest of a first page is not the
+// which it is cut from the bottom: what is older than somebody asked for, what could
+// not be read, what had a setting that failed, what nobody can tell the age of though
+// it was asked, what holds nothing, then the one written longest ago. A backup bucket
+// whose newest object is a week old is a backup that has stopped, and it is the row a
+// glance should find. Last, the ones read in part: the newest of a first page is not the
 // bucket's, and where keys are dates it is among its oldest, so by that date the
 // busiest bucket of an account was its stalest. By name within them, so that the same
 // account is the same page.
 func sortByStaleness(reads []bucketRead) {
 	rank := func(r bucketRead) int {
 		switch {
-		case r.unread != nil:
+		case r.recency == stale:
 			return 0
-		case len(r.head.failed()) > 0:
+		case r.unread != nil:
 			return 1
-		case r.page.partial:
-			return 4
-		case r.page.objects == 0:
+		case len(r.head.failed()) > 0:
 			return 2
+		case r.recency == untold:
+			return 3
+		case r.page.partial:
+			return 6
+		case r.page.objects == 0:
+			return 4
 		}
-		return 3
+		return 5
 	}
 	sort.SliceStable(reads, func(i, j int) bool {
 		a, b := reads[i], reads[j]
@@ -507,11 +566,17 @@ func detailTable(scope readScope, reads []bucketRead) view.Table {
 }
 
 func (r bucketRead) status() view.Cell {
+	if r.recency == stale {
+		return view.Status(r.page.silence(), "warn")
+	}
 	if r.unread != nil {
 		return view.Status(unreadWhy(r.unread), "warn")
 	}
 	if failed := r.head.failed(); len(failed) > 0 {
 		return view.Status(strings.Join(failed, ", ")+" could not be read", "warn")
+	}
+	if r.recency == untold {
+		return view.Status("cannot tell, "+readInPart, view.StatusPlain)
 	}
 	return view.Status("ok", "ok")
 }

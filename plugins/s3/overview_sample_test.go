@@ -12,8 +12,13 @@ import (
 
 func detailOfBucket(t *testing.T, f *bucketFake) view.Sections {
 	t.Helper()
-	v, err := runOverview(context.Background(), reqFor(t, "s3.overview", endpointOf(t, f.Server),
-		map[string]any{"bucket": f.bucket, "detail": true}))
+	return detailWith(t, f, map[string]any{})
+}
+
+func detailWith(t *testing.T, f *bucketFake, values map[string]any) view.Sections {
+	t.Helper()
+	values["bucket"], values["detail"] = f.bucket, true
+	v, err := runOverview(context.Background(), reqFor(t, "s3.overview", endpointOf(t, f.Server), values))
 	if err != nil {
 		t.Fatal(err)
 	}
