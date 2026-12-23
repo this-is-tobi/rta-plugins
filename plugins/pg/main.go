@@ -897,15 +897,18 @@ func Plugin() plugin.Plugin {
 					"words, or partial where the role is not shown enough to say ok), then `sessions` (of max_connections, with how many are active, idle in a " +
 					"transaction and waiting on a lock), `oldest xact` (its age and what it is doing), " +
 					"`replication` (the role, how far behind the standbys are in bytes and, where they report " +
-					"it, in time), `up since`, `database` (its size and how many the server holds), `archiver` " +
-					"(the last WAL archived, or that archiving is failing) and `cache` (the hit ratio since " +
-					"the counters were reset). A row that could not be read says so and the status names it. " +
+					"it, in time), `archiver` (the last WAL archived, or that archiving is failing), " +
+					"`wraparound` (how much of the way to the point where the server refuses new transaction " +
+					"ids, and new multixacts, is gone, and in which database), `up since` and `database` (its " +
+					"size and how many the server holds). A row that could not be read says so and the status " +
+					"names it. " +
 					"What PostgreSQL hides from an ordinary role is said and not graded: without " +
 					"pg_read_all_stats the sessions and the oldest transaction are not countable, and a " +
 					"standby's state is hidden.\n\n" +
 					"The full page (`detail`) opens with the same rows and adds what they leave out: the " +
 					"server banner, the whole replication page (`pg.replication.status`: positions, " +
-					"standbys with their lag, slots, what needs attention), the archiver's counters, the " +
+					"standbys with their lag, slots, what needs attention), the archiver's counters, the ids " +
+					"behind `wraparound` with what to do where a vacuum is late, the cache hit ratio, the " +
 					"largest tables and current activity — what would otherwise take four calls to " +
 					"assemble, through the one connection this call already opened. A section that could not " +
 					"be read is a line that says why. With a `schema`, or the " +
@@ -913,11 +916,11 @@ func Plugin() plugin.Plugin {
 				Agent: "A status row first: ok, warn or fail with the worst fact, or partial where nothing read is " +
 					"wrong and some of it is hidden from this role. Then sessions of max_connections (active, " +
 					"idle in transaction, waiting on a lock) and the oldest open transaction, both of which need " +
-					"pg_read_all_stats, replication (role, standbys, lag; PostgreSQL 14 or newer), up since, " +
-					"database count and size, the last WAL archived or that archiving fails, and the cache hit " +
-					"ratio. A row that could not be read says so. `detail` adds the server banner, the whole " +
-					"replication page, the largest tables (`schema` narrows them) and current activity without " +
-					"query text. States and counts only, never stored values.",
+					"pg_read_all_stats, replication (role, standbys, lag; PostgreSQL 14 or newer), the last WAL " +
+					"archived or that archiving fails, how near transaction ID wraparound is, up since, database " +
+					"count and size. A row that could not be read says so. `detail` adds the server banner, the " +
+					"whole replication page, the cache hit ratio, the largest tables (`schema` narrows them) and " +
+					"current activity without query text. States and counts only, never stored values.",
 				Run: func(ctx context.Context, req plugin.Request) (view.View, error) {
 					return withConn(ctx, req, func(ctx context.Context, conn *pgx.Conn) (view.View, error) {
 						if req.Bool("detail") {

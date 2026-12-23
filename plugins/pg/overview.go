@@ -49,22 +49,23 @@ type overviewFacts struct {
 	repl     replicationFacts
 	sessions sessionFacts
 	archiver archiverFacts
-	cache    view.KeyValue
+	ids      wraparoundFacts
 
-	databaseErr, replErr, sessionsErr, archiverErr, cacheErr error
+	databaseErr, replErr, sessionsErr, archiverErr, idsErr error
 }
 
 // readOverview asks for all of it, in eight statements on a primary and nine on a
 // standby: the role and the uptime come from the replication reading's own first
-// statement, and the database count and the cache's reset date ride on the
-// statements of their neighbours.
-func readOverview(ctx context.Context, conn querier, req plugin.Request) overviewFacts {
+// statement, and the database count rides on the statement of its neighbour. The cache
+// is the page's alone, so that a tile asks for no more than it did when it had a row
+// for it.
+func readOverview(ctx context.Context, conn querier) overviewFacts {
 	var o overviewFacts
 	o.database, o.databaseErr = readDatabase(ctx, conn)
 	o.repl, o.replErr = readReplication(ctx, conn)
 	o.sessions, o.sessionsErr = readSessions(ctx, conn)
 	o.archiver, o.archiverErr = readArchiver(ctx, conn)
-	o.cache, o.cacheErr = cacheView(ctx, conn, req)
+	o.ids, o.idsErr = readWraparound(ctx, conn)
 	return o
 }
 
@@ -75,23 +76,24 @@ func (o overviewFacts) serverRead() bool { return o.repl.server.versionNum != 0 
 // answered is whether anything at all could be read: with nothing, the overview is
 // an error and not a page of refusals.
 func (o overviewFacts) answered() bool {
-	return o.serverRead() || o.databaseErr == nil || o.sessionsErr == nil || o.archiverErr == nil || o.cacheErr == nil
+	return o.serverRead() || o.databaseErr == nil || o.sessionsErr == nil || o.archiverErr == nil || o.idsErr == nil
 }
 
 // compactOverview is the form a dashboard tile and an agent read by default,
 // and a tile shows the first eight lines of it, so what it says is ordered for
 // someone with five seconds: the verdict, then how the service is doing
-// (sessions, the oldest transaction, replication), then when it last started,
-// and what it is called only after that. The WAL position, which only grows
-// and wraps on a tile, and the pointer to the replication page are in the
-// detail.
+// (sessions, the oldest transaction, replication, the archiver, how near
+// wraparound is), then when it last started, and what it is called only after
+// that. The WAL position, which only grows and wraps on a tile, the pointer to
+// the replication page, and the cache's hit ratio, an average since its counters
+// began that nobody acts on from a tile, are in the detail.
 //
 // Each figure is read on its own, in the same "add what answered" style as
 // builtin/sys's runOverview: a read that fails costs the reader that one row,
 // said as a row that could not be read and named in the verdict, and never the
 // page. Only when nothing at all could be read is it an error.
 func compactOverview(ctx context.Context, conn querier, req plugin.Request) (view.View, error) {
-	o := readOverview(ctx, conn, req)
+	o := readOverview(ctx, conn)
 	if !o.answered() {
 		return nil, view.Errorf("pg.overview.unavailable", "no figure could be read")
 	}
@@ -104,9 +106,10 @@ func compactOverview(ctx context.Context, conn querier, req plugin.Request) (vie
 // order of the rows: the first of two equals is the one the verdict names.
 func (o overviewFacts) summary(req plugin.Request) view.KeyValue {
 	var (
-		found view.Verdict
-		short shortfall
-		rows  []view.Pair
+		found   view.Verdict
+		short   shortfall
+		rows    []view.Pair
+		numbers = map[string]float64{}
 	)
 	unread := func(name string, err error, keys ...string) {
 		found.Unread(name)
@@ -126,26 +129,15 @@ func (o overviewFacts) summary(req plugin.Request) view.KeyValue {
 		rows = append(rows, sessionPairs(o.sessions)...)
 	}
 
-	up := view.Pair{Key: "up since", Value: upSince(o.repl.server.started)}
 	switch {
-	case !o.serverRead():
-		unread("replication", o.replErr, "replication", "up since")
-	case o.repl.server.versionNum < minReplicationVersion:
+	case o.serverRead() && o.repl.server.versionNum < minReplicationVersion:
 		short.tooOld = true
-		rows = append(rows, view.Pair{Key: "replication", Value: replicationTooOld}, up)
+		rows = append(rows, view.Pair{Key: "replication", Value: replicationTooOld})
 	case o.replErr != nil:
 		unread("replication", o.replErr, "replication")
-		rows = append(rows, up)
 	default:
 		short.hidden = append(short.hidden, hiddenFrom(o.repl)...)
-		rows = append(rows, replicationLine(o.repl, &found), up)
-	}
-
-	// Then what it is called.
-	if o.databaseErr != nil {
-		unread("database", o.databaseErr, "database")
-	} else {
-		rows = append(rows, view.Pair{Key: "database", Value: o.database.text(), Status: view.StatusPlain})
+		rows = append(rows, replicationLine(o.repl, &found))
 	}
 
 	if o.archiverErr != nil {
@@ -154,12 +146,25 @@ func (o overviewFacts) summary(req plugin.Request) view.KeyValue {
 		rows = append(rows, archiverLine(o.archiver, &found))
 	}
 
-	if o.cacheErr != nil {
-		unread("cache", o.cacheErr, "cache")
-	} else if len(o.cache.Pairs) > 0 {
-		rows = append(rows, view.Pair{Key: "cache", Value: o.cache.Pairs[0].Value})
+	if o.idsErr != nil {
+		unread("wraparound", o.idsErr, "wraparound")
+	} else {
+		rows = append(rows, o.ids.line(&found))
+		o.ids.numbers(numbers)
 	}
-	return view.KeyValue{Pairs: append([]view.Pair{short.line(found)}, rows...)}
+
+	// Then since when, and what it is called.
+	if o.serverRead() {
+		rows = append(rows, view.Pair{Key: "up since", Value: upSince(o.repl.server.started)})
+	} else {
+		rows = append(rows, view.Pair{Key: "up since", Value: whyUnread(o.replErr, req)})
+	}
+	if o.databaseErr != nil {
+		unread("database", o.databaseErr, "database")
+	} else {
+		rows = append(rows, view.Pair{Key: "database", Value: o.database.text(), Status: view.StatusPlain})
+	}
+	return view.KeyValue{Pairs: append([]view.Pair{short.line(found)}, rows...), Numbers: numbers}
 }
 
 // shortfall is what the glance cannot say on this server or to this role, however
@@ -202,14 +207,15 @@ func roleWord(f replicationFacts) string {
 // detailedOverview is the full page. It opens with the glance itself, made from the
 // same reading, so that the verdict a tile showed is the first thing the page it opens
 // says and a page never disagrees with its tile; then the server, the whole of
-// replication, the archiver, the cache, the largest tables and current activity.
+// replication, the archiver, the two counters of ids, the cache, the largest tables and
+// current activity.
 //
 // **A section that could not be read is a line that says so**, in its place and with
 // the reason: a page one section short reads as a page about a server that has nothing
 // there. The page's warnings keep the code and the hint. Only when no section at all
 // could be read is it an error.
 func detailedOverview(ctx context.Context, conn querier, req plugin.Request) (view.View, error) {
-	o := readOverview(ctx, conn, req)
+	o := readOverview(ctx, conn)
 	p := plugin.NewPage(ctx, req)
 	answered := o.answered()
 	put := func(title string, v view.View, err error) {
@@ -243,7 +249,10 @@ func detailedOverview(ctx context.Context, conn querier, req plugin.Request) (vi
 		addReplication(p, o.repl, req)
 	}
 	put("archiver", archiverPairs(o.archiver), o.archiverErr)
-	put("cache", o.cache, o.cacheErr)
+	put("wraparound", o.ids.section(o.repl.server.recovering), o.idsErr)
+
+	cache, err := cacheView(ctx, conn, req)
+	put("cache", cache, err)
 
 	tables, err := tableListView(ctx, conn, req.With(map[string]any{"limit": overviewTableLimit}), false)
 	put("largest tables", tables, err)
