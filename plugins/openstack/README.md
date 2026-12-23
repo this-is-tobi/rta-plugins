@@ -98,7 +98,7 @@ Each network's name, status, whether it is shared or external (where floating ad
 
 ## openstack.overview
 
-The first row, `status`, is the verdict: ok, or warn with the reason — a server in ERROR, or a quota nine-tenths spent. Then the project and region, and the instances, cores, RAM and volume storage used against their quotas. A service the cloud does not offer is left out.
+The first row, `status`, is the verdict: ok, or warn with the reason — a server in ERROR, a quota nine-tenths spent, or a part that could not be read. Then the project and region, and the instances, cores, RAM and volume storage used against their quotas. A service the cloud does not offer is left out.
 
 | Field                               | Value                                                                                                                                                                                                                                                                                                                                                                                                 |
 |-------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|

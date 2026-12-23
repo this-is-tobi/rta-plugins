@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -45,18 +46,19 @@ func with(m map[string]any, k string, v any) map[string]any {
 const fakeToken = "fake-token"
 
 // fakeCloud is Keystone and the services its catalog names, on one server.
-// It records the auth request it was sent, and refuses any other request
-// without the token.
+// It records the auth request it was sent and the query each path was last asked
+// with, and refuses any other request without the token.
 type fakeCloud struct {
 	*httptest.Server
 	auth   map[string]any
 	routes map[string]string
+	asked  map[string]url.Values
 	sent   []string
 }
 
 func newFakeCloud(t *testing.T, routes map[string]string) *fakeCloud {
 	t.Helper()
-	f := &fakeCloud{routes: routes}
+	f := &fakeCloud{routes: routes, asked: map[string]url.Values{}}
 	f.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/v3/auth/tokens" && r.Method == http.MethodPost {
 			body, _ := io.ReadAll(r.Body)
@@ -77,6 +79,7 @@ func newFakeCloud(t *testing.T, routes map[string]string) *fakeCloud {
 			body, _ := io.ReadAll(r.Body)
 			f.sent = append(f.sent, r.Method+" "+r.URL.Path+" "+string(body))
 		}
+		f.asked[r.URL.Path] = r.URL.Query()
 		body, ok := f.routes[r.URL.Path]
 		if !ok {
 			w.WriteHeader(http.StatusNotFound)
@@ -155,6 +158,96 @@ func TestTheOverviewWarnsOnASpentQuotaAndAServerInError(t *testing.T) {
 	}
 	if got["ram"] != "2048 MiB of no limit" || got["project"] != "demo" || got["volume storage"] != "10 GiB of 1000 GiB" {
 		t.Errorf("pairs = %v", got)
+	}
+}
+
+const wellCompute = `{"limits":{"absolute":{"maxTotalInstances":10,"totalInstancesUsed":1,
+	"maxTotalCores":20,"totalCoresUsed":4,"maxTotalRAMSize":4096,"totalRAMUsed":1024}}}`
+
+const wellVolumes = `{"limits":{"absolute":{"maxTotalVolumes":10,"totalVolumesUsed":1,"maxTotalVolumeGigabytes":1000,"totalGigabytesUsed":10}}}`
+
+func overviewRows(t *testing.T, routes map[string]string) map[string]string {
+	t.Helper()
+	return overviewRowsOf(t, newFakeCloud(t, routes))
+}
+
+func overviewRowsOf(t *testing.T, f *fakeCloud) map[string]string {
+	t.Helper()
+	v, err := run(t, "openstack.overview", appCred(f))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, p := range v.(view.KeyValue).Pairs {
+		got[p.Key] = p.Value
+	}
+	return got
+}
+
+// A project nobody could look at is not a project that is well: the row that could
+// not be read said so while the verdict over it said ok, and the verdict is what a
+// tile is read for.
+func TestAnOverviewThatCouldNotReadAPartIsNotOK(t *testing.T) {
+	const compute, servers, volumes = "/compute/v2.1/limits", "/compute/v2.1/servers", "/volume/v3/p1/limits"
+	all := map[string]string{compute: wellCompute, servers: `{"servers":[]}`, volumes: wellVolumes}
+	if got := overviewRows(t, all); got["status"] != "ok" {
+		t.Fatalf("a project read whole and well is %q", got["status"])
+	}
+	for _, tc := range []struct {
+		name    string
+		refused []string
+		want    string
+		row     string
+	}{
+		{"compute limits", []string{compute}, "warn — compute could not be read", "compute"},
+		{"volume limits", []string{volumes}, "warn — volumes could not be read", "volumes"},
+		{"servers in error", []string{servers}, "warn — servers in error could not be read", "in error"},
+		{"everything", []string{compute, servers, volumes}, "warn — compute, servers in error, volumes could not be read", "in error"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			routes := map[string]string{}
+			for path, body := range all {
+				if !slices.Contains(tc.refused, path) {
+					routes[path] = body
+				}
+			}
+			got := overviewRows(t, routes)
+			if got["status"] != tc.want {
+				t.Errorf("status = %q, want %q", got["status"], tc.want)
+			}
+			if !strings.HasPrefix(got[tc.row], "could not be read") {
+				t.Errorf("%s = %q, want it said to be unread", tc.row, got[tc.row])
+			}
+		})
+	}
+}
+
+// Trouble that was read says more than what could not be.
+func TestAServerInErrorIsNamedBeforeAPartThatCouldNotBeRead(t *testing.T) {
+	got := overviewRows(t, map[string]string{"/compute/v2.1/servers": `{"servers":[{"name":"db"}]}`})
+	if want := "warn — 1 server in ERROR"; got["status"] != want {
+		t.Errorf("status = %q, want %q", got["status"], want)
+	}
+}
+
+// The servers are read a page at a time, and a full page is not a count.
+func TestMoreServersInErrorThanAPageHoldsAreNotCounted(t *testing.T) {
+	body := func(n int) string {
+		names := make([]string, n)
+		for i := range names {
+			names[i] = `{"name":"s"}`
+		}
+		return `{"servers":[` + strings.Join(names, ",") + `]}`
+	}
+	for n, want := range map[int]string{20: "warn — 20 servers in ERROR", 21: "warn — more than 20 servers in ERROR"} {
+		f := newFakeCloud(t, map[string]string{"/compute/v2.1/limits": wellCompute,
+			"/compute/v2.1/servers": body(n), "/volume/v3/p1/limits": wellVolumes})
+		if got := overviewRowsOf(t, f); got["status"] != want {
+			t.Errorf("%d servers: status = %q, want %q", n, got["status"], want)
+		}
+		if got := f.asked["/compute/v2.1/servers"].Get("limit"); got != "21" {
+			t.Errorf("asked for %s servers, want one more than the 20 it counts", got)
+		}
 	}
 }
 
