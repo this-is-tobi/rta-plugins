@@ -36,7 +36,7 @@ Under `plugins: qdrant@<digest>:` in rta's configuration, or in a profile's `set
 
 Names, point counts, how many of those vectors are actually indexed, and each collection's status.
 
-Indexed against total is the number worth watching: a collection still building its index answers searches from what it has, so the gap between those two columns is how incomplete the answers currently are.
+Indexed below points is not by itself a fault: segments under the indexing threshold are never indexed, and a collection that is building its index still searches what is not indexed yet, more slowly. `yellow` is one optimizing and `grey` one that waits for a write; `red` is a failed optimization, its error beside the table.
 
 In a cluster a replicas column says whether every replica of the collection is serving, as the overview does.
 
@@ -118,15 +118,15 @@ Created with O_EXCL at 0600, so an existing file is never written over; a failed
 
 ## qdrant.overview
 
-Whether this instance is healthy, in a few rows, worst first. `status` leads and is `ok`, or `warn` or `fail` followed by the worst fact: a collection that is red, a peer that does not answer, a part of the instance this key cannot read. Then the collections counted by status, worst first, the cluster, and last the version.
+Whether this instance is healthy, in a few rows, worst first. `status` leads and is `ok`, or `warn` or `fail` followed by the worst fact: a collection that is red, a peer that does not answer, an unreadable part. Then the collections counted by status, worst first, the cluster, and last the version.
 
-A collection's status is only known by reading it, a request each, so a call reads at most 100 and the row says how many of how many (qdrant.collection.list reads every one). `yellow` is a collection serving searches from a partly-built index: its results are quietly incomplete, not absent.
+A collection's status is only known by reading it, a request each, so a call reads at most 100 and the row says how many of how many (qdrant.collection.list reads every one). `red` is a failed optimization, said with its error, whole in the `detail`; `grey` waits for a write and warns; `yellow` is optimizing, searches may be slower, and is not graded (points are left out only with `indexed_only` or `prevent_unoptimized`).
 
-`collection` is a list: a single name reads that collection alone, none reads every collection the key can see, inside the profile's fence when it has one, and several read exactly those.
+`collection` is a list: a single name reads that collection alone, none reads every collection the key can see, inside the profile's fence when it has one; some read exactly those.
 
-`detail` adds the address and the table of the collections read: points, indexed vectors, segments, status. Against a distributed instance it also lists the peers and adds a replicas column, a request for each collection. This peer's row has its raft term, commit index and pending operations and a grade of its consensus thread and its leader. Every other peer's row has the version, role, term and commit it reported to this one, whichever peer is asked, and is red when it does not answer; a cluster on more than one version says so. A server too old for that grades a peer by whether this one can message it, which only the leader does for every peer: ask the leader. The replicas column says how many of a collection's replicas serve and which shards on which peer do not: Dead is red, Recovery, Partial and the other states of one being brought level are amber, and a peer known not to answer has its replicas graded amber, or red when it was the shard's only copy. The cluster's own state needs global read access, which the read-only API key has and a JWT scoped to collections does not.
+`detail` adds the address and a table of the collections read. In a cluster it lists the peers and adds a replicas column, a request for each collection. This peer's row has its raft term, commit index and pending operations and a grade of its consensus thread and its leader. Every other peer's row has the version, role, term and commit it reported to this one, and is red when it does not answer; a cluster on more than one version says so. A server too old for that grades a peer by whether this one can message it, which only the leader does for every peer: ask the leader. The replicas column says how many of a collection's replicas serve and which shards on which peer do not: Dead is red, Recovery, Partial and the other states of one being brought level are amber, and a peer known not to answer has its replicas graded amber, or red when it was the shard's only copy. The cluster's own state needs global read access, which the read-only API key has and a JWT scoped to collections does not.
 
-Describes collections and returns no point; reading points is qdrant.points.scroll, a write.
+Returns no point; reading points is qdrant.points.scroll, a write.
 
 | Field                 | Value                                                                                                                                                                                                                                                                                                                      |
 |-----------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|

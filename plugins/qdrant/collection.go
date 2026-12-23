@@ -45,6 +45,36 @@ type collectionInfo struct {
 	} `json:"config"`
 }
 
+// optimizerError is why an optimization failed, on one line, and "" while the
+// optimizers report "ok". Qdrant answers the other case as {"error": "..."}
+// and turns the collection red. It is the server's text, so it is drawn as a
+// name a stranger chose is.
+func (i collectionInfo) optimizerError() string {
+	status, _ := i.OptimizerStatus.(map[string]any)
+	text, _ := status["error"].(string)
+	if text = strings.Join(strings.Fields(text), " "); text == "" {
+		return ""
+	}
+	return plugin.ListedName(text)
+}
+
+// optimizerCode names the warning that holds a collection's optimizer error
+// whole, beside the table that names it.
+const optimizerCode = "qdrant.collection.optimizer"
+
+// statusCell is a collection's status as a table holds it: Qdrant's own word
+// drawn, graded by the word that says what a person has to do about it. Yellow
+// is an optimization at work and needs nobody.
+func statusCell(status string) view.Cell {
+	switch status {
+	case "red":
+		return view.Status(status, "fail")
+	case "grey", "missing":
+		return view.Status(status, "warn")
+	}
+	return view.Plain(status)
+}
+
 func collectionField(help string) plugin.Field {
 	return plugin.Field{Name: "collection", Short: "c", Type: plugin.String, Required: true, Config: "collection",
 		Help: help, Live: true, Suggest: suggestCollections}
@@ -186,21 +216,21 @@ func overviewCapability() plugin.Capability {
 		Refresh:    overviewRefresh,
 		Description: "Whether this instance is healthy, in a few rows, worst first. `status` leads and is " +
 			"`ok`, or `warn` or `fail` followed by the worst fact: a collection that is red, a peer that " +
-			"does not answer, a part of the instance this key cannot read. Then the collections " +
+			"does not answer, an unreadable part. Then the collections " +
 			"counted by status, worst first, the cluster, and last the version.\n\n" +
 			"A collection's status is only known by reading it, a request each, so a call reads at " +
 			"most 100 and the row says how many of how many (qdrant.collection.list reads every one). " +
-			"`yellow` is a collection serving searches from a partly-built index: its results are " +
-			"quietly incomplete, not absent.\n\n" +
-			"`collection` is a list: a single name reads that collection alone, none reads every " +
-			"collection the key can see, inside the profile's fence when it has one, and several " +
-			"read exactly those.\n\n" +
-			"`detail` adds the address and the table of the collections read: points, indexed " +
-			"vectors, segments, status. Against a distributed instance it also lists the peers and " +
+			"`red` is a failed optimization, said with its error, whole in the `detail`; `grey` waits " +
+			"for a write and warns; `yellow` is optimizing, searches may be slower, and is not graded " +
+			"(points are left out only with `indexed_only` or `prevent_unoptimized`).\n\n" +
+			"`collection` is a list: a single name reads that collection alone, none reads every collection the key can see, inside the " +
+			"profile's fence when it has one; some read exactly those.\n\n" +
+			"`detail` adds the address and a table of the collections read." +
+			" In a cluster it lists the peers and " +
 			"adds a replicas column, a request for each collection. This peer's row has its raft term, " +
 			"commit index and pending operations and a grade of its consensus thread and its leader. " +
 			"Every other peer's row has the version, role, term and commit it reported to this one, " +
-			"whichever peer is asked, and is red when it does not answer; a cluster on more than one " +
+			"and is red when it does not answer; a cluster on more than one " +
 			"version says so. A server too old for that grades a peer by whether this one can message " +
 			"it, which only the leader does for every peer: ask the leader. The replicas column says " +
 			"how many of a collection's replicas serve and which shards on which peer do not: Dead is " +
@@ -208,16 +238,14 @@ func overviewCapability() plugin.Capability {
 			"peer known not to answer has its replicas graded amber, or red when it was the shard's " +
 			"only copy. The cluster's own state needs global read access, which the read-only API key " +
 			"has and a JWT scoped to collections does not.\n\n" +
-			"Describes collections and returns no point; reading points is qdrant.points.scroll, a write.",
-		Agent: "Whether the instance is healthy, worst first: `status` is `ok`, or `warn` or `fail` and the " +
-			"worst fact (a red collection, a peer that does not answer, a part this key cannot read). " +
-			"Then the collections by status, the cluster and the version. `collection` is an array: " +
-			"none reads every collection the key can see, inside the profile's fence when it has one, " +
-			"some read exactly those, at most 100 in all. One not there is a `missing` row, one " +
-			"it cannot read is named in the verdict. `yellow` is a partly built index, so results are " +
-			"quietly incomplete. `detail` adds the collections' points, indexed vectors and segments, " +
-			"and on a distributed instance the peers and each collection's replicas. Ask the leader: a " +
-			"follower cannot see every peer. Returns no point.",
+			"Returns no point; reading points is qdrant.points.scroll, a write.",
+		Agent: "Health, worst first: `status` is `ok`, or `warn` or `fail` and the worst fact (a red " +
+			"collection with its optimizer error, a dead peer, a part this key cannot read). Then " +
+			"collections by status, cluster, version. `collection` is an array: none reads every " +
+			"collection the key can see, inside the profile's fence when it has one, some read exactly " +
+			"those, at most 100. One not there is a `missing` row, one it cannot read is named in the " +
+			"verdict. `grey` waits for a write; `yellow` is optimizing, not graded. `detail` adds " +
+			"collection figures, peers and replicas. Ask the leader. No point returned.",
 		Run: runOverview,
 	}, collectionsField())
 }
@@ -273,7 +301,7 @@ func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 	p.Put("summary", summary)
 	p.Put("status", view.KeyValue{Pairs: []view.Pair{
 		{Key: "address", Value: req.Reached(endpoint(req))},
-		{Key: "title", Value: root.Title},
+		{Key: "title", Value: root.Title, Status: view.StatusPlain},
 		{Key: "version", Value: root.Version},
 		{Key: "cluster", Value: cs.modeText()},
 		{Key: "collections", Value: collections},
@@ -282,44 +310,15 @@ func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 		p.Put("peers", peersTable(cs, time.Now()))
 	}
 	if unlisted == "" {
-		p.Put("collections", table)
+		p.PutAs("collections", "collections", table)
 	}
 	return p.View(), nil
 }
 
-// grade is how bad a fact is, in the words the status row leads with and the
-// theme colours: nothing, warn, fail.
-type grade int
-
-const (
-	_ grade = iota
-	gradeWarn
-	gradeFail
-)
-
 // finding is one thing wrong, in a few words, for the status row.
 type finding struct {
-	grade grade
-	text  string
-}
-
-// verdict is the status row: ok, or the worst finding with its grade. Of
-// several equally bad, the first stands, and the findings are collected in the
-// order that puts the cluster before the collections.
-func verdict(found []finding) string {
-	var worst *finding
-	for i := range found {
-		if worst == nil || found[i].grade > worst.grade {
-			worst = &found[i]
-		}
-	}
-	switch {
-	case worst == nil:
-		return "ok"
-	case worst.grade == gradeFail:
-		return "fail — " + worst.text
-	}
-	return "warn — " + worst.text
+	fail bool
+	text string
 }
 
 // compactOverview is the answer a tile and an agent read by default: the verdict,
@@ -337,14 +336,23 @@ func compactOverview(version string, cs clusterState, table view.Table, unread [
 	cluster, clusterFound := clusterRow(cs, now)
 	collections, collectionFound := collectionsRow(table, unread)
 	if unlisted != "" {
-		collections, collectionFound = view.CouldNotRead(unlisted), []finding{{gradeWarn, "collections could not be read"}}
+		collections, collectionFound = view.CouldNotRead(unlisted), []finding{{false, "collections could not be read"}}
+	}
+	// The cluster's findings first: of two as bad, it is the one to read.
+	var found view.Verdict
+	for _, f := range append(clusterFound, collectionFound...) {
+		if f.fail {
+			found.Fail(f.text)
+			continue
+		}
+		found.Warn(f.text)
 	}
 	return view.KeyValue{Pairs: []view.Pair{
-		{Key: "status", Value: verdict(append(clusterFound, collectionFound...))},
+		found.Line(),
 		{Key: "collections", Value: collections},
 		{Key: "cluster", Value: cluster},
-		{Key: "version", Value: version},
-	}}
+		{Key: "version", Value: version, Status: view.StatusPlain},
+	}, Numbers: map[string]float64{"collections": float64(table.Total)}}
 }
 
 // statusOrder is the order a count of collections by status is spelled in: the
@@ -366,9 +374,9 @@ func statusOrder(status string) int {
 }
 
 // collectionsRow counts the collections read by status, worst first, and grades
-// them: red is a failure, and anything else that is not green is a warning,
-// because a collection serving from a partly built index, or one the key cannot
-// read, is not a collection that is known to be well.
+// them: red is a failure, said with the optimizer's error; grey, which waits for
+// a write, and one the key cannot read or that reports nothing are warnings; and
+// yellow, an optimization at work, is counted and left alone.
 //
 // **Past the bound the count is of the ones read, and says so.** The status of a
 // collection is only known by reading it; the verdict is about those and the row
@@ -427,13 +435,19 @@ func collectionsRow(table view.Table, unread []unreadCollection) (string, []find
 			text += ", " + strconv.Itoa(counts[status]) + " " + label(status)
 		}
 		switch status {
-		case "green":
+		case "green", "yellow":
 		case "red":
-			found = append(found, finding{gradeFail, collectionFinding(counts[status], status, first[status])})
+			text := collectionFinding(counts[status], status, first[status])
+			if why := optimizerWhy(table, first[status]); why != "" {
+				text += ": " + why
+			}
+			found = append(found, finding{true, format.Clip(text, findingRoom)})
+		case "grey":
+			found = append(found, finding{false, greyFinding(counts[status], first[status])})
 		case statusUnreadable:
-			found = append(found, finding{gradeWarn, unreadFinding(unread)})
+			found = append(found, finding{false, unreadFinding(unread)})
 		default:
-			found = append(found, finding{gradeWarn, collectionFinding(counts[status], status, first[status])})
+			found = append(found, finding{false, collectionFinding(counts[status], status, first[status])})
 		}
 	}
 	return text, found
@@ -444,6 +458,28 @@ func collectionFinding(n int, status, first string) string {
 		return first + " is " + status
 	}
 	return format.CountOf(n, "collection") + " " + status + ", first " + first
+}
+
+// findingRoom is what the status line leaves a finding of the 80 columns of a
+// line, so that a long error is cut on a tile and whole on the page.
+const findingRoom = 65
+
+func greyFinding(n int, first string) string {
+	if n == 1 {
+		return first + " is grey: optimization waits for the next write"
+	}
+	return format.CountOf(n, "collection") + " grey, waiting for a write, first " + first
+}
+
+// optimizerWhy is the optimizer's error of the collection listed as name, as
+// the table's warnings hold it.
+func optimizerWhy(table view.Table, name string) string {
+	for _, w := range table.Warnings {
+		if why, ok := strings.CutPrefix(w.Message, name+": "); ok && w.Code == optimizerCode {
+			return why
+		}
+	}
+	return ""
 }
 
 // statusUnreadable is the status of a row for a collection that was asked for and
@@ -524,7 +560,7 @@ func clusterRow(cs clusterState, now time.Time) (string, []finding) {
 		return distributedRow(cs, now)
 	}
 	if cs.note != "" {
-		return view.CouldNotRead("this credential reads collections only"), []finding{{gradeWarn, "cluster state could not be read"}}
+		return view.CouldNotRead("this credential reads collections only"), []finding{{false, "cluster state could not be read"}}
 	}
 	return "not reported by this server", nil
 }
@@ -538,7 +574,7 @@ func distributedRow(cs clusterState, now time.Time) (string, []finding) {
 
 	var found []finding
 	if state, why, _ := strings.Cut(cs.selfHealth(), " — "); state == "fail" || state == "warn" {
-		found = append(found, finding{gradeOf(state), "this peer: " + why})
+		found = append(found, finding{state == "fail", "this peer: " + why})
 	}
 	ids := make([]uint64, 0, len(cs.info.Peers))
 	for id := range cs.info.Peers {
@@ -553,9 +589,9 @@ func distributedRow(cs clusterState, now time.Time) (string, []finding) {
 		switch state, _, _ := strings.Cut(cs.peerHealth(id, uri, now), " — "); state {
 		case "fail":
 			down = append(down, cs.label(id))
-			found = append(found, finding{gradeFail, "peer " + cs.label(id) + " is not answering"})
+			found = append(found, finding{true, "peer " + cs.label(id) + " is not answering"})
 		case "warn":
-			found = append(found, finding{gradeWarn, "peer " + cs.label(id) + " has failed messages"})
+			found = append(found, finding{false, "peer " + cs.label(id) + " has failed messages"})
 		}
 	}
 	switch {
@@ -570,13 +606,6 @@ func distributedRow(cs clusterState, now time.Time) (string, []finding) {
 	return text, found
 }
 
-func gradeOf(state string) grade {
-	if state == "fail" {
-		return gradeFail
-	}
-	return gradeWarn
-}
-
 func collectionListCapability() plugin.Capability {
 	return cap(plugin.Capability{
 		ID:         "qdrant.collection.list",
@@ -587,9 +616,10 @@ func collectionListCapability() plugin.Capability {
 		Idempotent: true,
 		Description: "Names, point counts, how many of those vectors are actually indexed, and " +
 			"each collection's status.\n\n" +
-			"Indexed against total is the number worth watching: a collection still building its " +
-			"index answers searches from what it has, so the gap between those two columns is " +
-			"how incomplete the answers currently are.\n\n" +
+			"Indexed below points is not by itself a fault: segments under the indexing threshold " +
+			"are never indexed, and a collection that is building its index still searches what is " +
+			"not indexed yet, more slowly. `yellow` is one optimizing and `grey` one that waits for " +
+			"a write; `red` is a failed optimization, its error beside the table.\n\n" +
 			"In a cluster a replicas column says whether every replica of the collection is " +
 			"serving, as the overview does.\n\n" +
 			"`collection` is a list: a single name reads that collection alone, none reads every " +
@@ -603,8 +633,9 @@ func collectionListCapability() plugin.Capability {
 		Agent: "Each collection's points, indexed vectors and status, and in a cluster whether its replicas " +
 			"serve. `collection` is an array: none reads every collection the key can see, inside the " +
 			"profile's fence when it has one, some read exactly those, at most 100, and one not there is " +
-			"a `missing` row. Indexed below points is a collection still building its index, which " +
-			"answers from what it has. Returns no point.",
+			"a `missing` row. Indexed below points is not a fault by itself: what is not indexed is still " +
+			"searched, more slowly. `red` is a failed optimization, its error in a warning; `grey` waits " +
+			"for a write. Returns no point.",
 		// Not `return collectionTable(ctx, req)`, which reads the same and
 		// is not: the *view.Error comes back inside Run's error interface,
 		// where a nil pointer is a non-nil error, and every listing that
@@ -715,7 +746,7 @@ func collectionTableIn(ctx context.Context, req plugin.Request, cs clusterState,
 
 	read := make([]collectionRow, 0, len(names))
 	var unread []unreadCollection
-	var warnings []view.Error
+	var warnings, broken []view.Error
 	anyDistributed := false
 	for i, name := range names {
 		r := reads[i]
@@ -746,15 +777,20 @@ func collectionTableIn(ctx context.Context, req plugin.Request, cs clusterState,
 					})
 				}
 			}
-			read = append(read, collectionRow{view.Name(name), []string{"-", "-", "-", status}, r.replica})
+			read = append(read, collectionRow{view.Name(name), []string{"-", "-", "-", status}, r.replica, ""})
 			continue
+		}
+		why := r.info.optimizerError()
+		if why != "" {
+			broken = append(broken, view.Error{Code: optimizerCode,
+				Message: listed + ": " + why, Advisory: true})
 		}
 		read = append(read, collectionRow{view.Name(name), []string{
 			countText(r.info.PointsCount),
 			countText(r.info.IndexedVectorsCount),
 			strconv.FormatInt(r.info.SegmentsCount, 10),
 			r.info.Status,
-		}, r.replica})
+		}, r.replica, why})
 	}
 	if limit > 0 {
 		sort.SliceStable(read, func(a, b int) bool { return statusRank(read[a].status()) < statusRank(read[b].status()) })
@@ -763,14 +799,16 @@ func collectionTableIn(ctx context.Context, req plugin.Request, cs clusterState,
 		t.Columns = append(t.Columns, view.Column{Name: "Replicas", Kind: view.KindStatus})
 	}
 	for _, r := range read {
-		cells := append([]view.Cell{r.name}, view.PlainRow(r.cells...)...)
+		last := len(r.cells) - 1
+		cells := append([]view.Cell{r.name}, view.PlainRow(r.cells[:last]...)...)
+		cells = append(cells, statusCell(r.status()))
 		if anyDistributed {
 			cells = append(cells, view.Plain(r.replica))
 		}
 		t.Add(cells...)
 	}
 	t.Total = total
-	t.Warnings = append(t.Warnings, warnings...)
+	t.Warnings = append(append(t.Warnings, warnings...), broken...)
 	if total > len(t.Rows) {
 		t.Warnings = append(t.Warnings, view.Error{
 			Code:    "qdrant.collections.partial",
@@ -834,6 +872,8 @@ type collectionRow struct {
 	name    view.Cell
 	cells   []string
 	replica string
+	// why is the optimizer's error, "" for a row without one.
+	why string
 }
 
 // status is the collection's status, the last of the cells.
@@ -902,8 +942,8 @@ func runCollectionShow(ctx context.Context, req plugin.Request) (view.View, erro
 	}
 
 	pairs := []view.Pair{
-		{Key: "collection", Value: plugin.ListedName(name)},
-		{Key: "status", Value: info.Status},
+		{Key: "collection", Value: plugin.ListedName(name), Status: view.StatusPlain},
+		{Key: "status", Value: info.Status, Status: statusCell(info.Status).Value},
 		{Key: "points", Value: countText(info.PointsCount)},
 		{Key: "indexed vectors", Value: countText(info.IndexedVectorsCount)},
 		{Key: "segments", Value: strconv.FormatInt(info.SegmentsCount, 10)},
@@ -912,12 +952,17 @@ func runCollectionShow(ctx context.Context, req plugin.Request) (view.View, erro
 		{Key: "payload on disk", Value: strconv.FormatBool(info.Config.Params.OnDiskPayload)},
 	}
 	pairs = append(pairs, describeVectors(info.Config.Params.Vectors)...)
-	if info.Status == "yellow" {
-		pairs = append(pairs, view.Pair{
-			Key: "note",
-			Value: "yellow means the index is still building — searches answer from what is " +
-				"indexed so far, so results are incomplete rather than delayed",
-		})
+	if why := info.optimizerError(); why != "" {
+		pairs = append(pairs, view.Pair{Key: "optimizer error", Value: why, Status: view.StatusPlain})
+	}
+	switch info.Status {
+	case "yellow":
+		pairs = append(pairs, view.Pair{Key: "note", Status: view.StatusPlain,
+			Value: "optimizing: searches work and may be slower. Points are left out only of a search with " +
+				"indexed_only, or of a collection with prevent_unoptimized"})
+	case "grey":
+		pairs = append(pairs, view.Pair{Key: "note", Status: view.StatusPlain,
+			Value: "optimization waits for the next write: any update to the collection starts it"})
 	}
 
 	// What the collection's own configuration does not say: where each shard's

@@ -94,7 +94,7 @@ func TestSeveralCollectionsOfOneStatusAreCountedAndTheFirstIsNamed(t *testing.T)
 		t.Errorf("status = %q, want %q", got, want)
 	}
 	kv = compactOf(t, newFakeQdrant(t, manyRoutes(4, map[string]string{"c001": "yellow", "c002": "grey"})), map[string]any{})
-	if got, want := pair(kv, "status"), "warn — c001 is yellow"; got != want {
+	if got, want := pair(kv, "status"), "warn — c002 is grey: optimization waits for the next write"; got != want {
 		t.Errorf("status = %q, want %q", got, want)
 	}
 	if got, want := pair(kv, "collections"), "4, 1 yellow, 1 grey, 2 green"; got != want {
