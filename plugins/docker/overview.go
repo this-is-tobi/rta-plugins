@@ -107,6 +107,7 @@ type overviewPage struct {
 	running  int
 	clean    int
 	earlier  int
+	created  int
 	problems []problem
 	clauses  []clause
 	usage    []diskRow
@@ -140,6 +141,8 @@ func readOverview(rows []containerRow, states map[string]runState, usage []diskR
 			p.clean++
 		case kindCrashedEarlier:
 			p.earlier++
+		case kindNeverStarted:
+			p.created++
 		default:
 			p.problems = append(p.problems, problem{r, k})
 			counts[k]++
@@ -236,6 +239,9 @@ func (p overviewPage) containersRow() string {
 	}
 	if p.earlier > 0 {
 		v += fmt.Sprintf(" · %d failed earlier", p.earlier)
+	}
+	if p.created > 0 {
+		v += fmt.Sprintf(" · %d never started", p.created)
 	}
 	return v
 }
