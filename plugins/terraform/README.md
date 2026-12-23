@@ -70,7 +70,9 @@ Each output's name, type and value. An output the configuration marks sensitive 
 
 ## terraform.overview
 
-The first row, `status`, is the verdict: ok, or warn naming what could not be read, asking for the `init` the directory needs, or saying the workspace has no state: nothing was applied here, or this is not the directory or the workspace that was meant. Then the tool and its version, and whether a newer release is out, the workspace, how many resources the state tracks and how many outputs it has, the sensitive ones counted. Drift is `terraform.plan.show`'s question, behind a grant.
+The first row, `status`, is the verdict: ok, or warn naming what could not be read, asking for the `init` the directory needs, or saying the workspace has no state: nothing was applied here, or this is not the directory or the workspace that was meant. Then which directory it is and the workspace selected in it, how many resources the state tracks and how many outputs it has, the sensitive ones counted, and the tool with its version and whether a newer release is out.
+
+**Whether the infrastructure drifted is not checked here**, and the `drift` row says so: finding out runs a plan, which is `terraform.plan.show`'s, behind a grant. In the TUI, `p` on the opened page opens it, with the directory of the page in its form. A tile leads with the directory's own name where its path is too long for it, and names no key.
 
 | Field        | Value                                                                                                                                                                                                            |
 |--------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
@@ -78,13 +80,15 @@ The first row, `status`, is the verdict: ok, or warn naming what could not be re
 | summary      | The working directory at a glance: tool version, workspace, resources and outputs                                                                                                                                |
 | safety       | read                                                                                                                                                                                                             |
 | idempotent   | true                                                                                                                                                                                                             |
-| cli          | rta terraform overview \[--dir \<path>\] \[--binary \<string>\]                                                                                                                                                  |
+| cli          | rta terraform overview \[--dir \<path>\] \[--binary \<string>\] \[--detail\]                                                                                                                                     |
 | mcp-tool     | terraform_overview                                                                                                                                                                                               |
 | profiles     | --profile \<name> runs this against a configured connection; over MCP that always needs \`rta grant allow terraform --profile \<name>\`; \`only:\` in a profile's entry fences an input to the values it reaches |
 | input:dir    | path, local (never offered to MCP callers), from config plugins.terraform.dir — the working directory — where terraform init was run; the current one when omitted                                               |
 | input:binary | string, group target, default terraform, one of: terraform\|tofu, local (never offered to MCP callers), from config plugins.terraform.binary — which tool to run: terraform or tofu, found on $PATH              |
 | set a key    | rta config set plugins.terraform.dir                                                                                                                                                                             |
+| action:p     | plan → terraform.plan.show                                                                                                                                                                                       |
 | dashboard    | not on the automatic dashboard — it declines to run unasked; \`rta dashboard add terraform.overview\`, or + on it in the TUI, puts it there, re-run every 5m                                                     |
+| input:detail | bool, default false — full detailed view                                                                                                                                                                         |
 
 ## terraform.plan.show
 

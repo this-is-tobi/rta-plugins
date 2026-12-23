@@ -5,10 +5,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -251,7 +254,7 @@ func runWorkspaceList(ctx context.Context, req plugin.Request) (view.View, error
 
 func planCapability() plugin.Capability {
 	return cap(plugin.Capability{
-		ID:         "terraform.plan.show",
+		ID:         planID,
 		Summary:    "Whether the infrastructure matches the configuration: what a plan would change, and what drifted",
 		Keywords:   []string{"diff", "changes", "plan"},
 		Safety:     plugin.Write,
@@ -364,14 +367,88 @@ func overviewCapability() plugin.Capability {
 		Idempotent: true,
 		Description: "The first row, `status`, is the verdict: ok, or warn naming what could not be read, asking for the " +
 			"`init` the directory needs, or saying the workspace has no state: nothing was applied here, or this is not the directory or the workspace that was meant. " +
-			"Then the tool and its version, and whether a newer release is out, the workspace, how many resources the state tracks and how many " +
-			"outputs it has, the sensitive ones counted. Drift is `terraform.plan.show`'s question, behind a grant.",
-		Agent: "`status` (ok, or warn for a part that could not be read, a directory that needs `init`, or a workspace with no state), tool version and whether a newer one is out, workspace, resource and output counts. Drift is terraform.plan.show.",
+			"Then which directory it is and the workspace selected in it, how many resources the state tracks and how many " +
+			"outputs it has, the sensitive ones counted, and the tool with its version and whether a newer release is out.\n\n" +
+			"**Whether the infrastructure drifted is not checked here**, and the `drift` row says so: finding out runs a plan, " +
+			"which is `terraform.plan.show`'s, behind a grant. In the TUI, `p` on the opened page opens it, with the directory of " +
+			"the page in its form. A tile leads with the directory's own name where its path is too long for it, and names no key.",
+		Agent: "`status` (ok, or warn for a part that could not be read, a directory that needs `init`, or a workspace with no state), directory, workspace, resource and output counts, tool version and whether a newer one is out. `drift` is never checked here: terraform.plan.show does, behind a grant. `numbers` holds resources, outputs and sensitive_outputs.",
 		// Four runs of the tool, two of which read the state from wherever its
 		// backend keeps it, to say what an apply changes.
 		Refresh: 5 * time.Minute,
+		// For the TUI alone, whose page has the room and the key a tile has not.
+		Detailed: true,
+		// Not bare: a plan runs the configuration's providers with the
+		// operator's credentials, so the key opens its form and never runs it.
+		Actions: []plugin.Action{{Key: planKey, Label: "plan", Target: planID}},
 		Run:     runOverview,
 	})
+}
+
+const (
+	planID  = "terraform.plan.show"
+	planKey = "p"
+)
+
+// tileCells is what a dashboard tile gives a value of this page.
+const tileCells = 25
+
+// onATile is whether the answer is drawn on a dashboard tile, which cuts a line
+// that every other reader gets whole.
+func onATile(req plugin.Request) bool {
+	return req.Surface() == plugin.SurfaceTUI && !req.Bool("detail")
+}
+
+// directoryLine is the working directory as its reader knows it. A path says the
+// most at its end, which is where a tile cuts it, so a long one leads there with
+// the directory's own name.
+func directoryLine(dir string, tile bool) view.Pair {
+	if abs, err := plugin.AbsPath(dir); err == nil {
+		dir = abs
+	}
+	if home, err := os.UserHomeDir(); err == nil {
+		dir = plugin.ShortHome(dir, home)
+	}
+	if tile && utf8.RuneCountInString(dir) > tileCells {
+		dir = filepath.Base(dir) + ", in " + filepath.Dir(dir)
+	}
+	return view.Pair{Key: "directory", Value: plugin.ListedName(dir), Status: view.StatusPlain}
+}
+
+// driftLine says the question this page does not ask, and who does: a page that
+// was silent on it read as saying there is no drift. Not graded, since nothing
+// was found out.
+//
+// The key is named on the opened page alone, which is where it answers: on the
+// dashboard the same letter opens the plugins.
+func driftLine(req plugin.Request) view.Pair {
+	value := "not checked"
+	switch sf := req.Surface(); {
+	case onATile(req):
+	case sf == plugin.SurfaceTUI:
+		value += " — " + planKey + " plans it"
+	case sf == plugin.SurfaceMCP:
+		value += " — " + planCall(req) + " plans it, behind a grant"
+	default:
+		value += " — " + planCall(req) + " plans it"
+	}
+	return view.Pair{Key: "drift", Value: value, Status: view.StatusPlain}
+}
+
+// planCall is the plan of this very directory: the command alone would plan the one it is
+// typed in, and with the other tool.
+func planCall(req plugin.Request) string {
+	var given []plugin.Arg
+	if dir := req.String("dir"); dir != "" {
+		given = append(given, plugin.Arg{Name: "dir", Value: dir})
+	}
+	if tool := req.String("binary"); tool != "terraform" {
+		given = append(given, plugin.Arg{Name: "binary", Value: tool})
+	}
+	if len(given) == 0 {
+		return req.Surface().CapabilityName(planID)
+	}
+	return "`" + req.Surface().Call(planID, given...) + "`"
 }
 
 func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
@@ -389,7 +466,12 @@ func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 	if v.Outdated {
 		tool += ", and a newer release is out"
 	}
-	rows := []view.Pair{{Key: "tool", Value: tool}}
+	_, dir, verr := workdir(req)
+	if verr != nil {
+		return nil, verr
+	}
+	rows := []view.Pair{directoryLine(dir, onATile(req))}
+	numbers := map[string]float64{}
 	var verdict view.Verdict
 	missed := func(key string, verr *view.Error) {
 		rows = append(rows, view.Pair{Key: key, Value: view.CouldNotRead(verr.Message)})
@@ -406,7 +488,8 @@ func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 	}
 	if list, verr := tf(ctx, req, readTimeout, "state", "list"); verr != nil && verr.Code == noStateCode {
 		verdict.Warn("no state here")
-		rows = append(rows, view.Pair{Key: "resources", Value: "none — nothing was applied in this workspace"})
+		numbers["resources"] = 0
+		rows = append(rows, view.Pair{Key: "resources", Value: "none — nothing was applied in this workspace", Figure: "resources"})
 	} else if verr != nil {
 		missed("resources", verr)
 	} else {
@@ -416,7 +499,8 @@ func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 				n++
 			}
 		}
-		rows = append(rows, view.Pair{Key: "resources", Value: strconv.Itoa(n)})
+		numbers["resources"] = float64(n)
+		rows = append(rows, view.Pair{Key: "resources", Value: strconv.Itoa(n), Figure: "resources"})
 	}
 	if outs, verr := outputs(ctx, req); verr != nil {
 		missed("outputs", verr)
@@ -427,7 +511,9 @@ func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 				sensitive++
 			}
 		}
+		numbers["outputs"], numbers["sensitive_outputs"] = float64(len(outs)), float64(sensitive)
 		rows = append(rows, view.Pair{Key: "outputs", Value: strconv.Itoa(len(outs)) + ", " + strconv.Itoa(sensitive) + " sensitive"})
 	}
-	return view.KeyValue{Pairs: append([]view.Pair{verdict.Line()}, rows...)}, nil
+	rows = append(rows, driftLine(req), view.Pair{Key: "tool", Value: tool})
+	return view.KeyValue{Pairs: append([]view.Pair{verdict.Line()}, rows...), Numbers: numbers}, nil
 }
