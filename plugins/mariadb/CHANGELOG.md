@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.14.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/mariadb/v0.13.22...plugins/mariadb/v0.14.0) (2026-12-23)
+
+
+### ⚠ BREAKING CHANGES
+
+* **mariadb:** the values of tls have other names. Wherever one is written, in a config section, in a profile's set: or after --tls, write:
+
+### Features
+
+* **mariadb:** connect through the SDK's Service ([611e00a](https://github.com/this-is-tobi/rta-plugins/commit/611e00a2cafdd8ea065914a6868e4e424e29a3ef))
+
 ## [0.13.22](https://github.com/this-is-tobi/rta-plugins/compare/plugins/mariadb/v0.13.21...plugins/mariadb/v0.13.22) (2026-12-23)
 
 
