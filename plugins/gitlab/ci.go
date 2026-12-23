@@ -34,9 +34,14 @@ func pipelineShowCapability() plugin.Capability {
 		Examples: []plugin.Example{{Title: "the jobs of a pipeline", Inputs: map[string]any{"id": 123456}}},
 		Description: "Each job of the pipeline (its latest try), in stage order, with its status, how long it ran " +
 			"and GitLab's reason for a failure; a job allowed to fail says so. The job's id is what " +
-			"`gitlab.log.get` takes.",
+			"`gitlab.log.get` takes, and in the TUI L on a job opens the end of its log.",
 		Agent: "Jobs of one pipeline by `id` (from gitlab.pipeline.list): stage, status, duration, failure reason, job id for gitlab.log.get.",
 		Run:   runPipelineShow,
+		// Bare, since the row has all the log needs: which job, and the project it
+		// is in, which log.get takes from no checkout. An agent calls log.get under
+		// its grant as before; the key is a person's.
+		Actions: []plugin.Action{{Key: "L", Label: "log", Target: "gitlab.log.get", Source: plugin.ActionRow, Bare: true,
+			Seed: map[string]string{"id": "Job ID"}}},
 	},
 		plugin.Field{Name: "id", Type: plugin.Int, Required: true, Positional: true, Min: 1, Help: "the pipeline's id, from gitlab.pipeline.list"},
 		projectField(),
@@ -66,7 +71,8 @@ func runPipelineShow(ctx context.Context, req plugin.Request) (view.View, error)
 		// read to find which job's log to fetch.
 		t := view.Table{Columns: []view.Column{{Name: "Stage", Priority: 1}, {Name: "Job", Role: view.RoleTitle},
 			{Name: "Status", Kind: view.KindStatus}, {Name: "Duration", Kind: view.KindDuration, Priority: 2},
-			col("Why it failed"), col("Job ID")}}
+			col("Why it failed"), col("Job ID"), projectCol()}}
+		listed := listedProject(path)
 		for _, j := range jobs {
 			status := pipelineCell(j.Status)
 			if j.Status == "failed" && j.AllowFailure {
@@ -78,7 +84,8 @@ func runPipelineShow(ctx context.Context, req plugin.Request) (view.View, error)
 				dur = view.Duration(d.String(), d)
 			}
 			t.Add(view.Plain(j.Stage), view.Plain(j.Name), status, dur,
-				view.Plain(strings.ReplaceAll(j.FailureReason, "_", " ")), view.Plain(strconv.FormatInt(j.ID, 10)))
+				view.Plain(strings.ReplaceAll(j.FailureReason, "_", " ")), view.Plain(strconv.FormatInt(j.ID, 10)),
+				view.Plain(listed))
 		}
 		if more {
 			t = partial(t, len(jobs), "job", req.Surface())

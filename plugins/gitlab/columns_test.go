@@ -64,7 +64,7 @@ func TestEveryListSaysWhichColumnNamesARow(t *testing.T) {
 		{"gitlab.pipeline.list", map[string]any{"project": "g/p", "ref": "main"},
 			hints{title: "ID", spare: "Project, Ref, Source, Created"}},
 		{"gitlab.pipeline.show", map[string]any{"project": "g/p", "id": 3},
-			hints{title: "Job", spare: "Duration, Stage"}},
+			hints{title: "Job", spare: "Project, Duration, Stage"}},
 		{"gitlab.release.list", map[string]any{"project": "g/p"}, hints{title: "Tag", spare: "Author"}},
 		{"gitlab.issue.show", map[string]any{"project": "g/p", "number": 1}, hints{title: "Author", whole: "Comment"}},
 	} {
