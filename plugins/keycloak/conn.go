@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -273,7 +274,7 @@ func (s *session) call(ctx context.Context, method, u string, body io.Reader, co
 		return s.classifyTransport(err)
 	}
 	if resp.StatusCode >= 300 {
-		return classify(resp.StatusCode, payload)
+		return classify(resp.StatusCode, s.redacted(payload))
 	}
 	if out == nil || len(payload) == 0 {
 		return nil
@@ -283,6 +284,20 @@ func (s *session) call(ctx context.Context, method, u string, body io.Reader, co
 			WithHint("is this the Keycloak base URL, and not a realm's or the account console's?")
 	}
 	return nil
+}
+
+// redacted is an error's body without what the call sent it: an error page that
+// prints the request back holds the client secret, as typed or as the form
+// encoded it, and the bearer token, and what is made of the body is printed,
+// sent to an agent and recorded.
+func (s *session) redacted(body []byte) []byte {
+	secret := s.req.String("client-secret")
+	for _, held := range []string{secret, url.QueryEscape(secret), s.token} {
+		if held != "" {
+			body = bytes.ReplaceAll(body, []byte(held), []byte("[redacted]"))
+		}
+	}
+	return body
 }
 
 // refuseRedirect is this plugin's answer to a redirect: none is followed.
