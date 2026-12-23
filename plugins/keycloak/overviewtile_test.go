@@ -11,11 +11,10 @@ import (
 )
 
 // The glance is what a tile and an agent read, and a tile shows the first eight
-// lines of it: the verdict first, then the live counts, then the settings, and
-// the identity of the realm last, in one row.
+// lines of it: the verdict first, then the live counts, and the identity of the
+// realm last, in one row. The settings are the detailed page's.
 
-var glanceKeys = []string{"status", "failed logins", "sessions", "users", "brute force", "ssl required",
-	"self-registration", "events", "realm"}
+var glanceKeys = []string{"status", "failed logins", "sessions", "users", "realm"}
 
 func pairsInOrder(t *testing.T, v view.View) []view.Pair {
 	t.Helper()

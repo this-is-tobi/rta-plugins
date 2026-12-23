@@ -15,16 +15,17 @@ import (
 )
 
 // keycloak.overview is one realm at a glance: its verdict, how many logins failed
-// of late, how many users and sessions it holds, which of the settings that matter most are on, and — with
-// --detail — the clients, flows and sessions behind those numbers, composed
-// through the one token its own Run minted rather than through
+// of late, how many sessions and users it holds and, with --detail, the settings
+// that matter most and the clients, flows and sessions behind those numbers,
+// composed through the one token its own Run minted rather than through
 // plugin.Page.AddAs, which would mint one per section for what is supposed to be
 // a single glance.
 //
 // A tile shows the first eight lines of the glance, so it opens with the verdict
-// and ends with the realm's name: the name never changes between two refreshes,
-// and the browser flow and the version are as constant, so they are the
-// detailed page's.
+// and ends with the realm's name, which never changes between two refreshes. The
+// settings are as constant, so they are the detailed page's with the browser flow
+// and the version: one of them that is wrong is named by the verdict, and one that
+// is right is nothing to look at again every two minutes.
 //
 // **The glance is what a tile polls, so it reads what it prints and no more.**
 // A run mints a token, which Keycloak writes down as a CLIENT_LOGIN event in
@@ -42,7 +43,7 @@ func overviewCapability() plugin.Capability {
 	return cap(plugin.Capability{
 		ID:         "keycloak.overview",
 		Title:      "Realm",
-		Summary:    "One realm at a glance: its verdict, failed logins, sessions and users, protections, event logging",
+		Summary:    "One realm at a glance: its verdict, failed logins, sessions and users",
 		Keywords:   []string{"summary", "status", "dashboard", "sso", "logins", "failures"},
 		Safety:     plugin.Read,
 		Idempotent: true,
@@ -52,11 +53,12 @@ func overviewCapability() plugin.Capability {
 			"in a few words. Fail is a disabled realm, which refuses every login; warn is a protection " +
 			"that is off and `keycloak.audit` grades (brute-force detection, TLS required nowhere, login " +
 			"or admin events not recorded) or a row the client's roles cannot read. Then how many logins " +
-			"failed in the last 24 hours, how many sessions the clients hold, the user count, " +
-			"brute-force detection, SSL requirement, self-registration, " +
-			"whether login and admin events are recorded and, last, the realm. Nothing here reads " +
+			"failed in the last 24 hours, how many sessions the clients hold, the user count and, last, " +
+			"the realm. Nothing here reads " +
 			"the client list, which carries every confidential client's secret to its reader. " +
-			"`detail` adds the client tally, the flow each login goes through, the server version " +
+			"`detail` adds the settings the verdict is about (brute-force detection, SSL requirement, " +
+			"self-registration, whether login and admin events are recorded), the client tally, the flow " +
+			"each login goes through, the server version " +
 			"when the client is allowed to see it — only a master-realm client is — the client " +
 			"list, the flows and the active sessions per client. " +
 			"For the grade, `keycloak.audit`.\n\n" +
@@ -68,10 +70,16 @@ func overviewCapability() plugin.Capability {
 		Agent: "`status` is the verdict (ok; fail for a disabled realm; warn for brute force off, TLS required " +
 			"nowhere, events not recorded or a row the role cannot read, with the facts), then the logins that " +
 			"failed in 24 hours (a count, stopping at 100; who and from where is keycloak.event.list), " +
-			"sessions, users, brute force, SSL requirement, self-registration, events and the " +
-			"realm. The client list, which carries secrets, is not read. `detail` adds the client tally, " +
+			"sessions, users and the " +
+			"realm. The client list, which carries secrets, is not read. `detail` adds brute force, SSL " +
+			"requirement, self-registration, events, the client tally, " +
 			"browser flow, server version (a master-realm client only), clients, flows and sessions per " +
 			"client. The grade is keycloak.audit.",
+		Actions: []plugin.Action{
+			{Key: "enter", Label: "show", Target: "keycloak.client.show", Source: plugin.ActionRow, Bare: true, Section: "clients"},
+			{Key: "enter", Label: "show", Target: "keycloak.flow.show", Source: plugin.ActionRow, Bare: true, Section: "flows"},
+			{Key: "enter", Label: "show", Target: "keycloak.client.show", Source: plugin.ActionRow, Bare: true, Section: "sessions"},
+		},
 		Run: runOverview,
 	})
 }
@@ -174,11 +182,12 @@ func (s *session) glance(ctx context.Context, detail bool) (view.KeyValue, glanc
 	if realm.partial() {
 		unreadRow("settings", s.settingsDenied().Message)
 	} else {
-		add("brute force", onOff(realm.BruteForceProtected))
-		add("ssl required", realm.SSLRequired)
-		add("self-registration", yesNo(realm.RegistrationAllowed)+" · verify email: "+yesNo(realm.VerifyEmail))
-		add("events", "login "+onOff(realm.EventsEnabled)+" · admin "+onOff(realm.AdminEventsEnabled))
-
+		if detail {
+			add("brute force", onOff(realm.BruteForceProtected))
+			add("ssl required", realm.SSLRequired)
+			add("self-registration", yesNo(realm.RegistrationAllowed)+" · verify email: "+yesNo(realm.VerifyEmail))
+			add("events", "login "+onOff(realm.EventsEnabled)+" · admin "+onOff(realm.AdminEventsEnabled))
+		}
 		state = " · enabled"
 		if !realm.Enabled {
 			state = " · disabled"
