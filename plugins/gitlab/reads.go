@@ -318,7 +318,7 @@ func runIssueShow(ctx context.Context, req plugin.Request) (view.View, error) {
 		if verr := s.get(ctx, issuePath, nil, &i); verr != nil {
 			return nil, verr
 		}
-		facts := []view.Pair{{Key: "title", Value: i.Title}, {Key: "state", Value: stateName(i.State)}}
+		facts := []view.Pair{named("title", i.Title), {Key: "state", Value: stateName(i.State)}}
 		// GitLab files an incident, a task and a test case as issues of their
 		// own type, which no label says: left out, an incident's page read as
 		// any other issue's.
@@ -329,11 +329,11 @@ func runIssueShow(ctx context.Context, req plugin.Request) (view.View, error) {
 			facts = append(facts, view.Pair{Key: "confidential", Value: "yes — for the project's members only"})
 		}
 		facts = append(facts,
-			view.Pair{Key: "author", Value: i.Author.Username},
-			view.Pair{Key: "assignees", Value: orElse(usernames(i.Assignees), "nobody")},
-			view.Pair{Key: "labels", Value: orElse(strings.Join(i.Labels, ", "), "none")})
+			named("author", i.Author.Username),
+			named("assignees", orElse(usernames(i.Assignees), "nobody")),
+			named("labels", orElse(strings.Join(i.Labels, ", "), "none")))
 		if i.Milestone != nil {
-			facts = append(facts, view.Pair{Key: "milestone", Value: i.Milestone.Title})
+			facts = append(facts, named("milestone", i.Milestone.Title))
 		}
 		facts = append(facts,
 			view.Pair{Key: "created", Value: i.CreatedAt.UTC().Format(time.RFC3339)},
@@ -595,11 +595,11 @@ func runMRShow(ctx context.Context, req plugin.Request) (view.View, error) {
 			state += " (draft)"
 		}
 		rows := []view.Pair{
-			{Key: "title", Value: m.Title},
+			named("title", m.Title),
 			{Key: "state", Value: state},
-			{Key: "author", Value: m.Author.Username},
-			{Key: "branches", Value: m.SourceBranch + " → " + m.TargetBranch},
-			{Key: "merge status", Value: mergeStatus(m)},
+			named("author", m.Author.Username),
+			named("branches", m.SourceBranch+" → "+m.TargetBranch),
+			mergeStatus(m),
 			{Key: "changes", Value: firstOf(m.ChangesCount, "0") + " files, " + format.CountOf(m.UserNotesCount, "comment")},
 			{Key: "created", Value: m.CreatedAt.UTC().Format(time.RFC3339)},
 			{Key: "updated", Value: m.UpdatedAt.UTC().Format(time.RFC3339)},
@@ -611,7 +611,8 @@ func runMRShow(ctx context.Context, req plugin.Request) (view.View, error) {
 			rows = append(rows, view.Pair{Key: "approvals", Value: approvalSummary(approvals)})
 		}
 		if p := m.HeadPipeline; p != nil {
-			rows = append(rows, view.Pair{Key: "pipeline", Value: p.Status + " (#" + strconv.FormatInt(p.ID, 10) + ")"})
+			rows = append(rows, view.Pair{Key: "pipeline", Value: p.Status + " (#" + strconv.FormatInt(p.ID, 10) + ")",
+				Status: pipelineCell(p.Status).Value})
 			if p.Status == "failed" {
 				var jobs []jobRep
 				q := url.Values{"scope[]": {"failed"}, "per_page": {"100"}}
@@ -622,7 +623,7 @@ func runMRShow(ctx context.Context, req plugin.Request) (view.View, error) {
 					for _, j := range jobs {
 						names = append(names, j.Stage+"/"+j.Name)
 					}
-					rows = append(rows, view.Pair{Key: "failed", Value: strings.Join(names, ", ")})
+					rows = append(rows, named("failed", strings.Join(names, ", ")))
 				}
 			}
 		} else {
@@ -633,18 +634,22 @@ func runMRShow(ctx context.Context, req plugin.Request) (view.View, error) {
 	})
 }
 
-func mergeStatus(m mrRep) string {
+// mergeStatus is what GitLab says stands between the merge request and its
+// target. Only a conflict is graded: the others are a step the merge request has
+// yet to take, and the lines beside this one have the pipeline and the approvals.
+func mergeStatus(m mrRep) view.Pair {
+	line := view.Pair{Key: "merge status", Status: view.StatusPlain}
 	switch {
 	case m.State != "opened":
-		return "—"
-	case m.HasConflicts:
-		return "conflicts with " + m.TargetBranch
-	case m.DetailedMergeStatus == "mergeable":
-		return "mergeable"
+		line.Value = "—"
+	case m.HasConflicts, m.DetailedMergeStatus == "conflict":
+		line.Value, line.Status = "conflicts with "+m.TargetBranch, "warn"
 	case m.DetailedMergeStatus != "":
-		return strings.ReplaceAll(m.DetailedMergeStatus, "_", " ")
+		line.Value = strings.ReplaceAll(m.DetailedMergeStatus, "_", " ")
+	default:
+		line.Value = "not computed yet; ask again in a moment"
 	}
-	return "not computed yet; ask again in a moment"
+	return line
 }
 
 func firstOf(candidates ...string) string {

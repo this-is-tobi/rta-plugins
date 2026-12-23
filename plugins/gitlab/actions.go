@@ -119,14 +119,17 @@ func act(ctx context.Context, req plugin.Request, kind, action, would, done stri
 	if verr := s.post(ctx, path+"/"+kind+"/"+id+"/"+action, &acted); verr != nil {
 		return nil, verr
 	}
-	pairs := []view.Pair{{Key: done, Value: id}, {Key: "project", Value: project}}
+	pairs := []view.Pair{{Key: done, Value: id}, named("project", project)}
 	// A job retry is a new job with an id of its own, the one whose log is
 	// worth reading next; a pipeline keeps its id.
 	if kind == "jobs" && acted.ID != 0 {
 		pairs = append(pairs, view.Pair{Key: "new job", Value: strconv.FormatInt(acted.ID, 10)})
 	}
+	// Where GitLab says it is a moment after it was asked, which is what was asked
+	// for: a retried job is pending and a cancelled pipeline canceled, and neither
+	// is anything to look at.
 	if acted.Status != "" {
-		pairs = append(pairs, view.Pair{Key: "status", Value: acted.Status})
+		pairs = append(pairs, view.Pair{Key: "status", Value: acted.Status, Status: view.StatusPlain})
 	}
 	if acted.WebURL != "" {
 		pairs = append(pairs, view.Pair{Key: "url", Value: acted.WebURL})
