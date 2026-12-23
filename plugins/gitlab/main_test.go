@@ -156,6 +156,18 @@ func TestALogReadsAsTheTerminalLeftIt(t *testing.T) {
 	}
 }
 
+// It is declared to be a log, which a terminal draws by how bad its lines are.
+func TestAJobLogIsDeclaredToBeOne(t *testing.T) {
+	srv := fakeGitLab(t, map[string]string{"/projects/g%2Fp/jobs/9/trace": "one\n\x1b[31;1mERROR: tests failed\x1b[0;m\n"})
+	v, err := run(t, "gitlab.log.get", map[string]any{"url": srv.URL, "token": fakeToken, "project": "g/p", "id": 9, "lines": 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := (view.Text{Body: "ERROR: tests failed", Syntax: "log", Empty: "the job wrote no log"}); !reflect.DeepEqual(v, want) {
+		t.Errorf("log = %#v, want %#v", v, want)
+	}
+}
+
 func TestPipelineJobsReadInStageOrderWithTheirReason(t *testing.T) {
 	srv := fakeGitLab(t, map[string]string{
 		"/projects/g%2Fp/pipelines/5/jobs": `[{"id":3,"name":"deploy","stage":"deploy","status":"skipped"},
