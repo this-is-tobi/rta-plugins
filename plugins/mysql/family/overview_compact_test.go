@@ -1,13 +1,18 @@
 package family
 
 import (
+	"context"
+	"database/sql"
 	"errors"
 	"path/filepath"
+	"reflect"
+	"regexp"
 	"strings"
 	"testing"
 
 	"github.com/go-sql-driver/mysql"
 
+	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -476,13 +481,17 @@ func TestAServerThatAnswersNothingIsAnErrorAndNotAPageOfRefusals(t *testing.T) {
 	forEachEngine(t, func(t *testing.T) {
 		f := newOverviewFake(t, scenario("replica"))
 		gone := errors.New("connection reset by peer")
-		f.idErr, f.cErr = gone, gone
+		f.idErr, f.cErr, f.databasesErr, f.processesErr = gone, gone, gone, gone
 		f.fixture.Statements = map[string]fixtureAnswer{}
 		fixedClock(t)
-		_, err := compactOverview(t.Context(), f.open(t), req(t, engine.NS+".overview", nil))
-		var verr *view.Error
-		if !errors.As(err, &verr) || !strings.HasPrefix(verr.Code, engine.NS+".conn.") {
-			t.Errorf("err = %v, want a mysql.conn error", err)
+		for name, form := range map[string]func(context.Context, *sql.DB, plugin.Request) (view.View, error){
+			"compact": compactOverview, "detail": detailedOverview,
+		} {
+			_, err := form(t.Context(), f.open(t), req(t, engine.NS+".overview", nil))
+			var verr *view.Error
+			if !errors.As(err, &verr) || !strings.HasPrefix(verr.Code, engine.NS+".conn.") {
+				t.Errorf("%s: err = %v, want a mysql.conn error", name, err)
+			}
 		}
 	})
 }
@@ -541,45 +550,106 @@ func TestAWordyRowIsShortenedWithoutItsParenthesesThenAtAWord(t *testing.T) {
 	}
 }
 
-// Everything the compact form says is said by the page that `detail` asks for,
-// together with what the page said before it.
-func TestTheDetailedPageKeepsTheOldSectionsAndCarriesTheCompactFormsFigures(t *testing.T) {
+func (f *overviewFake) page(t *testing.T) view.Sections {
+	t.Helper()
+	fixedClock(t)
+	v, err := detailedOverview(t.Context(), f.open(t), req(t, engine.NS+".overview", nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return v.(view.Sections)
+}
+
+func titlesOf(s view.Sections) string {
+	titles := make([]string, len(s.Items))
+	for i, item := range s.Items {
+		titles[i] = item.Title
+	}
+	return strings.Join(titles, ",")
+}
+
+func sectionOf(t *testing.T, s view.Sections, title string) view.View {
+	t.Helper()
+	for _, item := range s.Items {
+		if item.Title == title {
+			return item.View
+		}
+	}
+	t.Fatalf("no section %q in %s", title, titlesOf(s))
+	return nil
+}
+
+// The page a tile opens says what the tile said, first and in the same words, and then
+// what it left out.
+func TestThePageOpensWithTheCompactFormAndAddsWhatItLeavesOut(t *testing.T) {
 	forEachEngine(t, func(t *testing.T) {
-		f := newOverviewFake(t, scenario("replica"))
-		f.counters["Innodb_row_lock_current_waits"] = "2"
-		f.counters["Slow_queries"] = "12"
-		fixedClock(t)
-		v, err := detailedOverview(t.Context(), f.open(t), req(t, engine.NS+".overview", nil))
-		if err != nil {
-			t.Fatal(err)
-		}
-		sections, ok := v.(view.Sections)
-		if !ok {
-			t.Fatalf("view is %T, want sections", v)
-		}
-		var titles []string
-		status := map[string]string{}
-		for _, it := range sections.Items {
-			titles = append(titles, it.Title)
-			if kv, ok := it.View.(view.KeyValue); ok && it.Title == "status" {
-				for _, p := range kv.Pairs {
-					status[p.Key] = p.Value
+		for _, state := range []string{"replica", "sql-error"} {
+			fake := func() *overviewFake {
+				f := newOverviewFake(t, scenario(state))
+				f.counters["Slow_queries"] = "12"
+				return f
+			}
+			v := fake().page(t)
+			if got, want := titlesOf(v), "summary,status,replication,databases,activity"; got != want {
+				t.Fatalf("sections = %s, want %s", got, want)
+			}
+			if tile, whole := fake().compact(t), sectionOf(t, v, "summary").(view.KeyValue).Pairs; !reflect.DeepEqual(tile, whole) {
+				t.Errorf("the page's summary is\n%v\nand the tile\n%v", whole, tile)
+			}
+			status := sectionOf(t, v, "status").(view.KeyValue).Pairs
+			for key, want := range map[string]string{
+				"uptime": "14d 2h", "connections": "12 of 151", "slow queries": "12 since start", "version": captured().version,
+			} {
+				if got := valueOf(status, key); got != want {
+					t.Errorf("status %s = %q, want %q", key, got, want)
 				}
 			}
 		}
-		if got, want := strings.Join(titles, ","), "status,replication,databases,activity"; got != want {
-			t.Errorf("sections = %s, want %s", got, want)
-		}
-		for key, want := range map[string]string{
-			"uptime":       "14d 2h",
-			"up since":     "2026-10-04 21:55 UTC (14d 2h)",
-			"connections":  "12 of 151",
-			"lock waits":   "2 transactions waiting on a row lock",
-			"slow queries": "12 since start",
-			"version":      captured().version,
+	})
+}
+
+// One section that could not be read cost the whole page, the replication that had been
+// read included. It is a line in its place now, with the reason.
+func TestASectionThatCannotBeReadIsALineInItsPlace(t *testing.T) {
+	forEachEngine(t, func(t *testing.T) {
+		gone := errors.New("connection reset by peer")
+		for title, refuse := range map[string]func(*overviewFake){
+			"status":    func(f *overviewFake) { f.cErr = gone },
+			"databases": func(f *overviewFake) { f.databasesErr = gone },
+			"activity":  func(f *overviewFake) { f.processesErr = gone },
+			"replication": func(f *overviewFake) {
+				f.fixture.Statements["SELECT VERSION()"] = refusedAnswer(1105, "connection reset by peer")
+			},
 		} {
-			if got := status[key]; got != want {
-				t.Errorf("status %s = %q, want %q", key, got, want)
+			f := newOverviewFake(t, scenario("replica"))
+			refuse(f)
+			v := f.page(t)
+			if got, want := titlesOf(v), "summary,status,replication,databases,activity"; got != want {
+				t.Errorf("%s refused: sections = %s, want %s", title, got, want)
+			}
+			text, ok := sectionOf(t, v, title).(view.Text)
+			if !ok || !strings.HasPrefix(text.Body, "could not be read — ") || !strings.Contains(text.Body, "connection reset by peer") {
+				t.Errorf("%s = %#v, want a line that says it could not be read and why", title, sectionOf(t, v, title))
+			}
+			if len(v.Warnings) == 0 {
+				t.Errorf("%s refused: no warning keeps the code and the hint", title)
+			}
+		}
+	})
+}
+
+// What a statement says is a value somebody stored, and the overview is read by anybody:
+// it is not asked for, which is more than leaving it out of the table.
+func TestTheOverviewNeverAsksForTheTextOfAStatement(t *testing.T) {
+	forEachEngine(t, func(t *testing.T) {
+		f := newOverviewFake(t, scenario("replica"))
+		f.page(t)
+		if !f.askedFor("INFORMATION_SCHEMA.PROCESSLIST") {
+			t.Fatal("the sessions were not asked for, so nothing was held to anything")
+		}
+		for _, q := range f.asked {
+			if regexp.MustCompile(`(?i)\bINFO\b|trx_query`).MatchString(q) {
+				t.Errorf("the overview asks for the text of a statement:\n%s", q)
 			}
 		}
 	})

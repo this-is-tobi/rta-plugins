@@ -1,6 +1,7 @@
 package family
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"fmt"
@@ -172,12 +173,13 @@ func overviewCapability() plugin.Capability {
 			"address and the version). A row that could not be read says so and the status names it; " +
 			"what the server hides from an ordinary account is said with the privilege it needs, and " +
 			"not graded.\n\n" +
-			"The full page (`detail`) is everything the compact form holds and what it leaves out: the " +
-			"server's status, one line on replication, the largest databases on it, and what every " +
+			"The full page (`detail`) opens with the same rows and adds what they leave out: the " +
+			"server's status, replication in full sentences, the largest databases on it, and what every " +
 			"session is doing, without the statement text — state, time and command, which answers " +
 			"\"is anything stuck\" and hands back nothing anybody stored. The statement text is " +
 			engine.NS + ".activity, and it is a write for exactly that reason. The databases are an " +
-			"aggregation over INFORMATION_SCHEMA that the compact form never runs.",
+			"aggregation over INFORMATION_SCHEMA that the compact form never runs. A section that " +
+			"could not be read is a line that says why.",
 		Agent: "A status row first (ok, or warn or fail and the worst fact, or partial where nothing read " +
 			"is wrong and some is hidden from this account), then up since, replication " +
 			"(the stopped thread or the lag), connections of " +
@@ -197,6 +199,32 @@ func overviewCapability() plugin.Capability {
 	})
 }
 
+// overviewFacts is everything the overview reads, once, for the compact form and for the
+// page that opens with it: the two say the same thing because they are made from the
+// same reading. Each part keeps its own error, so that a read that fails costs the
+// reader the rows made from it and never the page.
+type overviewFacts struct {
+	info serverInfo
+	st   state
+
+	idErr, countersErr error
+	stateErr           *view.Error
+}
+
+func readOverview(ctx context.Context, db *sql.DB, req plugin.Request) overviewFacts {
+	var o overviewFacts
+	o.info, o.idErr = readIdentity(ctx, db)
+	o.info, o.countersErr = readCounters(ctx, db, o.info)
+	o.st, o.stateErr = readState(ctx, db, req)
+	return o
+}
+
+// answered is whether anything at all could be read: with nothing, the overview is an
+// error and not a page of refusals.
+func (o overviewFacts) answered() bool {
+	return o.idErr == nil || o.countersErr == nil || o.stateErr == nil
+}
+
 // compactOverview is the form a dashboard tile and an agent read by default, and
 // a tile shows the first eight lines of it, so what it says is ordered for
 // someone with five seconds: the verdict, then how the server is doing (when it
@@ -214,13 +242,16 @@ func overviewCapability() plugin.Capability {
 // database for a table the compact form does not show. The counters it adds to
 // SHOW GLOBAL STATUS are names in the statement that was already there.
 func compactOverview(ctx context.Context, db *sql.DB, req plugin.Request) (view.View, error) {
-	id, idErr := readIdentity(ctx, db)
-	info, cErr := readCounters(ctx, db, id)
-	st, replErr := readState(ctx, db, req)
-	if idErr != nil && cErr != nil && replErr != nil {
-		return nil, classify(idErr, req)
+	o := readOverview(ctx, db, req)
+	if !o.answered() {
+		return nil, classify(o.idErr, req)
 	}
+	return o.summary(req), nil
+}
 
+// summary is the compact form.
+func (o overviewFacts) summary(req plugin.Request) view.KeyValue {
+	info := o.info
 	var (
 		rows  []view.Pair
 		found verdict
@@ -241,85 +272,98 @@ func compactOverview(ctx context.Context, db *sql.DB, req plugin.Request) (view.
 		plain(key, view.CouldNotRead(classify(err, req).Message))
 	}
 
-	if cErr != nil {
-		unreadRow("status variables", "up since", cErr)
+	if o.countersErr != nil {
+		unreadRow("status variables", "up since", o.countersErr)
 	} else {
 		plain("up since", upSince(info.uptime))
 	}
 
-	if replErr != nil {
-		unreadRow("replication", "replication", replErr)
+	if o.stateErr != nil {
+		unreadRow("replication", "replication", o.stateErr)
 	} else {
-		add(replicationRowOf(st, &found))
+		add(replicationRowOf(o.st, &found))
 	}
 
 	switch {
-	case cErr != nil:
-		unreadRow("status variables", "connections", cErr)
-	case idErr != nil:
-		unreadRow("max_connections", "connections", idErr)
+	case o.countersErr != nil:
+		unreadRow("status variables", "connections", o.countersErr)
+	case o.idErr != nil:
+		unreadRow("max_connections", "connections", o.idErr)
 	default:
 		add(info.connectionsRow(&found))
 	}
-	if cErr == nil && info.lockWaitsKnown {
+	if o.countersErr == nil && info.lockWaitsKnown {
 		plain("lock waits", info.lockWaitsText())
 	}
-	if cErr == nil && info.loadText() != "" {
+	if o.countersErr == nil && info.loadText() != "" {
 		plain("running", info.loadText())
 	}
-	if replErr == nil {
-		if cluster := clusterRowOf(st, &found); cluster != nil {
+	if o.stateErr == nil {
+		if cluster := clusterRowOf(o.st, &found); cluster != nil {
 			add(*cluster)
 		}
 	}
 
 	server := req.Reached(address(req)) + " · version could not be read"
-	if idErr != nil {
+	if o.idErr != nil {
 		unread("version")
 	} else {
 		server = serverText(req.Reached(address(req)), info)
 	}
 	add(view.Pair{Key: "server", Value: server, Status: view.StatusPlain})
-	return view.KeyValue{Pairs: append([]view.Pair{found.line()}, rows...)}, nil
+	return view.KeyValue{Pairs: append([]view.Pair{found.line()}, rows...)}
 }
 
-// detailedOverview is the full page: the server's status, replication, the
-// largest databases, and what every session is doing, composed through the one
-// connection its own Run already opened rather than through plugin.Page.AddAs,
-// which would open a connection per section for what is meant to be a single
-// glance. It carries everything the compact form does and the databases and
-// sessions it leaves out.
+// detailedOverview is the full page: the compact form itself, made from the same reading,
+// so that the page a tile opens begins with what the tile said; then the server,
+// replication, the largest databases and what every session is doing. It is composed
+// through the one connection its own Run already opened rather than through
+// plugin.Page.AddAs, which would open a connection per section for what is meant to be
+// a single glance.
+//
+// **A section that could not be read is a line that says so**, in its place and with
+// the reason. The databases are an aggregation that a server may refuse or give up on,
+// and one refusal took the whole page with it, the replication that had been read
+// included. The page's warnings keep the code and the hint. Only when no section at all
+// could be read is it an error.
 func detailedOverview(ctx context.Context, db *sql.DB, req plugin.Request) (view.View, error) {
-	info, err := readServerInfo(ctx, db)
-	if err != nil {
-		return nil, classify(err, req)
-	}
-	pairs := statusPairs(info, req)
-	pairs = append(pairs, view.Pair{Key: "up since", Value: upSince(info.uptime)})
-	if info.lockWaitsKnown {
-		pairs = append(pairs, view.Pair{Key: "lock waits", Value: info.lockWaitsText()})
-	}
-	pairs = append(pairs, view.Pair{Key: "slow queries", Value: strconv.FormatInt(info.slowQueries, 10) + " since start"})
+	o := readOverview(ctx, db, req)
 	p := plugin.NewPage(ctx, req)
-	p.Put("status", view.KeyValue{Pairs: pairs})
+	answered := o.answered()
+	put := func(title string, v view.View, err error) {
+		if err != nil {
+			why := classify(err, req)
+			p.Warn(why)
+			p.Put(title, view.Text{Body: view.CouldNotRead(why.Message)})
+			return
+		}
+		answered = true
+		p.Put(title, v)
+	}
 
-	line, warnings := replicationSummary(ctx, db, req)
-	p.Put("replication", line)
-	for i := range warnings {
-		p.Warn(&warnings[i])
+	p.Put("summary", o.summary(req))
+	put("status", view.KeyValue{Pairs: append(statusPairs(o.info, req),
+		view.Pair{Key: "slow queries", Value: strconv.FormatInt(o.info.slowQueries, 10) + " since start"})},
+		cmp.Or(o.idErr, o.countersErr))
+
+	if o.stateErr != nil {
+		put("replication", nil, o.stateErr)
+	} else {
+		line, warnings := replicationSummary(o.st)
+		p.Put("replication", line)
+		for i := range warnings {
+			p.Warn(&warnings[i])
+		}
 	}
 
 	databases, err := databaseTable(ctx, db, req, 10, false)
-	if err != nil {
-		return nil, err
-	}
-	p.Put("databases", databases)
-
+	put("databases", databases, err)
 	activity, err := activityView(ctx, db, req, false, false)
-	if err != nil {
-		return nil, err
+	put("activity", activity, err)
+
+	if !answered {
+		return nil, classify(o.idErr, req)
 	}
-	p.Put("activity", activity)
 	return p.View(), nil
 }
 

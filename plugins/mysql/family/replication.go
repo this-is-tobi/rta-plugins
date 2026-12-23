@@ -85,16 +85,11 @@ func replicationView(st state) view.Sections {
 	return out
 }
 
-// replicationSummary is the compact line the overview carries: what this
-// server is in a replication topology and whether that is healthy. It never
-// fails the overview — a server that cannot be asked says so in the line and
-// in the warning beside it, because an overview that vanished over a missing
-// grant would be worse than one that said what it could not see.
-func replicationSummary(ctx context.Context, db *sql.DB, req plugin.Request) (view.View, []view.Error) {
-	st, verr := readState(ctx, db, req)
-	if verr != nil {
-		return summaryTable(facet{role: "unknown", status: "warn — " + verr.Message}), []view.Error{*verr}
-	}
+// replicationSummary is what the overview's page says of replication: what this
+// server is in a replication topology and whether that is healthy, and beside it a
+// warning for each part that could not be asked, because an overview that vanished
+// over a missing grant would be worse than one that said what it could not see.
+func replicationSummary(st state) (view.View, []view.Error) {
 	channels := make([]channelRow, len(st.channels))
 	for i, row := range st.channels {
 		channels[i] = assessChannel(row)
