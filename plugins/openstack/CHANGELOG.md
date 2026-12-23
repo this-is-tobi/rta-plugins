@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.4.1](https://github.com/this-is-tobi/rta-plugins/compare/plugins/openstack/v0.4.0...plugins/openstack/v0.4.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **openstack:** say what is wrong with a proxy, a url or a service that moved ([6e28add](https://github.com/this-is-tobi/rta-plugins/commit/6e28add71a1e7220ddd6d6c1213a814a01b7a601))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.77.0 ([215768f](https://github.com/this-is-tobi/rta-plugins/commit/215768f182e65ea0df6a913a72d4bed7d4151203))
+
 ## [0.4.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/openstack/v0.3.0...plugins/openstack/v0.4.0) (2026-12-22)
 
 

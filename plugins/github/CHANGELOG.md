@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.5.1](https://github.com/this-is-tobi/rta-plugins/compare/plugins/github/v0.5.0...plugins/github/v0.5.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **github:** say what is wrong with a proxy, a url or a log's storage in the SDK's words ([c2f9d0f](https://github.com/this-is-tobi/rta-plugins/commit/c2f9d0fb8e71359c2c7c5c9b8bbeb78864666a91))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.77.0 ([215768f](https://github.com/this-is-tobi/rta-plugins/commit/215768f182e65ea0df6a913a72d4bed7d4151203))
+
 ## [0.5.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/github/v0.4.0...plugins/github/v0.5.0) (2026-12-22)
 
 

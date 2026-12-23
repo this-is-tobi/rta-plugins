@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.5.1](https://github.com/this-is-tobi/rta-plugins/compare/plugins/gitlab/v0.5.0...plugins/gitlab/v0.5.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **gitlab:** say what is wrong with a proxy or a url in the SDK's words ([1243329](https://github.com/this-is-tobi/rta-plugins/commit/1243329d831bc91e68fb4bab93949d7bd4402ecc))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.77.0 ([215768f](https://github.com/this-is-tobi/rta-plugins/commit/215768f182e65ea0df6a913a72d4bed7d4151203))
+
 ## [0.5.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/gitlab/v0.4.0...plugins/gitlab/v0.5.0) (2026-12-22)
 
 
