@@ -47,6 +47,8 @@ type overviewFake struct {
 
 	mu    sync.Mutex
 	asked []string
+	// args are what each statement was asked with.
+	args [][]driver.Value
 }
 
 var (
@@ -85,10 +87,11 @@ func (overviewStmt) Exec([]driver.Value) (driver.Result, error) {
 	return nil, fmt.Errorf("not used")
 }
 
-func (s overviewStmt) Query([]driver.Value) (driver.Rows, error) {
+func (s overviewStmt) Query(args []driver.Value) (driver.Rows, error) {
 	f := s.f
 	f.mu.Lock()
 	f.asked = append(f.asked, s.q)
+	f.args = append(f.args, args)
 	f.mu.Unlock()
 	switch {
 	case strings.Contains(s.q, "SELECT VERSION(), @@max_connections, @@event_scheduler"):

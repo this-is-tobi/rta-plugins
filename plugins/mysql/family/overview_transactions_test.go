@@ -1,7 +1,9 @@
 package family
 
 import (
+	"database/sql/driver"
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -224,6 +226,40 @@ func TestTheTransactionsAreNumbersATileMayDraw(t *testing.T) {
 		}
 		if got, want := rowOf(t, v.Pairs, "transactions").Figure, "oldest_transaction_seconds"; got != want {
 			t.Errorf("the row's figure is %q, want %q", got, want)
+		}
+	})
+}
+
+// A session that forgot its transaction is asleep, and the page lists the ones that are
+// not: the one the summary names is listed with them, or the page a reader opens to see
+// whose it is would not say.
+func TestThePageListsTheSessionsItsSummaryNames(t *testing.T) {
+	forEachEngine(t, func(t *testing.T) {
+		for name, tc := range map[string]struct {
+			old  [][]string
+			want []driver.Value
+		}{
+			"nothing wrong":     {want: []driver.Value{int64(51)}},
+			"one asleep":        {[][]string{{"4121", "3600", "1", "3600"}}, []driver.Value{int64(4121), int64(51)}},
+			"asleep and oldest": {[][]string{{"4121", "36000", "1", "3600"}}, []driver.Value{int64(4121), int64(51)}},
+			"two":               {[][]string{{"77", "36000", "0", "3"}, {"4121", "3600", "1", "3600"}}, []driver.Value{int64(4121), int64(77), int64(51)}},
+		} {
+			f := newOverviewFake(t, scenario("standalone"))
+			f.trx, f.oldTrx = []string{"2", "0", "0", "36000"}, tc.old
+			f.page(t)
+			found := false
+			for i, q := range f.asked {
+				if !strings.Contains(q, "COMMAND <> 'Sleep'") {
+					continue
+				}
+				found = true
+				if got := strings.Count(q, "OR ID = ?"); got != len(tc.want)-1 || !reflect.DeepEqual(f.args[i], tc.want) {
+					t.Errorf("%s: the sessions were asked for with %v (%d named), want %v", name, f.args[i], got, tc.want)
+				}
+			}
+			if !found {
+				t.Errorf("%s: the page did not ask for the sessions", name)
+			}
 		}
 	})
 }
