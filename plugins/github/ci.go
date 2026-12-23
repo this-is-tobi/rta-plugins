@@ -36,9 +36,15 @@ func runShowCapability() plugin.Capability {
 		Keywords: []string{"steps", "ci", "failure"},
 		Examples: []plugin.Example{{Title: "the jobs of a run", Inputs: map[string]any{"id": 1234567890}}},
 		Description: "Each job of the run (its latest attempt), its outcome and duration, and for a job that failed " +
-			"the step it failed at — the place to start reading. The job's id is what `github.log.get` takes.",
+			"the step it failed at — the place to start reading. The job's id is what `github.log.get` takes, " +
+			"and in the TUI L on a job opens the end of its log.",
 		Agent: "Jobs of one Actions run by `id` (from github.run.list): outcome, duration, failed step, job id for github.log.get.",
 		Run:   runRunShow,
+		// Bare, since the row has all the log needs: which job, and the repository
+		// it is in, which log.get takes from no checkout. An agent calls log.get
+		// under its grant as before; the key is a person's.
+		Actions: []plugin.Action{{Key: "L", Label: "log", Target: "github.log.get", Source: plugin.ActionRow, Bare: true,
+			Seed: map[string]string{"id": "Job ID"}}},
 	},
 		plugin.Field{Name: "id", Type: plugin.Int, Required: true, Positional: true, Min: 1, Help: "the run's id, from github.run.list"},
 		repoField(),
@@ -63,10 +69,11 @@ func runRunShow(ctx context.Context, req plugin.Request) (view.View, error) {
 		// failed step is cut, and it is the next thing typed: the page is read
 		// to find which job's log to fetch.
 		t := view.Table{Columns: []view.Column{col("Job"), {Name: "Result", Kind: view.KindStatus},
-			{Name: "Duration", Kind: view.KindDuration, Priority: 1}, col("Failed step"), col("Job ID")}}
+			{Name: "Duration", Kind: view.KindDuration, Priority: 1}, col("Failed step"), col("Job ID"), repoCol()}}
+		repo := listedRepo(path)
 		for _, j := range answer.Jobs {
 			t.Add(view.Plain(j.Name), runCell(runRep{Status: j.Status, Conclusion: j.Conclusion}), duration(j.StartedAt, j.CompletedAt),
-				view.Plain(failedStep(j.Steps)), view.Plain(strconv.FormatInt(j.ID, 10)))
+				view.Plain(failedStep(j.Steps)), view.Plain(strconv.FormatInt(j.ID, 10)), view.Plain(repo))
 		}
 		if answer.Total > len(answer.Jobs) {
 			t = partial(t, len(answer.Jobs), "job", req.Surface())
