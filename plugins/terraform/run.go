@@ -87,6 +87,11 @@ func preview(req plugin.Request, what string) (view.View, error) {
 	return view.Text{Body: "would run " + bin + " " + what + " in " + dir}, nil
 }
 
+// noStateCode is the refusal of a workspace that holds no state, which the tool
+// exits on as it does on a state it could not read. It is another fact: there is
+// nothing to read, because nothing was applied, or not here.
+const noStateCode = "terraform.state.none"
+
 func classify(ctx context.Context, req plugin.Request, bin string, err error, stderr string) *view.Error {
 	sf := req.Surface()
 	if errors.Is(err, exec.ErrNotFound) {
@@ -100,6 +105,10 @@ func classify(ctx context.Context, req plugin.Request, bin string, err error, st
 	}
 	msg := firstError(stderr)
 	switch {
+	case strings.Contains(stderr, "No state file was found"):
+		return view.Errorf(noStateCode, "this workspace has no state: nothing was applied in it").
+			WithHint("if another was meant, " + sf.CapabilityName("terraform.workspace.list") + " lists the workspaces, and " +
+				sf.SettingName("dir") + " names the working directory")
 	case strings.Contains(stderr, "terraform init") || strings.Contains(stderr, "tofu init") ||
 		strings.Contains(stderr, "Backend initialization required"):
 		return view.Errorf("terraform.init.required", "%s", msg).
