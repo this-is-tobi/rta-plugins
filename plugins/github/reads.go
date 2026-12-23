@@ -116,6 +116,14 @@ type runRep struct {
 	Status     string    `json:"status"`
 	Conclusion string    `json:"conclusion"`
 	CreatedAt  time.Time `json:"created_at"`
+	HeadSHA    string    `json:"head_sha"`
+	// HeadCommit is null for a run whose commit is gone.
+	HeadCommit struct {
+		Message string `json:"message"`
+		Author  struct {
+			Name string `json:"name"`
+		} `json:"author"`
+	} `json:"head_commit"`
 	// HeadRepository is the repository the run's commit came from: a fork's,
 	// for a run its pull request set off.
 	HeadRepository struct {

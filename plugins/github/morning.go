@@ -206,8 +206,11 @@ func repoFromAPIURL(u string) string {
 // the forge's to see.
 func (s *session) branchSection(ctx context.Context, path, branch string, m *morning) view.Section {
 	id, title := "branch", "Failing on "+branch
+	// Red since is never given up: a branch broken an hour ago and one broken a
+	// month ago are two different mornings.
 	cols := []view.Column{repoCol(), {Name: "Workflow", Role: view.RoleTitle}, {Name: "Result", Kind: view.KindStatus},
-		{Name: "Started", Kind: view.KindTimestamp, Priority: 1}, runIDCol()}
+		{Name: "Red since", Kind: view.KindTimestamp}, {Name: "Commit", Priority: 1}, {Name: "By", Priority: 2},
+		{Name: "Started", Kind: view.KindTimestamp, Priority: 3}, runIDCol()}
 	red, judged, verr := s.failing(ctx, path, branch)
 	if verr != nil {
 		m.unread = append(m.unread, branch+"'s runs")
@@ -216,9 +219,10 @@ func (s *session) branchSection(ctx context.Context, path, branch string, m *mor
 	m.red = len(red)
 	t := view.Table{Columns: cols}
 	repo := listedRepo(path)
-	for _, r := range red {
-		t.Add(view.Plain(repo), view.Plain(r.Name), runCell(r), stampCell(r.CreatedAt),
-			view.Plain(strconv.FormatInt(r.ID, 10)))
+	for _, w := range red {
+		commit, by := w.brokenBy()
+		t.Add(view.Plain(repo), view.Plain(w.latest.Name), runCell(w.latest), w.sinceCell(), view.Plain(commit), view.Plain(by),
+			view.Ago(w.latest.CreatedAt), view.Plain(strconv.FormatInt(w.latest.ID, 10)))
 	}
 	empty := "no finished workflow runs on " + branch
 	if judged {
@@ -227,37 +231,74 @@ func (s *session) branchSection(ctx context.Context, path, branch string, m *mor
 	return listSection(id, title, t, len(t.Rows), empty)
 }
 
-// failing reads the branch's newest fifty runs and keeps, for each workflow,
-// the newest with a verdict: it returns the ones that failed, and whether any
+// redWorkflow is a workflow whose latest verdict on the branch is a failure.
+type redWorkflow struct {
+	// latest is its newest run with a verdict, the one to open, and first the
+	// oldest failure read with no success between the two.
+	latest, first runRep
+	// bound is whether the branch may have been broken before first: no success
+	// was read under it, and the branch has runs older than the ones read.
+	bound bool
+}
+
+func (w redWorkflow) sinceCell() view.Cell {
+	if w.bound {
+		return view.Time("at least "+format.Ago(w.first.CreatedAt), w.first.CreatedAt)
+	}
+	return view.Ago(w.first.CreatedAt)
+}
+
+// brokenBy is the commit of the run that broke the workflow, and who wrote it.
+// Neither is known of a streak that starts before the runs read: the oldest of
+// them ran on a branch that was red already, and naming its commit would send
+// a person to somebody who broke nothing.
+func (w redWorkflow) brokenBy() (commit, by string) {
+	if w.bound {
+		return "before the runs read", ""
+	}
+	subject, _, _ := strings.Cut(w.first.HeadCommit.Message, "\n")
+	commit = w.first.HeadSHA[:min(len(w.first.HeadSHA), shortSHA)] + " " + format.Clip(subject, 60)
+	return strings.TrimSpace(commit), w.first.HeadCommit.Author.Name
+}
+
+// shortSHA is how much of a commit's sha GitHub's own pages show.
+const shortSHA = 7
+
+// failing reads the branch's newest fifty runs and returns the workflows whose
+// newest verdict is a failure, the one that broke last first, and whether any
 // workflow had a verdict at all. exclude_pull_requests drops the list of pull
 // requests the API puts in each run, which nothing here reads; it does not
 // leave out the runs a pull request set off, which judges does.
-func (s *session) failing(ctx context.Context, path, branch string) ([]runRep, bool, *view.Error) {
+func (s *session) failing(ctx context.Context, path, branch string) ([]redWorkflow, bool, *view.Error) {
 	q := url.Values{"branch": {branch}, "per_page": {"50"}, "exclude_pull_requests": {"true"}}
 	var runs struct {
-		Runs []runRep `json:"workflow_runs"`
+		Total int      `json:"total_count"`
+		Runs  []runRep `json:"workflow_runs"`
 	}
 	if verr := s.get(ctx, path+"/actions/runs", q, &runs); verr != nil {
 		return nil, false, verr
 	}
 	repo := listedRepo(path)
-	latest := map[int64]runRep{}
+	judged := map[int64][]runRep{}
 	for _, r := range runs.Runs {
-		if !judges(r, repo) {
-			continue
-		}
-		if seen, ok := latest[r.WorkflowID]; !ok || newer(r, seen) {
-			latest[r.WorkflowID] = r
+		if judges(r, repo) {
+			judged[r.WorkflowID] = append(judged[r.WorkflowID], r)
 		}
 	}
-	var red []runRep
-	for _, r := range latest {
-		if r.Conclusion != "success" {
-			red = append(red, r)
+	var red []redWorkflow
+	for _, rs := range judged {
+		slices.SortFunc(rs, newestFirst)
+		passed := slices.IndexFunc(rs, func(r runRep) bool { return r.Conclusion == "success" })
+		switch passed {
+		case 0:
+		case -1:
+			red = append(red, redWorkflow{latest: rs[0], first: rs[len(rs)-1], bound: runs.Total > len(runs.Runs)})
+		default:
+			red = append(red, redWorkflow{latest: rs[0], first: rs[passed-1]})
 		}
 	}
-	slices.SortFunc(red, func(a, b runRep) int { return cmp.Or(strings.Compare(a.Name, b.Name), cmp.Compare(a.ID, b.ID)) })
-	return red, len(latest) > 0, nil
+	slices.SortFunc(red, func(a, b redWorkflow) int { return newestFirst(a.first, b.first) })
+	return red, len(judged) > 0, nil
 }
 
 // judges reports whether r says how the branch itself is doing: a finished
@@ -282,11 +323,8 @@ func judges(r runRep, repo string) bool {
 	return false
 }
 
-// newer orders runs by when they were created, the order commits reached the
-// branch in; a re-run keeps its run's place, since it ran an older commit.
-func newer(a, b runRep) bool {
-	if !a.CreatedAt.Equal(b.CreatedAt) {
-		return a.CreatedAt.After(b.CreatedAt)
-	}
-	return a.ID > b.ID
+// newestFirst orders runs by when they were created, the order commits reached
+// the branch in; a re-run keeps its run's place, since it ran an older commit.
+func newestFirst(a, b runRep) int {
+	return cmp.Or(b.CreatedAt.Compare(a.CreatedAt), cmp.Compare(b.ID, a.ID))
 }

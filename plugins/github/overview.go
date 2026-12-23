@@ -32,7 +32,8 @@ func overviewCapability() plugin.Capability {
 			"counts the pull requests waiting on your review and the issues assigned to you, which change no " +
 			"colour. Then the account the token belongs to and its budget. With a token, the pull requests " +
 			"waiting on your review and the issues assigned to you, across every repository it sees. With " +
-			"`repo`, the workflows failing on its default branch, its open incidents — issues carrying " +
+			"`repo`, the workflows failing on its default branch, each with since when and the commit that broke " +
+			"it (a streak older than the fifty runs read says `at least`), its open incidents — issues carrying " +
 			"`incident-label`, read from `incident-repo` when incidents are filed there — its five most " +
 			"recently updated other issues, and its facts. Each list shows `limit` rows, says how many there " +
 			"are in all, and opens a row's own page. A refresh spends at most three requests of the hour's " +
@@ -41,9 +42,9 @@ func overviewCapability() plugin.Capability {
 			"it could not read, counting the pull requests waiting on the token user's review and the issues " +
 			"assigned to them; then the account and request budget), then lists of up to `limit` rows: " +
 			"`review` and `assigned` across repositories, with a token only; `branch` (workflows whose latest " +
-			"finished run on the default branch failed), `incidents` (open issues labelled `incident-label`, in " +
-			"`incident-repo` when set) and `issues` (the five most recently updated) for `repo`; `repository` " +
-			"(its facts). Every row names its Repo.",
+			"finished run on the default branch failed, since when, the commit that broke it), `incidents` (open " +
+			"issues labelled `incident-label`, in `incident-repo` when set) and `issues` (the five most recently " +
+			"updated) for `repo`; `repository` (its facts). Every row names its Repo.",
 		Run: runOverview,
 		Actions: []plugin.Action{
 			show("github.pr.show", "review", number),
