@@ -102,7 +102,7 @@ func TestARowTheRoleCannotReadSaysSoAndKeepsTheRest(t *testing.T) {
 			t.Errorf("%s = %q, want \"could not be read — \" and why", key, got[key])
 		}
 	}
-	if got["realm"] != "demo · enabled" || got["brute force"] != "off" {
+	if got["realm"] != "demo · enabled" || got["failed logins"] != "none in 24h" {
 		t.Errorf("the rows that could be read were not kept: %v", got)
 	}
 

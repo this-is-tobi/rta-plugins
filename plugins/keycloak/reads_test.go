@@ -53,8 +53,6 @@ func TestOverviewSaysWhatTheRealmIs(t *testing.T) {
 		"users":         "3",
 		"sessions":      "none",
 		"failed logins": "none in 24h",
-		"brute force":   "off",
-		"events":        "login on · admin on",
 	} {
 		if got[key] != want {
 			t.Errorf("%s = %q, want %q", key, got[key], want)
@@ -62,6 +60,12 @@ func TestOverviewSaysWhatTheRealmIs(t *testing.T) {
 	}
 	detail := func() map[string]string {
 		return pairs(t, sections(t, run(t, f, "keycloak.overview", map[string]any{"detail": true}))["summary"])
+	}
+	for key, want := range map[string]string{"brute force": "off", "ssl required": "external",
+		"self-registration": "no · verify email: no", "events": "login on · admin on"} {
+		if got := detail()[key]; got != want {
+			t.Errorf("%s = %q, want %q", key, got, want)
+		}
 	}
 	if got := detail(); got["browser flow"] != "browser" {
 		t.Errorf("browser flow = %q, want the flow the detailed page names", got["browser flow"])
@@ -85,6 +89,30 @@ func TestOverviewDetailComposesTheRealm(t *testing.T) {
 		if _, ok := got[id]; !ok {
 			t.Errorf("no %q section in %v", id, got)
 		}
+	}
+}
+
+// Each list of the page opens what its rows name: the row's own value is what the
+// target is run with, as enter on it runs it.
+func TestEnterOnARowOfTheOverviewOpensIt(t *testing.T) {
+	f := newFakeKeycloak(t)
+	f.answer("/client-session-stats", []obj{{"clientId": "rta-audit", "active": "1", "offline": "0"}})
+	page := sections(t, run(t, f, "keycloak.overview", map[string]any{"detail": true}))
+	opened := map[string]string{}
+	for _, a := range capability(t, "keycloak.overview").Actions {
+		opened[a.Section] = a.Target
+		tbl := table(t, page[a.Section])
+		if a.Key != "enter" || a.Source != plugin.ActionRow || !a.Bare || len(tbl.Rows) == 0 {
+			t.Fatalf("%+v over %d rows", a, len(tbl.Rows))
+		}
+		input := strings.ToLower(tbl.Columns[0].Name)
+		if v := run(t, f, a.Target, map[string]any{input: tbl.Value(0, 0)}); v == nil {
+			t.Errorf("enter on %q opened nothing", tbl.Value(0, 0))
+		}
+	}
+	want := map[string]string{"clients": "keycloak.client.show", "flows": "keycloak.flow.show", "sessions": "keycloak.client.show"}
+	if !reflect.DeepEqual(opened, want) {
+		t.Errorf("enter opens %v, want %v", opened, want)
 	}
 }
 
