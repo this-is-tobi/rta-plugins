@@ -36,7 +36,7 @@ func TestTheCompactFormOfAHealthyReplicaLeadsWithItsVerdict(t *testing.T) {
 			"status":      "ok",
 			"up since":    "2026-10-04 21:55 UTC (14d 2h)",
 			"replication": "replica of " + captured().source + ", 0s behind",
-			"connections": "12 of 151",
+			"connections": "12 of 151, peak 40",
 			"lock waits":  "none",
 			"running":     "3 threads running, 12 slow queries since start",
 			"server":      "localhost:3306 · " + captured().server,
@@ -88,7 +88,8 @@ func TestTheLockWaitsAndTheSlowQueriesRideOnTheStatementThatWasThere(t *testing.
 		if len(counters) != 1 {
 			t.Fatalf("%d statements read the status variables, want the one there was:\n%s", len(counters), strings.Join(counters, "\n"))
 		}
-		for _, name := range []string{"Uptime", "Threads_connected", "Threads_running", "Innodb_row_lock_current_waits", "Slow_queries"} {
+		for _, name := range []string{"Uptime", "Threads_connected", "Threads_running", "Innodb_row_lock_current_waits", "Slow_queries",
+			"Max_used_connections", "Connection_errors_max_connections"} {
 			if !strings.Contains(counters[0], "'"+name+"'") {
 				t.Errorf("the statement does not ask for %s: %s", name, counters[0])
 			}
@@ -218,7 +219,7 @@ func TestAccountWithoutTheReplicationGrantIsToldWhatItNeedsAndTheStatusSaysSo(t 
 		if got := gradedRows(rows); got != "" {
 			t.Errorf("graded rows = %q, want none: an ordinary account has nothing to repair", got)
 		}
-		if got := valueOf(rows, "connections"); got != "12 of 151" {
+		if got := valueOf(rows, "connections"); got != "12 of 151, peak 40" {
 			t.Errorf("connections = %q, a refused replication read took the other rows with it", got)
 		}
 	})
@@ -283,15 +284,15 @@ func TestConnectionsAreGradedWhereTheShareIsWorthAWord(t *testing.T) {
 		for _, tc := range []struct {
 			threads, status, connections string
 		}{
-			{"12", "ok", "12 of 151"},
-			{"128", "ok", "128 of 151"},
-			{"129", "warn — 85% of max_connections", "129 of 151, 85%"},
-			{"143", "warn — 94% of max_connections", "143 of 151, 94%"},
-			{"144", "fail — 95% of max_connections", "144 of 151, 95%"},
-			{"151", "fail — 100% of max_connections", "151 of 151, 100%"},
+			{"12", "ok", "12 of 151, peak 151"},
+			{"128", "ok", "128 of 151, peak 151"},
+			{"129", "warn — 85% of max_connections", "129 of 151, 85%, peak 151"},
+			{"143", "warn — 94% of max_connections", "143 of 151, 94%, peak 151"},
+			{"144", "fail — 95% of max_connections", "144 of 151, 95%, peak 151"},
+			{"151", "fail — 100% of max_connections", "151 of 151, 100%, peak 151"},
 		} {
 			f := newOverviewFake(t, scenario("standalone"))
-			f.counters["Threads_connected"] = tc.threads
+			f.counters["Threads_connected"], f.counters["Max_used_connections"] = tc.threads, "151"
 			rows := f.compact(t)
 			if got := valueOf(rows, "connections"); got != tc.connections {
 				t.Errorf("%s threads: connections = %q, want %q", tc.threads, got, tc.connections)
@@ -299,6 +300,38 @@ func TestConnectionsAreGradedWhereTheShareIsWorthAWord(t *testing.T) {
 			if got := valueOf(rows, "status"); got != tc.status {
 				t.Errorf("%s threads: status = %q, want %q", tc.threads, got, tc.status)
 			}
+		}
+	})
+}
+
+// The names are the two servers' own: "Connection_errors_max_connections: the number of
+// connections refused because the server max_connections limit was reached" and
+// "Max_used_connections: the maximum number of connections that have been in use
+// simultaneously since the server started" (MySQL 8.0, 8.4 and 9 reference manuals,
+// Server Status Variables; MariaDB's page of the same name has both, for 10.6 on).
+func TestAQuietServerSaysThatItOnceRanOutOfConnectionsAndIsNotGradedForIt(t *testing.T) {
+	forEachEngine(t, func(t *testing.T) {
+		f := newOverviewFake(t, scenario("standalone"))
+		f.counters["Max_used_connections"], f.counters["Connection_errors_max_connections"] = "152", "212"
+		kv := f.compactView(t)
+		if got, want := valueOf(kv.Pairs, "connections"), "12 of 151, 212 refused since start, peak 152"; got != want {
+			t.Errorf("connections = %q, want %q", got, want)
+		}
+		if got := valueOf(kv.Pairs, "status"); got != "ok" || gradedRows(kv.Pairs) != "" {
+			t.Errorf("status = %q, graded rows = %q: a burst with no date is not today's trouble", got, gradedRows(kv.Pairs))
+		}
+		for name, want := range map[string]float64{"connections": 12, "max_connections": 151, "connections_used_percent": 7,
+			"peak_connections": 152, "refused_connections": 212} {
+			if got, ok := kv.Numbers[name]; !ok || got != want {
+				t.Errorf("%s = %v, want %v", name, got, want)
+			}
+		}
+		// A fork that has neither says nothing about them.
+		f = newOverviewFake(t, scenario("standalone"))
+		delete(f.counters, "Max_used_connections")
+		delete(f.counters, "Connection_errors_max_connections")
+		if got, want := valueOf(f.compact(t), "connections"), "12 of 151"; got != want {
+			t.Errorf("connections = %q, want %q", got, want)
 		}
 	})
 }
@@ -511,6 +544,7 @@ func TestEveryCapturedStateFitsATileOfEightLinesAtEightyColumns(t *testing.T) {
 		f.counters["Threads_running"] = "9"
 		f.counters["Slow_queries"] = "1234567"
 		f.counters["Innodb_row_lock_current_waits"] = "12"
+		f.counters["Max_used_connections"], f.counters["Connection_errors_max_connections"] = "151", "1234567"
 		rows := f.compact(t)
 		if len(rows) > 8 {
 			t.Errorf("%s: %d rows, want at most eight: %s", name, len(rows), keysOf(rows))

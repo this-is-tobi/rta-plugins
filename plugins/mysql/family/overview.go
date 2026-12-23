@@ -44,6 +44,11 @@ type serverInfo struct {
 	threads  int64
 	running  int64
 	maxConns int64
+	// peak is the most connections there were at once since the server started, and
+	// refused how many were turned away because max_connections was reached, which the
+	// server counts and never says when.
+	peak    int64
+	refused int64
 	// lockWaits is the transactions waiting on an InnoDB row lock right now, and
 	// is known only where the server reports it: one without InnoDB does not.
 	// slowQueries counts the statements slower than long_query_time since the
@@ -84,7 +89,8 @@ func readIdentity(ctx context.Context, db *sql.DB) (serverInfo, error) {
 // most privilege.
 func readCounters(ctx context.Context, db *sql.DB, info serverInfo) (serverInfo, error) {
 	rows, err := db.QueryContext(ctx, `SHOW GLOBAL STATUS WHERE Variable_name IN `+
-		`('Uptime','Threads_connected','Threads_running','Innodb_row_lock_current_waits','Slow_queries')`)
+		`('Uptime','Threads_connected','Threads_running','Innodb_row_lock_current_waits','Slow_queries',`+
+		`'Max_used_connections','Connection_errors_max_connections')`)
 	if err != nil {
 		return info, err
 	}
@@ -106,6 +112,10 @@ func readCounters(ctx context.Context, db *sql.DB, info serverInfo) (serverInfo,
 			info.lockWaits, info.lockWaitsKnown = n, true
 		case "Slow_queries":
 			info.slowQueries = n
+		case "Max_used_connections":
+			info.peak = n
+		case "Connection_errors_max_connections":
+			info.refused = n
 		}
 	}
 	return info, rows.Err()
@@ -166,7 +176,8 @@ func overviewCapability() plugin.Capability {
 			"ordered for five seconds: `status` first (ok, or warn or fail and the worst fact in a few " +
 			"words, or partial where the account is not shown enough to say ok), then `up since`, `replication` (the thread that " +
 			"stopped or how far behind a replica is; " + engine.NS + ".replication.status has the rest), " +
-			"`connections` (of max_connections, a warning from 85% and a failure from 95%), `lock waits` " +
+			"`connections` (of max_connections, a warning from 85% and a failure from 95%, with how many were " +
+			"refused and the most there were at once since the server started), `lock waits` " +
 			"(transactions waiting on an InnoDB row lock), `running` (the other threads running a " +
 			"statement and the slow queries since the server started, when there are any), `cluster` " +
 			"(" + engine.Cluster + ") and `server` (the " +
@@ -183,7 +194,8 @@ func overviewCapability() plugin.Capability {
 		Agent: "A status row first (ok, or warn or fail and the worst fact, or partial where nothing read " +
 			"is wrong and some is hidden from this account), then up since, replication " +
 			"(the stopped thread or the lag), connections of " +
-			"max_connections (warn from 85%, fail from 95%), InnoDB row lock waits, the other threads " +
+			"max_connections (warn from 85%, fail from 95%) with the peak and the ones refused since start, " +
+			"InnoDB row lock waits, the other threads " +
 			"running and the slow queries since start when there are any, " + engine.ClusterAgent + ", " +
 			"and the address and version. `detail` adds the largest databases and " +
 			"what every session is doing, without statement text. States and counts only, never " +
@@ -253,9 +265,10 @@ func compactOverview(ctx context.Context, db *sql.DB, req plugin.Request) (view.
 func (o overviewFacts) summary(req plugin.Request) view.KeyValue {
 	info := o.info
 	var (
-		rows  []view.Pair
-		found verdict
-		named []string
+		rows    []view.Pair
+		found   verdict
+		named   []string
+		numbers = map[string]float64{}
 	)
 	add := func(r view.Pair) { rows = append(rows, r) }
 	plain := func(key, value string) { add(view.Pair{Key: key, Value: value}) }
@@ -290,7 +303,7 @@ func (o overviewFacts) summary(req plugin.Request) view.KeyValue {
 	case o.idErr != nil:
 		unreadRow("max_connections", "connections", o.idErr)
 	default:
-		add(info.connectionsRow(&found))
+		add(info.connectionsRow(&found, numbers))
 	}
 	if o.countersErr == nil && info.lockWaitsKnown {
 		plain("lock waits", info.lockWaitsText())
@@ -311,7 +324,7 @@ func (o overviewFacts) summary(req plugin.Request) view.KeyValue {
 		server = serverText(req.Reached(address(req)), info)
 	}
 	add(view.Pair{Key: "server", Value: server, Status: view.StatusPlain})
-	return view.KeyValue{Pairs: append([]view.Pair{found.line()}, rows...)}
+	return view.KeyValue{Pairs: append([]view.Pair{found.line()}, rows...), Numbers: numbers}
 }
 
 // detailedOverview is the full page: the compact form itself, made from the same reading,

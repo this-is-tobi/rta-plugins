@@ -52,9 +52,15 @@ func (i serverInfo) share() int64 {
 }
 
 // connectionsRow is how many of the connections are taken, with the share once it is
-// one worth a warning.
-func (i serverInfo) connectionsRow(found *verdict) view.Pair {
-	row := view.Pair{Key: "connections", Value: fmt.Sprintf("%d of %d", i.threads, i.maxConns)}
+// one worth a warning, and what the server remembers: how many it has turned away for
+// want of one, and the most there ever were at once.
+//
+// **What it remembers is said and not graded.** Both are counted since the server
+// started and carry no date, so a burst of last month would keep the row amber until
+// the next restart, long after max_connections was raised for it. They are what says,
+// beside a quiet 12 of 151, that it was not always so.
+func (i serverInfo) connectionsRow(found *verdict, numbers map[string]float64) view.Pair {
+	row := view.Pair{Key: "connections", Value: fmt.Sprintf("%d of %d", i.threads, i.maxConns), Figure: "connections_used_percent"}
 	share := i.share()
 	why := fmt.Sprintf("%d%% of max_connections", share)
 	switch {
@@ -64,10 +70,24 @@ func (i serverInfo) connectionsRow(found *verdict) view.Pair {
 	case share >= connectionsWarn:
 		row.Status = gradeWarn
 		found.Warn(why)
-	default:
-		return row
 	}
-	row.Value += fmt.Sprintf(", %d%%", share)
+	if row.Status != "" {
+		row.Value += fmt.Sprintf(", %d%%", share)
+	}
+	if i.refused > 0 {
+		row.Value += fmt.Sprintf(", %d refused since start", i.refused)
+	}
+	if i.peak > 0 {
+		row.Value += fmt.Sprintf(", peak %d", i.peak)
+	}
+	numbers["connections_used_percent"] = float64(share)
+	numbers["connections"] = float64(i.threads)
+	numbers["max_connections"] = float64(i.maxConns)
+	// The connection that asks is one, so no peak is a server that does not count it.
+	if i.peak > 0 {
+		numbers["peak_connections"] = float64(i.peak)
+		numbers["refused_connections"] = float64(i.refused)
+	}
 	return row
 }
 
