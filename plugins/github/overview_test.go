@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -155,10 +156,15 @@ func (g *morningGitHub) runsAsked() url.Values {
 	return g.runs
 }
 
+// ghRun is one run of a branch, cut down from the answer documented under "List
+// workflow runs for a repository" (docs.github.com/en/rest/actions/workflow-runs):
+// the commit it ran is beside it, and head_commit may be null.
 func ghRun(id, workflow int, name, conclusion, created string) map[string]any {
 	return map[string]any{"id": id, "workflow_id": workflow, "name": name, "head_branch": "main", "event": "push",
 		"status": "completed", "conclusion": conclusion, "created_at": created,
-		"head_repository": map[string]any{"full_name": "o/r"}}
+		"head_sha": fmt.Sprintf("%07dcafe", id), "head_repository": map[string]any{"full_name": "o/r"},
+		"head_commit": map[string]any{"id": fmt.Sprintf("%07dcafe", id), "message": fmt.Sprintf("change %d\n\nat length", id),
+			"author": map[string]any{"name": "Ada", "email": "ada@example.com"}}}
 }
 
 func ghIssue(number int, repo, title string) map[string]any {
@@ -228,6 +234,21 @@ func cells(t *testing.T, tbl view.Table, name string) []string {
 	out := make([]string, 0, len(tbl.Rows))
 	for _, row := range tbl.Rows {
 		out = append(out, row[at])
+	}
+	return out
+}
+
+// moments is one column of times by the moment each cell stands for: its text
+// says how far that is, which is true for a minute.
+func moments(t *testing.T, tbl view.Table, name string) []string {
+	t.Helper()
+	at := slices.IndexFunc(tbl.Columns, func(c view.Column) bool { return c.Name == name })
+	if at < 0 {
+		t.Fatalf("no column %q among %v", name, tbl.Columns)
+	}
+	out := make([]string, 0, len(tbl.Rows))
+	for i := range tbl.Rows {
+		out = append(out, tbl.Value(i, at))
 	}
 	return out
 }
@@ -423,6 +444,87 @@ func TestARunAboutAPullRequestIsNotTheBranch(t *testing.T) {
 		ghRun(32, 1, "ci", "success", "2026-12-18T09:00:00Z"))
 	if branch := listOf(t, g.page(nil), "branch"); len(branch.Rows) != 0 {
 		t.Errorf("branch = %v, want none of the pull request's runs", branch.Rows)
+	}
+}
+
+// A workflow is red since the first of the failures its newest run ends, and the
+// commit to look at is that run's: the ones after it failed on a branch that was
+// broken already. A run with no verdict between two failures ends nothing.
+func TestARedWorkflowSaysSinceWhenAndWhatBrokeIt(t *testing.T) {
+	g := newMorningGitHub(t)
+	cancelled := ghRun(33, 1, "ci", "cancelled", "2026-12-18T07:00:00Z")
+	g.routes["/repos/o/r/actions/runs"] = runsBody(
+		ghRun(34, 1, "ci", "failure", "2026-12-18T08:00:00Z"),
+		cancelled,
+		ghRun(32, 1, "ci", "timed_out", "2026-12-17T08:00:00Z"),
+		ghRun(31, 1, "ci", "success", "2026-12-16T08:00:00Z"),
+		ghRun(30, 1, "ci", "failure", "2026-12-15T08:00:00Z"))
+	branch := listOf(t, g.page(nil), "branch")
+	for column, want := range map[string]string{"ID": "34", "Commit": "0000032 change 32", "By": "Ada"} {
+		if got := cells(t, branch, column); !slices.Equal(got, []string{want}) {
+			t.Errorf("%s = %q, want %q", column, got, want)
+		}
+	}
+	if got := moments(t, branch, "Red since"); !slices.Equal(got, []string{"2026-12-17T08:00:00Z"}) {
+		t.Errorf("Red since = %q, want the run that broke it, 32", got)
+	}
+}
+
+// Fifty runs may not reach back to the one that broke a branch. Then the time
+// told is the oldest failure read, as a bound, and no commit and nobody is named:
+// the oldest one read failed on a branch that may have been broken already. A
+// branch whose every run was read has no older one, and its first failure is the
+// first run it had.
+func TestAStreakLongerThanTheRunsReadIsABound(t *testing.T) {
+	two := []map[string]any{ghRun(34, 1, "ci", "failure", "2026-12-18T08:00:00Z"),
+		ghRun(32, 1, "ci", "failure", "2026-12-17T08:00:00Z")}
+	for _, tc := range []struct {
+		total              int
+		bound              bool
+		wantCommit, wantBy string
+	}{
+		{total: 2, wantCommit: "0000032 change 32", wantBy: "Ada"},
+		{total: 3, bound: true, wantCommit: "before the runs read"},
+	} {
+		g := newMorningGitHub(t)
+		g.routes["/repos/o/r/actions/runs"] = mustJSON(map[string]any{"total_count": tc.total, "workflow_runs": two})
+		branch := listOf(t, g.page(nil), "branch")
+		if got := cells(t, branch, "Red since")[0]; strings.HasPrefix(got, "at least ") != tc.bound {
+			t.Errorf("%d runs in all: Red since = %q, at least said: want %v", tc.total, got, tc.bound)
+		}
+		if got := moments(t, branch, "Red since"); !slices.Equal(got, []string{"2026-12-17T08:00:00Z"}) {
+			t.Errorf("%d runs in all: Red since = %q", tc.total, got)
+		}
+		if commit, by := cells(t, branch, "Commit")[0], cells(t, branch, "By")[0]; commit != tc.wantCommit || by != tc.wantBy {
+			t.Errorf("%d runs in all: Commit = %q by %q, want %q by %q", tc.total, commit, by, tc.wantCommit, tc.wantBy)
+		}
+	}
+}
+
+// The workflow that broke last is what somebody can still do something about in
+// the change they have in mind; one red for a month comes after it.
+func TestTheWorkflowThatBrokeLastComesFirst(t *testing.T) {
+	g := newMorningGitHub(t)
+	g.routes["/repos/o/r/actions/runs"] = runsBody(
+		ghRun(40, 1, "a nightly", "failure", "2026-12-18T09:00:00Z"),
+		ghRun(39, 2, "ci", "failure", "2026-12-18T08:00:00Z"),
+		ghRun(38, 2, "ci", "success", "2026-12-18T07:00:00Z"),
+		ghRun(10, 1, "a nightly", "failure", "2026-11-18T09:00:00Z"))
+	if got := cells(t, listOf(t, g.page(nil), "branch"), "Workflow"); !slices.Equal(got, []string{"ci", "a nightly"}) {
+		t.Errorf("workflows = %v, want the one that broke last first", got)
+	}
+}
+
+// GitHub answers head_commit: null for a run whose commit is gone, and the sha
+// is still the run's.
+func TestARunWithoutItsCommitStillNamesTheSHA(t *testing.T) {
+	g := newMorningGitHub(t)
+	run := ghRun(34, 1, "ci", "failure", "2026-12-18T08:00:00Z")
+	run["head_commit"] = nil
+	g.routes["/repos/o/r/actions/runs"] = runsBody(run)
+	branch := listOf(t, g.page(nil), "branch")
+	if commit, by := cells(t, branch, "Commit"), cells(t, branch, "By"); commit[0] != "0000034" || by[0] != "" {
+		t.Errorf("Commit = %q by %q, want the sha alone", commit, by)
 	}
 }
 
