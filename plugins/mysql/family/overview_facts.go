@@ -39,8 +39,9 @@ const (
 
 // **Threads_running counts the session that is counting**, so an idle server
 // said 1, and 2 with the event scheduler on, which is MySQL's default: its thread
-// is running for as long as it waits. The overview leaves both out, as pg.overview
-// leaves out its own session, and says nothing when no other thread is running.
+// is running for as long as it waits. Both are left out wherever the number is shown,
+// as pg.overview leaves out its own session, and the overview's row says nothing when
+// no other thread is running.
 func (i serverInfo) othersRunning() int64 {
 	own := int64(1)
 	if i.scheduler {

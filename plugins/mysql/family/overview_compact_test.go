@@ -389,6 +389,11 @@ func TestTheEventSchedulerIsNotAThreadRunningAStatement(t *testing.T) {
 		} {
 			f := newOverviewFake(t, scenario("standalone"))
 			f.scheduler, f.counters["Threads_running"] = tc.scheduler, tc.running
+			v, err := statusView(t.Context(), f.open(t), req(t, engine.NS+".status", nil))
+			count, _, _ := strings.Cut(strings.Replace(tc.want, "<no such row>", "0", 1), " ")
+			if got := valueOf(pairRows(t, v, err), "running"); got != count {
+				t.Errorf("scheduler %s, %s running: the status says %q, want %q", tc.scheduler, tc.running, got, count)
+			}
 			if got := valueOf(f.compact(t), "running"); got != tc.want {
 				t.Errorf("scheduler %s, %s running: row = %q, want %q", tc.scheduler, tc.running, got, tc.want)
 			}
