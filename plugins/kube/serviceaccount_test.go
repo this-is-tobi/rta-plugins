@@ -26,7 +26,7 @@ func failIfInvoked(t *testing.T) {
 	t.Helper()
 	script := filepath.Join(t.TempDir(), "kubectl")
 	body := "#!/bin/sh\necho 'kubectl invoked during a dry run' >&2\nexit 1\n"
-	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
+	if err := writeKubectl(script, body); err != nil {
 		t.Fatal(err)
 	}
 	orig := kubectlBin
@@ -76,7 +76,7 @@ func fakeRevokeCluster(t *testing.T, name string, roleExists, roleLabelled, bind
 	b.WriteString("*) exit 1 ;;\n")
 	b.WriteString("esac\n")
 
-	if err := os.WriteFile(script, []byte(b.String()), 0o755); err != nil {
+	if err := writeKubectl(script, b.String()); err != nil {
 		t.Fatal(err)
 	}
 	orig := kubectlBin
@@ -473,7 +473,7 @@ func TestExpandHomeResolvesABareTildeAsWellAsAPrefix(t *testing.T) {
 // the same name.
 func TestAPartialProvisionNamesTheRevokeItsReaderCanRun(t *testing.T) {
 	script := filepath.Join(t.TempDir(), "kubectl")
-	if err := os.WriteFile(script, []byte("#!/bin/sh\necho 'error: the server is having a bad day' >&2\nexit 1\n"), 0o755); err != nil {
+	if err := writeKubectl(script, "#!/bin/sh\necho 'error: the server is having a bad day' >&2\nexit 1\n"); err != nil {
 		t.Fatal(err)
 	}
 	orig := kubectlBin
@@ -518,7 +518,7 @@ func kubectlRecording(t *testing.T, stdout string) (logPath string) {
 		t.Fatal(err)
 	}
 	script := filepath.Join(dir, "kubectl")
-	if err := os.WriteFile(script, []byte("#!/bin/sh\necho \"$@\" >> '"+logFile+"'\ncat '"+body+"'\n"), 0o755); err != nil {
+	if err := writeKubectl(script, "#!/bin/sh\necho \"$@\" >> '"+logFile+"'\ncat '"+body+"'\n"); err != nil {
 		t.Fatal(err)
 	}
 	orig := kubectlBin

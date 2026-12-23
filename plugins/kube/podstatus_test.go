@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -291,7 +290,7 @@ func withKubectlAnswering(t *testing.T, podsFile string) {
 		"*\"get pods\"*) cat '" + podsFile + "' ;;\n" +
 		"*\"get \"*) printf '{\"items\":[]}' ;;\n" +
 		"*) exit 1 ;;\nesac\n"
-	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
+	if err := writeKubectl(script, body); err != nil {
 		t.Fatal(err)
 	}
 	orig := kubectlBin
