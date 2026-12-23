@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -12,95 +13,105 @@ import (
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
-// The overview's page asks one forge an SRE's morning question: what is
-// waiting on me, and is the project I work on healthy. The lists about you
-// come first, across every project the token sees; then the lists about the
-// project in view; then its facts — under one line, status, that answers the
-// question on a tile too small to show a list.
+// The overview asks one forge what a maintainer opens the day with: is the
+// branch everybody builds on broken, what waits on me, and is anything on fire.
+// A dashboard shows it as a tile, some thirty-six columns wide and cut from the
+// bottom, so the answer is a line for each question, in the order a person would
+// act on them, with what is wrong at the start of the line. The page behind the
+// tile opens with the same lines, from the same requests, and has the lists they
+// were counted from.
 
-// morning is what the page found, for the line that sums it up.
+// morning is what the overview has found so far.
 type morning struct {
-	// branch is the default branch of the project in view, and red whether
-	// its newest finished pipeline failed.
-	branch string
-	red    bool
-	// incidents is the open incidents, waiting the merge requests waiting on
-	// your review, and assigned the issues assigned to you.
-	incidents, waiting, assigned int
-	// unfiltered is whether waiting counts every open merge request naming you
-	// as a reviewer, the reviews you finished among them: the REST listing's
-	// count, on an instance whose GraphQL API could not tell them apart.
-	unfiltered bool
-	// unread names each list that could not be read, as the line says it.
-	unread []string
-	// warns is anything else a person should act on: an archived project.
-	warns []string
+	s *session
+	// rows is how many rows each list is asked for: a page's limit, and one for a
+	// tile, which needs the count that comes with any answer and the one row the
+	// line names.
+	rows    int
+	found   view.Verdict
+	lines   []view.Pair
+	numbers map[string]float64
+	lists   []view.Section
 }
 
-// status leads with what grades it — fail for a red branch; warn for an open
-// incident, a list it could not read or another warning — and counts what is
-// waiting on you after, which grades nothing: a review waiting is the day's
-// work, not something wrong, and a tile amber every morning somebody asked
-// for one is a tile nobody reads.
-func (m morning) status() string {
-	var parts []string
-	if m.red {
-		parts = append(parts, m.branch+" is red")
+func (m *morning) say(p view.Pair) { m.lines = append(m.lines, p) }
+
+// unread keeps the place of a line that could not be read, with why. It counts
+// against the page, and never where a person has nothing to repair: that is the
+// line's own to say.
+func (m *morning) unread(key string, verr *view.Error) {
+	m.found.Unread(key)
+	m.say(view.Pair{Key: key, Value: view.CouldNotRead(verr.Message)})
+}
+
+// summary is the lines under the one that says the worst of them.
+func (m *morning) summary(more ...view.Pair) view.KeyValue {
+	return view.KeyValue{Pairs: slices.Concat([]view.Pair{m.found.Line()}, m.lines, more), Numbers: m.numbers}
+}
+
+// age is how long ago t was, as a line says it: "3d". This machine's clock may
+// be behind the server's, and nothing here is yet to happen.
+func age(t time.Time) string {
+	return strings.TrimSuffix(format.Ago(time.Now().Add(-since(t))), " ago")
+}
+
+func since(t time.Time) time.Duration { return max(time.Since(t).Truncate(time.Second), time.Second) }
+
+// tally is how many a listing holds in all.
+type tally struct {
+	n int
+	// uncounted is a listing past ten thousand rows, where GitLab counts no
+	// further: n is then the rows it answered, and no number of anything.
+	uncounted bool
+}
+
+const uncountedRows = "more than 10000"
+
+func (t tally) String() string {
+	if t.uncounted {
+		return uncountedRows
 	}
-	if m.incidents > 0 {
-		parts = append(parts, format.CountOf(m.incidents, "open incident"))
+	return strconv.Itoa(t.n)
+}
+
+func (t tally) of(noun string) string {
+	if t.uncounted {
+		return uncountedRows + " " + noun + "s"
 	}
-	if len(m.unread) > 0 {
-		parts = append(parts, "could not read "+format.And(m.unread))
+	return format.CountOf(t.n, noun)
+}
+
+// count is a number of the page for a program to read. A count of none is one
+// too: its line is left out, and without the number a script could not tell none
+// from a list that could not be read.
+func (m *morning) count(name string, t tally) {
+	if !t.uncounted {
+		m.numbers[name] = float64(t.n)
 	}
-	parts = append(parts, m.warns...)
-	grade := "ok"
-	switch {
-	case m.red:
-		grade = "fail"
-	case len(parts) > 0:
-		grade = "warn"
-	}
-	if m.waiting > 0 {
-		verb, what := "wait", "on your review"
-		if m.unfiltered {
-			verb, what = "name", "you as a reviewer"
-		}
-		if m.waiting == 1 {
-			verb += "s"
-		}
-		parts = append(parts, format.CountOf(m.waiting, "merge request")+" "+verb+" "+what)
-	}
-	if m.assigned > 0 {
-		parts = append(parts, format.CountOf(m.assigned, "issue")+" assigned to you")
-	}
-	if len(parts) == 0 {
-		return grade
-	}
-	return grade + " — " + strings.Join(parts, " · ")
 }
 
 // list is one of the page's lists, as a GitLab listing answers it.
 type list struct {
 	id, title string
-	// unread is how the status line names the list when it could not be read.
-	unread string
-	path   string
-	query  url.Values
-	cols   []view.Column
-	empty  string
+	// line is the key of the line the list is counted on.
+	line  string
+	path  string
+	query url.Values
+	cols  []view.Column
+	empty string
 }
 
-// readList reads one list: its section, and how many the listing holds in
-// all; or, when it could not be read, its place kept with why, and the line
-// told so. notes go on the list as read, and nowhere when it could not be.
-func readList[T any](ctx context.Context, s *session, l list, m *morning, row func(T) []view.Cell,
-	notes ...view.Error) (view.Section, int) {
+// readList reads one list and keeps its section. It answers the rows, and how
+// many the listing holds in all; or false, when the list could not be read, its
+// place kept with why and a line saying so. notes go on the list as read, and
+// nowhere when it could not be.
+func readList[T any](ctx context.Context, m *morning, l list, row func(T) []view.Cell, notes ...view.Error) ([]T, tally, bool) {
 	var items []T
-	h, verr := s.do(ctx, http.MethodGet, l.path, l.query, &items)
+	h, verr := m.s.do(ctx, http.MethodGet, l.path, l.query, &items)
 	if verr != nil {
-		m.unread = append(m.unread, l.unread)
-		return unreadSection(l.id, l.title, l.cols, verr), 0
+		m.unread(l.line, verr)
+		m.lists = append(m.lists, unreadSection(l.id, l.title, l.cols, verr))
+		return nil, tally{}, false
 	}
 	t := view.Table{Columns: l.cols, Warnings: notes}
 	for _, it := range items {
@@ -111,12 +122,15 @@ func readList[T any](ctx context.Context, s *session, l list, m *morning, row fu
 	// does not have is a fact about a list missing nothing it claims, so the
 	// note grades nothing.
 	total, err := strconv.Atoi(h.Get("X-Total"))
+	all := tally{n: max(total, len(items))}
 	if err != nil && (h.Get("X-Next-Page") != "" || strings.Contains(h.Get("Link"), `rel="next"`)) {
-		note := view.Errorf("gitlab.list.uncounted", "more than 10000 in all; GitLab counts no further")
+		all.uncounted = true
+		note := view.Errorf("gitlab.list.uncounted", uncountedRows+" in all; GitLab counts no further")
 		note.Advisory = true
 		t.Warnings = append(t.Warnings, *note)
 	}
-	return listSection(l.id, l.title, t, total, l.empty), max(total, len(t.Rows))
+	m.lists = append(m.lists, listSection(l.id, l.title, t, total, l.empty))
+	return items, all, true
 }
 
 // listSection is a list as the page shows it. Total is the listing's, so a
@@ -132,9 +146,7 @@ func listSection(id, title string, t view.Table, total int, empty string) view.S
 }
 
 // unreadSection keeps the place of a list that could not be read: its columns
-// over nothing, saying so, and the error with what to change. The warning
-// turns the tile amber, which is what the page is for: something a person can
-// act on.
+// over nothing, saying so, and the error with what to change.
 func unreadSection(id, title string, cols []view.Column, verr *view.Error) view.Section {
 	return view.Section{ID: id, Title: title, View: view.Table{Columns: cols, Empty: view.CouldNotRead(""),
 		Warnings: []view.Error{*verr}}}
@@ -144,81 +156,146 @@ func unreadSection(id, title string, cols []view.Column, verr *view.Error) view.
 // row's own reference: enter on a row runs with what the row holds, and a
 // list about you crosses projects.
 
-// readReviews is the review list: what waits on your review, as readYou found
-// it. An instance whose GraphQL API could not say still answers the REST listing
-// of every open merge request naming you as a reviewer, which the list then
-// holds, saying so in a note that grades nothing: the list is all there, with
-// more in it than its title claims.
-func (s *session) readReviews(ctx context.Context, y you, limit int, m *morning) (view.Section, int) {
-	l := reviewList(y.login, limit)
-	if y.unfiltered == "" {
-		t := view.Table{Columns: l.cols}
-		for _, n := range y.waiting {
-			t.Add(reviewRow(mrRep{IID: n.IID, Title: n.Title, Draft: n.Draft, UpdatedAt: n.UpdatedAt, Author: n.Author,
-				References: refsRep{Full: n.Reference}})...)
+// readReviews is what waits on your review, as readYou found it, the one opened
+// first on top: it has waited longest, and the line has its age, so a list cut at
+// its limit must not be the one that leaves it out.
+//
+// An instance whose GraphQL API could not say still answers the REST listing of
+// every open merge request naming you as a reviewer, which the list then holds,
+// saying so in a note that grades nothing: the list is all there, with more in it
+// than its title claims. The line then says how many wait at most, and neither an
+// age nor a number, which would be of a review that may be done.
+func (m *morning) readReviews(ctx context.Context, y you) {
+	l := reviewList(y.login, m.rows)
+	line := view.Pair{Key: l.line, Value: "none"}
+	if y.unfiltered != "" {
+		note := view.Errorf("gitlab.review.unfiltered",
+			"every open merge request naming you as a reviewer, the ones you already reviewed among them").
+			WithHint("the GraphQL API leaves those out, and this page could not use it: " + y.unfiltered)
+		note.Advisory = true
+		_, named, read := readList(ctx, m, l, reviewRow, *note)
+		if !read {
+			return
 		}
-		return listSection(l.id, l.title, t, y.reviews, l.empty), max(y.reviews, len(t.Rows))
+		if named.n > 0 {
+			line.Value = "at most " + named.String()
+		}
+		m.say(line)
+		return
 	}
-	m.unfiltered = true
-	note := view.Errorf("gitlab.review.unfiltered",
-		"every open merge request naming you as a reviewer, the ones you already reviewed among them").
-		WithHint("the GraphQL API leaves those out, and this page could not use it: " + y.unfiltered)
-	note.Advisory = true
-	return readList(ctx, s, l, m, reviewRow, *note)
+	t := view.Table{Columns: l.cols}
+	for _, n := range y.waiting {
+		t.Add(reviewRow(mrRep{IID: n.IID, Title: n.Title, Draft: n.Draft, CreatedAt: n.CreatedAt, UpdatedAt: n.UpdatedAt,
+			Author: n.Author, References: refsRep{Full: n.Reference}})...)
+	}
+	m.lists = append(m.lists, listSection(l.id, l.title, t, y.reviews, l.empty))
+	m.count("reviews", tally{n: y.reviews})
+	if y.reviews > 0 {
+		line.Value = strconv.Itoa(y.reviews)
+	}
+	if len(y.waiting) > 0 {
+		oldest := y.waiting[0].CreatedAt
+		m.numbers["oldest_review_age_seconds"] = since(oldest).Seconds()
+		if y.reviews == 1 {
+			line.Value += ", " + age(oldest) + " old"
+		} else {
+			line.Value += ", oldest " + age(oldest)
+		}
+	}
+	m.say(line)
 }
 
 // reviewList is the REST listing readReviews falls back to: the open merge
-// requests naming you as a reviewer, newest first.
+// requests naming you as a reviewer, in the order of the query's own.
 func reviewList(me string, limit int) list {
-	return list{id: "review", title: "Waiting on your review", unread: "the reviews waiting on you",
+	return list{id: "review", title: "Waiting on your review", line: "reviews",
 		path: "merge_requests",
 		query: url.Values{"scope": {"all"}, "state": {"opened"}, "reviewer_username": {me},
-			"order_by": {"updated_at"}, "sort": {"desc"}, "per_page": {strconv.Itoa(limit)}},
-		// Draft is the last of the three to go: it says whether the review is
-		// wanted yet.
-		cols: []view.Column{col("Project"), {Name: "!", Kind: view.KindNumber}, titleCol(), {Name: "Author", Priority: 2},
-			{Name: "Draft", Priority: 1}, {Name: "Updated", Kind: view.KindTimestamp, Priority: 3}},
+			"order_by": {"created_at"}, "sort": {"asc"}, "per_page": {strconv.Itoa(limit)}},
+		// Draft goes after the two before it: it says whether the review is wanted
+		// yet. How long it has waited goes last of all.
+		cols: []view.Column{col("Project"), {Name: "!", Kind: view.KindNumber}, titleCol(), {Name: "Author", Priority: 3},
+			{Name: "Draft", Priority: 2}, {Name: "Opened", Kind: view.KindTimestamp, Priority: 1},
+			{Name: "Updated", Kind: view.KindTimestamp, Priority: 4}},
 		empty: "no merge request waits on your review"}
 }
 
 func reviewRow(mr mrRep) []view.Cell {
 	return []view.Cell{view.Plain(projectOfReference(mr.References.Full)), view.Count(mr.IID),
-		view.Plain(format.Clip(mr.Title, 80)), view.Plain(mr.Author.Username), view.Plain(yesNo(mr.Draft)),
-		stampCell(mr.UpdatedAt)}
+		view.Plain(clean(mr.Title, 80)), view.Plain(mr.Author.Username), view.Plain(yesNo(mr.Draft)),
+		view.Ago(mr.CreatedAt), view.Ago(mr.UpdatedAt)}
 }
 
-func assignedList(limit int) list {
-	return list{id: "assigned", title: "Assigned to you", unread: "the issues assigned to you",
+func (m *morning) readAssigned(ctx context.Context) {
+	_, all, read := readList(ctx, m, list{id: "assigned", title: "Assigned to you", line: "assigned",
 		path: "issues",
 		query: url.Values{"scope": {"assigned_to_me"}, "state": {"opened"}, "order_by": {"updated_at"},
-			"sort": {"desc"}, "per_page": {strconv.Itoa(limit)}},
+			"sort": {"desc"}, "per_page": {strconv.Itoa(m.rows)}},
 		cols: []view.Column{col("Project"), {Name: "#", Kind: view.KindNumber}, titleCol(), {Name: "Labels", Priority: 2},
 			{Name: "Updated", Kind: view.KindTimestamp, Priority: 1}},
-		empty: "no open issue is assigned to you"}
+		empty: "no open issue is assigned to you"}, issueRow)
+	if !read {
+		return
+	}
+	m.count("assigned", all)
+	if all.n == 0 {
+		return
+	}
+	line := view.Pair{Key: "assigned", Value: all.of("issue")}
+	if !all.uncounted {
+		line.Figure = "assigned"
+	}
+	m.say(line)
 }
 
-// incidentList is the open incidents of the project at path, the newest
-// opened first: an incident's age is how long it has been open.
-func incidentList(path string, limit int) list {
-	return list{id: "incidents", title: "Open incidents", unread: "the incidents",
+// readIncidents is the open incidents of the project at path, the newest opened
+// first: an incident's age is how long it has been open, and the newest is the
+// one nobody may be on yet.
+func (m *morning) readIncidents(ctx context.Context, path string) {
+	incidents, all, read := readList(ctx, m, list{id: "incidents", title: "Open incidents", line: "incidents",
 		path: path + "/issues",
 		query: url.Values{"issue_type": {"incident"}, "state": {"opened"}, "order_by": {"created_at"},
-			"sort": {"desc"}, "per_page": {strconv.Itoa(limit)}},
+			"sort": {"desc"}, "per_page": {strconv.Itoa(m.rows)}},
 		cols: []view.Column{projectCol(), numberCol("#"), titleCol(), {Name: "Author", Priority: 2},
 			{Name: "Opened", Kind: view.KindTimestamp, Priority: 1}, {Name: "Comments", Kind: view.KindNumber, Priority: 3}},
-		empty: "no open incidents"}
+		empty: "no open incidents"}, incidentRow)
+	if !read {
+		return
+	}
+	m.count("incidents", all)
+	if all.n == 0 {
+		return
+	}
+	m.found.Warn(all.of("open incident"))
+	line := view.Pair{Key: "incidents", Value: all.String() + " open", Status: "warn"}
+	if len(incidents) > 0 {
+		newest := incidents[0]
+		opened := age(newest.CreatedAt)
+		if all.uncounted || all.n > 1 {
+			opened = "newest " + opened
+		}
+		// Said before the title and not after it, as the lists have it: a tile cuts
+		// the end of the line.
+		title := clean(newest.Title, 80)
+		if newest.Confidential {
+			title = "confidential: " + title
+		}
+		line.Value += ", " + opened + " — " + title
+	}
+	m.say(line)
 }
 
-// recentList is the project's most recently updated open issues, the
-// incidents left to their own list; five at most, as many as limit allows.
-func recentList(path string, limit int) list {
-	return list{id: "issues", title: "Recent issues", unread: "the recent issues",
+// readRecent is the project's most recently updated open issues, the incidents
+// left to their own list; five at most, as many as limit allows. The page's
+// alone: it is something to read, and no line of the tile is about it.
+func (m *morning) readRecent(ctx context.Context, path string) {
+	readList(ctx, m, list{id: "issues", title: "Recent issues", line: "recent issues",
 		path: path + "/issues",
 		query: url.Values{"issue_type": {"issue"}, "state": {"opened"}, "order_by": {"updated_at"},
-			"sort": {"desc"}, "per_page": {strconv.Itoa(min(limit, 5))}},
+			"sort": {"desc"}, "per_page": {strconv.Itoa(min(m.rows, 5))}},
 		cols: []view.Column{projectCol(), numberCol("#"), titleCol(), {Name: "Labels", Priority: 2},
 			{Name: "Updated", Kind: view.KindTimestamp, Priority: 1}},
-		empty: "no open issues"}
+		empty: "no open issues"}, issueRow)
 }
 
 // issueRow is an issue as the lists about you and the recent issues show it.
@@ -226,16 +303,16 @@ func recentList(path string, limit int) list {
 // reaches wherever its reader pastes it.
 func issueRow(i issueRep) []view.Cell {
 	return []view.Cell{view.Plain(projectOfReference(i.References.Full)), view.Count(i.IID), view.Plain(issueTitle(i)),
-		view.Plain(format.Clip(strings.Join(i.Labels, ", "), 60)), stampCell(i.UpdatedAt)}
+		view.Plain(format.Clip(strings.Join(i.Labels, ", "), 60)), view.Ago(i.UpdatedAt)}
 }
 
 func incidentRow(i issueRep) []view.Cell {
 	return []view.Cell{view.Plain(projectOfReference(i.References.Full)), view.Count(i.IID), view.Plain(issueTitle(i)),
-		view.Plain(i.Author.Username), stampCell(i.CreatedAt), view.Count(i.UserNotesCount)}
+		view.Plain(i.Author.Username), view.Ago(i.CreatedAt), view.Count(i.UserNotesCount)}
 }
 
 func issueTitle(i issueRep) string {
-	title := format.Clip(i.Title, 80)
+	title := clean(i.Title, 80)
 	if i.Confidential {
 		title += " (confidential)"
 	}
@@ -320,11 +397,11 @@ func (r redBranch) brokenAt() string {
 // shortSHA is how much of a commit's sha GitLab's own pages show.
 const shortSHA = 8
 
-// branchSection is the default branch's newest finished pipeline, as a row
-// when it failed: what is about to ship broken, deploys being Argo CD's and
+// sayBranch is the default branch's line and its newest finished pipeline, as a
+// row when it failed: what is about to ship broken, deploys being Argo CD's and
 // not the forge's to see.
-func branchSection(path, branch string, pipelines []pipelineRep, older bool, verr *view.Error, m *morning) view.Section {
-	id, title := "branch", "Failing on "+branch
+func (m *morning) sayBranch(path, branch string, pipelines []pipelineRep, older bool, verr *view.Error) {
+	id, title, key := "branch", "Failing on "+branch, branchKey(branch)
 	// The id names the row, there being nothing else to: every pipeline here is
 	// of one project and one branch. Red since is never given up: a branch broken
 	// an hour ago and one broken a month ago are two different mornings.
@@ -332,21 +409,46 @@ func branchSection(path, branch string, pipelines []pipelineRep, older bool, ver
 		{Name: "Red since", Kind: view.KindTimestamp}, {Name: "Commit", Priority: 1}, {Name: "Source", Priority: 2},
 		{Name: "Started", Kind: view.KindTimestamp, Priority: 3}}
 	if verr != nil {
-		m.unread = append(m.unread, branch+"'s pipelines")
-		return unreadSection(id, title, cols, verr)
+		m.unread(key, verr)
+		m.lists = append(m.lists, unreadSection(id, title, cols, verr))
+		return
 	}
 	t := view.Table{Columns: cols}
-	empty := "no finished pipelines on " + branch
+	line, empty := view.Pair{Key: key, Value: "no finished pipeline", Status: view.StatusPlain}, "no finished pipelines on "+branch
 	red, judged := verdict(pipelines, older)
-	if judged {
-		empty = "the newest finished pipeline on " + branch + " passed"
-	}
-	if red != nil {
-		m.red = true
+	switch {
+	case red != nil:
+		m.found.Fail(branch + " is red")
+		m.numbers["red_age_seconds"] = since(red.first.CreatedAt).Seconds()
+		line.Value, line.Status = red.String(), "fail"
 		t.Add(view.Plain(listedProject(path)), view.Plain(strconv.FormatInt(red.latest.ID, 10)), pipelineCell(red.latest.Status),
 			red.sinceCell(), view.Plain(red.brokenAt()), view.Plain(red.latest.Source), view.Ago(red.latest.CreatedAt))
+	case judged:
+		line.Value, line.Status = "ok", "ok"
+		empty = "the newest finished pipeline on " + branch + " passed"
 	}
-	return listSection(id, title, t, len(t.Rows), empty)
+	m.say(line)
+	m.lists = append(m.lists, listSection(id, title, t, len(t.Rows), empty))
+}
+
+// String is the branch's line: since when, and the pipeline to look at first, the
+// one that broke it. Where that one is not known, the bound alone.
+func (r redBranch) String() string {
+	if r.bound {
+		return "red at least " + age(r.first.CreatedAt)
+	}
+	return "red " + age(r.first.CreatedAt) + ", since #" + strconv.FormatInt(r.first.ID, 10)
+}
+
+// branchKey is what the branch's line is keyed by: its name, unless another line
+// of the page has that one, and no more of a long one than leaves the values
+// their room.
+func branchKey(branch string) string {
+	switch strings.ToLower(branch) {
+	case view.StatusKey, "project", "reviews", "my mrs", "incidents", "assigned", "recent issues", "account", "version":
+		return "branch"
+	}
+	return format.Clip(branch, 12)
 }
 
 // latestPipeline is the newest pipeline as the project's facts name it, led by

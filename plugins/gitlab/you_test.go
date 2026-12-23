@@ -108,8 +108,12 @@ func TestReadyIsWhatNothingAndNobodyHolds(t *testing.T) {
 		own := gqlOwn(1, "g/p", "a", tc.pipeline, tc.status, reviewers...)
 		own["draft"] = tc.draft
 		g.routes[graphqlKey] = reply{body: youBody(0, nil, 1, own)}
-		if got := cells(t, listOf(t, g.page(nil), "yours"), "Merge")[0]; (got == "ready") != tc.ready {
+		page := g.page(nil)
+		if got := cells(t, listOf(t, page, "yours"), "Merge")[0]; (got == "ready") != tc.ready {
 			t.Errorf("%+v: merge = %q, want ready %v", tc, got, tc.ready)
+		}
+		if got := factsOf(t, page, "summary")["my MRs"]; (got == "1 ready") != tc.ready {
+			t.Errorf("%+v: my MRs = %q, want ready %v", tc, got, tc.ready)
 		}
 	}
 }

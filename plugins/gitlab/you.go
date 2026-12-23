@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -38,9 +39,9 @@ const mineRead = 30
 const youQuery = `query($first: Int!, $mine: Int!) {
   currentUser {
     username
-    reviewRequestedMergeRequests(state: opened, reviewStates: [UNREVIEWED, REVIEW_STARTED, UNAPPROVED], sort: UPDATED_DESC, first: $first) {
+    reviewRequestedMergeRequests(state: opened, reviewStates: [UNREVIEWED, REVIEW_STARTED, UNAPPROVED], sort: CREATED_ASC, first: $first) {
       count
-      nodes { iid title draft updatedAt author { username } reference(full: true) }
+      nodes { iid title draft createdAt updatedAt author { username } reference(full: true) }
     }
     authoredMergeRequests(state: opened, sort: UPDATED_DESC, first: $mine) {
       count
@@ -83,6 +84,7 @@ type reviewRep struct {
 	IID       int       `json:"iid,string"`
 	Title     string    `json:"title"`
 	Draft     bool      `json:"draft"`
+	CreatedAt time.Time `json:"createdAt"`
 	UpdatedAt time.Time `json:"updatedAt"`
 	Author    userRep   `json:"author"`
 	Reference string    `json:"reference"`
@@ -311,6 +313,45 @@ func (o ownRep) merge() string {
 		return "unknown"
 	}
 	return "blocked"
+}
+
+// sayYours is the line and the list of your own merge requests. The line counts
+// the ones that need you, each once, and is left out when you have none open. It
+// says of how many it does not know: a red one among those is in no count, and
+// "1 ready" alone would read as the whole of it.
+func (m *morning) sayYours(y you) {
+	m.lists = append(m.lists, y.ownSection(m.rows))
+	line := view.Pair{Key: "my MRs", Status: view.StatusPlain}
+	if y.unread != nil {
+		line.Value = view.CouldNotRead("")
+		m.say(line)
+		return
+	}
+	var needs [notYou + 1]int
+	for _, o := range y.own {
+		needs[o.needs()]++
+	}
+	for name, n := range map[string]int{"my_open": y.mine, "my_conflicts": needs[toRebase], "my_red": needs[toFix], "my_ready": needs[toMerge]} {
+		m.count(name, tally{n: n})
+	}
+	if y.mine == 0 {
+		return
+	}
+	var parts []string
+	for n, words := range []string{
+		toRebase: format.CountOf(needs[toRebase], "conflict"),
+		toFix:    strconv.Itoa(needs[toFix]) + " red",
+		toMerge:  strconv.Itoa(needs[toMerge]) + " ready",
+	} {
+		if needs[n] > 0 {
+			parts = append(parts, words)
+		}
+	}
+	line.Value = cmp.Or(strings.Join(parts, ", "), strconv.Itoa(y.mine)+" open")
+	if y.read < y.mine {
+		line.Value += " (" + strconv.Itoa(y.read) + " of " + strconv.Itoa(y.mine) + " read)"
+	}
+	m.say(line)
 }
 
 // ownSection is the list of your own merge requests, the ones that need you
