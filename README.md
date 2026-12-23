@@ -22,7 +22,7 @@ The first-party plugins for [rta](https://github.com/this-is-tobi/rta), and the 
 | [`github`](./plugins/github/) | GitHub: repositories, issues, pull requests with their reviews and checks, Actions runs and their jobs, retried or cancelled behind a grant, job logs behind a grant, and releases — stdlib HTTP against the REST API, acting as the token it is given | 12 |
 | [`archive`](./plugins/archive/) | Archives looked into, unpacked and made safely: zip, tar, gzip, zstd, snappy and bzip2, sealed with age — every entry judged before a byte is written, and written through the folder opened as a root | 3 |
 | [`convert`](./plugins/convert/) | Documents converted with pandoc: Word, OpenDocument, EPUB, PowerPoint, Excel, HTML and more read as Markdown behind a grant, or written to a new file — pandoc fed one document on standard input, in its sandbox, bounded in size, memory and time | 3 |
-| [`pdf`](./plugins/pdf/) | PDF files read and rearranged: text page by page behind a grant, what a PDF is, pages extracted, merged and rotated into a new file — PDFium compiled to WebAssembly, with no file system, capped memory and a time limit | 5 |
+| [`pdf`](./plugins/pdf/) | PDF files read and rearranged: a page shown as it looks, text page by page behind a grant, what a PDF is, pages extracted, merged and rotated into a new file — PDFium compiled to WebAssembly, with no file system, capped memory and a time limit | 6 |
 
 Every one draws the same line in the same place: the read tier describes the thing, and anything that returns a value somebody stored is a write. `mysql.schema` tells you a database's shape and `mysql.query` returns its rows. That is what makes read worth granting.
 

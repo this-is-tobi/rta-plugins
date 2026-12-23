@@ -37,8 +37,9 @@
 //
 // # Reading is disclosing
 //
-// pdf.text answers with the document's text, into the agent's context, so a
-// grant names the file, as convert.text's does. pdf.extract, pdf.merge and
+// pdf.show draws a page for the person at the terminal, and is never offered to
+// an agent. pdf.text answers with the document's text, into the agent's
+// context, so a grant names the file, as convert.text's does. pdf.extract, pdf.merge and
 // pdf.rotate write a new file, never over one, and a grant names it.
 //
 // # Paths
@@ -67,10 +68,11 @@ var version = "dev"
 func Plugin() plugin.Plugin {
 	return plugin.Plugin{
 		Name:    "pdf",
-		Summary: "PDF files read and rearranged by PDFium in a WebAssembly sandbox: text, pages, merge, rotate",
+		Summary: "PDF files read and rearranged by PDFium in a WebAssembly sandbox: show a page, text, merge, rotate",
 		Version: version,
 		Capabilities: []plugin.Capability{
 			inspectCapability(),
+			showCapability(),
 			textCapability(),
 			extractCapability(),
 			mergeCapability(),

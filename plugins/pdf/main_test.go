@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/md5" //nolint:gosec // the PDF standard security handler, revision 2, is MD5 and RC4: a fixture, not protection
 	"crypto/rc4" //nolint:gosec // as above
@@ -26,11 +27,20 @@ type spec struct {
 	pages []string
 	title string
 	pad   int // bytes of comment in the first page's content
+	// height is how tall each page is, in points, 792 where it is 0; one is 612 wide.
+	height int
+	// marked puts a note drawn over the first page at noteAt, and a form's field
+	// filled in at fieldAt, each a black box: what is on a page without being of
+	// its content.
+	marked bool
 	// encrypted protects the PDF with the user password password ("" opens
 	// without one, which is the protection most protected PDFs have).
 	encrypted bool
 	password  string
 }
+
+// Where a marked page has its note and its field, in points from its foot.
+var noteAt, fieldAt = [4]int{100, 300, 150, 320}, [4]int{400, 300, 450, 320}
 
 // padding is the standard security handler's password padding.
 var padding = []byte{0x28, 0xBF, 0x4E, 0x5E, 0x4E, 0x75, 0x8A, 0x41, 0x64, 0x00, 0x4E, 0x56, 0xFF, 0xFA,
@@ -53,7 +63,15 @@ func rc4With(key, data []byte) []byte {
 func (s spec) bytes() []byte {
 	var objs [][]byte
 	obj := func(b []byte) int { objs = append(objs, b); return len(objs) }
-	obj([]byte("<< /Type /Catalog /Pages 2 0 R >>"))
+	// The objects of a marked page come after the pages', in this order.
+	note := 4 + 2*len(s.pages)
+	field, box := note+1, note+2
+	form, marks := "", ""
+	if s.marked {
+		form = fmt.Sprintf(" /AcroForm << /Fields [%d 0 R] >>", field)
+		marks = fmt.Sprintf(" /Annots [%d 0 R %d 0 R]", note, field)
+	}
+	obj([]byte("<< /Type /Catalog /Pages 2 0 R" + form + " >>"))
 	kids := make([]string, len(s.pages))
 	for i := range s.pages {
 		kids[i] = fmt.Sprintf("%d 0 R", 4+2*i)
@@ -90,9 +108,20 @@ func (s spec) bytes() []byte {
 			k := md5.Sum(slicesConcat(key, []byte{byte(num), byte(num >> 8), byte(num >> 16), 0, 0})) //nolint:gosec // see the import
 			data = rc4With(k[:10], data)
 		}
-		obj(fmt.Appendf(nil, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "+
-			"/Resources << /Font << /F1 3 0 R >> >> /Contents %d 0 R >>", num))
+		on := ""
+		if i == 0 {
+			on = marks
+		}
+		obj(fmt.Appendf(nil, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 %d] "+
+			"/Resources << /Font << /F1 3 0 R >> >> /Contents %d 0 R%s >>", cmp.Or(s.height, 792), num, on))
 		obj(append(append(fmt.Appendf(nil, "<< /Length %d >>\nstream\n", len(data)), data...), "\nendstream"...))
+	}
+	if s.marked {
+		drawn := fmt.Sprintf("/F 4 /AP << /N %d 0 R >>", box)
+		obj(fmt.Appendf(nil, "<< /Type /Annot /Subtype /Square /Rect %d %s >>", noteAt, drawn))
+		obj(fmt.Appendf(nil, "<< /Type /Annot /Subtype /Widget /FT /Tx /T (name) /V (x) /Rect %d %s >>", fieldAt, drawn))
+		const black = "0 g 0 0 50 20 re f"
+		obj(fmt.Appendf(nil, "<< /Type /XObject /Subtype /Form /BBox [0 0 50 20] /Length %d >>\nstream\n%s\nendstream", len(black), black))
 	}
 	info, enc := 0, 0
 	if s.title != "" && !s.encrypted {
@@ -194,6 +223,7 @@ func TestConformance(t *testing.T) {
 		_ = os.WriteFile(doc, spec{pages: []string{"one", "two"}}.bytes(), 0o600)
 		return map[string]map[string]any{
 			"pdf.inspect": {"file": doc},
+			"pdf.show":    {"file": doc},
 			"pdf.text":    {"file": doc},
 			"pdf.extract": {"file": doc, "pages": "1", "out": filepath.Join(dir, "one.pdf")},
 			"pdf.merge":   {"file": doc, "with": doc, "out": filepath.Join(dir, "four.pdf")},

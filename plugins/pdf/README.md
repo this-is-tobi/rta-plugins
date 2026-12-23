@@ -1,6 +1,6 @@
 # pdf
 
-PDF files read and rearranged by PDFium in a WebAssembly sandbox: text, pages, merge, rotate
+PDF files read and rearranged by PDFium in a WebAssembly sandbox: show a page, text, merge, rotate
 
 ## Capabilities
 
@@ -10,18 +10,19 @@ PDF files read and rearranged by PDFium in a WebAssembly sandbox: text, pages, m
 | pdf.inspect | read   | What a PDF is: pages, version, whether it holds text or scans, encryption, metadata, attachments |
 | pdf.merge   | write  | Join two PDFs, one after the other, into a new PDF                                               |
 | pdf.rotate  | write  | Turn pages of a PDF a quarter, half or three quarters clockwise, into a new PDF                  |
+| pdf.show    | read   | Show a page of a PDF as it looks, drawn by PDFium in a WebAssembly sandbox                       |
 | pdf.text    | write  | The text of a PDF, page by page, read by PDFium in a WebAssembly sandbox                         |
 
 ## Configuration
 
 Under `plugins: pdf@<digest>:` in rta's configuration, or in a profile's `set:`. An installed plugin's section is pinned to the artifact it is for, and `rta doctor` prints the exact line. The caller always wins, so a configured value is a default, never a lock. A profile can state a lock where it matters: its `only:` list fences an input to the values that connection reaches, and a call outside it is refused.
 
-| Key          | Read By                                                   | Help                                                         |
-|--------------|-----------------------------------------------------------|--------------------------------------------------------------|
-| heap-mib     | pdf.extract, pdf.inspect, pdf.merge, pdf.rotate, pdf.text | the most memory PDFium may use, in MiB                       |
-| max-mib      | pdf.extract, pdf.inspect, pdf.merge, pdf.rotate, pdf.text | the largest PDF read, and the largest written, in MiB        |
-| text.max-kib | pdf.text                                                  | the longest answer, in KiB; a longer one is refused, not cut |
-| timeout      | pdf.extract, pdf.inspect, pdf.merge, pdf.rotate, pdf.text | how long one call may take                                   |
+| Key          | Read By                                                             | Help                                                         |
+|--------------|---------------------------------------------------------------------|--------------------------------------------------------------|
+| heap-mib     | pdf.extract, pdf.inspect, pdf.merge, pdf.rotate, pdf.show, pdf.text | the most memory PDFium may use, in MiB                       |
+| max-mib      | pdf.extract, pdf.inspect, pdf.merge, pdf.rotate, pdf.show, pdf.text | the largest PDF read, and the largest written, in MiB        |
+| text.max-kib | pdf.text                                                            | the longest answer, in KiB; a longer one is refused, not cut |
+| timeout      | pdf.extract, pdf.inspect, pdf.merge, pdf.rotate, pdf.show, pdf.text | how long one call may take                                   |
 
 ## pdf.extract
 
@@ -68,6 +69,7 @@ Not the text: `pdf.text` reads that, behind a grant.
 | input:heap-mib | int, group target, default 1024, a value from 64 to 4096, local (never offered to MCP callers), from config plugins.pdf.heap-mib — the most memory PDFium may use, in MiB                                  |
 | input:timeout  | duration, group target, default 2m, a value from 1s to 1h, local (never offered to MCP callers), from config plugins.pdf.timeout — how long one call may take                                              |
 | set a key      | rta config set plugins.pdf.max-mib 64                                                                                                                                                                      |
+| action:v       | view → pdf.show, from this record, without a form                                                                                                                                                          |
 | dashboard      | not on the automatic dashboard — it needs to be told what to look at; \`rta dashboard add pdf.inspect --with file=…\` puts it there, re-run every 30s                                                      |
 
 ## pdf.merge
@@ -118,6 +120,29 @@ Writes `file` into the new PDF `out` with the pages `pages` names (all, when it 
 | input:timeout        | duration, group target, default 2m, a value from 1s to 1h, local (never offered to MCP callers), from config plugins.pdf.timeout — how long one call may take                                              |
 | set a key            | rta config set plugins.pdf.max-mib 64                                                                                                                                                                      |
 | dashboard            | never a tile — a tile runs on a timer with no confirmation, and this mutates                                                                                                                               |
+
+## pdf.show
+
+Draws one page of `file` as a picture, with what is filled in its forms and written over it. In the TUI `[` and `]` turn the pages, and `+` goes between the width of the screen and the whole page. In a pipe the answer is a PNG of the page. A scan is drawn as any other page, and a PDF that needs a password is refused.
+
+| Field          | Value                                                                                                                                                                                |
+|----------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| id             | pdf.show                                                                                                                                                                             |
+| summary        | Show a page of a PDF as it looks, drawn by PDFium in a WebAssembly sandbox                                                                                                           |
+| safety         | read                                                                                                                                                                                 |
+| idempotent     | true                                                                                                                                                                                 |
+| cli            | rta pdf show \<file> \[--page \<int>\] \[--max-mib \<int>\] \[--heap-mib \<int>\] \[--timeout \<duration>\]                                                                          |
+| mcp-tool       | none — for the person at the terminal, never an agent                                                                                                                                |
+| profiles       | --profile \<name> runs this against a configured connection; \`only:\` in a profile's entry fences an input to the values it reaches                                                 |
+| example        | rta pdf show '~/Documents/contract.pdf'   # the first page                                                                                                                           |
+| example        | rta pdf show '~/Documents/contract.pdf' --page 3   # another one                                                                                                                     |
+| input:file     | path, required — the PDF to show                                                                                                                                                     |
+| input:page     | int, default 1, a value of at least 1 — the page to show, counted from 1                                                                                                             |
+| input:max-mib  | int, group target, default 64, a value from 1 to 1024, local (never offered to MCP callers), from config plugins.pdf.max-mib — the largest PDF read, and the largest written, in MiB |
+| input:heap-mib | int, group target, default 1024, a value from 64 to 4096, local (never offered to MCP callers), from config plugins.pdf.heap-mib — the most memory PDFium may use, in MiB            |
+| input:timeout  | duration, group target, default 2m, a value from 1s to 1h, local (never offered to MCP callers), from config plugins.pdf.timeout — how long one call may take                        |
+| set a key      | rta config set plugins.pdf.max-mib 64                                                                                                                                                |
+| dashboard      | not on the automatic dashboard — it needs to be told what to look at; \`rta dashboard add pdf.show --with file=…\` puts it there, re-run every 30s                                   |
 
 ## pdf.text
 
