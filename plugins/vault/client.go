@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -16,6 +17,7 @@ import (
 
 	vaultapi "github.com/hashicorp/vault/api"
 
+	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -396,6 +398,15 @@ func classify(err error, req plugin.Request) *view.Error {
 			WithHint("check the path and the mount — a KV v2 mount is not always named \"secret\"")
 	}
 
+	// An answer, and none of Vault's: its own web pages, or those of a proxy that
+	// signs somebody in. The address was reached, and is what to change.
+	var notJSON *json.SyntaxError
+	if errors.As(err, &notJSON) {
+		return view.Errorf("vault.response.malformed", "%s did not answer with the JSON expected", answered).
+			WithHint(sf.SettingName("url") + " is Vault's own address, without the /ui its web pages are at, and what " +
+				"answers there may be a proxy in front of it")
+	}
+
 	// The name first: a dial that could not resolve its host fails with a
 	// *net.OpError wrapping the *net.DNSError, and read the other way round
 	// every name nothing resolves was reported as a port nothing listens on.
@@ -627,8 +638,16 @@ func hostOf(address string) string {
 // "2 errors occurred:", then each reason on a line of its own behind a tab and
 // an asterisk — which went into the message with its newlines and tabs, and
 // the first thing an agent read of a refused token was a list.
+//
+// An answer that is no JSON at all is a page, a proxy's most often, and the
+// library hands the whole of it over as the one error: its start, on one line.
 func joinErrors(respErr *vaultapi.ResponseError) string {
-	if len(respErr.Errors) == 0 {
+	if respErr.RawError && len(respErr.Errors) > 0 {
+		if page := strings.Join(strings.Fields(respErr.Errors[0]), " "); page != "" {
+			return format.Clip(page, 300)
+		}
+	}
+	if len(respErr.Errors) == 0 || respErr.RawError {
 		// ResponseError's own text is a paragraph — the request, the URL and
 		// the code over several lines — for an answer that gave no reason.
 		return fmt.Sprintf("HTTP status %d, with no reason given", respErr.StatusCode)
