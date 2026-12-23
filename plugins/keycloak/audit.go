@@ -83,6 +83,9 @@ func runAudit(ctx context.Context, req plugin.Request) (view.View, error) {
 		if verr := s.get(ctx, "", nil, &realm); verr != nil {
 			return nil, verr
 		}
+		if realm.partial() {
+			return nil, s.settingsDenied()
+		}
 		r := &findings.Report{}
 		version, _ := s.serverVersion(ctx)
 		auditRealm(r, req.Surface(), realm, s.realm == "master", version)

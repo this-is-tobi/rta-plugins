@@ -475,6 +475,13 @@ func (s *session) classifyStatus(code int, body []byte) *view.Error {
 		WithHint(s.req.Surface().SettingsHint("keycloak.overview"))
 }
 
+// settingsDenied is why the realm's settings are not to be had where Keycloak
+// answered with a partial realm, which it does in place of a refusal.
+func (s *session) settingsDenied() *view.Error {
+	return view.Errorf("keycloak.denied", "the service account may not read the settings of realm %q", s.realm).
+		WithHint("grant it the realm-management role view-realm")
+}
+
 // classifyTransport words a call to Keycloak that ended before an answer came
 // back, as service does, and adds what service cannot know.
 func (s *session) classifyTransport(err error) *view.Error {
