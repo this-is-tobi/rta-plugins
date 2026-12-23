@@ -580,17 +580,18 @@ func TestPodSlotsNearlyFullAreWarned(t *testing.T) {
 // Rule five: a row the credential cannot read says so and the page goes on, and
 // the verdict says that the page is partial — a missing row is what a healthy
 // cluster looks like, so silence is the one wrong answer.
-func TestARowTheCredentialCannotReadSaysSoAndTheVerdictWarns(t *testing.T) {
+func TestARowTheCredentialCannotReadSaysSoAndSoDoesTheVerdict(t *testing.T) {
 	for _, tc := range []struct {
 		resource string
 		key      string
 		clause   string
+		word     string
 	}{
-		{"nodes", "nodes", "nodes could not be read"},
-		{"pods", "pods", "pods could not be read"},
-		{"deployments", "deployments", "deployments could not be read"},
-		{"resourcequotas", "quotas", "quotas could not be read"},
-		{"secrets", "certs", "certs could not be read"},
+		{"nodes", "nodes", "nodes could not be read", "ok"},
+		{"pods", "pods", "pods could not be read", "warn"},
+		{"deployments", "deployments", "deployments could not be read", "warn"},
+		{"resourcequotas", "quotas", "quotas could not be read", "warn"},
+		{"secrets", "certs", "certs could not be read", "ok"},
 	} {
 		t.Run(tc.resource, func(t *testing.T) {
 			c := aHealthyCluster(t)
@@ -607,7 +608,7 @@ func TestARowTheCredentialCannotReadSaysSoAndTheVerdictWarns(t *testing.T) {
 			if !strings.HasPrefix(rows[tc.key], "could not be read — ") {
 				t.Errorf("%s = %q, want 'could not be read — <why>'", tc.key, rows[tc.key])
 			}
-			if want := "warn — " + tc.clause; rows["status"] != want {
+			if want := tc.word + " — " + tc.clause; rows["status"] != want {
 				t.Errorf("status = %q, want %q", rows["status"], want)
 			}
 		})

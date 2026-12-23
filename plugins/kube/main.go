@@ -508,9 +508,9 @@ func Plugin() plugin.Plugin {
 			Keywords: []string{"summary", "health", "dashboard", "status"},
 			Description: "The first row, `status`, is the verdict: ok, or warn or fail with the worst facts. Fail " +
 				"is a node not Ready, a pod not serving, a deployment with no replica ready, an expired " +
-				"certificate, or nothing readable at all; warn is any other trouble a row names, and a row " +
-				"the credential could not read. Then: the nodes (not Ready, under pressure or cordoned, " +
-				"`skew` when the kubelets span minor versions), the pods not serving by the reason they " +
+				"certificate, or nothing readable at all; warn is any other trouble a row names, or a row " +
+				"not read, but for nodes or Secrets a credential is refused. Then: the nodes (not Ready, " +
+				"under pressure or cordoned, `skew` when the kubelets span minor versions), the pods not serving by the reason they " +
 				"give, those left in Failed with how long ago, serving pods restarted over 10 times, " +
 				"deployments short of replicas or stuck, TLS certificates expired, expiring within 30 days " +
 				"or that a controller is late to renew, quotas over 80%, pod-slot headroom from the " +

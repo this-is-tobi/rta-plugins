@@ -452,7 +452,7 @@ func TestACredentialThatMayNotListNodesOrNamespacesStillGetsThePodsOfItsNamespac
 	if !strings.HasPrefix(rows["nodes"], "could not be read — ") {
 		t.Errorf("nodes = %q, want the refusal named", rows["nodes"])
 	}
-	if want := "warn — nodes could not be read"; rows["status"] != want {
+	if want := "ok — nodes could not be read"; rows["status"] != want {
 		t.Errorf("status = %q, want %q", rows["status"], want)
 	}
 
@@ -565,11 +565,11 @@ func TestAPageThatCouldReadNothingAtAllIsAFailureWhateverTheNamespacesNamed(t *t
 	if got := rowsOf(compactOf(t, map[string]any{"namespace": []string{"gitea", "rustfs"}}))["status"]; !strings.HasPrefix(got, "fail — ") {
 		t.Errorf("status = %q, want a failure when nothing of the namespaces was read either", got)
 	}
-	// Some of it read is a warning of what was not, as it was.
+	// Some of it read is a page that says what was not.
 	c = aHomelab(t)
 	c.write(t, "list-nodes.fail", `Error from server (Forbidden): nodes is forbidden: User "u" cannot list resource "nodes"`)
-	if got := rowsOf(compactOf(t, map[string]any{"namespace": []string{"gitea", "rustfs"}}))["status"]; got != "warn — nodes could not be read" {
-		t.Errorf("status = %q, want only a warning when the namespaces were read", got)
+	if got := rowsOf(compactOf(t, map[string]any{"namespace": []string{"gitea", "rustfs"}}))["status"]; got != "ok — nodes could not be read" {
+		t.Errorf("status = %q, want the refusal said and nothing graded when the namespaces were read", got)
 	}
 }
 
@@ -686,7 +686,7 @@ func TestACertificateReadThatFailsInOneNamespaceIsNamedAndNotKept(t *testing.T) 
 	if !strings.HasPrefix(rows["certs"], "6 · could not be read in vault-system") {
 		t.Errorf("certs = %q", rows["certs"])
 	}
-	if want := "warn — certs could not be read in vault-system"; rows["status"] != want {
+	if want := "ok — certs could not be read in vault-system"; rows["status"] != want {
 		t.Errorf("status = %q, want %q", rows["status"], want)
 	}
 	if err := os.Remove(filepath.Join(c.dir, "secrets.vault-system.fail")); err != nil {

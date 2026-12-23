@@ -40,6 +40,7 @@ type overviewPage struct {
 	short, rolling                    []deploymentItem
 	pressure                          []string
 	lapsing                           certTrouble
+	slotCount, slotsUsed              int
 }
 
 // rowFacts is a row's value and the clauses it adds to the verdict.
@@ -48,8 +49,10 @@ type rowFacts struct {
 	clauses []clause
 }
 
-// clause is one fact the verdict may name, ranked: a failure first, then a
-// part of the page that could not be read, then a warning. The order inside a
+// clause is one fact the verdict may name, ranked: a failure first, then a warning,
+// then a part of the page that could not be read, since trouble that was read says
+// more than what was not. Last is a part this credential is not meant to read, which
+// is said where nothing is wrong and grades nothing (unreadRank). The order inside a
 // rank is the order of the rows. when is since when, or by when, which the row the
 // clause comes from says too.
 type clause struct {
@@ -59,9 +62,26 @@ type clause struct {
 
 const (
 	rankFail = iota
-	rankUnread
 	rankWarn
+	rankUnread
+	rankSaid
 )
+
+// grade is the word a row is graded by, which is the worst of its clauses': its text
+// begins with a count or with the cluster's words, and says nothing of itself.
+func (f rowFacts) grade() string {
+	best := rankSaid
+	for _, c := range f.clauses {
+		best = min(best, c.rank)
+	}
+	switch best {
+	case rankFail:
+		return "fail"
+	case rankSaid:
+		return view.StatusPlain
+	}
+	return "warn"
+}
 
 func readOverview(f overviewFetch, names []string, now time.Time) overviewPage {
 	p := overviewPage{f: f, now: now, names: names}
@@ -120,31 +140,51 @@ func (p *overviewPage) readNamespaces() {
 func (p *overviewPage) namespaceRows() []view.Pair {
 	switch {
 	case p.f.nsErr != nil:
-		return []view.Pair{{Key: "namespaces", Value: view.CouldNotRead(p.f.nsErr.Message)}}
+		// A credential made of a Role in each namespace is refused the list of them,
+		// and gets the page of the ones it names: said, and no fault.
+		return []view.Pair{{Key: "namespaces", Value: view.CouldNotRead(oneLine(p.f.nsErr.Message)), Status: view.StatusPlain}}
 	case !p.several():
-		return []view.Pair{{Key: "namespaces", Value: strconv.Itoa(len(p.f.namespaces.Items))}}
+		return []view.Pair{plainRow("namespaces", strconv.Itoa(len(p.f.namespaces.Items)))}
 	}
-	rows := []view.Pair{{Key: "namespaces", Value: fmt.Sprintf("%d of %d named", p.found, len(p.names))}}
+	rows := []view.Pair{plainRow("namespaces", fmt.Sprintf("%d of %d named", p.found, len(p.names)))}
 	if len(p.missing) > 0 {
 		rows = append(rows, view.Pair{
 			Key:   plural(len(p.missing), "namespace missing", "namespaces missing"),
-			Value: strings.Join(p.missing, ", ")})
+			Value: strings.Join(p.missing, ", "), Status: "warn"})
 	}
 	return rows
+}
+
+func plainRow(key, value string) view.Pair {
+	return view.Pair{Key: key, Value: value, Status: view.StatusPlain}
 }
 
 // unreadRows are the rows of the detailed page that say which namespaces a kind
 // could not be read in and the whole of each reason. A kind that could not be
 // read in the one namespace there was to read already has its row.
-func unreadRows(kind string, miss []unreadNS, err *view.Error) []view.Pair {
+func unreadRows(kind string, facts rowFacts, miss []unreadNS, err *view.Error) []view.Pair {
 	if len(miss) == 0 || (err != nil && len(miss) == 1) {
 		return nil
 	}
 	reasons := make([]string, len(miss))
 	for i, m := range miss {
-		reasons[i] = m.namespace + " — " + m.err.Message
+		reasons[i] = m.namespace + " — " + oneLine(m.err.Message)
 	}
-	return []view.Pair{{Key: kind + " unread", Value: strings.Join(reasons, "; ")}}
+	return []view.Pair{{Key: kind + " unread", Value: strings.Join(reasons, "; "), Status: facts.unreadGrade()}}
+}
+
+// unreadGrade is how the line of what a kind could not be read stands: what else its
+// row says is on a line of its own on the page this one is on.
+func (f rowFacts) unreadGrade() string {
+	if slices.ContainsFunc(f.clauses, func(c clause) bool { return c.rank == rankUnread }) {
+		return "warn"
+	}
+	return view.StatusPlain
+}
+
+// unreadRow is a kind that could not be read at all, with the whole of the reason.
+func unreadRow(key string, facts rowFacts, err *view.Error) view.Pair {
+	return view.Pair{Key: key, Value: view.CouldNotRead(oneLine(err.Message)), Status: facts.unreadGrade()}
 }
 
 // blind is whether none of what the page is made of could be read: the nodes and
@@ -159,47 +199,98 @@ func (p overviewPage) blind() bool {
 }
 
 // verdict is the first row: ok, or the worst grade and the facts that earn it,
-// as many as fit and the rest counted.
-func (p overviewPage) verdict() string {
-	var all []clause
+// as many as fit and the rest counted. Not view.Verdict, which names the one worst
+// thing: a cluster is as often down in two places as in one, and a tile that names
+// the node and not the pods sends somebody to look for the second.
+func (p overviewPage) verdict() view.Pair {
+	var all, said []clause
 	for _, r := range []rowFacts{p.nodes, p.pods, p.deployments, p.certs, p.quotas, p.slots, p.spaces} {
-		all = append(all, r.clauses...)
-	}
-	if len(all) == 0 {
-		return "ok"
+		for _, c := range r.clauses {
+			if c.rank == rankSaid {
+				said = append(said, c)
+			} else {
+				all = append(all, c)
+			}
+		}
 	}
 	sort.SliceStable(all, func(i, j int) bool { return all[i].rank < all[j].rank })
 	word := "warn"
-	if all[0].rank == rankFail || p.blind() {
+	switch {
+	case p.blind():
+		word, all = "fail", append(all, said...)
+	case len(all) == 0:
+		word, all = "ok", said
+	case all[0].rank == rankFail:
 		word = "fail"
+	}
+	if len(all) == 0 {
+		return view.StatusLine(word, "")
 	}
 	texts, dated := make([]string, len(all)), make([]string, len(all))
 	for i, c := range all {
 		texts[i], dated[i] = c.text, joinWords(c.text, c.when)
 	}
-	lead := word + " — "
-	room := rowRoom - utf8.RuneCountInString(lead)
+	room := rowRoom - utf8.RuneCountInString(word+" — ")
 	// A second fact is worth more than the time of the first, which its row has.
 	if fitting(dated, room, moreCount) >= fitting(texts, room, moreCount) {
 		texts = dated
 	}
-	return lead + fitList(texts, room, moreCount, true)
+	return view.StatusLine(word, fitList(texts, room, moreCount, true))
 }
 
 // compact is the page a tile and an agent read: the verdict, the state of the
 // nodes and the pods, what is short of its replicas, what is about to lapse or
 // run out, the capacity, and where this is — each on one line.
-func (p overviewPage) compact(id identity) []view.Pair {
-	return []view.Pair{
-		{Key: "status", Value: p.verdict()},
-		{Key: "nodes", Value: p.nodes.value},
-		{Key: "pods", Value: p.pods.value},
-		{Key: "deployments", Value: p.deployments.value},
-		{Key: "certs", Value: p.certs.value},
-		{Key: "quotas", Value: p.quotas.value},
-		{Key: "pod slots", Value: p.slots.value},
-		{Key: "context", Value: contextRow(id.context, p.names, kubeletVersions(p.f.nodes.Items))},
+func (p overviewPage) compact(id identity) view.KeyValue {
+	pairs := []view.Pair{p.verdict()}
+	for _, row := range []struct {
+		key   string
+		facts rowFacts
+	}{
+		{"nodes", p.nodes}, {"pods", p.pods}, {"deployments", p.deployments}, {"certs", p.certs}, {"quotas", p.quotas},
+	} {
+		pairs = append(pairs, view.Pair{Key: row.key, Value: row.facts.value, Status: row.facts.grade()})
 	}
+	numbers := p.numbers()
+	return view.KeyValue{Numbers: numbers, Pairs: append(pairs, p.slotsRow(numbers),
+		view.Pair{Key: "context", Value: contextRow(id.context, p.names, kubeletVersions(p.f.nodes.Items)), Status: view.StatusPlain})}
+}
+
+const slotsFigure = "pod_slots_used_percent"
+
+// slotsRow is the one line that is the sentence of one number.
+func (p overviewPage) slotsRow(numbers map[string]float64) view.Pair {
+	row := view.Pair{Key: "pod slots", Value: p.slots.value, Status: p.slots.grade()}
+	if _, ok := numbers[slotsFigure]; ok {
+		row.Figure = slotsFigure
+	}
+	return row
+}
+
+// numbers is the counts of the page for a program, of what was read alone: a count
+// of nodes nobody could list is not zero.
+func (p overviewPage) numbers() map[string]float64 {
+	out := map[string]float64{}
+	add := func(err *view.Error, counts map[string]int) {
+		if err != nil {
+			return
+		}
+		for name, n := range counts {
+			out[name] = float64(n)
+		}
+	}
+	notReady, _, _ := nodeTrouble(p.f.nodes.Items)
+	add(p.f.nodeErr, map[string]int{"nodes": len(p.f.nodes.Items), "nodes_not_ready": len(notReady)})
+	add(p.f.podErr, map[string]int{"pods": len(p.f.pods), "pods_not_ready": len(p.notReady), "pods_failed": len(p.failed),
+		"pods_starting": len(p.starting)})
+	add(p.f.depErr, map[string]int{"deployments": len(p.f.deps), "deployments_short": len(p.short)})
+	add(p.f.certErr, map[string]int{"certs": len(p.f.certs), "certs_expired": len(p.lapsing.expired), "certs_expiring": len(p.lapsing.soon)})
+	add(p.f.quotaErr, map[string]int{"quotas_over_80_percent": len(p.pressure)})
+	if p.slotCount > 0 {
+		out["pod_slots"] = float64(p.slotCount)
+		out[slotsFigure] = 100 * float64(p.slotsUsed) / float64(p.slotCount)
+	}
+	return out
 }
 
 // contextRow is where this is: the context, the one namespace when the page
@@ -243,8 +334,33 @@ func unreadable(e *view.Error) string {
 	return format.Clip(view.CouldNotRead(oneLine(e.Message)), lineRoom)
 }
 
-func unreadClause(what string) []clause {
-	return []clause{{rank: rankUnread, text: what + " could not be read"}}
+func unreadClause(what string, e *view.Error) []clause {
+	return []clause{{rank: unreadRank(what, e), text: what + " could not be read"}}
+}
+
+// unreadRank is what it says of a page that a kind could not be read on it: a
+// warning, since the answer is partial, unless all of it is a refusal that an
+// ordinary credential gets. Of what the page reads, Kubernetes' own read-only role
+// (view) leaves out the nodes, which no namespace holds, and every Secret: a page
+// that was amber for good, for each person it is right to refuse those to, had no
+// colour left for a cluster in trouble. The row says what is missing either way. A
+// read that failed for any other reason was meant to answer.
+func unreadRank(what string, errs ...*view.Error) int {
+	if what != "nodes" && what != "certs" {
+		return rankUnread
+	}
+	if slices.ContainsFunc(errs, func(e *view.Error) bool { return e.Code != "kube.denied" }) {
+		return rankUnread
+	}
+	return rankSaid
+}
+
+func missErrors(miss []unreadNS) []*view.Error {
+	errs := make([]*view.Error, len(miss))
+	for i, m := range miss {
+		errs[i] = m.err
+	}
+	return errs
 }
 
 // unreadKind is the row of a kind that could not be read in any of the
@@ -253,14 +369,14 @@ func unreadClause(what string) []clause {
 // the first reason, which is the reason the others are likely to have.
 func (p *overviewPage) unreadKind(what string, e *view.Error, miss []unreadNS) rowFacts {
 	if !p.several() {
-		return rowFacts{unreadable(e), unreadClause(what)}
+		return rowFacts{unreadable(e), unreadClause(what, e)}
 	}
 	where := whereWords(miss)
 	const lead = "could not be read in "
 	room := lineRoom - utf8.RuneCountInString(lead+where) - utf8.RuneCountInString(whyLead)
 	return rowFacts{
 		value:   lead + where + whyLead + format.Clip(oneLine(e.Message), room),
-		clauses: []clause{{rank: rankUnread, text: what + " could not be read in " + where}},
+		clauses: []clause{{rank: unreadRank(what, missErrors(miss)...), text: what + " could not be read in " + where}},
 	}
 }
 
@@ -285,7 +401,7 @@ func missClauses(what string, miss []unreadNS) []clause {
 	if len(miss) == 0 {
 		return nil
 	}
-	return []clause{{rank: rankUnread, text: what + " " + missPhrase(miss, lineRoom)}}
+	return []clause{{rank: unreadRank(what, missErrors(miss)...), text: what + " " + missPhrase(miss, lineRoom)}}
 }
 
 // missWidth is the room a row must leave for the namespaces it could not be read
@@ -334,7 +450,7 @@ func ofSeveral(n int, which, when string) string {
 
 func (p *overviewPage) readNodes() {
 	if p.f.nodeErr != nil {
-		p.nodes = rowFacts{unreadable(p.f.nodeErr), unreadClause("nodes")}
+		p.nodes = rowFacts{unreadable(p.f.nodeErr), unreadClause("nodes", p.f.nodeErr)}
 		return
 	}
 	nodes := p.f.nodes.Items
@@ -812,6 +928,7 @@ func (p *overviewPage) readSlots() {
 		return
 	}
 	used := occupiedSlots(p.f.pods)
+	p.slotCount, p.slotsUsed = slots, used
 	var clauses []clause
 	if float64(used) >= slotPressure*float64(slots) {
 		clauses = append(clauses, clause{rank: rankWarn, text: "pod slots " + percentOf(float64(used), float64(slots)) + " used"})
