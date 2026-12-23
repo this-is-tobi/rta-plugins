@@ -100,10 +100,15 @@ const (
 	kindUnhealthy
 	kindRestarting
 	kindDead
-	// kindCrashed is a container that exited with a code other than 0, which
-	// may be a job that failed or a service that went down, and the code says
-	// which of the usual causes (137 is a kill, often the memory limit).
+	// kindCrashed is a container that exited with a code other than 0 within
+	// the last day, which may be a job that failed or a service that went down,
+	// and the code says which of the usual causes (137 is a kill, often the
+	// memory limit).
 	kindCrashed
+	// kindCrashedEarlier is the same after that day: counted, and no longer
+	// graded. Graded for ever, one job that failed in the spring kept the tile
+	// of a healthy daemon amber until somebody removed the container.
+	kindCrashedEarlier
 	// kindStopped is the rest: paused, created and never started, removing, and
 	// an exit whose code the status text does not give.
 	kindStopped
@@ -127,6 +132,8 @@ func kindOf(r containerRow) kind {
 			return kindStopped
 		case code == 0:
 			return kindExitedCleanly
+		case !exitedLately(r):
+			return kindCrashedEarlier
 		}
 		return kindCrashed
 	}
@@ -156,7 +163,11 @@ func (k kind) word(r containerRow) string {
 		return "dead"
 	case kindCrashed:
 		code, _ := exitCode(r)
-		return fmt.Sprintf("exit %d", code)
+		word := fmt.Sprintf("exit %d", code)
+		if age := exitAge(r); age != "" {
+			word += ", " + shortAge(age)
+		}
+		return word
 	}
 	if r.State == "" {
 		return "not running"
@@ -166,7 +177,7 @@ func (k kind) word(r containerRow) string {
 
 // exitedStatus is how the daemon writes the status of a container that exited:
 // "Exited (137) 3 days ago".
-var exitedStatus = regexp.MustCompile(`^Exited \((\d+)\)`)
+var exitedStatus = regexp.MustCompile(`^Exited \((\d+)\)(?: (.+) ago)?`)
 
 // exitCode is the code a container exited with, read from the status text the
 // daemon writes, which is the only place a `ps` carries it. It is only for a
@@ -182,6 +193,56 @@ func exitCode(r containerRow) (int, bool) {
 	}
 	code, err := strconv.Atoi(m[1])
 	return code, err == nil
+}
+
+// exitAge is how long ago the daemon says the container exited, in its own
+// words ("3 days", "About an hour"), and "" where the status gives none.
+func exitAge(r containerRow) string {
+	m := exitedStatus.FindStringSubmatch(r.Status)
+	if m == nil {
+		return ""
+	}
+	return m[2]
+}
+
+// shortAge is the daemon's age in the width a row of names has: "3h ago" for
+// "3 hours". A wording this does not know is said as it came.
+func shortAge(age string) string {
+	switch age {
+	case "Less than a second":
+		return "just now"
+	case "About a minute":
+		return "1m ago"
+	case "About an hour":
+		return "1h ago"
+	}
+	if n, unit, ok := strings.Cut(age, " "); ok {
+		switch strings.TrimSuffix(unit, "s") {
+		case "second", "minute", "hour":
+			return n + unit[:1] + " ago"
+		}
+	}
+	return age + " ago"
+}
+
+// olderThanADay matches the ages the daemon writes for more than a day. It
+// counts in hours up to 47, then in days, weeks, months and years
+// (github.com/docker/go-units, HumanDuration).
+var olderThanADay = regexp.MustCompile(`^(\d+) (hours|days|weeks|months|years)$`)
+
+// exitedLately is whether an exit is still news. An age this cannot read is
+// taken as recent: an exit nobody can date is named rather than hidden.
+//
+// Neither a 137 nor a 143 is excused for having followed a `docker stop`: the
+// daemon keeps no word of who asked for a stop in anything `ps` or `inspect`
+// answer, so the age is all there is to judge it by.
+func exitedLately(r containerRow) bool {
+	m := olderThanADay.FindStringSubmatch(exitAge(r))
+	if m == nil {
+		return true
+	}
+	n, _ := strconv.Atoi(m[1])
+	return m[2] == "hours" && n <= 24
 }
 
 func containerTable(rows []containerRow) view.Table {
