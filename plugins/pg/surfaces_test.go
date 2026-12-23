@@ -65,7 +65,7 @@ func TestWhatItSaysNamesWhatItsSurfaceGives(t *testing.T) {
 			other:   "the operator's `sslmode` set to disable if that is expected on this network",
 			surface: plugin.SurfaceMCP,
 			say: func(sf plugin.Surface) string {
-				return refusal(classify(errors.New("server does not support SSL"),
+				return refusal(classify(errors.New("tls error: server refused TLS connection"),
 					reqFor(t, "pg.status", nil).WithSurface(sf)))
 			},
 		},

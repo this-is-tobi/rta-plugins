@@ -30,7 +30,7 @@ func TestATLSRefusalTheServerGaveNamesTheProfileAndNotTheEndOfItsForward(t *test
 		"an expired certificate": {
 			&tls.CertificateVerificationError{Err: x509.CertificateInvalidError{
 				Cert: cert, Reason: x509.Expired, Detail: time.Time{}.String()}}, nil, "pg.tls.rejected"},
-		"no TLS offered": {errors.New("server does not support SSL, but SSL was required"), nil, "pg.tls.unsupported"},
+		"no TLS offered": {errors.New("tls error: server refused TLS connection"), nil, "pg.tls.unsupported"},
 		"TLS required":   {&pgconn.PgError{Code: "28000", Message: "no pg_hba.conf entry, no encryption"}, nil, "pg.tls.required"},
 	} {
 		t.Run(name, func(t *testing.T) {
