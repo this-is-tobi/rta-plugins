@@ -4,7 +4,6 @@ import (
 	"context"
 	"sort"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/minio/minio-go/v7"
@@ -90,14 +89,14 @@ func overviewCapability() plugin.Capability {
 			"the buckets to read; naming none reads every bucket the credentials can see, within the " +
 			"profile's `only: bucket:` fence when it has one. A list goes in the call, a tile's `with:` or " +
 			"that fence: the config's `bucket` and a profile's `set:` take one name.\n\n" +
-			"One bucket: `status` is `ok`, or `warn` and the rows that could not be read. Then its objects " +
-			"and when the newest was written, from the first page of its keys (`1000+ (first page)` when " +
+			"One bucket: `status` is `ok`, or `warn` and the rows that could not be read. Then its objects, " +
+			"their size and when the newest was written, from the first page of its keys (`1000+ (first page)` when " +
 			"there are more), versioning, what its lifecycle rules do to an object's age (`none`: it keeps " +
 			"everything), its name and creation date. A setting the credentials may not read says so and is " +
 			"no warning. With a `prefix`, only the keys under it. Five requests, every two minutes at most " +
 			"on a tile.\n\n" +
 			"Several, or none named: a row for each bucket, worst first (unreadable, empty, then written " +
-			"longest ago), with its objects and when the newest was written, or `could not be read — <why>`; " +
+			"longest ago), with when the newest object was written, the size and the count, or `could not be read — <why>`; " +
 			"past eight rows the well ones are one row. One request a bucket, plus the account's listing " +
 			"when none is named. At most " + strconv.Itoa(maxBuckets) + " are read, " + strconv.Itoa(readsAtOnce) +
 			" at a time: a longer list is refused, an account of more reads the first " + strconv.Itoa(maxBuckets) +
@@ -298,50 +297,6 @@ func retentionText(rules []lifecycle.Rule) string {
 	return text
 }
 
-// firstPage is what one page of a bucket's keys says: how many objects, whether
-// there may be more, and the newest write among them.
-type firstPage struct {
-	objects int
-	partial bool
-	newest  time.Time
-	err     *view.Error
-}
-
-// readFirstPage lists one page of the bucket's keys, a thousand at most, and
-// stops there: the iterator pulls a page at a time in this goroutine, so breaking
-// at the last key of the first leaves the second unasked.
-//
-// **A page that is full may be all of the bucket, and is said not to be.** The
-// listing's answer to whether there is more is on the page and not in the keys,
-// and the iterator keeps it to itself; a bucket of exactly a thousand reads
-// "1000+", where the detail's peek for one more key tells them apart. The newest
-// write is the newest of what was read: S3 lists in key order, and a bucket whose
-// keys are dates lists its oldest first, so the row says it is of the page.
-func readFirstPage(ctx context.Context, req plugin.Request, client *minio.Client, bucket, prefix string) firstPage {
-	var p firstPage
-	read := 0
-	for obj := range listObjects(ctx, client, bucket, minio.ListObjectsOptions{Prefix: prefix, Recursive: true, MaxKeys: firstPageKeys}) {
-		if obj.Err != nil {
-			p.err = classify(obj.Err, req)
-			break
-		}
-		read++
-		// A zero-byte directory marker is not an object anybody stored (see
-		// runObjectTree).
-		if !strings.HasSuffix(obj.Key, "/") {
-			p.objects++
-			if obj.LastModified.After(p.newest) {
-				p.newest = obj.LastModified
-			}
-		}
-		if read == firstPageKeys {
-			p.partial = true
-			break
-		}
-	}
-	return p
-}
-
 // missingBucket is the finding of a named bucket that is not there.
 func missingBucket(req plugin.Request, bucket string) *view.Error {
 	return view.Errorf("s3.bucket.notfound", "%s has no bucket %s",
@@ -365,14 +320,14 @@ func targetOverview(ctx context.Context, req plugin.Request, client *minio.Clien
 	if req.Bool("detail") {
 		return detailedBucket(ctx, req, client, bucket, prefix, head)
 	}
-	page := readFirstPage(ctx, req, client, bucket, prefix)
+	page, unread := readFirstPage(ctx, req, client, bucket, prefix)
 	// A deadline that passed while the reads ran leaves every one after it
 	// failed, and a page of rows that all say they could not be read is the
 	// timeout told badly.
 	if verr := ctxErr(ctx, req); verr != nil {
 		return nil, verr
 	}
-	return compactBucket(bucket, prefix, head, page), nil
+	return compactBucket(bucket, prefix, head, page, unread), nil
 }
 
 // compactBucket is the tile of a bucket.
@@ -382,7 +337,7 @@ func targetOverview(ctx context.Context, req plugin.Request, client *minio.Clien
 // it is. A tile is cut from the bottom, and the page this replaces was four rows
 // that never change: the address, the name, the date it was created and the
 // versioning.
-func compactBucket(bucket, prefix string, head bucketHead, page firstPage) view.KeyValue {
+func compactBucket(bucket, prefix string, head bucketHead, page held, unread *view.Error) view.KeyValue {
 	var found view.Verdict
 	var rows []view.Pair
 	add := func(key, value string) { rows = append(rows, view.Pair{Key: key, Value: value}) }
@@ -390,8 +345,9 @@ func compactBucket(bucket, prefix string, head bucketHead, page firstPage) view.
 	if prefix != "" {
 		rows = append(rows, namedLine("prefix", prefix))
 	}
-	if page.err != nil {
-		add("objects", view.CouldNotRead(unreadWhy(page.err)))
+	var numbers map[string]float64
+	if unread != nil {
+		add("objects", view.CouldNotRead(unreadWhy(unread)))
 		found.Unread("objects")
 	} else {
 		objects := strconv.Itoa(page.objects)
@@ -400,12 +356,9 @@ func compactBucket(bucket, prefix string, head bucketHead, page firstPage) view.
 		}
 		add("objects", objects)
 		if page.objects > 0 {
-			when := format.Ago(page.newest) + " (" + page.newest.Format("2006-01-02 15:04") + ")"
-			if page.partial {
-				when += " — of the first page only"
-			}
-			add("newest", when)
+			rows = append(rows, page.sizeLine(), page.newestLine("of the first page only"))
 		}
+		numbers = page.numbers()
 	}
 	rows = append(rows, head.settings()...)
 	found.Unread(head.failed()...)
@@ -414,7 +367,7 @@ func compactBucket(bucket, prefix string, head bucketHead, page firstPage) view.
 		name.Value += ", created " + head.created
 	}
 	rows = append(rows, name)
-	return view.KeyValue{Pairs: append([]view.Pair{found.Line()}, rows...)}
+	return view.KeyValue{Pairs: append([]view.Pair{found.Line()}, rows...), Numbers: numbers}
 }
 
 // namedLine is a line whose value is a name somebody else chose, which is not graded
@@ -451,9 +404,12 @@ func detailedBucket(ctx context.Context, req plugin.Request, client *minio.Clien
 // an error that discards the head, while a service that does not answer, or a
 // call given up on, is the error.
 func detailContents(ctx context.Context, req plugin.Request, client *minio.Client, bucket, prefix string) (view.KeyValue, []string, *view.Error) {
-	contents, verr := contentsOf(ctx, req, client, bucket, prefix)
-	if verr == nil || verr.Code == "s3.timeout" || verr.Code == "s3.cancelled" {
-		return contents, nil, verr
+	h, verr := walkFirstKeys(ctx, req, client, bucket, prefix)
+	switch {
+	case verr == nil:
+		return contentsPage(req, prefix, h), nil, nil
+	case verr.Code == "s3.timeout" || verr.Code == "s3.cancelled":
+		return view.KeyValue{}, nil, verr
 	}
 	return view.KeyValue{Pairs: []view.Pair{{Key: "objects", Value: view.CouldNotRead(unreadWhy(verr))}}}, []string{"objects"}, nil
 }
@@ -495,100 +451,4 @@ func versioningWord(v minio.BucketVersioningConfiguration) string {
 		return "suspended"
 	}
 	return "off"
-}
-
-// contentsOf is what the bucket holds, counted over at most walkKeys keys: the
-// objects, their size, and the newest write — the line a backup bucket is read
-// for, since a bucket whose newest object is a week old is a backup that has
-// stopped. Said to be partial when it is, on every row it affects, because
-// "2000 objects" of a bucket that has two million reads as the whole of it, and
-// a size or a newest write beside it reads as the bucket's too.
-//
-// **Stopped at the budget, not one key past it.** The iterator only knows
-// there is a key beyond the last of a page by fetching the next page, so
-// reading the 2001st to find out whether the 2000th was the end cost a whole
-// third page, a thousand keys of metadata, to answer yes or no. The walk breaks
-// as soon as the budget is read and asks the server for the one key that
-// follows it, which is the same answer in a request that carries one line. A
-// bucket of exactly the budget is the case that distinguishes the two:
-// nothing follows, and it is not partial.
-func contentsOf(ctx context.Context, req plugin.Request, client *minio.Client, bucket, prefix string) (view.KeyValue, *view.Error) {
-	var (
-		objects, read int
-		bytes         int64
-		newest        time.Time
-		last          string
-	)
-	for obj := range listObjects(ctx, client, bucket, minio.ListObjectsOptions{Prefix: prefix, Recursive: true}) {
-		if obj.Err != nil {
-			return view.KeyValue{}, classify(obj.Err, req)
-		}
-		read++
-		last = obj.Key
-		// A zero-byte directory marker is not an object anybody stored (see
-		// runObjectTree).
-		if !strings.HasSuffix(obj.Key, "/") {
-			objects++
-			bytes += obj.Size
-			if obj.LastModified.After(newest) {
-				newest = obj.LastModified
-			}
-		}
-		if read == walkKeys {
-			break
-		}
-	}
-	if verr := ctxErr(ctx, req); verr != nil {
-		return view.KeyValue{}, verr
-	}
-
-	partial := false
-	if read == walkKeys {
-		more, err := hasKeyAfter(ctx, client, bucket, prefix, last)
-		if err != nil {
-			return view.KeyValue{}, classify(err, req)
-		}
-		if verr := ctxErr(ctx, req); verr != nil {
-			return view.KeyValue{}, verr
-		}
-		partial = more
-	}
-
-	count := format.CountOf(objects, "object")
-	if partial {
-		count = strconv.Itoa(objects) + "+ objects — read through " + plugin.ListedName(last) + " in key order; " +
-			req.Surface().CapabilityName("s3.object.tree") + " reads further"
-	}
-	var pairs []view.Pair
-	if prefix != "" {
-		pairs = append(pairs, namedLine("prefix", prefix))
-	}
-	pairs = append(pairs, view.Pair{Key: "objects", Value: count})
-	if objects > 0 {
-		size := format.Bytes(bytes)
-		when := format.Ago(newest) + " (" + newest.Format("2006-01-02 15:04") + ")"
-		if partial {
-			size = "at least " + size
-			when += " — the newest of the keys read, not necessarily of the bucket"
-		}
-		pairs = append(pairs,
-			view.Pair{Key: "size", Value: size},
-			view.Pair{Key: "newest", Value: when},
-		)
-	}
-	return view.KeyValue{Pairs: pairs}, nil
-}
-
-// hasKeyAfter asks whether the bucket holds anything after key: one listing
-// of one key, which is all a yes or a no needs.
-func hasKeyAfter(ctx context.Context, client *minio.Client, bucket, prefix, key string) (bool, error) {
-	for obj := range listObjects(ctx, client, bucket, minio.ListObjectsOptions{
-		Prefix: prefix, Recursive: true, StartAfter: key, MaxKeys: 1,
-	}) {
-		if obj.Err != nil {
-			return false, obj.Err
-		}
-		return true, nil
-	}
-	return false, nil
 }

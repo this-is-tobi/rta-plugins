@@ -312,11 +312,14 @@ func TestSeveralBucketsAreReadWithOneRequestEachAndMergedIntoOnePage(t *testing.
 		}
 	}
 	// k1000002 is written 2 hours into the year, k1000999 999 hours into it.
-	if got, want := rowOf(kv, "backups"), "3 objects · newest "+format.Ago(time.Date(2026, 1, 1, 2, 0, 0, 0, time.UTC)); got != want {
+	if got, want := rowOf(kv, "backups"), "newest "+format.Ago(time.Date(2026, 1, 1, 2, 0, 0, 0, time.UTC))+" · 3.0 KiB · 3 objects"; got != want {
 		t.Errorf("backups = %q, want %q", got, want)
 	}
-	if got, want := rowOf(kv, "media"), "1000+ objects · newest "+format.Ago(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC).Add(999*time.Hour))+" (first page)"; got != want {
-		t.Errorf("media = %q, want %q: the newest of a full page is of that page and says so", got, want)
+	if got, want := rowOf(kv, "media"), "1000+ objects · over 1000.0 KiB · newest "+format.Ago(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC).Add(999*time.Hour))+" or later"; got != want {
+		t.Errorf("media = %q, want %q: the bucket's newest is the page's or a later one", got, want)
+	}
+	if kv.Numbers["buckets"] != 4 || kv.Numbers["buckets_unreadable"] != 1 {
+		t.Errorf("numbers = %v, want four buckets and one that could not be read", kv.Numbers)
 	}
 	assertFitsATile(t, kv)
 
@@ -481,7 +484,7 @@ func TestNamesAreUsedExactlyAsTheHostHeldThemToTheFence(t *testing.T) {
 	if got, want := rowOf(kv, plugin.ListedName(" backups")), "could not be read — not a valid bucket name"; got != want {
 		t.Errorf("a padded name = %q, want %q: it is not the bucket it pads", got, want)
 	}
-	if got := rowOf(kv, "media"); !strings.HasPrefix(got, "2 objects") {
+	if got := rowOf(kv, "media"); !strings.HasSuffix(got, " 2 objects") {
 		t.Errorf("media = %q", got)
 	}
 	if got := a.listingsOf("backups"); got != 0 {
@@ -520,7 +523,7 @@ func TestABucketNamedThatDoesNotExistIsARowAndNotAnError(t *testing.T) {
 	if got, want := rowOf(kv, "status"), "warn — nosuch could not be read"; got != want {
 		t.Errorf("status = %q, want %q", got, want)
 	}
-	if got := rowOf(kv, "backups"); !strings.HasPrefix(got, "3 objects") {
+	if got := rowOf(kv, "backups"); !strings.HasSuffix(got, " 3 objects") {
 		t.Errorf("backups = %q: a sibling that is not there never changes what the others answer", got)
 	}
 
@@ -793,7 +796,7 @@ func TestAPrefixHoldsEveryBucketOfAListToTheKeysUnderIt(t *testing.T) {
 	if got := rowOf(kv, "prefix"); got != "app/" {
 		t.Errorf("prefix = %q", got)
 	}
-	if got := rowOf(kv, "one"); !strings.HasPrefix(got, "2 objects") {
+	if got := rowOf(kv, "one"); !strings.HasSuffix(got, " 2 objects") {
 		t.Errorf("one = %q, want the two under app/", got)
 	}
 	for _, l := range a.listings() {
@@ -843,8 +846,8 @@ func TestABucketNamedLikeARowOfThePageNeverTakesThatRow(t *testing.T) {
 		"buckets":        "4",
 		"address":        endpointOf(t, a.Server),
 		"bucket status":  "could not be read — access denied",
-		"bucket address": "2 objects · newest " + format.Ago(time.Date(2026, 1, 1, 1, 0, 0, 0, time.UTC)),
-		"bucket buckets": "1 object · newest " + format.Ago(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)),
+		"bucket address": "newest " + format.Ago(time.Date(2026, 1, 1, 1, 0, 0, 0, time.UTC)) + " · 2.0 KiB · 2 objects",
+		"bucket buckets": "newest " + format.Ago(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)) + " · 1.0 KiB · 1 object",
 		"logs":           "0 objects",
 	} {
 		if got := rowOf(kv, key); got != want {
@@ -1182,7 +1185,7 @@ func TestABucketThatDoesNotAnswerInTimeIsARowAndTheOthersStillAnswer(t *testing.
 			if want := "could not be read — did not answer in time"; slow != want {
 				t.Errorf("slow = %q, want %q", slow, want)
 			}
-			if !strings.HasPrefix(fine1, "3 objects") {
+			if !strings.HasSuffix(fine1, "3 objects") {
 				t.Errorf("fine1 = %q: a bucket that answered stands beside the one that did not", fine1)
 			}
 		})
@@ -1342,7 +1345,7 @@ func TestTheWholeFencedListIsOnePageOfItsBucketsAndNoOtherOfTheAccount(t *testin
 	if got := rowOf(kv, "status"); got != "ok" {
 		t.Errorf("status = %q", got)
 	}
-	if got := rowOf(kv, "alpha"); !strings.HasPrefix(got, "3 objects") {
+	if got := rowOf(kv, "alpha"); !strings.HasSuffix(got, " 3 objects") {
 		t.Errorf("alpha = %q", got)
 	}
 	if got := len(a.requests()); got != 3 {

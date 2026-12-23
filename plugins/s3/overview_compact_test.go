@@ -17,7 +17,7 @@ import (
 // moves (how much it holds, when it was last written, what keeps it) sat behind
 // a detail a tile cannot reach. It reads one page of keys, and says it is one.
 
-const bucketRows = "status,objects,newest,versioning,retention,bucket"
+const bucketRows = "status,objects,size,newest,versioning,retention,bucket"
 
 func keysOf(kv view.KeyValue) string {
 	keys := make([]string, 0, len(kv.Pairs))
@@ -80,6 +80,7 @@ func TestABucketTileReadsOnePageAndSaysItIsOne(t *testing.T) {
 	for key, want := range map[string]string{
 		"status":     "ok",
 		"objects":    "1000+ (first page)",
+		"size":       "at least 1000.0 KiB",
 		"versioning": "enabled",
 		"retention":  "1 rule, objects expire after 30d",
 	} {
@@ -95,6 +96,11 @@ func TestABucketTileReadsOnePageAndSaysItIsOne(t *testing.T) {
 		t.Errorf("bucket = %q, want its name and when it was created", got)
 	}
 	assertFitsATile(t, kv)
+	// A count of the first page is no figure of the bucket's: a trend of it would be
+	// flat at a thousand for ever.
+	if len(kv.Numbers) != 0 || pairOf(kv, "size").Figure != "" {
+		t.Errorf("numbers = %v and size = %+v, want none for a bucket read in part", kv.Numbers, pairOf(kv, "size"))
+	}
 
 	// One listing, of one page: not the two thousand keys the detail reads, and
 	// no peek for one key more.
@@ -117,6 +123,12 @@ func TestABucketThatFitsInThePageIsCountedExactly(t *testing.T) {
 
 	if got := rowOf(kv, "objects"); got != "5" {
 		t.Errorf("objects = %q, want 5: the directory marker is not an object", got)
+	}
+	if got, want := pairOf(kv, "size"), (view.Pair{Key: "size", Value: "5.0 KiB", Figure: "size_bytes"}); got != want {
+		t.Errorf("size = %+v, want %+v", got, want)
+	}
+	if kv.Numbers["objects"] != 5 || kv.Numbers["size_bytes"] != 5*1024 || kv.Numbers["newest_age_seconds"] <= 0 {
+		t.Errorf("numbers = %v, want the objects, the bytes and the age of the newest", kv.Numbers)
 	}
 	if got := rowOf(kv, "newest"); strings.Contains(got, "first page") || !strings.Contains(got, "2026-01-01 04:00") {
 		t.Errorf("newest = %q, want the newest object, written 4 hours into the year, not qualified", got)
@@ -152,8 +164,11 @@ func TestAnEmptyBucketIsOkAndSaysSo(t *testing.T) {
 	if got := rowOf(kv, "objects"); got != "0" {
 		t.Errorf("objects = %q", got)
 	}
-	if got := rowOf(kv, "newest"); got != "" {
-		t.Errorf("newest = %q: a bucket with nothing in it was written to never", got)
+	if rowOf(kv, "newest") != "" || rowOf(kv, "size") != "" {
+		t.Errorf("rows = %v: a bucket with nothing in it was written to never", kv.Pairs)
+	}
+	if _, aged := kv.Numbers["newest_age_seconds"]; aged {
+		t.Errorf("numbers = %v: a bucket with nothing in it has no newest write", kv.Numbers)
 	}
 	if got := rowOf(kv, "status"); got != "ok" {
 		t.Errorf("status = %q", got)
@@ -280,7 +295,7 @@ func TestAPrefixFenceHoldsThePageAndIsSaid(t *testing.T) {
 		{Key: "app/a", Size: 1, Modified: at}, {Key: "app/b", Size: 1, Modified: at}, {Key: "other/x", Size: 1, Modified: at},
 	})
 	kv := tileOf(t, f, map[string]any{"prefix": "app/"})
-	if got, want := keysOf(kv), "status,prefix,objects,newest,versioning,retention,bucket"; got != want {
+	if got, want := keysOf(kv), "status,prefix,objects,size,newest,versioning,retention,bucket"; got != want {
 		t.Errorf("rows = %s, want %s", got, want)
 	}
 	if got := rowOf(kv, "objects"); got != "2" {

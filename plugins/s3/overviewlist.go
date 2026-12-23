@@ -131,9 +131,9 @@ func createdDates(account []minio.BucketInfo) map[string]time.Time {
 // bucketRead is what was read of one bucket of a list.
 type bucketRead struct {
 	name string
-	// page is the first page of the bucket's keys, which is the whole of the
-	// compact form's reading.
-	page firstPage
+	// page is what the first page of the bucket's keys holds, which is the whole of
+	// the compact form's reading.
+	page held
 	// rows and failed are the detail's: the rows of the bucket's section, the first of
 	// them its own verdict, and the ones among them that could not be read.
 	rows   []view.Pair
@@ -222,8 +222,8 @@ func listOverview(caller context.Context, req plugin.Request, client *minio.Clie
 // first page of its keys. Whether the bucket is there is what that request says,
 // so a name that is not is a row and not a second request to find out.
 func readBucketPage(ctx context.Context, req plugin.Request, client *minio.Client, name, prefix string) bucketRead {
-	page := readFirstPage(ctx, req.With(map[string]any{"bucket": name}), client, name, prefix)
-	return bucketRead{name: name, page: page, unread: page.err}
+	page, unread := readFirstPage(ctx, req.With(map[string]any{"bucket": name}), client, name, prefix)
+	return bucketRead{name: name, page: page, unread: unread}
 }
 
 // readBucketDetail is the detail of one bucket, as the page for that bucket alone
@@ -392,34 +392,42 @@ func compactBuckets(req plugin.Request, scope readScope, reads []bucketRead, pre
 	if len(folded) > 0 {
 		pairs = append(pairs, foldedRow(folded))
 	}
-	return view.KeyValue{Pairs: append(pairs, addressLine(req))}
+	return view.KeyValue{Pairs: append(pairs, addressLine(req)), Numbers: bucketNumbers(scope, reads)}
 }
 
-// bucketValue is the row of one bucket: what could not be read of it, or how
-// many objects it holds and when the newest was written. A full first page is
-// "1000+", and its newest is the newest of those read, which a bucket whose
-// keys are dates, listed oldest first, makes a very different thing from the
-// bucket's own: the row says it is of the page.
-func bucketValue(r bucketRead) string {
-	if r.unread != nil {
-		return view.CouldNotRead(unreadWhy(r.unread))
-	}
-	p := r.page
-	count := format.CountOf(p.objects, "object")
-	if p.partial {
-		count = strconv.Itoa(p.objects) + "+ objects"
-	}
-	if p.objects == 0 {
-		if p.partial {
-			count += " (first page)"
+// bucketNumbers are the counts of the page as a program reads them. Never one for each
+// bucket, whose name is not a number's.
+func bucketNumbers(scope readScope, reads []bucketRead) map[string]float64 {
+	unreadable := 0
+	for _, r := range reads {
+		if r.unread != nil {
+			unreadable++
 		}
-		return count
 	}
-	when := " · newest " + format.Ago(p.newest)
-	if p.partial {
-		when += " (first page)"
+	return map[string]float64{"buckets": float64(max(scope.total, len(scope.targets))), "buckets_unreadable": float64(unreadable)}
+}
+
+// bucketValue is the row of one bucket: what could not be read of it, or when the
+// newest object was written, what they take and how many there are. In that order,
+// since a tile cuts a row from its end, and that a backup stopped is the thing to see
+// of the three.
+//
+// A full first page has a count to lead with instead, and its newest is no more than
+// a bound: the bucket has been written then or since, which a bucket whose keys are
+// dates, listed oldest first, makes a very different thing from its newest.
+func bucketValue(r bucketRead) string {
+	p := r.page
+	switch {
+	case r.unread != nil:
+		return view.CouldNotRead(unreadWhy(r.unread))
+	case p.partial && p.objects == 0:
+		return "0+ objects (first page)"
+	case p.partial:
+		return strconv.Itoa(p.objects) + "+ objects · over " + format.Bytes(p.bytes) + " · newest " + format.Ago(p.newest) + " or later"
+	case p.objects == 0:
+		return "0 objects"
 	}
-	return count + when
+	return "newest " + format.Ago(p.newest) + " · " + format.Bytes(p.bytes) + " · " + format.CountOf(p.objects, "object")
 }
 
 // foldedRow is what does not fit a tile, as one row: how many buckets, and that

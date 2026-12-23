@@ -107,6 +107,19 @@ func TestEveryRowOfAPartialCountSaysItIsPartial(t *testing.T) {
 	}
 }
 
+// What was counted over the whole of a bucket is a number a program can read, and
+// what was counted over part of it is not.
+func TestTheDetailCountsInNumbersOnlyWhatItReadWhole(t *testing.T) {
+	whole := detailOfBucket(t, newBucketFake(t, "backups", numberedKeys(5))).Items[1].View.(view.KeyValue)
+	if whole.Numbers["objects"] != 5 || whole.Numbers["size_bytes"] != 5*1024 || pairOf(whole, "size").Figure != "size_bytes" {
+		t.Errorf("numbers = %v and size = %+v, want what the rows say", whole.Numbers, pairOf(whole, "size"))
+	}
+	part := detailOfBucket(t, newBucketFake(t, "backups", numberedKeys(2500))).Items[1].View.(view.KeyValue)
+	if len(part.Numbers) != 0 || pairOf(part, "size").Figure != "" {
+		t.Errorf("numbers = %v and size = %+v, want none for a bucket read in part", part.Numbers, pairOf(part, "size"))
+	}
+}
+
 func overviewCapabilityOf(t *testing.T) plugin.Capability {
 	t.Helper()
 	for _, c := range Plugin().Capabilities {
