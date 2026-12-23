@@ -283,14 +283,58 @@ func TestTheStatusNamesTheWorstFactAndAFailBeatsAWarn(t *testing.T) {
 		{"the last connections taken", []answer{crowded(39).answer()}, "fail — 97% of max_connections"},
 		{"85 percent is where it starts", []answer{crowded(34).answer()}, "warn — 85% of max_connections"},
 		{"under that it is fine", []answer{crowded(33).answer()}, "ok"},
-		{"archiving failing", []answer{archiverAnswer(failing)}, "fail — WAL archiving is failing"},
-		{"a standby far behind", []answer{streamingAnswer(100<<20, 1.0)}, "warn — standby walreceiver needs attention"},
-		{"a fail and a warn", []answer{archiverAnswer(failing), crowded(37).answer()}, "fail — WAL archiving is failing"},
+		{"archiving failing", []answer{archiverAnswer(failing)}, "fail — WAL archiving is failing, the last file went 1h ago"},
+		{"archiving never worked", []answer{archiverAnswer(archiverRow{mode: "on", failed: 1, failedWAL: "000000010000000000000001",
+			failedAt: time.Now().Add(-time.Minute)})}, "fail — WAL archiving is failing"},
+		{"a standby far behind", []answer{streamingAnswer(100<<20, 1.0)}, "warn — standby walreceiver: replay is behind by 100.0 MiB"},
+		{"a fail and a warn", []answer{archiverAnswer(failing), crowded(37).answer()}, "fail — WAL archiving is failing, the last file went 1h ago"},
 	} {
 		q := primaryScript()
 		q.script = append(script(tc.front), q.script...)
 		if got := valueOf(glance(t, q), "status"); got != tc.want {
 			t.Errorf("%s: status = %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
+
+// gradedRows is the rows a renderer colours for trouble, by their key: the word a row
+// declares, or the one its text begins with.
+func gradedRows(rows []view.Pair) string {
+	var graded []string
+	for i := range rows {
+		if rows[i].Key == view.StatusKey {
+			continue
+		}
+		word := view.KeyValue{Pairs: rows}.GradeWord(i)
+		for _, trouble := range []string{gradeWarn, gradeFail, "could not be read"} {
+			if strings.HasPrefix(word, trouble) {
+				graded = append(graded, rows[i].Key+" "+trouble)
+			}
+		}
+	}
+	return strings.Join(graded, ", ")
+}
+
+// A tile counts the rows that are coloured, so the row that is the cause carries
+// the grade the verdict has and no other row does.
+func TestTheRowThatIsTheCauseCarriesTheGradeAndNoOtherDoes(t *testing.T) {
+	crowded := typical
+	crowded.total = 39
+	failing := archiverRow{mode: "on", failed: 7, failedWAL: "000000010000000000000004", failedAt: time.Now().Add(-time.Minute)}
+	for _, tc := range []struct {
+		name  string
+		front []answer
+		want  string
+	}{
+		{"healthy", nil, ""},
+		{"connections", []answer{crowded.answer()}, "sessions fail"},
+		{"a standby behind", []answer{streamingAnswer(100<<20, 1.0)}, "replication warn"},
+		{"the archiver", []answer{archiverAnswer(failing)}, "archiver fail"},
+	} {
+		q := primaryScript()
+		q.script = append(script(tc.front), q.script...)
+		if got := gradedRows(glance(t, q)); got != tc.want {
+			t.Errorf("%s: graded rows = %q, want %q", tc.name, got, tc.want)
 		}
 	}
 }

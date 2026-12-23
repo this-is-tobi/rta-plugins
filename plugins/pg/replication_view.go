@@ -333,26 +333,6 @@ func stateWords(state string) string {
 	return state
 }
 
-// replicationLine is the summary and the count of what the page's attention
-// list holds, for the overview's glance. It counts because the glance is the
-// one place somebody looks while nothing is known to be wrong: a standby that
-// went away reads "no standby is connected" and is only a slot that nobody
-// reads, and a sentence that stayed silent about the warning beside it would
-// be the quiet half of the failure. The count is a number, not a grade; the
-// words and the colours are on the page, and the glance's status row names the
-// worst of them.
-func replicationLine(f replicationFacts) string {
-	line := replicationSummary(f)
-	switch attention := len(attentionTable(f).Rows); attention {
-	case 0:
-	case 1:
-		line += ", 1 thing needs attention"
-	default:
-		line += fmt.Sprintf(", %d things need attention", attention)
-	}
-	return line
-}
-
 func standbySummary(f replicationFacts) string {
 	r := f.receiver
 	var line string
