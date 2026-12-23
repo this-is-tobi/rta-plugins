@@ -278,22 +278,32 @@ func TestTheGrantTheHiddenWarningOffersQuotesTheRoleAsSQLDoes(t *testing.T) {
 	}
 }
 
-func TestTheOverviewCountsWhatTheAttentionListHolds(t *testing.T) {
-	healthy := replicationLine(primaryFacts([]standbyRow{caughtUpStandby()}, nil))
-	if strings.Contains(healthy, "attention") {
-		t.Errorf("a healthy replication asks for attention: %q", healthy)
-	}
-	one := replicationLine(primaryFacts(nil, []slotRow{extendedSlot()}))
-	if !strings.HasSuffix(one, ", 1 thing needs attention") {
-		t.Errorf("one finding: %q", one)
-	}
-	two := replicationLine(primaryFacts([]standbyRow{driftingStandby()}, []slotRow{lostSlot()}))
-	if !strings.HasSuffix(two, ", 2 things need attention") {
-		t.Errorf("two findings: %q", two)
-	}
-	for _, line := range []string{healthy, one, two} {
-		if strings.Contains(line, "rta pg") || strings.Contains(line, "pg_replication_status") {
-			t.Errorf("the line carries a pointer a tile has no room for: %q", line)
+// The glance's row is what is wrong, by name and with its reason, where anything
+// is: a tile has room for that or for how the healthy ones are doing, and "2 things
+// need attention" after a sentence about the healthy ones was cut off every tile.
+func TestTheOverviewsReplicationRowNamesWhatNeedsAttentionAndWhy(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		f             replicationFacts
+		value, status string
+		verdict       string
+	}{
+		{"healthy", primaryFacts([]standbyRow{caughtUpStandby()}, nil),
+			"primary, 1 standby streaming, furthest behind 0 B", "", "ok"},
+		{"one", primaryFacts(nil, []slotRow{extendedSlot()}),
+			"slot slot_replica_17: keeps more WAL than max_wal_size allows (primary)", "warn",
+			"warn — slot slot_replica_17: keeps more WAL than max_wal_size allows"},
+		{"two, the worse first", primaryFacts([]standbyRow{driftingStandby()}, []slotRow{lostSlot()}),
+			"slot slot_replica_17: the WAL it needs has been removed (wal_removed), 1 more (primary)", "fail",
+			"fail — slot slot_replica_17: the WAL it needs has been removed (wal_removed)"},
+	} {
+		var found view.Verdict
+		row := replicationLine(tc.f, &found)
+		if row.Value != tc.value || row.Status != tc.status {
+			t.Errorf("%s: row = %q graded %q, want %q graded %q", tc.name, row.Value, row.Status, tc.value, tc.status)
+		}
+		if got := found.Line().Value; got != tc.verdict {
+			t.Errorf("%s: verdict = %q, want %q", tc.name, got, tc.verdict)
 		}
 	}
 }

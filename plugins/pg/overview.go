@@ -39,6 +39,44 @@ const (
 // what to check rather than declaring the number wrong.
 const cacheHitFloor = 90.0
 
+// overviewFacts is everything the overview reads, once, for the glance and for
+// the page that carries it: the two say the same thing because they are made from
+// the same reading. Each part keeps its own error, so that a read that fails costs
+// the reader the rows made from it and never the page.
+type overviewFacts struct {
+	database databaseFacts
+	repl     replicationFacts
+	sessions sessionFacts
+	archiver archiverFacts
+	cache    view.KeyValue
+
+	databaseErr, replErr, sessionsErr, archiverErr, cacheErr error
+}
+
+// readOverview asks for all of it, in eight statements on a primary and nine on a
+// standby: the role and the uptime come from the replication reading's own first
+// statement, and the database count and the cache's reset date ride on the
+// statements of their neighbours.
+func readOverview(ctx context.Context, conn querier, req plugin.Request) overviewFacts {
+	var o overviewFacts
+	o.database, o.databaseErr = readDatabase(ctx, conn)
+	o.repl, o.replErr = readReplication(ctx, conn)
+	o.sessions, o.sessionsErr = readSessions(ctx, conn)
+	o.archiver, o.archiverErr = readArchiver(ctx, conn)
+	o.cache, o.cacheErr = cacheView(ctx, conn, req)
+	return o
+}
+
+// serverRead is whether the server said which it is, which the replication
+// reading asks first and may then fail after.
+func (o overviewFacts) serverRead() bool { return o.repl.server.versionNum != 0 }
+
+// answered is whether anything at all could be read: with nothing, the overview is
+// an error and not a page of refusals.
+func (o overviewFacts) answered() bool {
+	return o.serverRead() || o.databaseErr == nil || o.sessionsErr == nil || o.archiverErr == nil || o.cacheErr == nil
+}
+
 // compactOverview is the form a dashboard tile and an agent read by default,
 // and a tile shows the first eight lines of it, so what it says is ordered for
 // someone with five seconds: the verdict, then how the service is doing
@@ -51,111 +89,76 @@ const cacheHitFloor = 90.0
 // builtin/sys's runOverview: a read that fails costs the reader that one row,
 // said as a row that could not be read and named in the verdict, and never the
 // page. Only when nothing at all could be read is it an error.
-//
-// **It asks the server no more statements than it did**, eight on a primary and
-// nine on a standby: the role and the uptime come from the replication
-// reading's own first statement, which spares the one that asked for the role
-// alone; the database count and the cache's reset date ride on the statements
-// of their neighbours; and the archiver is the one statement that is new, in the
-// place the role's was.
 func compactOverview(ctx context.Context, conn querier, req plugin.Request) (view.View, error) {
-	var (
-		findings   []finding
-		unreadable []string
-		read       int
-	)
-	unread := func(name string, err error, keys ...string) []view.Pair {
-		unreadable = append(unreadable, name)
-		why := whyUnread(err, req)
-		rows := make([]view.Pair, len(keys))
-		for i, key := range keys {
-			rows[i] = view.Pair{Key: key, Value: why}
-		}
-		return rows
+	o := readOverview(ctx, conn, req)
+	if !o.answered() {
+		return nil, view.Errorf("pg.overview.unavailable", "no figure could be read")
 	}
-	note := func(f finding, ok bool) {
-		if ok {
-			findings = append(findings, f)
-		}
-	}
+	return o.summary(req), nil
+}
 
-	d, dbErr := readDatabase(ctx, conn)
-	f, replErr := readReplication(ctx, conn)
-	s, sessErr := readSessions(ctx, conn)
-	a, archErr := readArchiver(ctx, conn)
-	cache, cacheErr := cacheView(ctx, conn, req)
+// summary is the glance.
+//
+// **What is found is noted in the order a person should hear it**, which is the
+// order of the rows: the first of two equals is the one the verdict names.
+func (o overviewFacts) summary(req plugin.Request) view.KeyValue {
+	var (
+		found view.Verdict
+		rows  []view.Pair
+	)
+	unread := func(name string, err error, keys ...string) {
+		found.Unread(name)
+		for _, key := range keys {
+			rows = append(rows, view.Pair{Key: key, Value: whyUnread(err, req)})
+		}
+	}
 
 	// The service's own state first: what is wrong or changed.
-	var rows []view.Pair
-	switch {
-	case sessErr != nil:
-		rows = append(rows, unread("sessions", sessErr, "sessions", "oldest xact")...)
-	default:
-		read++
-		if s.seesAll {
-			note(connectionsFinding(s))
-		} else {
-			unreadable = append(unreadable, "sessions")
+	if o.sessionsErr != nil {
+		unread("sessions", o.sessionsErr, "sessions", "oldest xact")
+	} else {
+		if !o.sessions.seesAll {
+			found.Unread("sessions")
 		}
-		rows = append(rows, sessionPairs(s)...)
+		o.sessions.note(&found)
+		rows = append(rows, sessionPairs(o.sessions)...)
 	}
 
-	serverRead := f.server.versionNum != 0
+	up := view.Pair{Key: "up since", Value: upSince(o.repl.server.started)}
 	switch {
-	case !serverRead:
-		rows = append(rows, unread("replication", replErr, "replication", "up since")...)
-	case f.server.versionNum < minReplicationVersion:
-		read++
-		unreadable = append(unreadable, "replication")
-		rows = append(rows,
-			view.Pair{Key: "replication", Value: view.CouldNotRead("replication is read from PostgreSQL 14 and newer")},
-			view.Pair{Key: "up since", Value: upSince(f.server.started)})
-	case replErr != nil:
-		read++
-		rows = append(rows, unread("replication", replErr, "replication")...)
-		rows = append(rows, view.Pair{Key: "up since", Value: upSince(f.server.started)})
+	case !o.serverRead():
+		unread("replication", o.replErr, "replication", "up since")
+	case o.repl.server.versionNum < minReplicationVersion:
+		found.Unread("replication")
+		rows = append(rows, view.Pair{Key: "replication",
+			Value: view.CouldNotRead("replication is read from PostgreSQL 14 and newer")}, up)
+	case o.replErr != nil:
+		unread("replication", o.replErr, "replication")
+		rows = append(rows, up)
 	default:
-		read++
-		note(attentionFinding(f))
-		unreadable = append(unreadable, hiddenFrom(f)...)
-		rows = append(rows,
-			view.Pair{Key: "replication", Value: roleWord(f) + ", " + replicationLine(f)},
-			view.Pair{Key: "up since", Value: upSince(f.server.started)})
+		found.Unread(hiddenFrom(o.repl)...)
+		rows = append(rows, replicationLine(o.repl, &found), up)
 	}
 
 	// Then what it is called.
-	if dbErr != nil {
-		rows = append(rows, unread("database", dbErr, "database")...)
+	if o.databaseErr != nil {
+		unread("database", o.databaseErr, "database")
 	} else {
-		read++
-		rows = append(rows, view.Pair{Key: "database", Value: d.text()})
+		rows = append(rows, view.Pair{Key: "database", Value: o.database.text()})
 	}
 
-	switch {
-	case archErr != nil:
-		rows = append(rows, unread("archiver", archErr, "archiver")...)
-	default:
-		read++
-		if a.archives() && a.failing() {
-			findings = append(findings, finding{gradeFail, "WAL archiving is failing"})
-		}
-		if a.shown() {
-			rows = append(rows, view.Pair{Key: "archiver", Value: a.text()})
-		}
+	if o.archiverErr != nil {
+		unread("archiver", o.archiverErr, "archiver")
+	} else if o.archiver.shown() {
+		rows = append(rows, archiverLine(o.archiver, &found))
 	}
 
-	if cacheErr != nil {
-		rows = append(rows, unread("cache", cacheErr, "cache")...)
-	} else if kv, ok := cache.(view.KeyValue); ok && len(kv.Pairs) > 0 {
-		read++
-		rows = append(rows, view.Pair{Key: "cache", Value: kv.Pairs[0].Value})
+	if o.cacheErr != nil {
+		unread("cache", o.cacheErr, "cache")
+	} else if len(o.cache.Pairs) > 0 {
+		rows = append(rows, view.Pair{Key: "cache", Value: o.cache.Pairs[0].Value})
 	}
-
-	if read == 0 {
-		return nil, view.Errorf("pg.overview.unavailable", "no figure could be read")
-	}
-	status := view.Pair{Key: "status", Value: statusText(findings, unreadable)}
-	return view.KeyValue{Pairs: append([]view.Pair{status}, rows...)}, nil
+	return view.KeyValue{Pairs: append([]view.Pair{found.Line()}, rows...)}
 }
 
 func roleWord(f replicationFacts) string {
@@ -210,10 +213,10 @@ func detailedOverview(ctx context.Context, conn querier, req plugin.Request) (vi
 		put("archiver", archiverPairs(a), nil)
 	}
 
-	v, err := cacheView(ctx, conn, req)
-	put("cache", v, err)
+	c, err := cacheView(ctx, conn, req)
+	put("cache", c, err)
 
-	v, err = tableListView(ctx, conn, req.With(map[string]any{"limit": overviewTableLimit}), false)
+	v, err := tableListView(ctx, conn, req.With(map[string]any{"limit": overviewTableLimit}), false)
 	put("largest tables", v, err)
 
 	// Without the query text, which is what lets this page stay Read: the
@@ -261,7 +264,7 @@ func roleOf(ctx context.Context, conn querier) (string, error) {
 // current it is a figure about last month: the line says since when, from the
 // database's own stats_reset, so that a hit ratio that has been dragged down
 // by one bad hour three weeks ago reads as that.
-func cacheView(ctx context.Context, conn querier, req plugin.Request) (view.View, error) {
+func cacheView(ctx context.Context, conn querier, req plugin.Request) (view.KeyValue, error) {
 	var ratio float64
 	var since *time.Time
 	err := conn.QueryRow(ctx, `
@@ -270,7 +273,7 @@ func cacheView(ctx context.Context, conn querier, req plugin.Request) (view.View
 		       (select stats_reset from pg_stat_database where datname = current_database())
 		from pg_statio_user_tables`).Scan(&ratio, &since)
 	if err != nil {
-		return nil, classify(err, req)
+		return view.KeyValue{}, classify(err, req)
 	}
 	if ratio < 0 {
 		return view.KeyValue{Pairs: []view.Pair{

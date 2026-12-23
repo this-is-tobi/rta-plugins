@@ -223,30 +223,75 @@ func archiverPairs(a archiverFacts) view.KeyValue {
 	return view.KeyValue{Pairs: pairs}
 }
 
-// connectionsFinding and the other findings below are what the status row is
-// made from: a grade, and the few words that name the fact.
-type finding struct{ grade, text string }
-
-func connectionsFinding(s sessionFacts) (finding, bool) {
-	share := s.share()
-	switch {
-	case share >= connectionsFail:
-		return finding{gradeFail, fmt.Sprintf("%d%% of max_connections", share)}, true
-	case share >= connectionsWarn:
-		return finding{gradeWarn, fmt.Sprintf("%d%% of max_connections", share)}, true
+// archiverLine is the archiver on the glance, and the failure it adds to the
+// verdict: how long nothing has been archived is what says how much a restore
+// would lose.
+func archiverLine(a archiverFacts, found *view.Verdict) view.Pair {
+	row := view.Pair{Key: "archiver", Value: a.text()}
+	if a.archives() && a.failing() {
+		row.Status = gradeFail
+		why := "WAL archiving is failing"
+		if a.lastAt != nil {
+			why += ", the last file went " + format.Ago(*a.lastAt)
+		}
+		found.Fail(why)
 	}
-	return finding{}, false
+	return row
 }
 
-// attentionFinding is the worst thing replication's attention list holds,
-// named by what it is about; the list itself is on the page and the count is in
-// the replication row.
-func attentionFinding(f replicationFacts) (finding, bool) {
-	rows := attentionTable(f).Rows
-	if len(rows) == 0 {
-		return finding{}, false
+// note adds what the sessions say is wrong to the verdict.
+func (s sessionFacts) note(found *view.Verdict) {
+	if !s.seesAll {
+		return
 	}
-	return finding{rows[0][1], rows[0][0] + " needs attention"}, true
+	switch why := fmt.Sprintf("%d%% of max_connections", s.share()); s.connectionsGrade() {
+	case gradeFail:
+		found.Fail(why)
+	case gradeWarn:
+		found.Warn(why)
+	}
+}
+
+// connectionsGrade is how close the server is to refusing a connection.
+func (s sessionFacts) connectionsGrade() string {
+	switch share := s.share(); {
+	case share >= connectionsFail:
+		return gradeFail
+	case share >= connectionsWarn:
+		return gradeWarn
+	}
+	return ""
+}
+
+// replicationLine is replication on the glance. Healthy, it is the role and how far
+// behind the furthest standby is; where something needs attention it is that
+// instead, which one and why, and how many more there are: a tile has room for the
+// one or the other, and the whole of it is on the page.
+func replicationLine(f replicationFacts, found *view.Verdict) view.Pair {
+	attention := attentionTable(f).Rows
+	if len(attention) == 0 {
+		return view.Pair{Key: "replication", Value: roleWord(f) + ", " + replicationSummary(f)}
+	}
+	what, grade, detail := attention[0][0], attention[0][1], attention[0][2]
+	line := what + ": " + firstReason(detail)
+	if grade == gradeFail {
+		found.Fail(line)
+	} else {
+		found.Warn(line)
+	}
+	if more := len(attention) - 1; more > 0 {
+		line += fmt.Sprintf(", %d more", more)
+	}
+	return view.Pair{Key: "replication", Value: line + " (" + roleWord(f) + ")", Status: grade}
+}
+
+// firstReason is the first of the reasons a row was graded for, less what it leads
+// to, which the page's attention list has: "inactive" and not "inactive, so nothing
+// is reading it and the WAL it holds cannot be recycled".
+func firstReason(detail string) string {
+	reason, _, _ := strings.Cut(detail, "; ")
+	reason, _, _ = strings.Cut(reason, ", so ")
+	return reason
 }
 
 // hiddenFrom is what a role without pg_monitor is not shown of the replication
@@ -268,28 +313,6 @@ func hiddenFrom(f replicationFacts) []string {
 	return what
 }
 
-// statusText is the first row of the glance: ok, or the grade of the worst
-// fact and the words for it. A fail outranks a warn whichever was noted first,
-// and among equals the first noted stands, so the same server reads the same
-// way twice. Rows that could not be read are a warning of their own, last,
-// since a service that is failing in a way that was read says more than what
-// could not be.
-func statusText(findings []finding, unreadable []string) string {
-	if len(unreadable) > 0 {
-		findings = append(findings, finding{gradeWarn, strings.Join(unreadable, ", ") + " could not be read"})
-	}
-	var worst finding
-	for _, f := range findings {
-		if severity(f.grade) > severity(worst.grade) || worst.grade == "" {
-			worst = f
-		}
-	}
-	if worst.grade == "" {
-		return "ok"
-	}
-	return worst.grade + " — " + worst.text
-}
-
 // whyUnread is the reason a row could not be read, in the words the
 // capabilities beside it would have refused with.
 func whyUnread(err error, req plugin.Request) string {
@@ -298,7 +321,7 @@ func whyUnread(err error, req plugin.Request) string {
 
 func sessionPairs(s sessionFacts) []view.Pair {
 	return []view.Pair{
-		{Key: "sessions", Value: s.text()},
+		{Key: "sessions", Value: s.text(), Status: s.connectionsGrade()},
 		{Key: "oldest xact", Value: s.oldestText()},
 	}
 }
