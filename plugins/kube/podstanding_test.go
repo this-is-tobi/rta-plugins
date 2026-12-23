@@ -173,7 +173,7 @@ func TestAPodLeftOverFromAFailureIsAWarningWithItsAge(t *testing.T) {
 			"warn — 1 pod failed 41d old", "2 · 1 failed 41d old · apps/web-0"},
 		"several, the last named first": {[]string{
 			podAged(t, "job-1", 9*day, exited(1, 9*day)), podAged(t, "job-2", 3*time.Hour, exited(1, 2*time.Hour))},
-			"warn — 2 pods failed, last 2h ago", "3 · 2 failed, last 2h ago · apps/job-2"},
+			"warn — 2 pods failed (last 2h ago)", "3 · 2 failed, last 2h ago · apps/job-2"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			c := aHealthyCluster(t)

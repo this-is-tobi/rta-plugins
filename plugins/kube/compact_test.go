@@ -405,7 +405,7 @@ func TestAServingPodOverTheRestartLimitIsWarned(t *testing.T) {
 		podFx(t, "apps", "web-1", "Running", true, restartStorm+1, "", "n1"),
 		podFx(t, "apps", "web-3", "Running", false, restartStorm+9, "CrashLoopBackOff", "n3"))
 	rows = rowsOf(compactOf(t, map[string]any{}))
-	want := "fail — 1 pod not ready +1"
+	want := "fail — 1 pod CrashLoopBackOff +1"
 	if rows["status"] != want {
 		t.Errorf("status = %q, want %q (one fact behind the failure: the serving pod over the limit, and not the pod that is not ready again)", rows["status"], want)
 	}
@@ -452,7 +452,7 @@ func TestACertificateInsideItsWindowAndAFullQuotaAreWarnedByName(t *testing.T) {
 	c.list(t, "resourcequotas", quotaFx(t, "apps", "compute",
 		map[string]string{"pods": "50"}, map[string]string{"pods": "50"}))
 	rows := rowsOf(compactOf(t, map[string]any{}))
-	if want := "warn — 1 cert expires in 5d +1"; rows["status"] != want {
+	if want := "warn — 1 cert expiring, 1 quota over 80%"; rows["status"] != want {
 		t.Errorf("status = %q, want %q", rows["status"], want)
 	}
 	if !strings.Contains(rows["certs"], "1 soon: apps/web-tls 5d") {
@@ -536,7 +536,7 @@ func TestTheOverviewSaysWhichCertificateLapsesFirstAndWhen(t *testing.T) {
 	if want := "3 · 2 soon: prod/b-tls 4d, prod/a-tls 20d"; rows["certs"] != want {
 		t.Errorf("certs = %q, want %q", rows["certs"], want)
 	}
-	if want := "warn — 2 certs expire soon, first in 4d"; rows["status"] != want {
+	if want := "warn — 2 certs expiring (first in 4d)"; rows["status"] != want {
 		t.Errorf("status = %q, want %q", rows["status"], want)
 	}
 

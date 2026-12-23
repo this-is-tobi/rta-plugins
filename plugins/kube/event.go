@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -126,8 +127,18 @@ func (e eventItem) object() string {
 // to `kubectl describe` for the half that was cut. Newlines are collapsed
 // because a cell containing one breaks the alignment of every renderer that
 // draws a table, which is a formatting concern rather than a content one.
+//
+// What does not print goes with them: an escape, a character that turns the
+// direction of the line around. A message is written by whatever may write the
+// object, and is text on the page and never an instruction to the terminal it is
+// read on.
 func oneLine(s string) string {
-	return strings.Join(strings.Fields(s), " ")
+	return strings.Join(strings.Fields(strings.Map(func(r rune) rune {
+		if unicode.IsSpace(r) || unicode.IsPrint(r) {
+			return r
+		}
+		return -1
+	}, s)), " ")
 }
 
 func fetchEvents(ctx context.Context, s selection) ([]eventItem, *view.Error) {

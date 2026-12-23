@@ -242,7 +242,7 @@ The first capability here that contacts the cluster, so it is also the quickest 
 
 ## kube.node.list
 
-Conditions, not usage — no metrics-server needed, unlike kube.metrics.node. Three statuses and they mean different things: NotReady is a kubelet reporting a problem, Unknown is a kubelet that stopped reporting at all, and SchedulingDisabled is an operator having cordoned the node on purpose. The pressure column is the kubelet's own MemoryPressure/DiskPressure/PIDPressure — a node can be Ready and under pressure at the same time, which is the state worth catching before it evicts anything.
+Conditions, not usage — no metrics-server needed, unlike kube.metrics.node. Three statuses and they mean different things: NotReady is a kubelet reporting a problem, Unknown is a kubelet that stopped reporting at all, and SchedulingDisabled is an operator having cordoned the node on purpose. `since` is how long ago the readiness last changed. The pressure column is the kubelet's own MemoryPressure/DiskPressure/PIDPressure — a node can be Ready and under pressure at the same time, which is the state worth catching before it evicts anything.
 
 | Field         | Value                                                                                                                                                                                                       |
 |---------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|

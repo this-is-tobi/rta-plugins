@@ -250,6 +250,7 @@ func Plugin() plugin.Plugin {
 				"kube.metrics.node. Three statuses and they mean different things: NotReady is " +
 				"a kubelet reporting a problem, Unknown is a kubelet that stopped reporting at " +
 				"all, and SchedulingDisabled is an operator having cordoned the node on purpose. " +
+				"`since` is how long ago the readiness last changed. " +
 				"The pressure column is the kubelet's own MemoryPressure/DiskPressure/PIDPressure " +
 				"— a node can be Ready and under pressure at the same time, which is the state " +
 				"worth catching before it evicts anything.",

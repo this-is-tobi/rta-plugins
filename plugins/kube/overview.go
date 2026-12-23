@@ -423,7 +423,7 @@ func (p overviewPage) detail(id identity) view.View {
 	}
 	if len(p.notReady) > 0 {
 		sections = append(sections, view.Section{
-			ID: "pods", Title: "Pods that are not ready", View: podTable(p.notReady, true)})
+			ID: "pods", Title: "Pods that are not ready", View: podTrouble(p.notReady, "fail", p.now)})
 	}
 	if len(p.storm) > 0 {
 		sections = append(sections, view.Section{
@@ -432,11 +432,11 @@ func (p overviewPage) detail(id identity) view.View {
 	}
 	if len(p.failed) > 0 {
 		sections = append(sections, view.Section{
-			ID: "failed", Title: "Pods left over from a failure", View: podTable(p.failed, true)})
+			ID: "failed", Title: "Pods left over from a failure", View: podTrouble(p.failed, "warn", p.now)})
 	}
 	if waiting := slices.Concat(p.starting, p.gated); len(waiting) > 0 {
 		sections = append(sections, view.Section{
-			ID: "starting", Title: "Pods that are starting", View: podTable(waiting, true)})
+			ID: "starting", Title: "Pods that are starting", View: podTrouble(waiting, view.StatusPlain, p.now)})
 	}
 	if p.f.depErr == nil {
 		if len(p.short) > 0 {
@@ -515,7 +515,7 @@ func (p overviewPage) clusterRows(id identity) []view.Pair {
 		pairs = append(pairs, view.Pair{Key: "nodes",
 			Value: fmt.Sprintf("%d, %d not ready", len(p.f.nodes.Items), len(notReady))})
 		if len(notReady) > 0 {
-			pairs = append(pairs, view.Pair{Key: plural(len(notReady), "not ready", "not ready"), Value: truncate(notReady, 6)})
+			pairs = append(pairs, view.Pair{Key: plural(len(notReady), "not ready", "not ready"), Value: truncateBy(notReady, 6, "; ")})
 		}
 		if len(cordoned) > 0 {
 			pairs = append(pairs, view.Pair{Key: plural(len(cordoned), "cordoned", "cordoned"), Value: truncate(cordoned, 6)})
