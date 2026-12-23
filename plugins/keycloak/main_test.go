@@ -28,9 +28,7 @@ import (
 // return the realm's people are Write, so it drives each under --dry-run and
 // holds that the data directory is as it was and that something is said.
 func TestConformance(t *testing.T) {
-	sdktest.Check(t, Plugin(), sdktest.WithInputs(conformanceInputs), sdktest.WithSource("."),
-		sdktest.Skip(sdktest.RuleService, "keycloak",
-			"its connection is older than plugin.Service and has not moved to one yet"))
+	sdktest.Check(t, Plugin(), sdktest.WithInputs(conformanceInputs), sdktest.WithSource("."))
 }
 
 // conformanceInputs points every capability at sdktest.Nowhere, and gives the
@@ -597,7 +595,8 @@ func TestTheCAFileResolvesTheHomeDirectory(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(home, "ca.pem"), block, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	client, verr := httpClient(req(t, "keycloak.overview", map[string]any{"ca-file": "~/ca.pem"}))
+	client, verr := service.HTTPClient(req(t, "keycloak.overview",
+		map[string]any{"url": srv.URL, "ca-file": "~/ca.pem"}))
 	if verr != nil {
 		t.Fatalf("a ca-file under ~ was refused: %s: %s", verr.Code, verr.Message)
 	}
@@ -608,38 +607,12 @@ func TestTheCAFileResolvesTheHomeDirectory(t *testing.T) {
 	_ = resp.Body.Close()
 }
 
-// Naming a CA or a server name keeps what the default transport gives every
-// call: the proxy the host hands the plugin, HTTP/2, and a dial and a
-// handshake that give up. A bare http.Transport had none of the three.
-func TestANamedCAKeepsTheProxyHTTP2AndTimeouts(t *testing.T) {
-	srv := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
-	defer srv.Close()
-	caPath := filepath.Join(t.TempDir(), "ca.pem")
-	if err := os.WriteFile(caPath, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw}), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	for name, values := range map[string]map[string]any{
-		"a CA":          {"ca-file": caPath},
-		"a server name": {"tls-server-name": "sso.internal"},
-	} {
-		client, verr := httpClient(req(t, "keycloak.overview", values))
-		if verr != nil {
-			t.Fatalf("%s: %s: %s", name, verr.Code, verr.Message)
-		}
-		tr := client.Transport.(*http.Transport)
-		if tr.Proxy == nil || !tr.ForceAttemptHTTP2 || tr.TLSHandshakeTimeout == 0 || tr.DialContext == nil {
-			t.Errorf("%s: proxy %v, http/2 %v, handshake timeout %v, dialer %v; want the default transport's",
-				name, tr.Proxy != nil, tr.ForceAttemptHTTP2, tr.TLSHandshakeTimeout, tr.DialContext != nil)
-		}
-	}
-}
-
 // A failed dial is read by the operating system's error it carries, not by the
 // *net.OpError every failed dial is: one that was reset reached no port that
 // refused it, and one that timed out is a timeout. Text that lost its errno is
 // read by the errno's words.
 func TestADialIsReadByTheErrorItCarries(t *testing.T) {
-	s := &session{req: plugin.NewRequest(nil, false, false), base: "https://10.0.0.9"}
+	s := &session{req: reaching("https://10.0.0.9"), base: "https://10.0.0.9"}
 	wrap := func(err error) error {
 		return &url.Error{Op: "Post", URL: "https://10.0.0.9/realms/demo/protocol/openid-connect/token", Err: err}
 	}
@@ -676,7 +649,7 @@ func TestAHangUpOnPlainHTTPNamesTheScheme(t *testing.T) {
 		{"through a forward", "http://127.0.0.1:54321", plugin.TunnelKube, "tunnel-tls: true on that connection"},
 		{"over HTTPS", "https://sso.internal", plugin.TunnelNone, "`rta explain keycloak.overview`"},
 	} {
-		s := &session{req: plugin.NewRequest(nil, false, false).WithProfile("lab", tc.tunnel), base: tc.base}
+		s := &session{req: reaching(tc.base).WithProfile("lab", tc.tunnel), base: tc.base}
 		got := s.classifyTransport(&url.Error{Op: "Post", URL: tc.base + "/realms/master/protocol/openid-connect/token",
 			Err: io.EOF})
 		if got.Code != "keycloak.conn.failed" || !strings.Contains(got.Hint, tc.hint) {
@@ -695,7 +668,7 @@ func (timeoutError) Temporary() bool { return true }
 // A dial that found no route reached nothing that could refuse it, and is not
 // a port nobody is on; one the host refused still is.
 func TestAHostNoRouteReachesIsNotAPortNobodyIsOn(t *testing.T) {
-	s := &session{req: plugin.NewRequest(nil, false, false), base: "https://10.0.0.9"}
+	s := &session{req: reaching("https://10.0.0.9"), base: "https://10.0.0.9"}
 	for errno, want := range map[syscall.Errno]string{
 		syscall.ENETUNREACH:  "keycloak.conn.unreachable",
 		syscall.EHOSTUNREACH: "keycloak.conn.unreachable",
@@ -720,7 +693,7 @@ func TestAHostNoRouteReachesIsNotAPortNobodyIsOn(t *testing.T) {
 // http://sso.internal:8080" and asked whether the server was up and the URL
 // right, when the name was the problem.
 func TestANameDNSCannotResolveIsNotReadAsNothingListening(t *testing.T) {
-	s := &session{req: plugin.NewRequest(nil, false, false), base: "http://sso.internal:8080"}
+	s := &session{req: reaching("http://sso.internal:8080"), base: "http://sso.internal:8080"}
 	err := &url.Error{Op: "Post", URL: "http://sso.internal:8080/realms/demo/protocol/openid-connect/token",
 		Err: &stdnet.OpError{Op: "dial", Net: "tcp",
 			Err: &stdnet.DNSError{Err: "no such host", Name: "sso.internal", IsNotFound: true}}}

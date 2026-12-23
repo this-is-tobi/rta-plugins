@@ -3,15 +3,11 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/tls"
-	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"io"
-	stdnet "net"
 	"net/http"
 	"net/url"
-	"os"
 	"strings"
 	"time"
 
@@ -19,6 +15,27 @@ import (
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
+
+// service is the connection to Keycloak: its settings, the client a call goes
+// through and the words for a call that never got an answer are the SDK's.
+// What is left here is Keycloak's own: the realm and the service account a
+// call acts as, the /auth a forward drops (underAuth), which redirects the
+// token request follows (checkRedirect) and what its answers mean.
+//
+// A redirect is followed within the address url names and nowhere else, so
+// that neither the secret nor a token goes to a host, a port or a scheme the
+// operator did not name; a proxy that adds a trailing slash or moves a path
+// keeps working.
+var service = plugin.Service{
+	Namespace: "keycloak",
+	Product:   "Keycloak",
+	Reach:     plugin.EndpointURL,
+	Switch:    plugin.TLSByScheme,
+	Default:   "http://127.0.0.1:8080",
+	Redirects: plugin.RedirectSameOrigin,
+	RedirectHint: "a Keycloak sends one to its frontend URL (the hostname it is configured with), and so does a proxy " +
+		"in front of it: url is the address the token and Admin API endpoints themselves answer on",
+}
 
 // connFields are the inputs every capability here shares.
 //
@@ -39,10 +56,14 @@ import (
 // same questions through the direct access grant, and that grant is one of
 // the things keycloak.audit flags: the plugin must not be what it grades.
 func connFields() []plugin.Field {
-	return []plugin.Field{
-		{Name: "url", Type: plugin.String, Default: "http://127.0.0.1:8080", Config: "url",
-			Local: true, Endpoint: plugin.EndpointURL, Help: "Keycloak base URL — the part before /realms"},
-		{Name: "realm", Short: "r", Type: plugin.String, Default: "master", Config: "realm",
+	fields := service.Fields()
+	for i := range fields {
+		if fields[i].Name == "url" {
+			fields[i].Help += " — the base, the part before /realms"
+		}
+	}
+	return append(fields,
+		plugin.Field{Name: "realm", Short: "r", Type: plugin.String, Default: "master", Config: "realm",
 			Local: true, Help: "the realm to read"},
 		// A master-realm client with realm-management roles on every realm
 		// is the ordinary way one service account audits a whole
@@ -50,27 +71,12 @@ func connFields() []plugin.Field {
 		// least-privilege way to audit one. Both are one configuration
 		// away: this names where the client lives, and empty means the
 		// same realm it reads.
-		{Name: "auth-realm", Type: plugin.String, Default: "", Config: "auth-realm",
+		plugin.Field{Name: "auth-realm", Type: plugin.String, Default: "", Config: "auth-realm",
 			Local: true, Help: "the realm the client lives in, when it is not the one being read"},
-		{Name: "client-id", Type: plugin.String, Default: "rta", Config: "client-id",
+		plugin.Field{Name: "client-id", Type: plugin.String, Default: "rta", Config: "client-id",
 			Local: true, Help: "the confidential client whose service account this acts as"},
-		{Name: "client-secret", Type: plugin.Secret, Local: true, EnvFallback: true,
-			Help: "that client's secret, exchanged for a short-lived token on every call"},
-		// Local for the same reason plugins/qdrant's own ca-file is: a path
-		// read off this machine's disk is a file-read primitive the moment
-		// a caller can choose it. Not a Secret — a CA certificate is the
-		// public half.
-		{Name: "ca-file", Type: plugin.String, Default: "", Config: "ca-file",
-			Local: true, Help: "PEM bundle of the CA to verify the server against, in place of this machine's own trust store"},
-		// The name the certificate is checked for when it is not the host in
-		// url — above all through a kube: or ssh: forward, whose end is
-		// 127.0.0.1 whatever the server is called, and which its certificate
-		// names only by luck. Checked as strictly as the host would have been:
-		// it moves the check, never loosens it. Local for the reason url is:
-		// what a certificate has to prove is the operator's to say.
-		{Name: "tls-server-name", Type: plugin.String, Default: "", Config: "tls-server-name",
-			Local: true, Help: "name to check the server's certificate for, in place of the URL's host"},
-	}
+		plugin.Field{Name: "client-secret", Type: plugin.Secret, Local: true, EnvFallback: true,
+			Help: "that client's secret, exchanged for a short-lived token on every call"})
 }
 
 // requestTimeout bounds every call. The Admin REST API answers each of
@@ -118,30 +124,9 @@ func connect(ctx context.Context, req plugin.Request) (*session, *view.Error) {
 // every refusal a call can meet before the server is reached is made here, so
 // that a dry run is told them as the call would be, without reaching the server.
 func newSession(req plugin.Request) (*session, *view.Error) {
-	base := strings.TrimRight(req.String("url"), "/")
-	parsed, err := url.Parse(base)
-	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
-		return nil, view.Errorf("keycloak.url.invalid", "%q is not a Keycloak base URL", req.String("url")).
-			WithHint("http(s)://host[:port], the part of the address before /realms").
-			WithInput("url")
-	}
-	// A name given is an operator expecting a certificate to be checked, and
-	// over http:// the call would have gone in the clear with nothing said.
-	//
-	// **A CA file is the same expectation, and is refused the same way.** It is
-	// the setting an operator writes once — in a profile, in the rta config —
-	// for the https:// URL it was written for, and it is still there the day
-	// the URL is pointed at an http:// one. Taken in silence, nothing is
-	// verified against it, the client secret goes out in the clear in the token
-	// request, and the call reads as checked. pg, mysql and mariadb refuse a CA
-	// that nothing will verify against under the same code.
-	if parsed.Scheme != "https" {
-		switch {
-		case serverName(req) != "":
-			return nil, plaintextServerName(req, base)
-		case plugin.ExpandHome(req.String("ca-file")) != "":
-			return nil, plaintextCAFile(req, base)
-		}
+	target, verr := service.Target(req)
+	if verr != nil {
+		return nil, verr.WithHint(verr.Hint + "; the Keycloak base URL is the part of the address before /realms")
 	}
 	realm := req.String("realm")
 	if realm == "" {
@@ -152,17 +137,31 @@ func newSession(req plugin.Request) (*session, *view.Error) {
 	// Where the secret comes from rather than a verb telling the reader to
 	// set one: an agent has no host environment to set, and no secret
 	// argument either, since the bridge drops a Local input given.
-	secret := req.String("client-secret")
-	if secret == "" {
+	if req.String("client-secret") == "" {
 		return nil, view.Errorf("keycloak.secret.missing", "no client secret").
 			WithHint("the secret is read from " + secretSources(req)).
 			WithInput("client-secret")
 	}
-	client, verr := httpClient(req)
+	client, verr := service.HTTPClient(req)
 	if verr != nil {
 		return nil, verr
 	}
-	return &session{req: req, base: base, realm: realm, http: client}, nil
+	client.CheckRedirect = checkRedirect
+	return &session{req: req, base: target.String(), realm: realm, http: client}, nil
+}
+
+// checkRedirect is service.Redirects, less the token request: the one POST this
+// plugin makes, with the client secret in its body.
+//
+// **A redirect of it is followed nowhere, the same address included.** A 307
+// or a 308 sends the secret again whole, to a path the server chose, and the
+// token endpoint is the one place it is for. The policy is asked first, so a
+// redirect to another address or scheme is refused for what it is.
+func checkRedirect(next *http.Request, via []*http.Request) error {
+	if err := service.Redirects.CheckRedirect(next, via); err != nil || via[0].Method != http.MethodPost {
+		return err
+	}
+	return plugin.RedirectNever.CheckRedirect(next, via)
 }
 
 // authenticate mints the token this run's requests carry, from the client
@@ -315,6 +314,11 @@ func (s *session) call(ctx context.Context, method, u string, body io.Reader, co
 	if err != nil {
 		return s.classifyTransport(err)
 	}
+	// A TLS port's answer to a call in the clear, and a proxy's to one it did not
+	// carry, are no answer of Keycloak's.
+	if verr := service.AnswerRefusal(s.req, resp.StatusCode, payload); verr != nil {
+		return verr
+	}
 	if resp.StatusCode >= 300 {
 		return classify(resp.StatusCode, s.redacted(payload))
 	}
@@ -340,150 +344,6 @@ func (s *session) redacted(body []byte) []byte {
 		}
 	}
 	return body
-}
-
-// refuseRedirect is this plugin's answer to a redirect: none is followed.
-//
-// **A redirect carries the credential wherever it points.** The token request is a POST with the client secret in its body, which a
-// 307 or a 308 sends again whole, and every request after it carries a bearer
-// token.
-// Go strips only Authorization and Cookie from a request it sends on to another
-// domain, and compares the domain alone, so a hop to another scheme or port of
-// the same host keeps even those. A Keycloak the API is reached on has no
-// redirect to give; one is a proxy rewriting the scheme or the host, and it is
-// refused as that — said, not followed and not dropped silently — so a ca-file
-// named for an https:// URL never stands behind a second hop it was not asked
-// about. The same rule rta's own operator channel keeps.
-func refuseRedirect(req *http.Request, _ []*http.Request) error {
-	return redirectRefused{to: req.URL.Redacted()}
-}
-
-// redirectRefused is the error refuseRedirect returns, typed so that the
-// failure it becomes is its own and not "could not reach" a server that
-// answered.
-type redirectRefused struct{ to string }
-
-func (e redirectRefused) Error() string {
-	return "Keycloak does not follow redirects (got one to " + e.to + ")"
-}
-
-// httpClient is the default transport unless ca-file names a CA to trust
-// beyond this machine's own store — read fresh on every call like every
-// other input, because nothing here outlives a run.
-//
-// The path with a leading ~ resolved, as every other path a plugin reads
-// is. Opened as typed, ~/ca.pem was a path under a directory named ~, and a
-// CA sitting in the operator's home was answered as no such file.
-//
-// And unless tls-server-name names what the certificate is checked for in
-// place of the URL's host: the handshake's ServerName, and the SNI it sends.
-func httpClient(req plugin.Request) (*http.Client, *view.Error) {
-	ca := plugin.ExpandHome(req.String("ca-file"))
-	if ca == "" && serverName(req) == "" {
-		return &http.Client{CheckRedirect: refuseRedirect}, nil
-	}
-	cfg := &tls.Config{MinVersion: tls.VersionTLS12, ServerName: serverName(req)}
-	if ca == "" {
-		return &http.Client{Transport: transport(cfg), CheckRedirect: refuseRedirect}, nil
-	}
-	sf := req.Surface()
-	pem, err := os.ReadFile(ca)
-	if err != nil {
-		return nil, view.Errorf("keycloak.tls.ca.unreadable", "%v", err).
-			WithHint(sf.SettingName("ca-file") + " is a path on this machine, read by rta rather than by the server").
-			WithInput(plugin.PathInput("ca-file", err))
-	}
-	pool := x509.NewCertPool()
-	// What the file has to hold, rather than a guess at what it held instead.
-	// The hint once said "not the server's own certificate", and a
-	// self-signed server's own certificate is exactly what belongs here — the
-	// untrusted-certificate hint in classifyTransport sends the reader to put
-	// it here — while one in PEM never reaches this line at all: only a file
-	// with no PEM certificate in it does, a private key or a DER-encoded
-	// certificate.
-	if !pool.AppendCertsFromPEM(pem) {
-		return nil, view.Errorf("keycloak.tls.ca.invalid", "%s holds no PEM certificate", ca).
-			WithHint(sf.SettingName("ca-file") + " wants a PEM certificate — the CA's, or a self-signed " +
-				"server's own — and a private key or a DER-encoded certificate is not one").
-			WithInput("ca-file")
-	}
-	cfg.RootCAs = pool
-	return &http.Client{Transport: transport(cfg), CheckRedirect: refuseRedirect}, nil
-}
-
-// transport is http.DefaultTransport's with cfg as its TLS settings, never a
-// bare http.Transport: a bare one has no proxy, no HTTP/2 and no dial or
-// handshake timeout, and naming a CA or a server name used to take all three
-// away. The proxy is the one the host hands every plugin (HTTP(S)_PROXY), set
-// again after the clone so nothing a dependency did to the default's decides
-// it: a CA is no longer a way around it, and a host the proxy should not see
-// belongs in NO_PROXY, as it does when no CA is named. A loopback address,
-// which every forward is, is never proxied.
-func transport(cfg *tls.Config) *http.Transport {
-	t := http.DefaultTransport.(*http.Transport).Clone()
-	t.Proxy = http.ProxyFromEnvironment
-	t.TLSClientConfig = cfg
-	return t
-}
-
-// serverName is the name the certificate is checked for in place of the
-// URL's host, or "" for the host.
-func serverName(req plugin.Request) string { return strings.TrimSpace(req.String("tls-server-name")) }
-
-// plaintextServerName is the refusal for a certificate's name given to a
-// call that would check no certificate: a URL that is not https://. Through
-// a forward that is the host's doing — it fills url with http:// unless the
-// connection says its far end speaks TLS — so the way out is named there,
-// not in a URL the forward fills.
-func plaintextServerName(req plugin.Request, base string) *view.Error {
-	sf := req.Surface()
-	refusal := view.Errorf("keycloak.tls.plaintext", "%s names a certificate to check, and this call would "+
-		"reach %s over plain HTTP", sf.SettingName("tls-server-name"), req.Reached(base))
-	if req.Tunnel() != plugin.TunnelNone {
-		return refusal.WithHint(forwardPlaintextHint + plainExit(req, "tls-server-name"))
-	}
-	return refusal.WithHint("an https:// URL is what makes the call TLS, and " + sf.SettingName("tls-server-name") +
-		" the name its certificate is checked for" + plainExit(req, "tls-server-name"))
-}
-
-// forwardPlaintextHint is where a call that spoke plain HTTP through a forward
-// is changed: the forward carries http:// unless the profile's connection says
-// its far end speaks TLS, which a Keycloak serving HTTPS on the port it
-// forwards does.
-const forwardPlaintextHint = "a forward carries plain http:// unless the profile's connection says its far end " +
-	"speaks TLS: tunnel-tls: true on that connection, for a Keycloak serving HTTPS on the port it forwards"
-
-// plaintextCAFile is plaintextServerName for a CA: the refusal for one named
-// beside a URL that is not https://, which never verifies against it.
-func plaintextCAFile(req plugin.Request, base string) *view.Error {
-	sf := req.Surface()
-	refusal := view.Errorf("keycloak.tls.ca.unused", "%s names a CA, and this call would reach %s over plain HTTP, "+
-		"which never verifies against one", sf.SettingName("ca-file"), req.Reached(base))
-	if req.Tunnel() != plugin.TunnelNone {
-		return refusal.WithHint(forwardPlaintextHint + plainExit(req, "ca-file"))
-	}
-	return refusal.WithHint("an https:// URL is what makes the call TLS, and " + sf.SettingName("ca-file") +
-		" the CA its certificate is checked against" + plainExit(req, "ca-file"))
-}
-
-// plainExit is the second way out of a refusal for a TLS setting given beside an
-// URL that is not https://: the setting cleared, for a server that really is
-// plain.
-//
-// **A refusal that names only the way to TLS reads as the only way.** The CA is
-// the setting an operator writes once, among their global settings, for the
-// servers that have one; the day one development Keycloak answers in the clear is
-// the day it is refused, and told only how to get TLS on a server that has none,
-// they bend the server to the setting when the setting is what should move.
-// Through a forward the way is the profile's own set:, which a profile's value
-// beats the global one in, so an empty value there clears it for that
-// connection alone; there is no command line to name, since the host fills the
-// URL.
-func plainExit(req plugin.Request, setting string) string {
-	if req.Tunnel() != plugin.TunnelNone {
-		return "; for a far end that is plain, give that profile's set: an empty " + setting + " instead"
-	}
-	return "; to call a plain server, clear " + req.Surface().SettingName(setting)
 }
 
 // secretSources names where this call's client secret is read from, for a
@@ -513,31 +373,14 @@ func secretSources(req plugin.Request) string {
 }
 
 // reachArgs points a call this one hands its reader at the Keycloak and the
-// realm it read, as the calls s3's and qdrant's messages name are: the
-// profile it came through whenever there was one, since the secret it used
-// may be the profile's and no other layer holds it, and url only when the
-// host opened no forward (Request.Tunnel) — through one, url was 127.0.0.1
-// and a port that closed with the call, and the profile is what reaches the
-// same server again. Then the realm read and the client read as, which a
-// forward does not fill and which may be ones typed over the profile's, and
-// ca-file and tls-server-name when named, which decide what the certificate
-// was checked against.
+// realm it read (Service.ReachArgs): the realm, and the client read as, may be
+// ones typed over the profile's.
 //
 // **Without them, the call named reached another realm.** Pasted, it read
 // whatever url and realm the configuration there named: a user "not found"
-// was searched for in a realm it was never in. Over MCP the call gives the
-// profile alone: the rest are Local, and the bridge drops one an agent sends.
+// was searched for in a realm it was never in.
 func reachArgs(req plugin.Request) []plugin.Arg {
-	if req.Surface() == plugin.SurfaceMCP {
-		return req.ReachArgs()
-	}
-	args := req.ReachArgs(plugin.Arg{Name: "url", Value: req.String("url")})
-	for _, name := range []string{"realm", "auth-realm", "client-id", "ca-file", "tls-server-name"} {
-		if v := strings.TrimSpace(req.String(name)); v != "" {
-			args = append(args, plugin.Arg{Name: name, Value: v})
-		}
-	}
-	return args
+	return service.ReachArgs(req, "realm", "auth-realm", "client-id")
 }
 
 // nextCall names capability id called with args and reachArgs, for a hint
@@ -632,157 +475,66 @@ func (s *session) classifyStatus(code int, body []byte) *view.Error {
 		WithHint(s.req.Surface().SettingsHint("keycloak.overview"))
 }
 
-// classifyTransport turns a failure to reach the server at all into
-// something an operator can act on.
+// classifyTransport words a call to Keycloak that ended before an answer came
+// back, as service does, and adds what service cannot know.
 func (s *session) classifyTransport(err error) *view.Error {
-	var already *view.Error
-	if errors.As(err, &already) {
-		return already
-	}
-	var redirect redirectRefused
-	if errors.As(err, &redirect) {
-		return view.Errorf("keycloak.redirect.refused", "%s answered with a redirect to %s, which this call does not follow",
-			s.reached(), redirect.to).
-			WithHint("a redirect would carry the client secret and the token to wherever it points, so none is " +
-				"followed: " + s.req.Surface().SettingName("url") + " is the address the Keycloak itself answers on, " +
-				"and a proxy that rewrites the scheme or the host is what usually sends one")
-	}
-	if errors.Is(err, context.DeadlineExceeded) {
-		return view.Errorf("keycloak.timeout", "%s did not answer in time", s.base).
-			WithHint("a firewall that drops rather than refuses looks exactly like this")
-	}
-	// The name first: a dial that could not resolve its host fails with a
-	// *net.OpError wrapping the *net.DNSError, and read the other way round
-	// every name nothing resolves was reported as a port nothing listens on.
-	var dnsErr *stdnet.DNSError
-	if errors.As(err, &dnsErr) {
-		return view.Errorf("keycloak.host.unknown", "no address for %q", s.host()).
-			WithHint(s.req.Surface().DNSHint(s.host()))
-	}
 	sf := s.req.Surface()
-	// The certificate before the dial. A verdict on one is typed, so read
-	// first it answers for nothing else; the dial's questions
-	// (plugin.DialUnroutable, plugin.DialRefused) read an error's words when
-	// it carries no errno, as no verdict does, and a verdict's words hold the
-	// certificate's own names, which are the server's to choose. Read after
-	// them, a certificate valid for "connection refused", or on macOS a
-	// revoked one named so, was nothing listening, on a port that had
-	// answered with a certificate.
-	//
-	// The CA named as where it belongs, not as something to pass: over MCP
-	// ca-file is the operator's setting, Local, and an agent told to pass it
-	// has no such argument to give and would read this refusal again. Only for
-	// a verdict that means an issuer nothing here vouches for
-	// (plugin.CertUntrusted): macOS answers a revoked certificate untyped too,
-	// and read as untrusted it was answered with the CA file to name — which
-	// runs Go's verifier in the system's place, with no revocation check, and
-	// connects.
-	if plugin.CertUntrusted(err) {
-		return view.Errorf("keycloak.tls.untrusted", "%s presented a certificate nothing here trusts", s.reached()).
-			WithHint("a Keycloak behind an internal CA wants that CA rather than verification turned off: " +
-				sf.CAHint("ca-file"))
+	verr := service.Refusal(s.req, err)
+	if verr == nil {
+		return s.unworded(err)
 	}
-	// Every other verdict is its own reason, quoted in the verifier's words —
-	// the system's, for one macOS gives untyped — and never "could not reach":
-	// the server was reached, and answered with a certificate.
-	//
-	// A certificate that is not for the end of a forward the host opened is
-	// no fault of the server's, and not one the URL can fix: through a
-	// forward the host fills the URL with 127.0.0.1 and a port of its own,
-	// which a server's certificate names only by luck. So the refusal names
-	// the forward and the name the certificate is for, and sends the reader
-	// to tls-server-name, which checks that name in 127.0.0.1's place — never
-	// to anything that checks less. Only when tls-server-name is not set: a
-	// name given and not matched is the certificate's to explain.
-	var hostErr x509.HostnameError
-	if errors.As(err, &hostErr) && s.req.Tunnel() != plugin.TunnelNone && serverName(s.req) == "" {
-		return plugin.ForwardNameRefusal(s.req, "keycloak.tls.forward", s.req.String("url"), "server", hostErr)
+	var moved *plugin.RedirectRefusal
+	switch {
+	// Keycloak has two ports of its own, and a URL service has no one Port for
+	// the refusal to name. Not said of a proxy that did not take the call.
+	case verr.Code == "keycloak.conn.refused" && !plugin.AtProxy(err):
+		return verr.WithHint(verr.Hint + " Keycloak listens on 8080 for HTTP and 8443 for HTTPS by default")
+	// The one redirect refused for no reason of its address: the token request's
+	// own (checkRedirect).
+	// Service's own words name the address redirected to, which here may be the
+	// one asked.
+	case errors.As(err, &moved) && moved.Reason == plugin.RedirectPolicyNever:
+		return view.Errorf(verr.Code, "%s redirected the token request, which is followed nowhere", s.reached()).
+			WithHint("it carries the client secret, and is sent to the path asked for and no other: " +
+				sf.SettingName("url") + " is the base the token endpoint answers under, a path such as /auth included")
 	}
-	var verifyErr *tls.CertificateVerificationError
-	if errors.As(err, &verifyErr) {
-		checked := "the host in " + sf.SettingName("url")
-		if serverName(s.req) != "" {
-			checked = "the name in " + sf.SettingName("tls-server-name")
-		}
-		rejected := view.Errorf("keycloak.tls.rejected", "%s presented a certificate that does not verify: %v", s.reached(), verifyErr.Err)
-		// A rule of macOS's own, which the verdict's words do not name: a
-		// ten-year certificate, the usual one for a server of one's own, is
-		// "not standards compliant" there, and the hint below would have
-		// sent its reader to check dates that were fine.
-		if hint := plugin.CertPolicyHint(err); hint != "" {
-			return rejected.WithHint(hint)
-		}
-		return rejected.WithHint("a certificate is checked for " + checked +
-			", its dates and the use it was issued for, as well as for who issued it")
-	}
-	// Short of the host, before the port: a dial that found no way there
-	// reached nothing that could refuse it, and read as refused, a Keycloak
-	// behind a VPN that is down, or at an address of another network's, was
-	// "nothing is listening" about a port no packet reached.
-	//
-	// Each read by the operating system's own error (plugin.DialUnroutable,
-	// plugin.DialRefused), never by the *net.OpError around it, which every
-	// failed dial is: read that way, a dial that was reset was "nothing is
-	// listening" too, and one that timed out never reached the timeout below.
-	if plugin.DialUnroutable(err) {
-		reason := err
-		var netErr *stdnet.OpError
-		if errors.As(err, &netErr) {
-			reason = netErr.Err
-		}
-		return view.Errorf("keycloak.conn.unreachable", "%s cannot be reached from this machine: %v", s.base, reason).
-			WithHint("no route leads there from here — a VPN or tunnel the server sits behind that is " +
-				"down looks exactly like this, and so does " + sf.SettingName("url") + " naming " +
-				"an address on a network this machine is not on")
-	}
-	if plugin.DialRefused(err) {
-		return view.Errorf("keycloak.conn.refused", "nothing is listening on %s", s.base).
-			WithHint("is the server up, and is " + sf.SettingName("url") + " right? Keycloak listens on 8080 for " +
-				"HTTP and 8443 for HTTPS by default")
-	}
+	return verr
+}
+
+// unworded is a failure none of service's refusals names.
+func (s *session) unworded(err error) *view.Error {
+	sf := s.req.Surface()
+	// The reason alone: Go puts the address it last asked before it, which a
+	// redirect within the server may have given a query of its own.
+	reason := err
 	var urlErr *url.Error
-	if errors.As(err, &urlErr) && urlErr.Timeout() {
-		return view.Errorf("keycloak.timeout", "%s did not answer in time", s.base).
-			WithHint("a firewall that drops rather than refuses looks exactly like this")
+	if errors.As(err, &urlErr) {
+		reason = urlErr.Err
 	}
-	failed := view.Errorf("keycloak.conn.failed", "could not reach %s: %v", s.base, err)
-	parsed, perr := url.Parse(s.base)
-	plain := perr == nil && parsed.Scheme == "http"
-	// A TLS alert where a response line belongs, to an http:// URL: a server
-	// that speaks only TLS, and said so (plugin.TLSExpected). Keycloak's own
-	// listener hangs up instead, below; a proxy built on OpenSSL in front of
-	// it answers with the alert. Read as the failure it quoted, it was
-	// "could not reach" a server that had answered, in bytes, with the page of
-	// every input for a hint.
-	if plain && plugin.TLSExpected(err) {
-		return view.Errorf("keycloak.tls.expected", "this call spoke plain HTTP to %s, which speaks only TLS",
-			s.req.Reached(s.base)).WithHint(s.plainHTTPHint("refuses plain HTTP like this"))
-	}
+	failed := view.Errorf("keycloak.conn.failed", "could not reach %s: %v", s.base, reason)
 	// A hang-up with no answer, to an http:// URL: Keycloak's HTTPS listener
 	// closes a plain-HTTP connection this way, with no alert and no 400 to
 	// tell it by, and a forward carries plain HTTP unless the profile's
 	// connection says its far end speaks TLS. EOF says no more than that the
 	// server hung up, so it stays conn.failed, and the hint names the likelier
 	// reason and where it is changed rather than the page of every input.
-	if plain && errors.Is(err, io.EOF) {
-		return failed.WithHint(s.plainHTTPHint("hangs up on plain HTTP like this"))
+	if strings.HasPrefix(s.base, "http://") && errors.Is(err, io.EOF) {
+		return failed.WithHint(s.plainHTTPHint())
 	}
 	return failed.WithHint(sf.SettingsHint("keycloak.overview"))
 }
 
-// plainHTTPHint is where a call that spoke plain HTTP to a server that
-// speaks only TLS is changed: the connection's tunnel-tls through a forward,
-// which carries plain HTTP unless the profile says its far end speaks TLS,
-// and the URL's scheme otherwise. How the server refused it is how, the
-// clause a Keycloak serving only HTTPS does it by.
-func (s *session) plainHTTPHint(how string) string {
+// plainHTTPHint is where a call that spoke plain HTTP to a server that hung up
+// on it is changed: the connection's tunnel-tls through a forward, which
+// carries plain HTTP unless the profile says its far end speaks TLS, and the
+// URL's scheme otherwise.
+func (s *session) plainHTTPHint() string {
 	if s.req.Tunnel() != plugin.TunnelNone {
-		return "a Keycloak serving only HTTPS " + how + ", and a forward " +
-			"carries plain HTTP unless the profile's connection says its far end speaks TLS: tunnel-tls: true " +
-			"on that connection"
+		return "a Keycloak serving only HTTPS hangs up on plain HTTP like this, and a forward carries plain HTTP " +
+			"unless the profile's connection says its far end speaks TLS: tunnel-tls: true on that connection"
 	}
-	return "a Keycloak serving only HTTPS on that port " + how + " — " +
-		"an https:// URL is what makes the call TLS: " + s.req.Surface().SettingName("url") + " names the scheme"
+	return "a Keycloak serving only HTTPS on that port hangs up on plain HTTP like this — an https:// URL is what " +
+		"makes the call TLS: " + s.req.Surface().SettingName("url") + " names the scheme"
 }
 
 // reached names the server as its reader reaches it again, for what the server
@@ -790,14 +542,6 @@ func (s *session) plainHTTPHint(how string) string {
 // that closed with the call, which "refused the client credentials" named and
 // the reader could do nothing with. A dial that found nothing keeps base.
 func (s *session) reached() string { return s.req.Reached(s.base) }
-
-func (s *session) host() string {
-	parsed, err := url.Parse(s.base)
-	if err != nil {
-		return s.base
-	}
-	return parsed.Hostname()
-}
 
 // adminError digs the message out of the Admin API's error body — it is
 // {"error": "..."} sometimes with an "errorMessage" beside it — falling back

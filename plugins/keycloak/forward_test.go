@@ -126,13 +126,13 @@ func TestThroughAForwardTheCertificateIsCheckedForTheNameGiven(t *testing.T) {
 	}
 
 	verr = mint(t, at(map[string]any{"tls-server-name": "other.example.internal"}), plugin.TunnelKube)
-	if verr == nil || verr.Code != "keycloak.tls.rejected" || !strings.Contains(verr.Hint, "the name in --tls-server-name") {
-		t.Errorf("a name the certificate is not for: %+v, want keycloak.tls.rejected naming the setting", verr)
+	if verr == nil || verr.Code != "keycloak.tls.name" || !strings.Contains(verr.Hint, "the name in --tls-server-name") {
+		t.Errorf("a name the certificate is not for: %+v, want keycloak.tls.name naming the setting", verr)
 	}
 
 	verr = mint(t, at(nil), plugin.TunnelNone)
-	if verr == nil || verr.Code != "keycloak.tls.rejected" || !strings.Contains(verr.Hint, "the host in --url") {
-		t.Errorf("reached directly: %+v, want keycloak.tls.rejected naming the URL", verr)
+	if verr == nil || verr.Code != "keycloak.tls.name" || !strings.Contains(verr.Hint, "--tls-server-name checks it") {
+		t.Errorf("reached directly: %+v, want keycloak.tls.name offering the setting", verr)
 	}
 }
 
@@ -144,13 +144,13 @@ func TestAServerNameOverPlainHTTPIsRefused(t *testing.T) {
 		return map[string]any{"url": "http://127.0.0.1:54321", "tls-server-name": "svc.example.internal"}
 	}
 	verr := mint(t, values(), plugin.TunnelKube)
-	if verr == nil || verr.Code != "keycloak.tls.plaintext" || !strings.Contains(verr.Hint, "tunnel-tls: true") ||
+	if verr == nil || verr.Code != "keycloak.tls.name.unused" || !strings.Contains(verr.Hint, "tunnel-tls: true") ||
 		!strings.Contains(verr.Message, "profile lab (through its kube: forward)") {
-		t.Errorf("through a forward: %+v, want keycloak.tls.plaintext naming the forward and tunnel-tls", verr)
+		t.Errorf("through a forward: %+v, want keycloak.tls.name.unused naming the forward and tunnel-tls", verr)
 	}
 	verr = mint(t, values(), plugin.TunnelNone)
-	if verr == nil || verr.Code != "keycloak.tls.plaintext" || !strings.Contains(verr.Hint, "an https:// URL") {
-		t.Errorf("reached directly: %+v, want keycloak.tls.plaintext naming the scheme", verr)
+	if verr == nil || verr.Code != "keycloak.tls.name.unused" || !strings.Contains(verr.Hint, "an https:// URL") {
+		t.Errorf("reached directly: %+v, want keycloak.tls.name.unused naming the scheme", verr)
 	}
 }
 
@@ -236,7 +236,7 @@ func TestAForwardRefusalNamesTheSettingForItsSurface(t *testing.T) {
 		plugin.SurfaceTUI: "the tls-server-name box",
 		plugin.SurfaceMCP: "the operator's `tls-server-name` setting",
 	} {
-		s := &session{req: req(t, "keycloak.overview", nil).WithProfile("lab", plugin.TunnelSSH).WithSurface(sf),
+		s := &session{req: reaching("https://127.0.0.1:54321").WithProfile("lab", plugin.TunnelSSH).WithSurface(sf),
 			base: "https://127.0.0.1:54321"}
 		verr := s.classifyTransport(err)
 		if verr.Code != "keycloak.tls.forward" || !strings.Contains(verr.Hint, want) {

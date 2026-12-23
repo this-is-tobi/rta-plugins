@@ -107,10 +107,10 @@ func TestARefusalOfOneInputNamesIt(t *testing.T) {
 			}},
 
 		{name: "a certificate's name beside a URL that is not https://", cap: "keycloak.overview",
-			code: "keycloak.tls.plaintext",
+			code: "keycloak.tls.name.unused", input: "tls-server-name",
 			over: func(*testing.T) map[string]any { return map[string]any{"tls-server-name": "sso.internal"} }},
 		{name: "a CA beside a URL that is not https://", cap: "keycloak.overview",
-			code: "keycloak.tls.ca.unused",
+			code: "keycloak.tls.ca.unused", input: "ca-file",
 			over: func(t *testing.T) map[string]any {
 				return map[string]any{"ca-file": fileHolding(t, "ca.pem", "not a certificate\n")}
 			}},
