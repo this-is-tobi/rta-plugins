@@ -77,8 +77,12 @@ func TestOutputGetReturnsTheValueAsItIsUsed(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := v.(view.Text).Body; got != want {
-			t.Errorf("%s = %q, want %q", name, got, want)
+		got := v.(view.Text)
+		if got.Body != want {
+			t.Errorf("%s = %q, want %q", name, got.Body, want)
+		}
+		if language := got.Syntax; (language == "json") != (name == "helm_values") {
+			t.Errorf("%s is said to be written in %q", name, language)
 		}
 	}
 	_, err := run(t, "terraform.output.get", map[string]any{"name": "nope"})
