@@ -7,33 +7,33 @@
 #
 # Regenerate with `rta plugin manifest` rather than editing.
 name: keycloak
-version: 0.15.0
+version: 0.16.0
 summary: "Keycloak: users, clients, roles, flows, sessions, events — and a realm graded against named controls"
 homepage: https://github.com/this-is-tobi/rta-plugins/tree/main/plugins/keycloak
 platforms:
 - os: darwin
   arch: amd64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fkeycloak%2Fv0.15.0/rta-plugin-keycloak_0.15.0_darwin_amd64.tar.gz
-  sha256: 6f3bdba265c2d1c6e1eb8db6a4fdf181aec7e1f42915d87a90e430a65d18bdaf
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fkeycloak%2Fv0.16.0/rta-plugin-keycloak_0.16.0_darwin_amd64.tar.gz
+  sha256: fbacde35b3878c529d274696887392520a08d71e018370ea3efb512f64f182b9
   bin: rta-plugin-keycloak
 - os: darwin
   arch: arm64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fkeycloak%2Fv0.15.0/rta-plugin-keycloak_0.15.0_darwin_arm64.tar.gz
-  sha256: 7d6615e66f774838f419f0e3e453931c2036a4dc773a03be593a74bfd3b6eaed
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fkeycloak%2Fv0.16.0/rta-plugin-keycloak_0.16.0_darwin_arm64.tar.gz
+  sha256: ab30325b8c859b9b1fc4cf01f8a2d98caa7e7cb7fc379af64111857e7b9518df
   bin: rta-plugin-keycloak
 - os: linux
   arch: amd64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fkeycloak%2Fv0.15.0/rta-plugin-keycloak_0.15.0_linux_amd64.tar.gz
-  sha256: 9d2aed6260c98a4a7dcfa9c276ffd3ea635bb2e61c8a4120f1f73c104eb6cabd
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fkeycloak%2Fv0.16.0/rta-plugin-keycloak_0.16.0_linux_amd64.tar.gz
+  sha256: ab6b74bdba796c0f4faafd2dbcb393a94baa3f59853f993e5dadd261f19501f2
   bin: rta-plugin-keycloak
 - os: linux
   arch: arm64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fkeycloak%2Fv0.15.0/rta-plugin-keycloak_0.15.0_linux_arm64.tar.gz
-  sha256: 2c8b4556b0d60abd8470461db9f49ffdf45cfd74e8ae092e27f695302be801e7
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fkeycloak%2Fv0.16.0/rta-plugin-keycloak_0.16.0_linux_arm64.tar.gz
+  sha256: 868c5e58bfbbcd0ea1df348f108ff5e9f3fabf5a25a92ad7f9cc7d5f4beba668
   bin: rta-plugin-keycloak
 capabilities:
 - id: keycloak.overview
-  summary: "One realm at a glance: its verdict, users and sessions, protections, event logging"
+  summary: "One realm at a glance: its verdict, failed logins, sessions and users"
   safety: read
 - id: keycloak.user.list
   summary: Who exists in the realm, whether each is enabled, verified and has a second factor

@@ -7,33 +7,36 @@
 #
 # Regenerate with `rta plugin manifest` rather than editing.
 name: pdf
-version: 0.1.10
-summary: "PDF files read and rearranged by PDFium in a WebAssembly sandbox: text, pages, merge, rotate"
+version: 0.2.0
+summary: "PDF files read and rearranged by PDFium in a WebAssembly sandbox: show a page, text, merge, rotate"
 homepage: https://github.com/this-is-tobi/rta-plugins/tree/main/plugins/pdf
 platforms:
 - os: darwin
   arch: amd64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fpdf%2Fv0.1.10/rta-plugin-pdf_0.1.10_darwin_amd64.tar.gz
-  sha256: 2b25b619a2f1662287141efaf0c0ce3fb484a1aabf78970b040de2cd799eb176
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fpdf%2Fv0.2.0/rta-plugin-pdf_0.2.0_darwin_amd64.tar.gz
+  sha256: 642973766413d383d22b8d0256f87c7c4c28eb5e5b95b2f4c53d45bc69eb7116
   bin: rta-plugin-pdf
 - os: darwin
   arch: arm64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fpdf%2Fv0.1.10/rta-plugin-pdf_0.1.10_darwin_arm64.tar.gz
-  sha256: 05c64204f43013ebb15da3a5ecb5c869459c5bdaf2b13dbefdbe6c6171900055
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fpdf%2Fv0.2.0/rta-plugin-pdf_0.2.0_darwin_arm64.tar.gz
+  sha256: a4ef7c46c34d492b3a3b5713f09ed0f1fb436b7c3583cfff65187ce5c9689a1d
   bin: rta-plugin-pdf
 - os: linux
   arch: amd64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fpdf%2Fv0.1.10/rta-plugin-pdf_0.1.10_linux_amd64.tar.gz
-  sha256: 3a820e3917d0ad292e1669b7475637ff1ac6df15a91b8167ba77c08836843af2
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fpdf%2Fv0.2.0/rta-plugin-pdf_0.2.0_linux_amd64.tar.gz
+  sha256: e1cdc7db2904ea86f5539f9db7c761746ad456685217ce816de72bd1d19f33e5
   bin: rta-plugin-pdf
 - os: linux
   arch: arm64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fpdf%2Fv0.1.10/rta-plugin-pdf_0.1.10_linux_arm64.tar.gz
-  sha256: 667da674f2a1eda50cc1fb3665cdffbc968533d99fb84cf22ac5fcba0a1185d0
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fpdf%2Fv0.2.0/rta-plugin-pdf_0.2.0_linux_arm64.tar.gz
+  sha256: c282969376f946aaf57af7894c7e5c0afe0696f8ba68a39cf68c2f1fd0c861d0
   bin: rta-plugin-pdf
 capabilities:
 - id: pdf.inspect
   summary: "What a PDF is: pages, version, whether it holds text or scans, encryption, metadata, attachments"
+  safety: read
+- id: pdf.show
+  summary: Show a page of a PDF as it looks, drawn by PDFium in a WebAssembly sandbox
   safety: read
 - id: pdf.text
   summary: The text of a PDF, page by page, read by PDFium in a WebAssembly sandbox
