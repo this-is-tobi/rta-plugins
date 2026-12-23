@@ -16,16 +16,21 @@ import (
 // answered from its own tables without a document.
 const askTimeout = 10 * time.Second
 
+// overviewCapability is a page and not a tile (NoPreview). What it says changes when
+// pandoc is upgraded or a limit is set, so a tile of it had nothing to tell anybody,
+// and ran pandoc three times at every refresh of a dashboard nobody had asked to
+// have it on. `dashboard.tiles` still accepts it by name.
 func overviewCapability() plugin.Capability {
 	return plugin.Capability{
-		ID:       "convert.overview",
-		Title:    "Converters",
-		Summary:  "Which pandoc converts here, the formats it reads and writes, and the limits it runs within",
-		Keywords: []string{"version", "supported", "installed"},
-		Agent:    "Which pandoc runs, its version, the formats convert.text and convert.doc take with it, and the operator's limits.",
-		Safety:   plugin.Read,
-		Inputs:   pandocFields(),
-		Run:      runOverview,
+		ID:        "convert.overview",
+		Title:     "Converters",
+		Summary:   "Which pandoc converts here, the formats it reads and writes, and the limits it runs within",
+		Keywords:  []string{"version", "supported", "installed"},
+		Agent:     "Which pandoc runs, its version, the formats convert.text and convert.doc take with it, and the operator's limits.",
+		Safety:    plugin.Read,
+		NoPreview: true,
+		Inputs:    pandocFields(),
+		Run:       runOverview,
 	}
 }
 

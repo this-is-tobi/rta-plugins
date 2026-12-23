@@ -350,6 +350,15 @@ func TestDryRunsRunNothing(t *testing.T) {
 	}
 }
 
+// Which pandoc is installed and what it converts is the answer the day it is
+// installed and every day after: a page to open, and never a tile, which the
+// dashboard gave it unasked and ran pandoc three times for at every refresh.
+func TestTheOverviewIsAPageAndNoTile(t *testing.T) {
+	if !Plugin().Capability("convert.overview").NoPreview {
+		t.Error("convert.overview is on the automatic dashboard, where it says the same thing for ever")
+	}
+}
+
 func TestAMissingPandocIsNamed(t *testing.T) {
 	f := newFixture(t)
 	t.Setenv("PATH", f.dir)
