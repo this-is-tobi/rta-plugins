@@ -105,7 +105,7 @@ func TestANospaceAlarmIsAFailureNamedForTheMemberThatRaisedIt(t *testing.T) {
 	if got := pair(kv, "alarms"); got != "NOSPACE on dbwp-oth-eh1" {
 		t.Errorf("alarms = %q", got)
 	}
-	if got := pair(kv, "storage"); got != "100.0% of 2.0 GiB quota" {
+	if got := pair(kv, "storage"); got != "100.0% of 2.0 GiB on dbwp-oth-eh1, 48.0 KiB in use" {
 		t.Errorf("storage = %q", got)
 	}
 	assertFitsATile(t, kv)
@@ -212,16 +212,23 @@ func TestTheStorageRowIsGradedAgainstTheQuotaAndBlankWhereNoneIsReported(t *test
 		storage       string
 		status        string
 	}{
-		"comfortable":           {1 << 30, 2 << 30, "50.0% of 2.0 GiB quota", "ok"},
-		"nearly full":           {17 * (1 << 30) / 10, 2 << 30, "85.0% of 2.0 GiB quota", "warn — storage at 85.0% of its quota"},
-		"full":                  {2 << 30, 2 << 30, "100.0% of 2.0 GiB quota", "fail — storage is at its quota: writes are refused"},
+		"comfortable": {1 << 30, 2 << 30, "50.0% of 2.0 GiB quota", "ok"},
+		"nearly full": {17 * (1 << 30) / 10, 2 << 30, "85.0% of 2.0 GiB on dbwp-oth-eh1, 48.0 KiB in use", "warn — storage at 85.0% on dbwp-oth-eh1"},
+		"full": {2 << 30, 2 << 30, "100.0% of 2.0 GiB on dbwp-oth-eh1, 48.0 KiB in use",
+			"fail — dbwp-oth-eh1 is at its storage quota: writes are refused"},
 		"no quota (before 3.6)": {1 << 30, 0, "1.0 GiB, no quota reported (before etcd 3.6)", "ok"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			st := statusOfJSON(t, statusLeader)
 			st.DbSize, st.DbSizeQuota = tc.dbSize, tc.quota
-			kv := compactOf(t, st, memberListThree, map[uint64]string{
+			rows, lead := rowsOf(t, memberListThree, map[uint64]string{
 				idLeader: statusLeader, idFollower: statusFollower, idCutOff: statusFollower})
+			if tc.quota == 0 {
+				for _, r := range rows {
+					r.st.DbSizeQuota = 0
+				}
+			}
+			kv := compactOverview(st, rows, lead, "")
 			if got := pair(kv, "storage"); got != tc.storage {
 				t.Errorf("storage = %q, want %q", got, tc.storage)
 			}

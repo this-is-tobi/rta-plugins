@@ -369,6 +369,16 @@ func memberHealth(r memberRow, lead leaderView) string {
 // the width of a tile and names the member in front of it. state is the word the
 // theme grades the cell by: ok, info, pending, unreachable, warn or fail.
 func memberVerdict(r memberRow, lead leaderView) (state, short, long string) {
+	var errs []string
+	if r.st != nil {
+		errs = r.st.Errors
+	}
+	return judgeMember(r, lead, errs)
+}
+
+// judgeMember is memberVerdict of a member whose status reports errs, which the
+// compact answer takes without the alarms it says in a row of their own.
+func judgeMember(r memberRow, lead leaderView, errs []string) (state, short, long string) {
 	st := r.st
 	if st == nil {
 		switch {
@@ -390,9 +400,9 @@ func memberVerdict(r memberRow, lead leaderView) (state, short, long string) {
 		return "fail", "has no leader, cut off from its peers",
 			"no leader: cut off from its peers, or an election is under way"
 	}
-	if len(st.Errors) > 0 {
-		errs := strings.Join(st.Errors, "; ")
-		return "fail", "reports " + errs, errs
+	if len(errs) > 0 {
+		joined := strings.Join(errs, "; ")
+		return "fail", "reports " + joined, joined
 	}
 	if lead.id != 0 && st.Leader != lead.id {
 		long := "believes " + hexID(st.Leader) + " leads, the endpoint says " + hexID(lead.id)
