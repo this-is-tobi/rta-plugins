@@ -274,11 +274,11 @@ When a leased secret (a database credential, an issued certificate) expires and 
 
 ## vault.overview
 
-Whether this Vault is worth talking to at all, in a few rows, worst first — never a secret value. `status` leads and is `ok`, or `warn` or `fail` followed by the worst fact: no active node, a raft cluster that is not healthy, a row the token may not read. Then whether this node is the active one or a standby and who leads, for raft storage whether the cluster is healthy and how many failures it tolerates, when the token expires and what it can do, how many secret engines, auth methods and policies the Vault has, and last the version and the storage.
+Whether this Vault is worth talking to at all, in a few rows, worst first — never a secret value. `status` leads and is `ok`, or `warn` or `fail` followed by the worst fact: no active node, a raft cluster that is not healthy, a row that could not be read. Then whether this node is the active one or a standby and who leads, for raft storage whether the cluster is healthy and how many failures it tolerates, when the token expires and the policies it holds, and last the version and the storage. What the token's policies do not let it read says so and is no warning: a token made for one path is refused the raft state on a Vault where nothing is wrong.
 
 A sealed or uninitialized Vault is its state alone: nothing else it could be asked would answer. Reading the token spends one of its uses, which a token with a use limit is told, and such a token is read for nothing else: every other row is a use more. A Vault that has not answered in ten seconds is a timeout.
 
-The rows are seven requests: the seal status, the leader, the token, the raft state, the mounts, the auth methods and the policy list. `detail` adds the policy names, from the same request that counts them.
+The rows are four requests: the seal status, the leader, the token and, for raft storage, the raft state. `detail` makes three more, for how many secret engines and auth methods the Vault has and the policies defined on it, by name.
 
 | Field                   | Value                                                                                                                                                                                                                                                                                                                  |
 |-------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|

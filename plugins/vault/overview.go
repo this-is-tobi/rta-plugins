@@ -4,8 +4,8 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -17,10 +17,11 @@ import (
 )
 
 // vault.overview composes the seal status, the node's place in the cluster, the
-// raft cluster's health, the current token and what the Vault holds through the
-// one client its own Run already built — the same reason pg.overview calls its
-// sections directly rather than through plugin.Page.AddAs, which would open one
-// connection per section for what is supposed to be a single glance.
+// raft cluster's health and the current token, and with detail what the Vault
+// holds, through the one client its own Run already built — the same reason
+// pg.overview calls its sections directly rather than through plugin.Page.AddAs,
+// which would open one connection per section for what is supposed to be a single
+// glance.
 //
 // NoPreview like every capability here (cap's job): the automatic dashboard
 // must not decide on its own that a Vault deployment is worth polling every
@@ -38,10 +39,14 @@ import (
 var overviewTimeout = 10 * time.Second
 
 // overviewRefresh is how often a dashboard tile of vault.overview is re-run, and
-// the pace a configuration cannot shorten. A run is seven requests, five of them
-// authenticated and so five lines of the audit device a Vault's operator keeps,
-// at every refresh for as long as the tile is open: the host's own pace would
-// have written them twice as fast, and `refresh: 5s` was accepted.
+// the pace a configuration cannot shorten. A run is four requests, two of them
+// authenticated (the token and the raft state) and so two lines of the audit
+// device a Vault's operator keeps, at every refresh for as long as the tile is
+// open: the host's own pace would have written them twice as fast, and
+// `refresh: 5s` was accepted.
+//
+// How many engines and policies a Vault has decides nothing at a glance, and was
+// three more of those lines a minute: the detail alone asks for them.
 const overviewRefresh = time.Minute
 
 func overviewCapability() plugin.Capability {
@@ -56,23 +61,24 @@ func overviewCapability() plugin.Capability {
 		Refresh:    overviewRefresh,
 		Description: "Whether this Vault is worth talking to at all, in a few rows, worst first — never a " +
 			"secret value. `status` leads and is `ok`, or `warn` or `fail` followed by the worst fact: no " +
-			"active node, a raft cluster that is not healthy, a row the token may not read. Then whether " +
+			"active node, a raft cluster that is not healthy, a row that could not be read. Then whether " +
 			"this node is the active one or a standby and who leads, for raft storage whether the cluster " +
-			"is healthy and how many failures it tolerates, when the token expires and what it can do, " +
-			"how many secret engines, auth methods and policies the Vault has, and last the version and " +
-			"the storage.\n\n" +
+			"is healthy and how many failures it tolerates, when the token expires and the policies it " +
+			"holds, and last the version and the storage. What the token's policies do not let it read " +
+			"says so and is no warning: a token made for one path is refused the raft state on a Vault " +
+			"where nothing is wrong.\n\n" +
 			"A sealed or uninitialized Vault is its state alone: nothing else it could be asked would " +
 			"answer. Reading the token spends one of its uses, which a token with a use limit is told, and " +
 			"such a token is read for nothing else: every other row is a use more. A Vault that has not " +
 			"answered in ten seconds is a timeout.\n\n" +
-			"The rows are seven requests: the seal status, the leader, the token, the raft state, the " +
-			"mounts, the auth methods and the policy list. `detail` adds the policy names, from the same " +
-			"request that counts them.",
+			"The rows are four requests: the seal status, the leader, the token and, for raft storage, the " +
+			"raft state. `detail` makes three more, for how many secret engines and auth methods the Vault " +
+			"has and the policies defined on it, by name.",
 		Agent: "Whether the Vault serves, worst first: `status` is `ok`, or `warn` or `fail` and the worst fact. " +
 			"Then this node (active or standby, and the leader), the raft cluster's health, when the token " +
-			"expires and its policies, and counts of secret engines, auth methods and policies. A row the " +
-			"token may not read says so. Sealed is one row. Reading the token spends one use. `detail` adds " +
-			"the policy names.",
+			"expires and its policies. A row the token may not read says so, which is no fault of the " +
+			"Vault's. Sealed is one row. Reading the token spends one use. `detail` adds counts of secret " +
+			"engines and auth methods, and the names of the policies defined.",
 		Actions: []plugin.Action{{Key: "enter", Label: "show", Target: "vault.policy.get", Source: plugin.ActionRow,
 			Bare: true, Section: "policies"}},
 		Run: runOverview,
@@ -100,6 +106,9 @@ func overviewPage(ctx context.Context, client *vaultapi.Client, req plugin.Reque
 	p.Put("summary", summary)
 	switch {
 	case r.stopped:
+	case r.policiesErr != nil && withheld(r.policiesErr):
+		// The row says so, and a page is not partial for what its token was
+		// never meant to read.
 	case r.policiesErr != nil:
 		// Classified before it is a warning, for the reason the rows give their
 		// reasons in short: the client's own text is a paragraph that names the
@@ -129,6 +138,9 @@ type vaultRead struct {
 	token    *vaultapi.Secret
 	tokenErr *view.Error
 
+	// detailed is whether what follows was asked for, which is the detail's.
+	detailed bool
+
 	engines, auths       int
 	enginesErr, authsErr *view.Error
 
@@ -148,13 +160,13 @@ type vaultRead struct {
 // more of it is also what keeps a sealed Vault's audit log, and its operator's,
 // from a burst of refused requests for every refresh of a tile.
 //
-// **A seal status that failed for any reason but the token's policy ends the
-// read.** A Vault that refuses the connection, does not answer or is not one
-// would fail the next six requests the same way, and a tile paid for each. A
-// seal status the token may not read is an ordinary least-privilege token's, and
-// the rest is asked: "is this Vault sealed" is the one thing this capability
-// exists to say, and a row that says it could not be read is the way to say
-// nothing.
+// **A seal status that failed for any reason but a refusal ends the read.** A
+// Vault that refuses the connection, does not answer or is not one would fail
+// the next requests the same way, and a tile paid for each. Vault itself refuses
+// nobody its seal status, which it answers without a token, so a refusal is of
+// something in front of it, and the rest is asked: "is this Vault sealed" is the
+// one thing this capability exists to say, and a row that says it could not be
+// read is the way to say nothing.
 //
 // **A read that failed is said, not skipped.** A page with one fewer row reads as
 // a deliberately compact report rather than as a question nobody answered. The
@@ -219,20 +231,22 @@ func readVault(ctx context.Context, client *vaultapi.Client, req plugin.Request)
 			return err
 		})
 	}
-	r.enginesErr = ask(func() error {
-		engines, err := client.Sys().ListMountsWithContext(ctx)
-		r.engines = len(engines)
-		return err
-	})
-	r.authsErr = ask(func() error {
-		auths, err := client.Sys().ListAuthWithContext(ctx)
-		r.auths = len(auths)
-		return err
-	})
-	r.policiesErr = ask(func() (err error) {
-		r.policies, err = client.Sys().ListPoliciesWithContext(ctx)
-		return err
-	})
+	if r.detailed = req.Bool("detail"); r.detailed {
+		r.enginesErr = ask(func() error {
+			engines, err := client.Sys().ListMountsWithContext(ctx)
+			r.engines = len(engines)
+			return err
+		})
+		r.authsErr = ask(func() error {
+			auths, err := client.Sys().ListAuthWithContext(ctx)
+			r.auths = len(auths)
+			return err
+		})
+		r.policiesErr = ask(func() (err error) {
+			r.policies, err = client.Sys().ListPoliciesWithContext(ctx)
+			return err
+		})
+	}
 
 	if read == 0 {
 		r.err = nothingRead(cause)
@@ -258,6 +272,18 @@ func usesLeft(token *vaultapi.Secret) *view.Error {
 	return nil
 }
 
+// withheld is whether a read failed because the token is not one for it: Vault
+// refused it by the token's policies, or it was not asked, to spare the uses the
+// token has left. Said on its line and never graded, since there is nothing for
+// anybody to do: a token made for one path is refused the state of the raft for as
+// long as it lives, and a tile that was amber for it was amber for good.
+//
+// Not for the token's own lookup, which the default policy allows every token, nor
+// for the two reads Vault asks no token for: a refusal of those is a fault.
+func withheld(verr *view.Error) bool {
+	return verr.Code == "vault.denied" || verr.Code == "vault.overview.spared"
+}
+
 // unreadWhy is why a read failed, short enough for a row. A refusal by the
 // token's policy and a Vault that does not answer say the same in every place
 // they happen, and the rest is the classified message, which is one line.
@@ -277,10 +303,10 @@ func unreadWhy(verr *view.Error) string {
 // rows is the answer a tile and an agent read by default.
 //
 // **The order is the order of a glance**: the verdict, whether this node serves,
-// the cluster it is part of, the token the tile reads with, what the Vault holds,
-// and last what it is — the version a healthy Vault and a failing one share. A
-// tile is cut from the bottom, and the page this replaces opened with the state
-// and ended with a token's lifetime in seconds.
+// the cluster it is part of, the token the tile reads with, and last what it is —
+// the version a healthy Vault and a failing one share. A tile is cut from the
+// bottom, and the page this replaces opened with the state and ended with a
+// token's lifetime in seconds. The detail adds what the Vault holds, under them.
 func (r vaultRead) rows(now time.Time) view.KeyValue {
 	if r.stopped {
 		return view.KeyValue{Pairs: []view.Pair{{Key: view.StatusKey, Value: r.stateText()}}}
@@ -292,6 +318,13 @@ func (r vaultRead) rows(now time.Time) view.KeyValue {
 		add(view.Pair{Key: key, Value: view.CouldNotRead(unreadWhy(verr))})
 		found.Unread(key)
 	}
+	optional := func(key string, verr *view.Error) {
+		if !withheld(verr) {
+			unread(key, verr)
+			return
+		}
+		add(view.Pair{Key: key, Value: view.CouldNotRead(unreadWhy(verr)), Status: view.StatusPlain})
+	}
 
 	if r.leaderErr != nil {
 		unread("node", r.leaderErr)
@@ -300,7 +333,7 @@ func (r vaultRead) rows(now time.Time) view.KeyValue {
 	}
 	switch {
 	case r.raftErr != nil:
-		unread("raft", r.raftErr)
+		optional("raft", r.raftErr)
 	case r.seal != nil && r.seal.StorageType == "raft":
 		add(raftLine(r.raft, &found))
 	}
@@ -317,19 +350,21 @@ func (r vaultRead) rows(now time.Time) view.KeyValue {
 			}
 			// Names whoever wrote a policy chose: one called `failover` is not a
 			// failure.
-			add(view.Pair{Key: "token policies", Value: list, Status: view.StatusPlain})
+			add(view.Pair{Key: "policies", Value: list, Status: view.StatusPlain})
 		}
-	}
-	add(r.mountsLine(&found))
-	if r.policiesErr != nil {
-		unread("policies", r.policiesErr)
-	} else {
-		add(view.Pair{Key: "policies", Value: fmt.Sprintf("%d defined", len(r.policies))})
 	}
 	if r.sealErr != nil {
 		unread("state", r.sealErr)
 	} else {
 		add(view.Pair{Key: "state", Value: r.stateText()})
+	}
+	if r.detailed {
+		add(r.mountsLine(&found))
+		if r.policiesErr != nil {
+			optional("policies defined", r.policiesErr)
+		} else {
+			add(view.Pair{Key: "policies defined", Value: strconv.Itoa(len(r.policies))})
+		}
 	}
 	return view.KeyValue{Pairs: append([]view.Pair{found.Line()}, rows...)}
 }
@@ -464,8 +499,14 @@ func (r vaultRead) mountsLine(found *view.Verdict) view.Pair {
 		line.Value = engines + ", " + auths
 		return line
 	}
-	line.Status = "warn"
-	found.Unread(line.Key)
+	for _, verr := range []*view.Error{r.enginesErr, r.authsErr} {
+		if verr != nil && !withheld(verr) {
+			line.Status = "warn"
+			found.Unread(line.Key)
+			return line
+		}
+	}
+	line.Status = view.StatusPlain
 	return line
 }
 
@@ -519,5 +560,6 @@ func nothingRead(cause *view.Error) *view.Error {
 		return cause
 	}
 	return view.Errorf("vault.overview.unavailable", "nothing could be read").
-		WithHint("this token may read neither the seal status nor itself, so there is nothing for an overview to say")
+		WithHint("Vault answers its seal status without a token, so what refused it is most often a proxy in front " +
+			"of the Vault, and the token was refused its own record too: check what stands at that address, then the token")
 }

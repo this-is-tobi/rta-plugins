@@ -14,13 +14,14 @@ import (
 
 // The compact form is what a dashboard tile shows and what an agent reads by
 // default: the verdict first, then whether this node serves, the cluster, the
-// token, what the Vault holds, and what it is last. A tile is the first eight
+// token, and what the Vault is last. A tile is the first eight
 // lines of it, and the page that used to be the default opened with the state
 // and ended with a token's lifetime in seconds.
 
 const (
-	compactRaftRows   = "status,node,raft,token,token policies,mounts,policies,state"
-	compactSingleRows = "status,node,token,token policies,mounts,policies,state"
+	compactRaftRows   = "status,node,raft,token,policies,state"
+	compactSingleRows = "status,node,token,policies,state"
+	detailRows        = compactRaftRows + ",mounts,policies defined"
 )
 
 // vaultRoutes is a healthy three-node raft Vault as the node asked, the active
@@ -44,10 +45,11 @@ func vaultRoutes(t *testing.T) map[string]string {
 	}
 }
 
-const denied = "denied"
+const denied, broken = "denied", "broken"
 
 // vaultAnswering serves the routes; a path whose body is the word "denied"
-// answers 403 the way a token without the policy is, and an unknown one 404.
+// answers 403 the way a token without the policy is, one that is "broken" 500,
+// and an unknown one 404.
 func vaultAnswering(t *testing.T, routes map[string]string) (*httptest.Server, func() []string) {
 	t.Helper()
 	return recordingVaultWith(t, func(w http.ResponseWriter, r *http.Request) {
@@ -63,6 +65,9 @@ func vaultAnswering(t *testing.T, routes map[string]string) (*httptest.Server, f
 		case body == denied:
 			w.WriteHeader(http.StatusForbidden)
 			_, _ = w.Write([]byte(`{"errors":["permission denied"]}`))
+		case body == broken:
+			w.WriteHeader(http.StatusInternalServerError)
+			_, _ = w.Write([]byte(`{"errors":["internal error"]}`))
 		default:
 			_, _ = w.Write([]byte(body))
 		}
@@ -81,6 +86,20 @@ func compactOf(t *testing.T, routes map[string]string) (view.KeyValue, []string)
 		t.Fatalf("the compact overview is a %s, want the rows alone", view.TypeOf(v))
 	}
 	return kv, asked()
+}
+
+func detailOf(t *testing.T, routes map[string]string) view.Sections {
+	t.Helper()
+	srv, _ := vaultAnswering(t, routes)
+	v, err := overviewOf(t, srv, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, ok := v.(view.Sections)
+	if !ok {
+		t.Fatalf("the detail is a %s, want a page", view.TypeOf(v))
+	}
+	return page
 }
 
 func keysOf(kv view.KeyValue) string {
@@ -122,25 +141,27 @@ func TestAHealthyVaultIsOkFirstAndWhatItIsLast(t *testing.T) {
 		t.Fatalf("rows = %s, want %s", got, compactRaftRows)
 	}
 	for key, want := range map[string]string{
-		"status":         "ok",
-		"node":           "active for 1d 2h",
-		"raft":           "healthy, tolerates 1 failure",
-		"token":          "expires in 1h30m",
-		"token policies": "default, ops",
-		"mounts":         "4 secret engines, 2 auth methods",
-		"policies":       "3 defined",
-		"state":          "unsealed · 1.14.4 · raft storage",
+		"status":   "ok",
+		"node":     "active for 1d 2h",
+		"raft":     "healthy, tolerates 1 failure",
+		"token":    "expires in 1h30m",
+		"policies": "default, ops",
+		"state":    "unsealed · 1.14.4 · raft storage",
 	} {
 		if got := rowOf(kv, key); got != want {
 			t.Errorf("%s = %q, want %q", key, got, want)
 		}
 	}
 	assertFitsATile(t, kv)
-	// Seven requests, one of them the unauthenticated node: the seal status, the
-	// leader, the token, the raft state, the mounts, the auth methods and the
-	// policy list. The page used to be two.
-	if len(asked) != 7 {
-		t.Errorf("%d requests %v, want 7", len(asked), asked)
+	// Four requests, two of them authenticated and so two lines of an audit
+	// device a refresh: the seal status, the leader, the token and the raft state.
+	if len(asked) != 4 {
+		t.Errorf("%d requests %v, want 4", len(asked), asked)
+	}
+	for _, line := range asked {
+		if strings.Contains(line, "/sys/mounts") || strings.Contains(line, "/sys/auth") || strings.Contains(line, "/sys/policies") {
+			t.Errorf("the tile asked %q, which decides nothing it shows", line)
+		}
 	}
 }
 
@@ -211,45 +232,27 @@ func TestThePoliciesOfATokenAreNotGradedByTheirNames(t *testing.T) {
 	routes := vaultRoutes(t)
 	routes["/v1/auth/token/lookup-self"] = `{"data":{"policies":["failover","warnings"],"ttl":5400}}`
 	kv, _ := compactOf(t, routes)
-	if got := pairOf(kv, "token policies"); got.Value != "failover, warnings" || got.Status != view.StatusPlain {
-		t.Errorf("token policies = %+v, want the names and no grade", got)
+	if got := pairOf(kv, "policies"); got.Value != "failover, warnings" || got.Status != view.StatusPlain {
+		t.Errorf("policies = %+v, want the names and no grade", got)
 	}
 	if got := rowOf(kv, "status"); got != "ok" {
 		t.Errorf("status = %q", got)
 	}
 }
 
-func TestARaftTheTokenMayNotReadIsARowAndAWarning(t *testing.T) {
+// A page of a healthy Vault with a token that may read little more than itself:
+// the refusals Vault gives it are the token's rights and nobody's to fix.
+func TestALeastPrivilegeTokenIsToldWhatItMayNotReadAndNotWarned(t *testing.T) {
 	routes := vaultRoutes(t)
 	routes["/v1/sys/storage/raft/autopilot/state"] = denied
 	kv, _ := compactOf(t, routes)
-	if got, want := rowOf(kv, "raft"), "could not be read — permission denied"; got != want {
-		t.Errorf("raft = %q, want %q", got, want)
+	if got, want := pairOf(kv, "raft"), (view.Pair{Key: "raft", Value: "could not be read — permission denied", Status: view.StatusPlain}); got != want {
+		t.Errorf("raft = %+v, want it said and not graded: %+v", got, want)
 	}
-	if got, want := rowOf(kv, "status"), "warn — raft could not be read"; got != want {
-		t.Errorf("status = %q, want %q", got, want)
+	if got := rowOf(kv, "status"); got != "ok" {
+		t.Errorf("status = %q, want ok: the refusal is of a permission the token was never given", got)
 	}
-	if got := rowOf(kv, "mounts"); got != "4 secret engines, 2 auth methods" {
-		t.Errorf("mounts = %q, want the rows that could be read to stand", got)
-	}
-}
-
-// An ordinary least-privilege token reads the seal status, the leader and
-// itself, and little more. The tile says which rows it could not read, in one
-// verdict, and the rows it could read stand.
-func TestALeastPrivilegeTokenSaysWhichRowsItCouldNotRead(t *testing.T) {
-	routes := vaultRoutes(t)
-	for _, path := range []string{"/v1/sys/storage/raft/autopilot/state", "/v1/sys/mounts", "/v1/sys/auth", "/v1/sys/policies/acl"} {
-		routes[path] = denied
-	}
-	kv, _ := compactOf(t, routes)
-	if got, want := rowOf(kv, "status"), "warn — raft, mounts, policies could not be read"; got != want {
-		t.Errorf("status = %q, want %q", got, want)
-	}
-	for key, want := range map[string]string{
-		"raft": "could not be read — permission denied", "mounts": "could not be read — permission denied",
-		"policies": "could not be read — permission denied", "token": "expires in 1h30m", "node": "active for 1d 2h",
-	} {
+	for key, want := range map[string]string{"token": "expires in 1h30m", "node": "active for 1d 2h"} {
 		if got := rowOf(kv, key); got != want {
 			t.Errorf("%s = %q, want %q", key, got, want)
 		}
@@ -257,17 +260,63 @@ func TestALeastPrivilegeTokenSaysWhichRowsItCouldNotRead(t *testing.T) {
 	assertFitsATile(t, kv)
 }
 
-func TestOneOfTheMountListsRefusedIsSaidBesideTheOneThatAnswered(t *testing.T) {
+// A raft state that failed is not one that was refused: the token may read it, and
+// what the page is for went unanswered.
+func TestARaftThatCouldNotBeReadForAnotherReasonIsAWarning(t *testing.T) {
 	routes := vaultRoutes(t)
-	routes["/v1/sys/auth"] = denied
+	routes["/v1/sys/storage/raft/autopilot/state"] = broken
 	kv, _ := compactOf(t, routes)
+	if got := pairOf(kv, "raft"); !strings.HasPrefix(got.Value, "could not be read — ") || got.Status != "" {
+		t.Errorf("raft = %+v, want it graded by its words", got)
+	}
+	if got, want := rowOf(kv, "status"), "warn — raft could not be read"; got != want {
+		t.Errorf("status = %q, want %q", got, want)
+	}
+}
+
+// The detail asks what the tile does not, and holds a refusal to the same rule.
+func TestTheDetailSaysWhichOfWhatTheVaultHoldsTheTokenMayNotRead(t *testing.T) {
+	routes := vaultRoutes(t)
+	for _, path := range []string{"/v1/sys/storage/raft/autopilot/state", "/v1/sys/mounts", "/v1/sys/auth", "/v1/sys/policies/acl"} {
+		routes[path] = denied
+	}
+	page := detailOf(t, routes)
+	kv := page.Items[0].View.(view.KeyValue)
+	if got := rowOf(kv, "status"); got != "ok" {
+		t.Errorf("status = %q, want ok", got)
+	}
+	for _, key := range []string{"raft", "mounts", "policies defined"} {
+		if got, want := pairOf(kv, key), (view.Pair{Key: key, Value: "could not be read — permission denied", Status: view.StatusPlain}); got != want {
+			t.Errorf("%s = %+v, want %+v", key, got, want)
+		}
+	}
+	if len(page.Items) != 1 || len(page.Warnings) != 0 {
+		t.Errorf("%d sections and warnings %+v, want the rows alone, which say it", len(page.Items), page.Warnings)
+	}
+
+	routes = vaultRoutes(t)
+	routes["/v1/sys/auth"] = denied
+	kv = detailOf(t, routes).Items[0].View.(view.KeyValue)
 	if got, want := rowOf(kv, "mounts"), "4 secret engines; auth methods could not be read — permission denied"; got != want {
 		t.Errorf("mounts = %q, want %q", got, want)
 	}
-	if got, want := rowOf(kv, "status"), "warn — mounts could not be read"; got != want {
+	if got := rowOf(kv, "status"); got != "ok" {
+		t.Errorf("status = %q, want ok", got)
+	}
+
+	routes = vaultRoutes(t)
+	routes["/v1/sys/mounts"], routes["/v1/sys/policies/acl"] = broken, broken
+	page = detailOf(t, routes)
+	kv = page.Items[0].View.(view.KeyValue)
+	if got, want := rowOf(kv, "status"), "warn — mounts, policies defined could not be read"; got != want {
 		t.Errorf("status = %q, want %q", got, want)
 	}
-	assertFitsATile(t, kv)
+	if got := pairOf(kv, "mounts"); !strings.HasPrefix(got.Value, "2 auth methods; secret engines could not be read — ") || got.Status != "warn" {
+		t.Errorf("mounts = %+v, want what answered, what did not, and a warning", got)
+	}
+	if len(page.Warnings) != 1 {
+		t.Errorf("warnings = %+v, want the list that failed", page.Warnings)
+	}
 }
 
 func TestATokenThatNeverExpiresAndOneWithAUseLimit(t *testing.T) {
@@ -287,10 +336,10 @@ func TestATokenThatNeverExpiresAndOneWithAUseLimit(t *testing.T) {
 }
 
 // Every authenticated read spends a use of a token that has a limit, and the
-// overview makes five: a token made with -use-limit=3 would be gone before the
-// page was. It is read for itself, which is the one use the page has always
-// spent and says so, and for nothing else; the rows that would have cost the
-// rest say why they were not read.
+// overview makes two, and five with detail: a token made with -use-limit=3 would
+// be gone before the page was. It is read for itself, which is the one use the
+// page has always spent and says so, and for nothing else; the rows that would
+// have cost the rest say why they were not read, which is no fault either.
 func TestATokenWithAUseLimitIsReadForNothingElse(t *testing.T) {
 	routes := vaultRoutes(t)
 	routes["/v1/auth/token/lookup-self"] = `{"data":{"policies":["default"],"ttl":600,"num_uses":2}}`
@@ -299,13 +348,11 @@ func TestATokenWithAUseLimitIsReadForNothingElse(t *testing.T) {
 		t.Errorf("token = %q, want %q", got, want)
 	}
 	const why = "could not be read — the token has 2 uses left, each read spends one"
-	for _, key := range []string{"raft", "mounts", "policies"} {
-		if got := rowOf(kv, key); got != why {
-			t.Errorf("%s = %q, want %q", key, got, why)
-		}
+	if got, want := pairOf(kv, "raft"), (view.Pair{Key: "raft", Value: why, Status: view.StatusPlain}); got != want {
+		t.Errorf("raft = %+v, want %+v", got, want)
 	}
-	if got, want := rowOf(kv, "status"), "warn — raft, mounts, policies could not be read"; got != want {
-		t.Errorf("status = %q, want %q", got, want)
+	if got := rowOf(kv, "status"); got != "ok" {
+		t.Errorf("status = %q, want ok: the page chose not to ask", got)
 	}
 	if got := rowOf(kv, "node"); !strings.HasPrefix(got, "active") {
 		t.Errorf("node = %q, want the unauthenticated rows to stand", got)
@@ -315,10 +362,17 @@ func TestATokenWithAUseLimitIsReadForNothingElse(t *testing.T) {
 	}
 	assertFitsATile(t, kv)
 
+	detail := detailOf(t, routes)
+	for _, key := range []string{"raft", "mounts", "policies defined"} {
+		if got := rowOf(detail.Items[0].View.(view.KeyValue), key); got != why {
+			t.Errorf("detail: %s = %q, want %q", key, got, why)
+		}
+	}
+
 	routes["/v1/auth/token/lookup-self"] = `{"data":{"policies":["default"],"ttl":600,"num_uses":-1}}`
 	kv, asked = compactOf(t, routes)
-	if got := rowOf(kv, "mounts"); got != "could not be read — the token has no uses left" {
-		t.Errorf("mounts = %q", got)
+	if got := rowOf(kv, "raft"); got != "could not be read — the token has no uses left" {
+		t.Errorf("raft = %q", got)
 	}
 	if len(asked) != 3 {
 		t.Errorf("%d requests %v, want three", len(asked), asked)
@@ -335,8 +389,8 @@ func TestATokenTheVaultRefusesIsARowAndAWarning(t *testing.T) {
 	if got, want := rowOf(kv, "status"), "warn — token could not be read"; got != want {
 		t.Errorf("status = %q, want %q", got, want)
 	}
-	if got := rowOf(kv, "token policies"); got != "" {
-		t.Errorf("token policies = %q: the row of a token that was not read says nothing twice", got)
+	if got := rowOf(kv, "policies"); got != "" {
+		t.Errorf("policies = %q: the row of a token that was not read says nothing twice", got)
 	}
 }
 
@@ -345,16 +399,18 @@ func TestAnEmptyVaultHasNothingDefinedButWhatItShipsWith(t *testing.T) {
 	routes["/v1/sys/mounts"] = `{"data":{"cubbyhole/":{"type":"cubbyhole"},"sys/":{"type":"system"}}}`
 	routes["/v1/sys/auth"] = `{"data":{"token/":{"type":"token"}}}`
 	routes["/v1/sys/policies/acl"] = `{"data":{"keys":["default","root"]}}`
-	kv, _ := compactOf(t, routes)
+	kv := detailOf(t, routes).Items[0].View.(view.KeyValue)
 	if got, want := rowOf(kv, "mounts"), "2 secret engines, 1 auth method"; got != want {
 		t.Errorf("mounts = %q, want %q", got, want)
 	}
-	if got, want := rowOf(kv, "policies"), "2 defined"; got != want {
-		t.Errorf("policies = %q, want %q", got, want)
+	if got, want := rowOf(kv, "policies defined"), "2"; got != want {
+		t.Errorf("policies defined = %q, want %q", got, want)
 	}
 }
 
-func TestTheSealStatusTheTokenMayNotReadIsARowAndTheRestStands(t *testing.T) {
+// Vault answers its seal status without a token, so a refusal is of a proxy in
+// front of it, and not the policy of a token that has little.
+func TestASealStatusThatWasRefusedIsARowAndTheRestStands(t *testing.T) {
 	routes := vaultRoutes(t)
 	routes["/v1/sys/seal-status"] = denied
 	kv, _ := compactOf(t, routes)
@@ -372,8 +428,8 @@ func TestTheSealStatusTheTokenMayNotReadIsARowAndTheRestStands(t *testing.T) {
 	}
 }
 
-// The detail is the compact rows and the names of the policies, which the count
-// stands for: the request that counts them is the one that names them.
+// The detail is the compact rows, what the Vault holds, and the names of the
+// policies: the request that counts them is the one that names them.
 func TestTheDetailIsTheRowsAndThePolicyNames(t *testing.T) {
 	srv, asked := vaultAnswering(t, vaultRoutes(t))
 	v, err := overviewOf(t, srv, true)
@@ -391,12 +447,18 @@ func TestTheDetailIsTheRowsAndThePolicyNames(t *testing.T) {
 	if got, want := strings.Join(titles, ","), "summary,policies"; got != want {
 		t.Errorf("sections = %s, want %s", got, want)
 	}
-	if got := keysOf(page.Items[0].View.(view.KeyValue)); got != compactRaftRows {
-		t.Errorf("summary rows = %s, want the compact rows %s", got, compactRaftRows)
+	kv := page.Items[0].View.(view.KeyValue)
+	if got := keysOf(kv); got != detailRows {
+		t.Errorf("summary rows = %s, want %s", got, detailRows)
+	}
+	for key, want := range map[string]string{"mounts": "4 secret engines, 2 auth methods", "policies defined": "3"} {
+		if got := rowOf(kv, key); got != want {
+			t.Errorf("%s = %q, want %q", key, got, want)
+		}
 	}
 	sameSet(t, "policy names", firstColumn(t, page.Items[1].View), []string{"default", "ops", "root"})
 	if len(asked()) != 7 {
-		t.Errorf("%d requests, want the same 7 as the compact form: the detail asks nothing more", len(asked()))
+		t.Errorf("%d requests, want the 4 of the compact form and three for what the Vault holds", len(asked()))
 	}
 }
 

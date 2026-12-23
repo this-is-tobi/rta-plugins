@@ -31,9 +31,10 @@ func overviewOf(t *testing.T, srv *httptest.Server, detail bool) (view.View, err
 	return nil, nil
 }
 
-// halfBlindVault answers the token lookup and refuses the seal status — a
-// token whose policy covers auth/token/lookup-self and not sys/seal-status,
-// which is an ordinary least-privilege Vault token rather than a broken one.
+// halfBlindVault answers the token lookup and refuses the seal status, which
+// Vault itself answers without a token
+// (https://developer.hashicorp.com/vault/api-docs/system/seal-status): what a proxy
+// that lets some paths of a Vault through and not others makes of one.
 func halfBlindVault(t *testing.T) *httptest.Server {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -52,8 +53,8 @@ func halfBlindVault(t *testing.T) *httptest.Server {
 // **"Is this Vault sealed" is the one thing this capability exists to say,
 // and a dropped row is the wrong way to say nothing.**
 //
-// Every read here was wrapped in `if err == nil`, so a seal status the token
-// may not read, or a Vault that stopped answering mid-glance, produced a
+// Every read here was wrapped in `if err == nil`, so a seal status that was
+// refused, or a Vault that stopped answering mid-glance, produced a
 // shorter page rather than a question nobody answered — and a KeyValue with
 // one fewer row reads as a deliberately compact report, not as a failure.
 // Only when *both* reads failed did anything say so.
@@ -80,9 +81,8 @@ func TestOverviewSaysWhichReadFailedInsteadOfDroppingIt(t *testing.T) {
 	if status := got["status"]; !strings.HasPrefix(status, "warn — ") || !strings.Contains(status, "state") {
 		t.Errorf("status = %q, want a warning that names the state", status)
 	}
-	// The read that did work still answers, so a half-blind token still gets
-	// the half it is entitled to.
-	if got["token policies"] == "" {
+	// The read that did work still answers.
+	if got["policies"] == "" {
 		t.Errorf("the token lookup that succeeded was lost: %+v", kv.Pairs)
 	}
 }
@@ -205,7 +205,7 @@ func unsealedVault(t *testing.T, refusal int) (*httptest.Server, func() []string
 // says a failed read is classified before it is shown, and the detail did not
 // do it for the policy list.
 func TestADetailWarningIsTheClassifiedMessageNotTheClientsParagraph(t *testing.T) {
-	srv, _ := unsealedVault(t, http.StatusForbidden)
+	srv, _ := unsealedVault(t, http.StatusInternalServerError)
 	v, err := overviewOf(t, srv, true)
 	if err != nil {
 		t.Fatal(err)
@@ -215,7 +215,7 @@ func TestADetailWarningIsTheClassifiedMessageNotTheClientsParagraph(t *testing.T
 		t.Fatalf("overview is %s, want a page", view.TypeOf(v))
 	}
 	if len(page.Warnings) == 0 {
-		t.Fatal("the policy list was refused and the page says nothing about it")
+		t.Fatal("the policy list failed and the page says nothing about it")
 	}
 	for _, w := range page.Warnings {
 		for _, raw := range []string{"URL:", "Code:", "Error making API request", "\n"} {
@@ -223,8 +223,8 @@ func TestADetailWarningIsTheClassifiedMessageNotTheClientsParagraph(t *testing.T
 				t.Errorf("warning %q carries the client's own text, %q", w.Message, raw)
 			}
 		}
-		if w.Code != "vault.denied" {
-			t.Errorf("warning code = %q, want the classified vault.denied", w.Code)
+		if w.Code != "vault.request.failed" {
+			t.Errorf("warning code = %q, want the classified vault.request.failed", w.Code)
 		}
 	}
 }
@@ -284,8 +284,8 @@ func TestASealedVaultIsOneRowAndAskedNothingElseInEitherForm(t *testing.T) {
 	}
 }
 
-// An unsealed Vault is asked for every row, and the detail asks nothing more:
-// the request that counts the policies is the one that names them.
+// An unsealed Vault is asked for every row, and the request that counts the
+// policies is the one that names them.
 func TestAnUnsealedVaultStillAnswersTheTokenAndThePolicies(t *testing.T) {
 	srv, asked := recordingVaultWith(t, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -312,7 +312,7 @@ func TestAnUnsealedVaultStillAnswersTheTokenAndThePolicies(t *testing.T) {
 
 // "A read that failed is said, not skipped" holds for an answer that was
 // empty: a token created without the default policy carries none, and a page
-// with no policies row reads as one that did not look.
+// with no row of them reads as one that did not look.
 func TestATokenWithNoPoliciesSaysSo(t *testing.T) {
 	for name, policies := range map[string]string{"an empty list": `[]`, "null": `null`} {
 		t.Run(name, func(t *testing.T) {
@@ -332,8 +332,8 @@ func TestATokenWithNoPoliciesSaysSo(t *testing.T) {
 			for _, p := range v.(view.KeyValue).Pairs {
 				got[p.Key] = p.Value
 			}
-			if got["token policies"] != "none" {
-				t.Errorf("token policies = %q in %v, want none said", got["token policies"], got)
+			if got["policies"] != "none" {
+				t.Errorf("policies = %q in %v, want none said", got["policies"], got)
 			}
 		})
 	}
