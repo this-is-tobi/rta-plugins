@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -563,20 +564,57 @@ func TestAServerTooOldForReplicationSaysSoInsteadOfLeavingTheRowOut(t *testing.T
 	}
 }
 
-// Everything the glance used to say is still said by the page that
-// `detail` asks for, together with the figures the glance now leads with.
-func TestTheDetailedOverviewKeepsThePositionAndAddsTheSessionsAndTheArchiver(t *testing.T) {
-	fixedClock(t)
+// pageScript is primaryScript with what only the page asks for. The statements of the
+// page come first, since the activity table reads the view the sessions row does.
+func pageScript(front ...answer) asking {
 	q := primaryScript()
-	q.script = append(script{
+	q.script = append(append(script(front),
 		statusAnswer(),
 		answer{match: "pg_stat_user_tables", cols: []string{"schemaname", "relname", "n_live_tup", "size"}},
 		answer{match: "extract(epoch from now() - query_start)", cols: []string{"pid", "usename", "application_name", "state", "seconds", "waiting"}},
-	}, q.script...)
+	), q.script...)
+	return q
+}
+
+func page(t *testing.T, q asking) view.Sections {
+	t.Helper()
+	fixedClock(t)
 	v, err := detailedOverview(context.Background(), q, reqFor(t, "pg.overview", nil))
 	if err != nil {
 		t.Fatal(err)
 	}
+	return v.(view.Sections)
+}
+
+func titlesOf(s view.Sections) string {
+	titles := make([]string, len(s.Items))
+	for i, item := range s.Items {
+		titles[i] = item.Title
+	}
+	return strings.Join(titles, ",")
+}
+
+// The page a tile opens says what the tile said, first, and in the same words.
+func TestThePageOpensWithTheGlance(t *testing.T) {
+	failing := archiverRow{mode: "on", failed: 1, failedWAL: "000000010000000000000001", failedAt: time.Now().Add(-time.Minute)}
+	for name, front := range map[string][]answer{"healthy": nil, "broken": {archiverAnswer(failing)}} {
+		v := page(t, pageScript(front...))
+		if v.Items[0].Title != "summary" {
+			t.Fatalf("%s: the page opens with %q, want the summary", name, v.Items[0].Title)
+		}
+		q := primaryScript()
+		q.script = append(script(front), q.script...)
+		tile, whole := glance(t, q), v.Items[0].View.(view.KeyValue).Pairs
+		if !reflect.DeepEqual(tile, whole) {
+			t.Errorf("%s: the page's summary is\n%v\nand the tile\n%v", name, whole, tile)
+		}
+	}
+}
+
+// Everything the glance used to say is still said by the page that
+// `detail` asks for, together with the figures the glance now leads with.
+func TestTheDetailedOverviewKeepsThePositionAndAddsTheSessionsAndTheArchiver(t *testing.T) {
+	v := page(t, pageScript())
 	pairs := func(title string) map[string]string {
 		out := map[string]string{}
 		for _, p := range section(t, v, title).(view.KeyValue).Pairs {
@@ -593,13 +631,60 @@ func TestTheDetailedOverviewKeepsThePositionAndAddsTheSessionsAndTheArchiver(t *
 	if got := pairs("replication")["up since"]; got != "2026-10-02 23:58 UTC (14d 2h)" {
 		t.Errorf("up since = %q, want the uptime spelled as the glance spells it", got)
 	}
-	if got := pairs("sessions")["sessions"]; got != "12 of 40 (3 active, 2 idle in transaction, 1 waiting on a lock)" {
-		t.Errorf("sessions section says %q", got)
+	if got := pairs("summary")["sessions"]; got != "12 of 40 (3 active, 2 idle in transaction, 1 waiting on a lock)" {
+		t.Errorf("the summary's sessions say %q", got)
 	}
 	if got := pairs("archiver")["archiver"]; !strings.HasPrefix(got, "archived 000000010000000000000003") {
 		t.Errorf("archiver section says %q", got)
 	}
 	if got := pairs("cache")["cache hit ratio"]; got != "99.5% since 2026-10-01 (healthy)" {
 		t.Errorf("cache section says %q", got)
+	}
+}
+
+// A section that is missing reads as a server with nothing there. Each one that could
+// not be read is still in its place, with the reason, and the others are untouched.
+func TestASectionThatCannotBeReadIsALineInItsPlace(t *testing.T) {
+	whole := titlesOf(page(t, pageScript()))
+	for title, refused := range map[string]string{
+		"status":         "version()",
+		"archiver":       "pg_stat_archiver",
+		"cache":          "pg_statio_user_tables",
+		"largest tables": "pg_stat_user_tables",
+		"activity":       "extract(epoch from now() - query_start)",
+	} {
+		q := pageScript()
+		q.refuse, q.refuseRows, q.err = refused, refused, errors.New("connection reset")
+		v := page(t, q)
+		if got := titlesOf(v); got != whole {
+			t.Errorf("%s refused: sections = %s, want %s", title, got, whole)
+		}
+		text, ok := section(t, v, title).(view.Text)
+		if !ok || !strings.HasPrefix(text.Body, "could not be read — ") || !strings.Contains(text.Body, "connection reset") {
+			t.Errorf("%s = %#v, want a line that says it could not be read and why", title, section(t, v, title))
+		}
+		if len(v.Warnings) != 1 {
+			t.Errorf("%s refused: %d warnings, want the one", title, len(v.Warnings))
+		}
+	}
+}
+
+func TestReplicationThatCannotBeReadIsALineOnThePage(t *testing.T) {
+	q := pageScript()
+	q.refuse, q.err = "current_setting('server_version')", errors.New("connection reset")
+	if text, ok := section(t, page(t, q), "replication").(view.Text); !ok || !strings.HasPrefix(text.Body, "could not be read — ") {
+		t.Errorf("replication = %#v, want a line that says it could not be read", section(t, page(t, q), "replication"))
+	}
+	v := page(t, pageScript(serverAnswer("130023", false)))
+	if text, ok := section(t, v, "replication").(view.Text); !ok || text.Body != replicationTooOld {
+		t.Errorf("replication on PostgreSQL 13 = %#v, want %q", section(t, v, "replication"), replicationTooOld)
+	}
+}
+
+func TestAPageWithNothingToShowIsAnError(t *testing.T) {
+	_, err := detailedOverview(context.Background(), askingScript(), reqFor(t, "pg.overview", nil))
+	var verr *view.Error
+	if !errors.As(err, &verr) || verr.Code != "pg.overview.unavailable" {
+		t.Errorf("err = %v, want pg.overview.unavailable", err)
 	}
 }

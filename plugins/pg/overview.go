@@ -132,7 +132,7 @@ func (o overviewFacts) summary(req plugin.Request) view.KeyValue {
 		unread("replication", o.replErr, "replication", "up since")
 	case o.repl.server.versionNum < minReplicationVersion:
 		short.tooOld = true
-		rows = append(rows, view.Pair{Key: "replication", Value: "not read, it needs PostgreSQL 14 or newer"}, up)
+		rows = append(rows, view.Pair{Key: "replication", Value: replicationTooOld}, up)
 	case o.replErr != nil:
 		unread("replication", o.replErr, "replication")
 		rows = append(rows, up)
@@ -176,6 +176,8 @@ type shortfall struct {
 	tooOld bool
 }
 
+const replicationTooOld = "not read, it needs PostgreSQL 14 or newer"
+
 func (s shortfall) line(found view.Verdict) view.Pair {
 	var parts []string
 	if len(s.hidden) > 0 {
@@ -197,66 +199,64 @@ func roleWord(f replicationFacts) string {
 	return "primary"
 }
 
-// detailedOverview is the full page: status, replication, the sessions and
-// the archiver, cache, the largest tables and current activity, each dropped
-// independently on failure rather than sinking the whole page — the same
-// contract plugin.Page documents, used here through Put/Warn since every
-// section is already in hand rather than behind a Handler to invoke. It carries
-// everything the compact form does, and the positions and tables it leaves out.
+// detailedOverview is the full page. It opens with the glance itself, made from the
+// same reading, so that the verdict a tile showed is the first thing the page it opens
+// says and a page never disagrees with its tile; then the server, the whole of
+// replication, the archiver, the cache, the largest tables and current activity.
+//
+// **A section that could not be read is a line that says so**, in its place and with
+// the reason: a page one section short reads as a page about a server that has nothing
+// there. The page's warnings keep the code and the hint. Only when no section at all
+// could be read is it an error.
 func detailedOverview(ctx context.Context, conn querier, req plugin.Request) (view.View, error) {
+	o := readOverview(ctx, conn, req)
 	p := plugin.NewPage(ctx, req)
+	answered := o.answered()
 	put := func(title string, v view.View, err error) {
 		if err != nil {
-			p.Warn(view.AsError(err, "page.section.failed"))
+			why := classify(err, req)
+			p.Warn(why)
+			p.Put(title, view.Text{Body: view.CouldNotRead(why.Message)})
 			return
 		}
+		answered = true
 		p.Put(title, v)
 	}
 
+	p.Put("summary", o.summary(req))
+
 	status, err := serverStatus(ctx, conn, req)
-	if err == nil {
+	if err == nil && o.databaseErr == nil {
 		// A bonus beside the size, as the position is on pg.status: the glance says how
-		// many databases the server holds, and the page that carries everything it
-		// does must not be the one place that does not.
-		if d, derr := readDatabase(ctx, conn); derr == nil {
-			status.Pairs = append(status.Pairs, view.Pair{Key: "databases", Value: strconv.FormatInt(d.databases, 10)})
-		}
+		// many databases the server holds, and the server's own section should too.
+		status.Pairs = append(status.Pairs, view.Pair{Key: "databases", Value: strconv.FormatInt(o.database.databases, 10)})
 	}
 	put("status", status, err)
 
-	if err := addReplication(ctx, p, conn, req); err != nil {
-		p.Warn(view.AsError(err, "page.section.failed"))
+	switch {
+	case o.replErr != nil:
+		put("replication", nil, o.replErr)
+	case o.repl.server.versionNum < minReplicationVersion:
+		p.Warn(tooOldForReplication(o.repl.server, req))
+		p.Put("replication", view.Text{Body: replicationTooOld})
+	default:
+		addReplication(p, o.repl, req)
 	}
+	put("archiver", archiverPairs(o.archiver), o.archiverErr)
+	put("cache", o.cache, o.cacheErr)
 
-	s, err := readSessions(ctx, conn)
-	if err != nil {
-		put("sessions", nil, classify(err, req))
-	} else {
-		put("sessions", view.KeyValue{Pairs: sessionPairs(s)}, nil)
-	}
-
-	a, err := readArchiver(ctx, conn)
-	if err != nil {
-		put("archiver", nil, classify(err, req))
-	} else {
-		put("archiver", archiverPairs(a), nil)
-	}
-
-	c, err := cacheView(ctx, conn, req)
-	put("cache", c, err)
-
-	v, err := tableListView(ctx, conn, req.With(map[string]any{"limit": overviewTableLimit}), false)
-	put("largest tables", v, err)
+	tables, err := tableListView(ctx, conn, req.With(map[string]any{"limit": overviewTableLimit}), false)
+	put("largest tables", tables, err)
 
 	// Without the query text, which is what lets this page stay Read: the
 	// overview answers "is anything stuck" from state, duration and what a
 	// session is waiting on, and none of that is a value anybody stored.
 	// `rta pg activity` is where the query text lives, and it is Write for
 	// exactly that reason.
-	v, err = activityView(ctx, conn, req.With(map[string]any{"limit": overviewActivityLimit}), false, false)
-	put("activity", v, err)
+	sessions, err := activityView(ctx, conn, req.With(map[string]any{"limit": overviewActivityLimit}), false, false)
+	put("activity", sessions, err)
 
-	if p.Empty() {
+	if !answered {
 		return nil, view.Errorf("pg.overview.unavailable", "no section could be produced")
 	}
 	return p.View(), nil

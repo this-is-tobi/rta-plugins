@@ -23,7 +23,9 @@ type asking struct {
 	script
 	asked  *[]string
 	refuse string
-	err    error
+	// refuseRows is refuse for a statement that answers with rows.
+	refuseRows string
+	err        error
 }
 
 func (q asking) QueryRow(ctx context.Context, sql string, args ...any) pgx.Row {
@@ -36,6 +38,9 @@ func (q asking) QueryRow(ctx context.Context, sql string, args ...any) pgx.Row {
 
 func (q asking) Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error) {
 	*q.asked = append(*q.asked, sql)
+	if q.refuseRows != "" && strings.Contains(sql, q.refuseRows) {
+		return nil, q.err
+	}
 	return q.script.Query(ctx, sql, args...)
 }
 
