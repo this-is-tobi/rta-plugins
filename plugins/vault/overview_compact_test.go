@@ -91,14 +91,16 @@ func keysOf(kv view.KeyValue) string {
 	return strings.Join(keys, ",")
 }
 
-func rowOf(kv view.KeyValue, key string) string {
+func pairOf(kv view.KeyValue, key string) view.Pair {
 	for _, p := range kv.Pairs {
 		if p.Key == key {
-			return p.Value
+			return p
 		}
 	}
-	return ""
+	return view.Pair{}
 }
+
+func rowOf(kv view.KeyValue, key string) string { return pairOf(kv, key).Value }
 
 // A tile a third of a screen wide still reads: no row is longer than a line of
 // an 80-column terminal, and there are no more rows than a tile holds.
@@ -180,8 +182,8 @@ func TestANodeWithNoActiveNodeToFollowIsAFailure(t *testing.T) {
 	routes := vaultRoutes(t)
 	routes["/v1/sys/leader"] = `{"ha_enabled":true,"is_self":false,"leader_address":""}`
 	kv, _ := compactOf(t, routes)
-	if got, want := rowOf(kv, "node"), "standby, no active node"; got != want {
-		t.Errorf("node = %q, want %q", got, want)
+	if got, want := pairOf(kv, "node"), (view.Pair{Key: "node", Value: "standby, no active node", Status: "fail"}); got != want {
+		t.Errorf("node = %+v, want %+v", got, want)
 	}
 	if got, want := rowOf(kv, "status"), "fail — no active node"; got != want {
 		t.Errorf("status = %q, want %q", got, want)
@@ -194,13 +196,27 @@ func TestAnUnhealthyRaftNamesTheNodeAndWhatItTolerates(t *testing.T) {
 		`"servers":{"node1":{"name":"node1","healthy":true},"node2":{"name":"node2","healthy":true},` +
 		`"node3":{"name":"node3","healthy":false}}}}`
 	kv, _ := compactOf(t, routes)
-	if got, want := rowOf(kv, "raft"), "not healthy (node3), tolerates 0 failures"; got != want {
-		t.Errorf("raft = %q, want %q", got, want)
+	if got, want := pairOf(kv, "raft"), (view.Pair{Key: "raft", Value: "node3 not healthy, tolerates 0 failures", Status: "warn"}); got != want {
+		t.Errorf("raft = %+v, want %+v", got, want)
 	}
-	if got, want := rowOf(kv, "status"), "warn — raft is not healthy: node3"; got != want {
+	if got, want := rowOf(kv, "status"), "warn — raft: node3 not healthy"; got != want {
 		t.Errorf("status = %q, want %q", got, want)
 	}
 	assertFitsATile(t, kv)
+}
+
+// A policy is named by whoever wrote it, and a line is graded by the word it
+// begins with: a token holding one called `failover` was drawn as a failure.
+func TestThePoliciesOfATokenAreNotGradedByTheirNames(t *testing.T) {
+	routes := vaultRoutes(t)
+	routes["/v1/auth/token/lookup-self"] = `{"data":{"policies":["failover","warnings"],"ttl":5400}}`
+	kv, _ := compactOf(t, routes)
+	if got := pairOf(kv, "token policies"); got.Value != "failover, warnings" || got.Status != view.StatusPlain {
+		t.Errorf("token policies = %+v, want the names and no grade", got)
+	}
+	if got := rowOf(kv, "status"); got != "ok" {
+		t.Errorf("status = %q", got)
+	}
 }
 
 func TestARaftTheTokenMayNotReadIsARowAndAWarning(t *testing.T) {
