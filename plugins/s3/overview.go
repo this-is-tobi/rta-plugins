@@ -2,12 +2,10 @@ package main
 
 import (
 	"context"
-	"sort"
 	"strconv"
 	"time"
 
 	"github.com/minio/minio-go/v7"
-	"github.com/minio/minio-go/v7/pkg/lifecycle"
 
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -91,8 +89,8 @@ func overviewCapability() plugin.Capability {
 			"that fence: the config's `bucket` and a profile's `set:` take one name.\n\n" +
 			"One bucket: `status` is `ok`, or `warn` and the rows that could not be read. Then its objects, " +
 			"their size and when the newest was written, from the first page of its keys (`1000+ (first page)` when " +
-			"there are more), versioning, what its lifecycle rules do to an object's age (`none`: it keeps " +
-			"everything), its name and creation date. A setting the credentials may not read says so and is " +
+			"there are more), versioning, how long its lifecycle rules keep objects, old versions and " +
+			"unfinished uploads (`none`: no rule), its name and creation date. A setting the credentials may not read says so and is " +
 			"no warning. With a `prefix`, only the keys under it. Five requests, every two minutes at most " +
 			"on a tile.\n\n" +
 			"Several, or none named: a row for each bucket, worst first (unreadable, empty, then written " +
@@ -217,7 +215,7 @@ func readSettings(ctx context.Context, req plugin.Request, client *minio.Client,
 	cfg, err := client.GetBucketLifecycle(ctx, bucket)
 	switch {
 	case err == nil:
-		h.retention = retentionText(cfg.Rules)
+		h.retention = retentionText(cfg.Rules, h.versioning)
 	case minio.ToErrorResponse(err).Code == "NoSuchLifecycleConfiguration":
 		h.retention = "none"
 	case minio.ToErrorResponse(err).Code == "NotImplemented":
@@ -260,41 +258,6 @@ func (h bucketHead) failed() []string {
 		keys = append(keys, "retention")
 	}
 	return keys
-}
-
-// retentionText says what the enabled lifecycle rules of a bucket do to an
-// object's age: how many there are and, where they expire objects after a number
-// of days, after how many. None is a fact worth a row, since it is a bucket that
-// keeps everything until somebody deletes it.
-func retentionText(rules []lifecycle.Rule) string {
-	var enabled, disabled int
-	var days []int
-	for _, r := range rules {
-		if r.Status != "Enabled" {
-			disabled++
-			continue
-		}
-		enabled++
-		if d := int(r.Expiration.Days); d > 0 {
-			days = append(days, d)
-		}
-	}
-	switch {
-	case enabled == 0 && disabled == 0:
-		return "none"
-	case enabled == 0:
-		return "none enabled (" + format.CountOf(disabled, "rule") + " disabled)"
-	}
-	text := format.CountOf(enabled, "rule")
-	if len(days) > 0 {
-		sort.Ints(days)
-		span := strconv.Itoa(days[0]) + "d"
-		if last := days[len(days)-1]; last != days[0] {
-			span += " to " + strconv.Itoa(last) + "d"
-		}
-		text += ", objects expire after " + span
-	}
-	return text
 }
 
 // missingBucket is the finding of a named bucket that is not there.
