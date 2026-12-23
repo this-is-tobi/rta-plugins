@@ -27,7 +27,7 @@ import (
 func (s *session) download(ctx context.Context, path string) ([]byte, *view.Error) {
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
-	httpReq, verr := s.request(ctx, http.MethodGet, path, nil)
+	httpReq, verr := s.request(ctx, http.MethodGet, s.address(path, nil), nil)
 	if verr != nil {
 		return nil, verr
 	}

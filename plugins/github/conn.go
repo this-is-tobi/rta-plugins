@@ -1,12 +1,15 @@
 package main
 
 import (
+	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -189,10 +192,105 @@ func (s *session) post(ctx context.Context, path string) *view.Error {
 	return verr
 }
 
+// graphqlPath is what the address of the GraphQL API ends with, wherever the
+// server has it.
+const graphqlPath = "/graphql"
+
+// graphqlURL is where the GraphQL API answers: beside the REST API on GitHub's
+// own hosts, and on a GitHub Enterprise Server at /api/graphql, next to /api/v3
+// and not under it.
+func (s *session) graphqlURL() string {
+	if api, enterprise := strings.CutSuffix(s.base, "/v3"); enterprise {
+		return api + graphqlPath
+	}
+	return s.base + graphqlPath
+}
+
+// withheldRep is one of the errors a GraphQL answer carries beside its data: a
+// field the token may not read is null there, and the error has the path of it.
+type withheldRep struct {
+	Message string `json:"message"`
+	Path    []any  `json:"path"`
+}
+
+// checksOf is which node of a list the error withheld the checks of, or -1.
+func (e withheldRep) checksOf() int {
+	at := slices.Index(e.Path, any("nodes"))
+	if at < 0 || at+2 >= len(e.Path) || e.Path[at+2] != any("statusCheckRollup") {
+		return -1
+	}
+	if n, ok := e.Path[at+1].(float64); ok {
+		return int(n)
+	}
+	return -1
+}
+
+// reason is the first thing GitHub said, for the errors nothing else is known of.
+func reason(errs []withheldRep) string {
+	for _, e := range errs {
+		if text := clean(e.Message, 300); text != "" {
+			return text
+		}
+	}
+	return "no detail given"
+}
+
+// query is one read of GitHub's GraphQL API, which takes every request as a
+// POST: what it may do is in the query, and those here are this plugin's own
+// words, with nothing a caller typed in them. It answers what GitHub withheld of
+// the data beside the data. An answer without data is a query refused, which is
+// also a 200 (docs.github.com, "Forming calls with GraphQL").
+func (s *session) query(ctx context.Context, query string, vars map[string]any, out any) ([]withheldRep, *view.Error) {
+	body, err := json.Marshal(map[string]any{"query": query, "variables": vars})
+	if err != nil {
+		return nil, view.Errorf("github.query.invalid", "%v", err)
+	}
+	var answer struct {
+		Data   json.RawMessage `json:"data"`
+		Errors []withheldRep   `json:"errors"`
+	}
+	header, verr := s.send(ctx, http.MethodPost, s.graphqlURL(), body, &answer)
+	switch {
+	case verr != nil && verr.Code == "github.notfound":
+		return nil, s.unanswered(s.reached() + " has no GraphQL API at " + graphqlPath)
+	case verr != nil:
+		return nil, verr
+	case len(answer.Data) == 0 || string(answer.Data) == "null":
+		if header.Get("X-RateLimit-Remaining") == "0" {
+			return nil, s.spent(header)
+		}
+		return nil, s.unanswered(s.reached() + " did not answer the query: " + reason(answer.Errors))
+	}
+	if err := json.Unmarshal(answer.Data, out); err != nil {
+		return nil, s.unanswered("")
+	}
+	return answer.Errors, nil
+}
+
+// unanswered is a query GitHub did not take, said in the words given.
+func (s *session) unanswered(message string) *view.Error {
+	return view.Errorf("github.query.refused", "%s", cmp.Or(message, s.reached()+" did not answer the query with the data asked for")).
+		WithHint("they are read through GitHub's GraphQL API, which a GitHub Enterprise Server older than a field of " +
+			"the query refuses; nothing else here depends on it")
+}
+
 func (s *session) do(ctx context.Context, method, path string, query url.Values, out any) (http.Header, *view.Error) {
+	return s.send(ctx, method, s.address(path, query), nil, out)
+}
+
+// address is where path of the REST API is.
+func (s *session) address(path string, query url.Values) string {
+	u := s.base + "/" + path
+	if len(query) > 0 {
+		u += "?" + query.Encode()
+	}
+	return u
+}
+
+func (s *session) send(ctx context.Context, method, address string, body []byte, out any) (http.Header, *view.Error) {
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
-	httpReq, verr := s.request(ctx, method, path, query)
+	httpReq, verr := s.request(ctx, method, address, body)
 	if verr != nil {
 		return nil, verr
 	}
@@ -220,14 +318,13 @@ func (s *session) do(ctx context.Context, method, path string, query url.Values,
 
 // request is one call to the API, carrying the token: for s.http alone, whose
 // redirects stay on the address the token was given for.
-func (s *session) request(ctx context.Context, method, path string, query url.Values) (*http.Request, *view.Error) {
-	u := s.base + "/" + path
-	if len(query) > 0 {
-		u += "?" + query.Encode()
-	}
-	httpReq, err := http.NewRequestWithContext(ctx, method, u, nil)
+func (s *session) request(ctx context.Context, method, address string, body []byte) (*http.Request, *view.Error) {
+	httpReq, err := http.NewRequestWithContext(ctx, method, address, bytes.NewReader(body))
 	if err != nil {
 		return nil, view.Errorf("github.url.invalid", "%v", err).WithInput("url")
+	}
+	if len(body) > 0 {
+		httpReq.Header.Set("Content-Type", "application/json")
 	}
 	httpReq.Header.Set("Accept", "application/vnd.github+json")
 	httpReq.Header.Set("X-GitHub-Api-Version", "2022-11-28")
@@ -248,21 +345,7 @@ func (s *session) classifyStatus(resp *http.Response, body []byte) *view.Error {
 	sf := s.req.Surface()
 	switch code := resp.StatusCode; {
 	case (code == http.StatusForbidden || code == http.StatusTooManyRequests) && resp.Header.Get("X-RateLimit-Remaining") == "0":
-		reset := "later"
-		if n, err := strconv.ParseInt(resp.Header.Get("X-RateLimit-Reset"), 10, 64); err == nil {
-			reset = "at " + time.Unix(n, 0).UTC().Format(time.RFC3339)
-		}
-		// Search has a budget of its own, a minute's: told the hour's was spent,
-		// a person waited an hour for what comes back in one.
-		budget, raised := "this hour's request budget", "sixty requests an hour to thousands"
-		if resp.Header.Get("X-RateLimit-Resource") == "search" {
-			budget, raised = "this minute's search budget", "ten searches a minute to thirty"
-		}
-		hint := "the budget comes back " + reset
-		if s.token == "" {
-			hint += "; a token raises it from " + raised + ": " + tokenSources(s.req)
-		}
-		return view.Errorf("github.rate.limited", "%s has spent %s", s.who(), budget).WithHint(hint)
+		return s.spent(resp.Header)
 	case code == http.StatusUnauthorized && s.token == "":
 		return view.Errorf("github.token.required", "%s answers this only to a caller with a token", s.reached()).
 			WithHint("it is read from " + tokenSources(s.req)).WithInput("token")
@@ -270,7 +353,8 @@ func (s *session) classifyStatus(resp *http.Response, body []byte) *view.Error {
 		return view.Errorf("github.auth.failed", "%s refused the token: %s", s.reached(), detail).
 			WithHint("the token has expired or been revoked; it is read from " + tokenSources(s.req)).
 			WithInput("token")
-	case code == http.StatusForbidden && resp.Request.Method != http.MethodGet:
+	// A query is sent as a write is, and is a read.
+	case code == http.StatusForbidden && resp.Request.Method != http.MethodGet && !strings.HasSuffix(resp.Request.URL.Path, graphqlPath):
 		return view.Errorf("github.denied", "GitHub refused it: %s", detail).
 			WithHint("a fine-grained token needs read and write access to Actions on this repository; " +
 				"GitHub also refuses to re-run a run that has not finished, or one older than a month")
@@ -294,6 +378,30 @@ func (s *session) classifyStatus(resp *http.Response, body []byte) *view.Error {
 	}
 	return view.Errorf("github.request.failed", "%s returned %d: %s", s.reached(), resp.StatusCode, detail).
 		WithHint(sf.SettingsHint("github.overview"))
+}
+
+// spent is a request refused because a budget is used up, from the headers
+// GitHub says it in.
+func (s *session) spent(header http.Header) *view.Error {
+	reset := "later"
+	if n, err := strconv.ParseInt(header.Get("X-RateLimit-Reset"), 10, 64); err == nil {
+		reset = "at " + time.Unix(n, 0).UTC().Format(time.RFC3339)
+	}
+	// Search has a budget of its own, a minute's: told the hour's was spent, a
+	// person waited an hour for what comes back in one. GraphQL has one too, an
+	// hour's, and no request is made there without a token.
+	budget, raised := "this hour's request budget", "sixty requests an hour to thousands"
+	switch header.Get("X-RateLimit-Resource") {
+	case "search":
+		budget, raised = "this minute's search budget", "ten searches a minute to thirty"
+	case "graphql":
+		budget = "this hour's GraphQL budget"
+	}
+	hint := "the budget comes back " + reset
+	if s.token == "" {
+		hint += "; a token raises it from " + raised + ": " + tokenSources(s.req)
+	}
+	return view.Errorf("github.rate.limited", "%s has spent %s", s.who(), budget).WithHint(hint)
 }
 
 // refused words a call to GitHub that ended before an answer came back, as

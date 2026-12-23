@@ -19,9 +19,11 @@
 // The token it is given, and nothing else: a fine-grained personal access
 // token scoped to the repositories it should read, with read-only Metadata,
 // Issues and Pull requests, and Actions read-only too unless runs are to be
-// retried or cancelled, which needs it read and write. No token at all
-// reads public repositories, at the sixty requests an hour GitHub allows an
-// address without one.
+// retried or cancelled, which needs it read and write. That is enough for the
+// overview, your own pull requests included. Their checks are the one thing of a
+// private repository no fine-grained token can be allowed to read, and the
+// overview says so in their place. No token at all reads public repositories, at
+// the sixty requests an hour GitHub allows an address without one.
 //
 // Build it and put it on your $PATH as `rta-plugin-github`:
 //
