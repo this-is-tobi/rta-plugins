@@ -144,6 +144,8 @@ func namedCollections(req plugin.Request, who string) ([]string, *view.Error) {
 // narrows what the box offers by it after this has answered, so a cap here would cut
 // the collections by their place in the list, and no typing could bring a cut one back.
 func suggestCollections(ctx context.Context, req plugin.Request) []string {
+	ctx, done := withClient(ctx, req)
+	defer done()
 	var out collectionsResponse
 	if verr := get(ctx, req, "/collections", &out); verr != nil {
 		// No suggestions rather than an error: there is nowhere to show one at
@@ -270,7 +272,7 @@ func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 	p := plugin.NewPage(ctx, req)
 	p.Put("summary", summary)
 	p.Put("status", view.KeyValue{Pairs: []view.Pair{
-		{Key: "address", Value: req.Reached(req.String("address"))},
+		{Key: "address", Value: req.Reached(endpoint(req))},
 		{Key: "title", Value: root.Title},
 		{Key: "version", Value: root.Version},
 		{Key: "cluster", Value: cs.modeText()},

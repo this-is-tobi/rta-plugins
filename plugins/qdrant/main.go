@@ -35,12 +35,25 @@
 //
 //	plugins:
 //	  qdrant@<digest>:
-//	    address: qdrant.internal:6333
-//	    tls: true
+//	    url: https://qdrant.internal:6333
 //
-// and export RTA_QDRANT_API_KEY. Every capability here reaches off the box,
-// so none of them appear on the automatic dashboard on their own (see cap's
-// comment); add one explicitly once you have decided polling it is fine:
+// and export RTA_QDRANT_API_KEY. An instance only a cluster or a bastion
+// reaches is a profile's, whose kube: or ssh: forward fills url with its own
+// end over http://. One that serves HTTPS itself takes `tunnel-tls: true`
+// beside the forward, and tls-server-name for the name its certificate is for:
+//
+//	profiles:
+//	  staging:
+//	    plugins:
+//	      qdrant:
+//	        kube: staging/search/svc/qdrant:6333
+//	        tunnel-tls: true
+//	        set:
+//	          tls-server-name: qdrant.search.svc
+//
+// Every capability here reaches off the box, so none of them appear on the
+// automatic dashboard on their own (see cap's comment); add one explicitly once
+// you have decided polling it is fine:
 //
 //	dashboard:
 //	  tiles:
@@ -62,14 +75,18 @@
 package main
 
 import (
+	"context"
+
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/sdk"
+	"github.com/this-is-tobi/rta/pkg/view"
 )
 
 func main() { sdk.Serve(Plugin()) }
 
 // cap builds a capability with the shared connection inputs appended, so no
-// declaration here can forget one and no two can disagree about a default.
+// declaration here can forget one and no two can disagree about a default, and
+// runs it with one client for all of its requests (withClient).
 //
 // Every capability here is NoPreview because every one reaches off the box:
 // the automatic dashboard runs Read capabilities unasked, and an instance
@@ -81,6 +98,12 @@ func main() { sdk.Serve(Plugin()) }
 func cap(c plugin.Capability, own ...plugin.Field) plugin.Capability {
 	c.Inputs = append(own, connFields()...)
 	c.NoPreview = true
+	run := c.Run
+	c.Run = func(ctx context.Context, req plugin.Request) (view.View, error) {
+		ctx, done := withClient(ctx, req)
+		defer done()
+		return run(ctx, req)
+	}
 	return c
 }
 
@@ -96,7 +119,9 @@ func Plugin() plugin.Plugin {
 		Name:    "qdrant",
 		Summary: "Qdrant: collections, their configuration and index health",
 		Version: version,
-		Renamed: map[string]string{"count.exact": "points.count.exact"},
+		// Both of the settings url took the place of, since each stops the plugin
+		// in a configuration that still states it, and is told what to write.
+		Renamed: map[string]string{"count.exact": "points.count.exact", "address": "url", "tls": "url"},
 		Capabilities: []plugin.Capability{
 			overviewCapability(),
 			collectionListCapability(),

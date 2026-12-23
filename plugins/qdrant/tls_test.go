@@ -29,13 +29,12 @@ func TestCAFileTrustsATunneledServersOwnCertificate(t *testing.T) {
 	if err := os.WriteFile(caPath, pemBytes, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	endpoint := strings.TrimPrefix(srv.URL, "https://")
 
-	// With tls: true but no ca-file: the server's own certificate is not
+	// With an https:// url but no ca-file: the server's own certificate is not
 	// signed by anything this machine already trusts, so this is a real TLS
 	// failure and has to be classified as one.
 	_, err := collectionTable(context.Background(), req(t, "qdrant.collection.list", map[string]any{
-		"address": endpoint, "tls": true,
+		"url": srv.URL,
 	}))
 	if err == nil {
 		t.Fatal("a self-signed server was trusted with no ca-file")
@@ -43,23 +42,24 @@ func TestCAFileTrustsATunneledServersOwnCertificate(t *testing.T) {
 	if err.Code != "qdrant.tls.untrusted" {
 		t.Fatalf("code = %s, want qdrant.tls.untrusted", err.Code)
 	}
-	// The way past it is the CA. TLS off is not one: this server, like any
-	// that presents a certificate, refuses plain HTTP on the port.
-	if !strings.Contains(err.Hint, "--ca-file") || strings.Contains(err.Hint, "false") {
-		t.Errorf("hint = %q, want the CA named in --ca-file and no TLS off", err.Hint)
+	// The way past it is the CA. An http:// url is not one: this server, like
+	// any that presents a certificate, refuses plain HTTP on the port, and says
+	// so in an answer that is read as the scheme and not as the API's.
+	if !strings.Contains(err.Hint, "--ca-file") || strings.Contains(err.Hint, "http://") {
+		t.Errorf("hint = %q, want the CA named in --ca-file and no http:// url", err.Hint)
 	}
+	inTheClear := strings.Replace(srv.URL, "https://", "http://", 1)
 	_, plain := collectionTable(context.Background(), req(t, "qdrant.collection.list", map[string]any{
-		"address": endpoint, "tls": false,
+		"url": inTheClear,
 	}))
-	if plain == nil {
-		t.Fatal("plain HTTP reached a TLS server")
+	if plain == nil || plain.Code != "qdrant.tls.expected" {
+		t.Fatalf("plain HTTP to a TLS server: %+v, want qdrant.tls.expected", plain)
 	}
 
 	// With ca-file naming the server's own certificate: the handshake
 	// succeeds and the call goes all the way through to a real answer.
-	// ca-file alone turns TLS on — no --tls needed alongside it.
 	table, err := collectionTable(context.Background(), req(t, "qdrant.collection.list", map[string]any{
-		"address": endpoint, "ca-file": caPath,
+		"url": srv.URL, "ca-file": caPath,
 	}))
 	if err != nil {
 		t.Fatalf("ca-file did not establish trust: %v", err)
@@ -83,8 +83,8 @@ func TestTheClientStatesItsTLSFloor(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	client, verr := httpClient(req(t, "qdrant.collection.list", map[string]any{
-		"address": "127.0.0.1:1", "ca-file": caPath,
+	client, verr := httpClient(t.Context(), req(t, "qdrant.collection.list", map[string]any{
+		"url": "https://127.0.0.1:1", "ca-file": caPath,
 	}))
 	if verr != nil {
 		t.Fatalf("httpClient: %v", verr)
@@ -109,10 +109,10 @@ func TestANamedCAKeepsTheProxyHTTP2AndTimeouts(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, values := range map[string]map[string]any{
-		"a CA":          {"address": "127.0.0.1:1", "ca-file": caPath},
-		"a server name": {"address": "127.0.0.1:1", "tls-server-name": "qdrant.internal"},
+		"a CA":          {"url": "https://127.0.0.1:1", "ca-file": caPath},
+		"a server name": {"url": "https://127.0.0.1:1", "tls-server-name": "qdrant.internal"},
 	} {
-		client, verr := httpClient(req(t, "qdrant.collection.list", values))
+		client, verr := httpClient(t.Context(), req(t, "qdrant.collection.list", values))
 		if verr != nil {
 			t.Fatalf("%s: %v", name, verr)
 		}
@@ -133,7 +133,7 @@ func TestCAFileRejectsAPathWithNoCertificate(t *testing.T) {
 		t.Fatal(err)
 	}
 	verr := call(context.Background(), req(t, "qdrant.collection.list", map[string]any{
-		"address": "127.0.0.1:1", "ca-file": notACert,
+		"url": "https://127.0.0.1:1", "ca-file": notACert,
 	}), http.MethodGet, "/", nil, nil)
 	if verr == nil {
 		t.Fatal("a ca-file with no certificate in it was accepted")
@@ -161,7 +161,7 @@ func TestTheCAFileResolvesTheHomeDirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, verr := collectionTable(context.Background(), req(t, "qdrant.collection.list", map[string]any{
-		"address": strings.TrimPrefix(srv.URL, "https://"), "ca-file": "~/ca.pem",
+		"url": srv.URL, "ca-file": "~/ca.pem",
 	})); verr != nil {
 		t.Fatalf("a ca-file under ~ did not verify its own server: %s: %s", verr.Code, verr.Message)
 	}

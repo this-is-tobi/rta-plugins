@@ -20,13 +20,13 @@ const (
 // is named, the peer's address with it when the server quotes one, and the
 // reader is sent to the page that says which peer.
 func TestAReadThatNeedsAPeerThatDoesNotAnswerNamesThePeer(t *testing.T) {
-	r := req(t, "qdrant.collection.show", map[string]any{"address": "10.0.0.1:6333"})
+	r := req(t, "qdrant.collection.show", map[string]any{"url": "http://10.0.0.1:6333"})
 	for name, tc := range map[string]struct {
 		body, message string
 	}{
 		"refused": {fxShowPeerRefused,
-			"10.0.0.1:6333 could not read from the peer at http://dbwp-r12plug-qd3:6335/, which does not answer"},
-		"its name no longer resolving": {fxShowPeerGone, "10.0.0.1:6333 could not read from a peer that does not answer"},
+			"http://10.0.0.1:6333 could not read from the peer at http://dbwp-r12plug-qd3:6335/, which does not answer"},
+		"its name no longer resolving": {fxShowPeerGone, "http://10.0.0.1:6333 could not read from a peer that does not answer"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			verr := classifyStatus(http.StatusInternalServerError, []byte(tc.body), r)

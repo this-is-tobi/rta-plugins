@@ -67,7 +67,7 @@ func (i *anInstance) wire() []string {
 	return slices.Clone(i.sent)
 }
 
-func (i *anInstance) address() string { return strings.TrimPrefix(i.URL, "http://") }
+func (i *anInstance) address() string { return i.URL }
 
 func collectionInput(t *testing.T, id string) (plugin.Capability, plugin.Field) {
 	t.Helper()
@@ -96,7 +96,7 @@ func press(t *testing.T, id, address, element string, fence plugin.Fence) []stri
 func pressRequest(t *testing.T, id, address, element string, fence plugin.Fence) (plugin.Field, plugin.Request) {
 	t.Helper()
 	c, f := collectionInput(t, id)
-	resolved := plugin.Resolve(c, plugin.Inputs{Caller: map[string]any{"address": address, "api-key": "s3cret-key"}, Fence: fence})
+	resolved := plugin.Resolve(c, plugin.Inputs{Caller: map[string]any{"url": address, "api-key": "s3cret-key"}, Fence: fence})
 	resolved[f.Name] = element
 	return f, plugin.LiveRequest(resolved)
 }
@@ -247,7 +247,7 @@ func anInstanceThatNeverAnswers(t *testing.T) *silentInstance {
 	return s
 }
 
-func (s *silentInstance) address() string { return strings.TrimPrefix(s.URL, "http://") }
+func (s *silentInstance) address() string { return s.URL }
 
 // answerBound is how long a press that was given up on may take: an instance that would
 // not answer in all the test's time, and the milliseconds the press needs.
@@ -377,8 +377,8 @@ func TestAPressThatCannotBeAnsweredIsSilent(t *testing.T) {
 	}))
 	t.Cleanup(refusing.Close)
 	for name, address := range map[string]string{
-		"refused":         strings.TrimPrefix(refusing.URL, "http://"),
-		"nothing there":   "127.0.0.1:1",
+		"refused":         refusing.URL,
+		"nothing there":   "http://127.0.0.1:1",
 		"a flag-like one": "--help",
 	} {
 		if got := press(t, "qdrant.overview", address, "au", nil); got != nil {
@@ -396,7 +396,7 @@ func TestTheKeystrokeChannelNeverAsksTheInstanceForACollectionList(t *testing.T)
 	fence := plugin.Fence{"collection": {"docs", "audit"}}
 	for _, id := range []string{"qdrant.overview", "qdrant.collection.list"} {
 		c, f := collectionInput(t, id)
-		req := plugin.CompletionRequest(c, map[string]any{"address": inst.address(), "api-key": "s3cret-key", "collection": "au"})
+		req := plugin.CompletionRequest(c, map[string]any{"url": inst.address(), "api-key": "s3cret-key", "collection": "au"})
 		if got := f.Candidates(context.Background(), req); got != nil {
 			t.Errorf("%s: Candidates = %v, want nothing for a live input", id, got)
 		}

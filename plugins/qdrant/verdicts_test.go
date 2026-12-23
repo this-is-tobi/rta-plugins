@@ -42,8 +42,8 @@ func verdictCalls(t *testing.T) []verdictCall {
 	t.Helper()
 	var calls []verdictCall
 	for _, sf := range []plugin.Surface{plugin.SurfaceCLI, plugin.SurfaceTUI, plugin.SurfaceMCP} {
-		direct := req(t, "qdrant.overview", map[string]any{"address": "qdrant.internal:6333", "tls": true}).WithSurface(sf)
-		forwarded := req(t, "qdrant.overview", map[string]any{"address": "127.0.0.1:41233", "tls": true}).
+		direct := req(t, "qdrant.overview", map[string]any{"url": "https://qdrant.internal:6333"}).WithSurface(sf)
+		forwarded := req(t, "qdrant.overview", map[string]any{"url": "https://127.0.0.1:41233"}).
 			WithProfile("prod", plugin.TunnelKube).WithSurface(sf)
 		calls = append(calls,
 			verdictCall{string(sf) + ", reached directly", direct},
@@ -103,14 +103,14 @@ func TestACertificateNothingHereTrustsIsReadAsUntrustedAndNamesTheCAFile(t *test
 				t.Fatalf("got %s %q, want qdrant.tls.untrusted reading as an untrusted certificate", got.Code, got.Message)
 			}
 			sf := call.req.Surface()
-			if !strings.HasPrefix(got.Hint, sf.CAHint("ca-file")) || !strings.Contains(got.Hint, sf.SettingName("ca-file")) {
-				t.Errorf("hint = %q, want it to open on the CA hint naming %s", got.Hint, sf.SettingName("ca-file"))
+			if !strings.Contains(got.Hint, sf.CAHint("ca-file")) || !strings.Contains(got.Hint, sf.SettingName("ca-file")) {
+				t.Errorf("hint = %q, want the CA hint naming %s", got.Hint, sf.SettingName("ca-file"))
 			}
 			if !strings.Contains(got.Hint, "macOS makes") {
 				t.Errorf("hint = %q, want what the CA file gives up on macOS said", got.Hint)
 			}
-			if !strings.Contains(got.Hint, "no way round it") {
-				t.Errorf("hint = %q, want it to say turning TLS off is no way round", got.Hint)
+			if !strings.Contains(got.Hint, "rather than verification turned off") {
+				t.Errorf("hint = %q, want it to say verification is not what to turn off", got.Hint)
 			}
 		})
 	}

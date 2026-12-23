@@ -131,9 +131,15 @@ func runDump(ctx context.Context, req plugin.Request) (view.View, error) {
 	}
 
 	if req.DryRun {
+		// The settings the dump would connect with, read and checked: a dry run
+		// that said it would ask an instance no url here reaches promised a dump
+		// that is refused.
+		if _, verr := httpClient(ctx, req); verr != nil {
+			return nil, verr
+		}
 		return view.Text{Body: fmt.Sprintf(
 			"would ask %s to snapshot %q, stream it to %s, and delete the server-side copy",
-			req.Reached(req.String("address")), collection, path)}, nil
+			req.Reached(endpoint(req)), collection, path)}, nil
 	}
 
 	// **Ask the server what it holds before dumping it** — pg.dump's
@@ -197,15 +203,12 @@ func runDump(ctx context.Context, req plugin.Request) (view.View, error) {
 // `rta qdrant restore docs <file>`, which the CLI refuses as an unexpected
 // argument, on the receipt of the backup it was meant to bring back.
 //
-// **So is the way the dump reached it, when that was protected**: tls when it
-// was on, and ca-file and tls-server-name when named, each of which turns
-// TLS on by itself — the name being what the certificate was checked for. Left
-// out, the line connected however the config where it was pasted said, plain
-// HTTP on a machine with none: a dump taken over HTTPS printed a restore
-// that sent the api-key, and the snapshot behind it, over plain HTTP. Off is
-// not carried — it is the default, a config there that turns TLS on still
-// wins, and it is what a tunnel forces for the forward alone, which a line
-// that spelled it would carry to a restore with no tunnel. Never the api-key.
+// **So is the way the dump reached it**: the url with its scheme, and ca-file
+// and tls-server-name when named, the name being what the certificate was
+// checked for. Left out, the line connected however the config where it was
+// pasted said, plain HTTP on a machine with none: a dump taken over HTTPS
+// printed a restore that sent the api-key, and the snapshot behind it, in the
+// clear. Never the api-key.
 //
 // **And the profile the dump came through, whenever there was one**, since
 // the credentials it used may be the profile's and no other layer holds
@@ -261,7 +264,7 @@ func downloadSnapshot(ctx context.Context, req plugin.Request,
 	if verr != nil {
 		return 0, verr
 	}
-	client, verr := httpClient(req)
+	client, verr := httpClient(ctx, req)
 	if verr != nil {
 		return 0, verr
 	}

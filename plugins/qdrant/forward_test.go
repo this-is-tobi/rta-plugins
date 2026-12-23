@@ -2,22 +2,11 @@ package main
 
 import (
 	"context"
-	"crypto/ecdsa"
-	"crypto/elliptic"
-	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
-	"crypto/x509/pkix"
-	"encoding/pem"
-	"math/big"
-	"net/http"
-	"net/http/httptest"
 	"net/url"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/this-is-tobi/rta/pkg/plugin"
 )
@@ -29,71 +18,24 @@ import (
 // 127.0.0.1 the way a forward's end is.
 
 // instanceBehindAForward serves an empty collection list over TLS on
-// 127.0.0.1 with a certificate for svc.example.internal, issued by a CA
-// written to a file whose path it returns beside the endpoint.
-func instanceBehindAForward(t *testing.T) (endpoint, caFile string) {
+// 127.0.0.1 with a certificate for svc.example.internal, issued by a CA whose
+// file it returns beside the url: the one the host fills when the profile's
+// connection says tunnel-tls: true.
+func instanceBehindAForward(t *testing.T) (at, caFile string) {
 	t.Helper()
-	caKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	caTmpl := &x509.Certificate{
-		SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "rta test CA"},
-		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour),
-		IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign,
-	}
-	caDER, err := x509.CreateCertificate(rand.Reader, caTmpl, caTmpl, &caKey.PublicKey, caKey)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ca, err := x509.ParseCertificate(caDER)
-	if err != nil {
-		t.Fatal(err)
-	}
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	leafDER, err := x509.CreateCertificate(rand.Reader, &x509.Certificate{
-		SerialNumber: big.NewInt(2), Subject: pkix.Name{CommonName: "svc.example.internal"},
-		DNSNames:  []string{"svc.example.internal"},
-		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour),
-		KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
-	}, ca, &key.PublicKey, caKey)
-	if err != nil {
-		t.Fatal(err)
-	}
-	caFile = filepath.Join(t.TempDir(), "ca.pem")
-	if err := os.WriteFile(caFile, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: caDER}), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"result":{"collections":[]},"status":"ok","time":0}`))
-	}))
-	srv.TLS = &tls.Config{MinVersion: tls.VersionTLS12,
-		Certificates: []tls.Certificate{{Certificate: [][]byte{leafDER}, PrivateKey: key}}}
-	srv.StartTLS()
-	t.Cleanup(srv.Close)
-	u, err := url.Parse(srv.URL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return u.Host, caFile
+	ca := newAuthority(t)
+	return serveTLS(t, ca.issue(t, soon(), "svc.example.internal"), noCollections).URL, ca.file
 }
 
 // Through a forward, a certificate for the instance's own name is refused as
 // one checked for the forward's end, with the name it is for and the setting
 // that checks that name instead; given the name, the call is answered; given
-// another, the certificate is refused for it. Reached directly, the endpoint
-// is what the reader chose, and its refusal names it.
+// another, the certificate is refused for it. Reached directly, the host in
+// the url is what the reader chose, and the refusal names the certificate's own.
 func TestThroughAForwardTheCertificateIsCheckedForTheNameGiven(t *testing.T) {
-	endpoint, ca := instanceBehindAForward(t)
+	at, ca := instanceBehindAForward(t)
 	through := func(values map[string]any, tunnel plugin.Tunnel) plugin.Request {
-		values["address"], values["ca-file"] = endpoint, ca
-		// What the host forces over a forward, and what ca-file and
-		// tls-server-name each turn back on.
-		values["tls"] = false
+		values["url"], values["ca-file"] = at, ca
 		return req(t, "qdrant.collection.list", values).WithProfile("lab", tunnel)
 	}
 
@@ -117,13 +59,13 @@ func TestThroughAForwardTheCertificateIsCheckedForTheNameGiven(t *testing.T) {
 
 	_, verr = collectionTable(context.Background(),
 		through(map[string]any{"tls-server-name": "other.example.internal"}, plugin.TunnelKube))
-	if verr == nil || verr.Code != "qdrant.tls.rejected" || !strings.Contains(verr.Hint, "the name in --tls-server-name") {
-		t.Errorf("a name the certificate is not for: %+v, want qdrant.tls.rejected naming the setting", verr)
+	if verr == nil || verr.Code != "qdrant.tls.name" || !strings.Contains(verr.Hint, "the name in --tls-server-name") {
+		t.Errorf("a name the certificate is not for: %+v, want qdrant.tls.name naming the setting", verr)
 	}
 
 	_, verr = collectionTable(context.Background(), through(map[string]any{}, plugin.TunnelNone))
-	if verr == nil || verr.Code != "qdrant.tls.rejected" || !strings.Contains(verr.Hint, "the host in --address") {
-		t.Errorf("reached directly: %+v, want qdrant.tls.rejected naming the endpoint", verr)
+	if verr == nil || verr.Code != "qdrant.tls.name" || !strings.Contains(verr.Message, "svc.example.internal, not for 127.0.0.1") {
+		t.Errorf("reached directly: %+v, want qdrant.tls.name saying what the certificate is for", verr)
 	}
 }
 
@@ -151,7 +93,7 @@ func TestAForwardRefusalNamesTheSettingForItsSurface(t *testing.T) {
 // A dump's restore line connects as the dump did, the name the certificate
 // was checked for included.
 func TestTheRestoreLineCarriesTheServerName(t *testing.T) {
-	got := restoreCommand(req(t, "qdrant.dump", map[string]any{"address": "10.0.0.9:6333",
+	got := restoreCommand(req(t, "qdrant.dump", map[string]any{"url": "https://10.0.0.9:6333",
 		"tls-server-name": "svc.example.internal"}), "docs", "/backups/docs.snapshot")
 	if !strings.Contains(got, "--tls-server-name svc.example.internal") {
 		t.Errorf("restore = %q, want the server name on it", got)
