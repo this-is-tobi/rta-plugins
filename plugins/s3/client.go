@@ -93,6 +93,15 @@ func connect(req plugin.Request) (*minio.Client, *view.Error) {
 // connectWith is connect with a say in how many times a request may be tried.
 func connectWith(req plugin.Request, attempts int) (*minio.Client, *view.Error) {
 	endpoint := req.String("address")
+	// Before anything else reads it, and in words that hold none of it: every
+	// refusal that names the server prints the address, so a password typed
+	// into it was repeated to the caller and to whatever records the answer.
+	if strings.Contains(endpoint, "@") {
+		setting := req.Surface().SettingName("address")
+		return nil, view.Errorf("s3.conn.invalid", "%s holds a user or a password", setting).
+			WithHint(setting + " is host[:port] alone: the credential is the access-key and secret-key settings").
+			WithInput("address")
+	}
 	access := req.String("access-key")
 	secret := req.String("secret-key")
 	opts := &minio.Options{

@@ -74,3 +74,25 @@ func TestARefusedConnectionAsksAboutTheSettingAndNamesThePort(t *testing.T) {
 		t.Errorf("through a forward: %s %q, want a hint about the forward that does not ask about --address", got.Code, got.Hint)
 	}
 }
+
+// An address is printed by every refusal that names the server, so a user and a
+// password typed into it were repeated to whoever read the answer, an agent and
+// the record among them. The credential has settings of its own.
+func TestACredentialTypedIntoTheAddressIsNeverRepeated(t *testing.T) {
+	password := strings.Repeat("p", 4) + "word"
+	for _, address := range []string{
+		"AKIA:" + password + "@127.0.0.1:1",
+		"http://AKIA:" + password + "@127.0.0.1:1",
+	} {
+		_, verr := connect(req(t, "s3.overview", map[string]any{"address": address}))
+		if verr == nil {
+			t.Fatal("an address holding a password was accepted")
+		}
+		if verr.Code != "s3.conn.invalid" || verr.Input != "address" {
+			t.Errorf("%s naming %q, want s3.conn.invalid naming address", verr.Code, verr.Input)
+		}
+		if said := verr.Message + " " + verr.Hint; strings.Contains(said, password) {
+			t.Errorf("the refusal repeats the password: %s", said)
+		}
+	}
+}
