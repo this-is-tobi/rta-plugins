@@ -242,3 +242,58 @@ func TestThePageGradesAPodAsTheVerdictDoes(t *testing.T) {
 		}
 	}
 }
+
+// drainedNode is a node somebody took out of use and the control plane then lost, which
+// is what a machine rebooting for an upgrade is.
+func drainedNode(t *testing.T, name string, since time.Duration) string {
+	t.Helper()
+	return jsonOf(t, obj{
+		"metadata": obj{"name": name},
+		"spec":     obj{"unschedulable": true},
+		"status": obj{"allocatable": obj{"pods": "110"}, "nodeInfo": obj{"kubeletVersion": "v1.30.2"},
+			"conditions": []obj{{"type": "Ready", "status": "Unknown", "reason": "NodeStatusUnknown",
+				"message": "Kubelet stopped posting node status.", "lastTransitionTime": ago(since)}}},
+	})
+}
+
+// A node cordoned before it went away is maintenance somebody is doing, or began and
+// never finished: worth a look, and not a machine the cluster lost.
+func TestACordonedNodeThatIsAwayIsAWarning(t *testing.T) {
+	c := aHealthyCluster(t)
+	c.list(t, "nodes", nodeFx(t, "n1", "True", false, "", "v1.30.2"), drainedNode(t, "worker-2", 14*time.Minute))
+	pairs := compactOf(t, map[string]any{})
+	if got, want := rowsOf(pairs)["status"], "warn — 1 cordoned node Unknown 14m"; got != want {
+		t.Errorf("status = %q, want %q", got, want)
+	}
+	if got, want := rowsOf(pairs)["nodes"], "2 · worker-2 cordoned Unknown 14m"; got != want {
+		t.Errorf("nodes = %q, want %q", got, want)
+	}
+	if got := statusesOf(pairs)["nodes"]; got != "warn" {
+		t.Errorf("nodes is graded %q, want warn", got)
+	}
+	cluster := detailOf(t, nil).Items[0].View.(view.KeyValue)
+	if got := pairNamed(t, cluster, "nodes not ready").Status; got != "warn" {
+		t.Errorf("nodes not ready is graded %q, want warn", got)
+	}
+	if got := cluster.Numbers["nodes_not_ready"]; got != 1 {
+		t.Errorf("nodes_not_ready = %v, want it counted all the same", got)
+	}
+}
+
+// Beside one the cluster lost, it is the second thing said and the lost one is the
+// first, whatever the names of the two are.
+func TestANodeThatWasLostIsNamedBeforeOneThatWasCordoned(t *testing.T) {
+	c := aHealthyCluster(t)
+	c.list(t, "nodes", drainedNode(t, "a-1", time.Hour), lostNode(t, "b-1", 14*time.Minute))
+	pairs := compactOf(t, map[string]any{})
+	if got, want := rowsOf(pairs)["status"], "fail — 1 node Unknown 14m +1"; got != want {
+		t.Errorf("status = %q, want %q", got, want)
+	}
+	if got, want := rowsOf(pairs)["nodes"], "2 · b-1 Unknown 14m and 1 more"; got != want {
+		t.Errorf("nodes = %q, want %q", got, want)
+	}
+	row := pairNamed(t, detailOf(t, nil).Items[0].View, "nodes not ready")
+	if row.Status != "fail" || !strings.HasPrefix(row.Value, "b-1 (Unknown) 14m") {
+		t.Errorf("nodes not ready = %q graded %q, want the lost one first and fail", row.Value, row.Status)
+	}
+}

@@ -530,7 +530,7 @@ func (p overviewPage) clusterRows(id identity) []view.Pair {
 		notReady, cordoned, pressured := nodeTrouble(p.f.nodes.Items)
 		pairs = append(pairs, plainRow("nodes", fmt.Sprintf("%d, %d not ready", len(p.f.nodes.Items), len(notReady))))
 		if len(notReady) > 0 {
-			pairs = append(pairs, view.Pair{Key: "nodes not ready", Value: truncateBy(notReady, 6, "; "), Status: "fail"})
+			pairs = append(pairs, view.Pair{Key: "nodes not ready", Value: truncateBy(notReady, 6, "; "), Status: p.nodes.grade()})
 		}
 		if len(cordoned) > 0 {
 			pairs = append(pairs, plainRow("cordoned", truncate(cordoned, 6)))

@@ -458,32 +458,41 @@ func (p *overviewPage) readNodes() {
 		p.nodes = rowFacts{value: "none"}
 		return
 	}
-	var down, pressured, cordoned []string
-	var gone []nodeHealth
+	var down, pressured, away, cordoned []string
+	var gone, drained []nodeHealth
 	pressuredNodes := map[string]bool{}
 	for _, n := range nodes {
 		h := healthOfNode(n)
 		name := n.Metadata.Name
-		if !h.ready {
+		switch {
+		case !h.ready && h.cordoned:
+			away = append(away, h.down(name+" cordoned"))
+			drained = append(drained, h)
+		case !h.ready:
 			down = append(down, h.down(name))
 			gone = append(gone, h)
+		case h.cordoned:
+			cordoned = append(cordoned, name+" cordoned")
 		}
 		for _, pressure := range h.pressures {
 			pressured = append(pressured, name+" "+pressure)
 			pressuredNodes[name] = true
 		}
-		if h.ready && h.cordoned {
-			cordoned = append(cordoned, name+" cordoned")
-		}
 	}
 	var clauses []clause
-	if len(down) > 0 {
-		clauses = append(clauses, nodesDown(gone))
+	if len(gone) > 0 {
+		clauses = append(clauses, nodesDown("node", rankFail, gone))
 	}
 	if n := len(pressuredNodes); n > 0 {
 		clauses = append(clauses, clause{rank: rankWarn, text: fmt.Sprintf("%d %s under pressure", n, plural(n, "node", "nodes"))})
 	}
-	trouble := slices.Concat(down, pressured, cordoned)
+	// Somebody took it out of use before it went away, which is what a reboot for an
+	// upgrade looks like, and what a machine nobody brought back does too: worth a
+	// look, and not a node the cluster lost.
+	if len(drained) > 0 {
+		clauses = append(clauses, nodesDown("cordoned node", rankWarn, drained))
+	}
+	trouble := slices.Concat(down, pressured, away, cordoned)
 	skew := ""
 	if kubeletSkew(kubeletVersions(nodes)) {
 		skew = "skew"
@@ -507,12 +516,14 @@ func (p *overviewPage) readNodes() {
 // nodesDown names the nodes the control plane has lost or that report
 // themselves unwell, in the word they share when they share one: NotReady and
 // Unknown send an operator to different places (healthOfNode says where).
-func nodesDown(gone []nodeHealth) clause {
+func nodesDown(noun string, rank int, gone []nodeHealth) clause {
 	words := make([]string, len(gone))
 	for i, h := range gone {
 		words[i] = h.condition
 	}
-	return downClause("node", words, gone[0].since)
+	c := downClause(noun, words, gone[0].since)
+	c.rank = rank
+	return c
 }
 
 // downClause counts what is down in the word all of it shares, and says only that it
