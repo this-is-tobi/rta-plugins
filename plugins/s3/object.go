@@ -277,7 +277,7 @@ func runObjectGet(ctx context.Context, req plugin.Request) (view.View, error) {
 		if !format.PlainText(body) {
 			return view.Text{Body: format.Dump(body, maxDumped)}, nil
 		}
-		return view.Text{Body: string(body)}, nil
+		return view.TextOf(key, string(body)), nil
 	}
 	return withClient(ctx, req, onDrawnKey(req, "s3.object.get", true, run))
 }
