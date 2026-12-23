@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/this-is-tobi/rta/pkg/sdk/sdktest"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -149,6 +150,68 @@ func TestTheSelectedWorkspaceIsMarked(t *testing.T) {
 	rows := v.(view.Table).Rows
 	if len(rows) != 2 || rows[0][0] != "default" || rows[0][1] != "" || rows[1][0] != "prod" || rows[1][1] != "selected" {
 		t.Errorf("rows = %v", rows)
+	}
+}
+
+// fakeTerraformWithout is fakeTerraform with one subcommand that fails.
+func fakeTerraformWithout(t *testing.T, subcommand string) {
+	t.Helper()
+	fakeTerraform(t)
+	if subcommand == "" {
+		return
+	}
+	dir, _, _ := strings.Cut(os.Getenv("PATH"), string(os.PathListSeparator))
+	script := `#!/bin/sh
+if [ "$1" = ` + subcommand + ` ]; then echo "Error: Backend initialization required" >&2; exit 1; fi
+exec "$(dirname "$0")/terraform-that-works" "$@"
+`
+	if err := os.Rename(filepath.Join(dir, "terraform"), filepath.Join(dir, "terraform-that-works")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "terraform"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A directory whose state could not be read is not a directory that is well. A tool
+// with a newer release out is, and its row says so.
+func TestTheOverviewIsOKOnlyWhenEverythingWasRead(t *testing.T) {
+	for _, tc := range []struct{ fails, status, row string }{
+		{"", "ok", ""},
+		{"workspace", "warn — workspace could not be read", "workspace"},
+		{"state", "warn — resources could not be read", "resources"},
+		{"output", "warn — outputs could not be read", "outputs"},
+	} {
+		t.Run("without "+tc.fails, func(t *testing.T) {
+			fakeTerraformWithout(t, tc.fails)
+			v, err := run(t, "terraform.overview", map[string]any{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := map[string]string{}
+			for _, p := range v.(view.KeyValue).Pairs {
+				got[p.Key] = p.Value
+			}
+			if got["status"] != tc.status {
+				t.Errorf("status = %q, want %q", got["status"], tc.status)
+			}
+			if tc.row != "" && !strings.HasPrefix(got[tc.row], "could not be read") {
+				t.Errorf("%s = %q, want it said to be unread", tc.row, got[tc.row])
+			}
+			if want := "terraform 1.9.0, and a newer release is out"; got["tool"] != want {
+				t.Errorf("tool = %q, want %q", got["tool"], want)
+			}
+		})
+	}
+}
+
+// Every refresh runs the tool four times, and two of them read the state from
+// wherever its backend keeps it.
+func TestTheOverviewTilePacesItself(t *testing.T) {
+	for _, c := range Plugin().Capabilities {
+		if c.ID == "terraform.overview" && c.Refresh != 5*time.Minute {
+			t.Errorf("terraform.overview refreshes every %s, want 5m", c.Refresh)
+		}
 	}
 }
 

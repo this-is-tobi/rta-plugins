@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -357,11 +358,14 @@ func overviewCapability() plugin.Capability {
 		Keywords:   []string{"summary", "status"},
 		Safety:     plugin.Read,
 		Idempotent: true,
-		Description: "The first row, `status`, is the verdict: ok, or warn when a newer release of the tool is out. " +
-			"Then the tool and its version, the workspace, how many resources the state tracks and how many " +
+		Description: "The first row, `status`, is the verdict: ok, or warn naming what could not be read. " +
+			"Then the tool and its version, and whether a newer release is out, the workspace, how many resources the state tracks and how many " +
 			"outputs it has, the sensitive ones counted. Drift is `terraform.plan.show`'s question, behind a grant.",
-		Agent: "`status` (ok, or warn when the tool is outdated), tool version, workspace, resource and output counts. Drift is terraform.plan.show.",
-		Run:   runOverview,
+		Agent: "`status` (ok, or warn for a part that could not be read), tool version and whether a newer one is out, workspace, resource and output counts. Drift is terraform.plan.show.",
+		// Four runs of the tool, two of which read the state from wherever its
+		// backend keeps it, to say what an apply changes.
+		Refresh: 5 * time.Minute,
+		Run:     runOverview,
 	})
 }
 
@@ -376,16 +380,23 @@ func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 		Outdated bool   `json:"terraform_outdated"`
 	}
 	_ = json.Unmarshal(raw, &v)
-	status := "ok"
+	tool := req.String("binary") + " " + v.Version
 	if v.Outdated {
-		status = "warn — a newer release of " + req.String("binary") + " is out"
+		tool += ", and a newer release is out"
 	}
-	rows := []view.Pair{{Key: "status", Value: status}, {Key: "tool", Value: req.String("binary") + " " + v.Version}}
-	if ws, verr := tf(ctx, req, readTimeout, "workspace", "show"); verr == nil {
+	rows := []view.Pair{{Key: "tool", Value: tool}}
+	var unread []string
+	missed := func(key string, verr *view.Error) {
+		rows = append(rows, view.Pair{Key: key, Value: view.CouldNotRead(verr.Message)})
+		unread = append(unread, key)
+	}
+	if ws, verr := tf(ctx, req, readTimeout, "workspace", "show"); verr != nil {
+		missed("workspace", verr)
+	} else {
 		rows = append(rows, view.Pair{Key: "workspace", Value: strings.TrimSpace(string(ws))})
 	}
 	if list, verr := tf(ctx, req, readTimeout, "state", "list"); verr != nil {
-		rows = append(rows, view.Pair{Key: "resources", Value: view.CouldNotRead(verr.Message)})
+		missed("resources", verr)
 	} else {
 		n := 0
 		for _, l := range strings.Split(string(list), "\n") {
@@ -396,7 +407,7 @@ func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 		rows = append(rows, view.Pair{Key: "resources", Value: strconv.Itoa(n)})
 	}
 	if outs, verr := outputs(ctx, req); verr != nil {
-		rows = append(rows, view.Pair{Key: "outputs", Value: view.CouldNotRead(verr.Message)})
+		missed("outputs", verr)
 	} else {
 		sensitive := 0
 		for _, o := range outs {
@@ -406,5 +417,9 @@ func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 		}
 		rows = append(rows, view.Pair{Key: "outputs", Value: strconv.Itoa(len(outs)) + ", " + strconv.Itoa(sensitive) + " sensitive"})
 	}
-	return view.KeyValue{Pairs: rows}, nil
+	status := "ok"
+	if len(unread) > 0 {
+		status = "warn — " + strings.Join(unread, ", ") + " could not be read"
+	}
+	return view.KeyValue{Pairs: append([]view.Pair{{Key: "status", Value: status}}, rows...)}, nil
 }

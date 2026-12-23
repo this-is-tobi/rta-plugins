@@ -70,7 +70,7 @@ Each output's name, type and value. An output the configuration marks sensitive 
 
 ## terraform.overview
 
-The first row, `status`, is the verdict: ok, or warn when a newer release of the tool is out. Then the tool and its version, the workspace, how many resources the state tracks and how many outputs it has, the sensitive ones counted. Drift is `terraform.plan.show`'s question, behind a grant.
+The first row, `status`, is the verdict: ok, or warn naming what could not be read. Then the tool and its version, and whether a newer release is out, the workspace, how many resources the state tracks and how many outputs it has, the sensitive ones counted. Drift is `terraform.plan.show`'s question, behind a grant.
 
 | Field        | Value                                                                                                                                                                                                            |
 |--------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
@@ -84,7 +84,7 @@ The first row, `status`, is the verdict: ok, or warn when a newer release of the
 | input:dir    | path, local (never offered to MCP callers), from config plugins.terraform.dir — the working directory — where terraform init was run; the current one when omitted                                               |
 | input:binary | string, group target, default terraform, one of: terraform\|tofu, local (never offered to MCP callers), from config plugins.terraform.binary — which tool to run: terraform or tofu, found on $PATH              |
 | set a key    | rta config set plugins.terraform.dir                                                                                                                                                                             |
-| dashboard    | not on the automatic dashboard — it declines to run unasked; \`rta dashboard add terraform.overview\`, or + on it in the TUI, puts it there, re-run every 30s                                                    |
+| dashboard    | not on the automatic dashboard — it declines to run unasked; \`rta dashboard add terraform.overview\`, or + on it in the TUI, puts it there, re-run every 5m                                                     |
 
 ## terraform.plan.show
 
