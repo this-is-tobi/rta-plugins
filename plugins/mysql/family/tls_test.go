@@ -246,6 +246,18 @@ func TestWhatTheServerSaysAboutTLSIsNamedAsThat(t *testing.T) {
 		t.Errorf("hint = %q, want --tls false named", verr.Hint)
 	}
 
+	// Through a forward tls is the forward's own, and given by the caller it
+	// opens none: what turned TLS on there is what the profile holds.
+	_, verr = connect(context.Background(), req(t, "mysql.status", map[string]any{
+		"host": "127.0.0.1", "port": fakeServer(t, nil), "tls": "false", "tls-server-name": "db.internal",
+	}).WithProfile("prod", plugin.TunnelKube))
+	if verr == nil || verr.Code != "mysql.tls.unsupported" {
+		t.Fatalf("through a forward: err = %v, want mysql.tls.unsupported", verr)
+	}
+	if !strings.Contains(verr.Hint, "--ca-file and --tls-server-name each turn it back on") || strings.Contains(verr.Hint, "--tls ") {
+		t.Errorf("hint = %q, want what turned TLS on over the forward named, and no tls to give", verr.Hint)
+	}
+
 	required := classify(&mysql.MySQLError{Number: 3159, Message: "Connections using insecure transport are prohibited"},
 		req(t, "mysql.status", map[string]any{"tls": "false"}))
 	if required.Code != "mysql.tls.required" || !strings.Contains(required.Hint, "--tls true connects over it") {
