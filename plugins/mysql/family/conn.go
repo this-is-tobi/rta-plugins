@@ -404,8 +404,13 @@ func classify(err error, req plugin.Request) *view.Error {
 	// own sentence for it came out as "could not reach", which the server
 	// was not: it answered, without the TLS that was asked for.
 	if errors.Is(err, mysql.ErrNoTLS) {
-		return view.Errorf(engine.NS+".tls.unsupported", "%s does not offer TLS", req.Reached(where)).
-			WithHint(req.Surface().SettingTo("tls", "false") + " if that is expected on this network")
+		refused := view.Errorf(engine.NS+".tls.unsupported", "%s does not offer TLS", req.Reached(where))
+		if req.Tunnel() != plugin.TunnelNone {
+			return refused.WithHint("a forward turns TLS off, and " +
+				req.Surface().SettingName("ca-file", "tls-server-name") + " each turn it back on: for a server " +
+				"that has none, give them empty in that profile's set:")
+		}
+		return refused.WithHint(req.Surface().SettingTo("tls", "false") + " if that is expected on this network")
 	}
 
 	// A certificate for another name than the one dialled, or for none.
