@@ -9,6 +9,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
+	"fmt"
 	"io"
 	"log"
 	"math/big"
@@ -17,6 +18,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -838,5 +840,34 @@ func TestARefusalNamesTheServerThatGaveIt(t *testing.T) {
 	_, verr := reach(t, "openstack.server.list", forwarded(credentials(map[string]any{"url": keystone.URL})))
 	if code(verr) != "openstack.request.failed" || !strings.HasPrefix(verr.Message, strings.TrimPrefix(nova.URL, "http://")) {
 		t.Errorf("%s, want openstack.request.failed naming %s", told(verr), nova.URL)
+	}
+}
+
+// A proxy that wants a password of its own answers a call in the clear in
+// Keystone's place, and no token given to Keystone is what it asks for.
+//
+// Go reads the operator's proxy from the environment once for a process, so the
+// call is made in one of its own.
+func TestAProxyThatWantsAPasswordIsNotReadAsKeystone(t *testing.T) {
+	const behindAProxy = "TEST_BEHIND_A_PROXY"
+	if os.Getenv(behindAProxy) != "" {
+		_, verr := reach(t, "openstack.server.list", plugin.Inputs{Caller: credentials(map[string]any{"url": "http://keystone.internal/v3"})})
+		fmt.Println(told(verr))
+		return
+	}
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusProxyAuthRequired)
+	}))
+	t.Cleanup(proxy.Close)
+	this, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(this, "-test.run=^"+t.Name()+"$")
+	cmd.Env = []string{"HOME=" + t.TempDir(), behindAProxy + "=yes", "HTTP_PROXY=" + proxy.URL}
+	said, err := cmd.CombinedOutput()
+	if err != nil || !strings.HasPrefix(string(said), "openstack.proxy.auth.missing ") ||
+		!strings.Contains(string(said), strings.TrimPrefix(proxy.URL, "http://")) {
+		t.Errorf("%v: %s, want openstack.proxy.auth.missing naming the proxy", err, said)
 	}
 }
