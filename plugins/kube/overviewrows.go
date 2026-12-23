@@ -32,12 +32,14 @@ type overviewPage struct {
 	found   int
 	missing []string
 
-	// What the tables of `detail` list, found on the way to the rows.
-	notReady []podItem
-	storm    []podItem
-	short    []deploymentItem
-	pressure []string
-	lapsing  certTrouble
+	// What the tables of `detail` list, found on the way to the rows: the pods by
+	// their standing, and the deployments short of replicas with a rollout under way
+	// and without one.
+	notReady, failed, starting, gated []podItem
+	storm                             []podItem
+	short, rolling                    []deploymentItem
+	pressure                          []string
+	lapsing                           certTrouble
 }
 
 // rowFacts is a row's value and the clauses it adds to the verdict.
@@ -431,17 +433,29 @@ func (p *overviewPage) readPods() {
 	reasons := map[string]int{}
 	for _, pod := range pods {
 		h := healthOf(pod)
-		switch {
-		case !h.healthy:
+		switch standingOf(pod, p.now) {
+		case podDown:
 			p.notReady = append(p.notReady, pod)
 			reasons[notReadyReason(h)]++
-		case pod.Status.Phase == "Running" && h.restarts > restartStorm:
-			p.storm = append(p.storm, pod)
+		case podFailed:
+			p.failed = append(p.failed, pod)
+		case podStarting:
+			p.starting = append(p.starting, pod)
+		case podGated:
+			p.gated = append(p.gated, pod)
+		case podFine:
+			if pod.Status.Phase == "Running" && h.restarts > restartStorm {
+				p.storm = append(p.storm, pod)
+			}
 		}
 	}
+	slices.SortStableFunc(p.failed, lastEnded)
 	var clauses []clause
 	if n := len(p.notReady); n > 0 {
 		clauses = append(clauses, clause{rankFail, fmt.Sprintf("%d %s not ready", n, plural(n, "pod", "pods"))})
+	}
+	if n := len(p.failed); n > 0 {
+		clauses = append(clauses, clause{rankWarn, strings.Replace(p.failedWords(), "failed", plural(n, "pod", "pods")+" failed", 1)})
 	}
 	if n := len(p.storm); n > 0 {
 		clauses = append(clauses, clause{rankWarn,
@@ -455,20 +469,46 @@ func (p *overviewPage) readPods() {
 	// the reason the row is there, and are given the width of a line and not of a
 	// tile: a second reason is worth the wrap a narrow tile makes of it, and a
 	// reason cut to "and 1 more" is the one thing the row was for.
+	//
+	// Behind them, whatever the room: the pods left over from a failure and the ones
+	// that restart and still serve, which are on no other line of the page, and the
+	// verdict is the only place else their count can be, behind the failures. So the
+	// reasons are given what those leave. When the last pod failed is said where the
+	// line has the room: the verdict has it when nothing is worse.
 	head := strconv.Itoa(len(pods))
+	storm, failed := stormWord(len(p.storm)), p.failedWords()
+	room := lineRoom - utf8.RuneCountInString(head) - missWidth(miss)
+	if storm != "" {
+		room -= sepWidth + utf8.RuneCountInString(storm)
+	}
 	if len(p.notReady) > 0 {
-		room := lineRoom - utf8.RuneCountInString(head) - sepWidth - missWidth(miss)
-		head += " · " + fitList(reasonGroups(reasons), room, moreWords, true)
+		short := failed
+		if n := len(p.failed); n > 0 {
+			short = fmt.Sprintf("%d failed", n)
+			room -= sepWidth + utf8.RuneCountInString(short)
+		}
+		list := fitList(reasonGroups(reasons), room-sepWidth, moreWords, true)
+		head += " · " + list
+		if room -= sepWidth + utf8.RuneCountInString(list) + utf8.RuneCountInString(failed) - utf8.RuneCountInString(short); room < 0 {
+			failed = short
+		}
 	}
 	p.pods = rowFacts{
-		value: rowWith(miss, head,
-			// Said whatever the room: a pod that restarts and still serves is on no
-			// other line of the page, and the verdict is the only place else its
-			// count can be, behind the failures.
-			func(int) string { return stormWord(len(p.storm)) },
-			func(room int) string { return fitList(p.worstPods(), room, noMore, false) }),
+		value: format.Clip(rowWith(miss, head,
+			func(int) string { return failed },
+			func(int) string { return storm },
+			within(countOf(len(p.starting), "starting")),
+			within(countOf(len(p.gated), "gated")),
+			func(room int) string { return fitList(p.worstPods(), room, noMore, false) }), lineRoom),
 		clauses: append(clauses, missClauses("pods", miss)...),
 	}
+}
+
+func countOf(n int, word string) string {
+	if n == 0 {
+		return ""
+	}
+	return fmt.Sprintf("%d %s", n, word)
 }
 
 // stormWord is what the pods row says of the serving pods that restart too
@@ -511,12 +551,16 @@ func reasonGroups(reasons map[string]int) []string {
 }
 
 // worstPods names the few pods that are not ready which have restarted most,
-// because a pod that keeps coming back is the one somebody opens first.
+// because a pod that keeps coming back is the one somebody opens first, or where
+// every pod is, the last that failed.
 func (p *overviewPage) worstPods() []string {
 	worst := slices.Clone(p.notReady)
 	sort.SliceStable(worst, func(i, j int) bool {
 		return healthOf(worst[i]).restarts > healthOf(worst[j]).restarts
 	})
+	if len(worst) == 0 {
+		worst = p.failed
+	}
 	out := make([]string, 0, min(len(worst), worstNames))
 	for _, pod := range worst[:min(len(worst), worstNames)] {
 		out = append(out, labelOf(pod.Metadata.Namespace, pod.Metadata.Name, p.withNS()))
@@ -550,6 +594,10 @@ func (p *overviewPage) readDeployments() {
 		if shortfall(d) == "" {
 			continue
 		}
+		if rollingOut(d) {
+			p.rolling = append(p.rolling, d)
+			continue
+		}
 		p.short = append(p.short, d)
 		if d.Status.ReadyReplicas == 0 {
 			down++
@@ -572,14 +620,26 @@ func (p *overviewPage) readDeployments() {
 	head := strconv.Itoa(len(deps))
 	if len(p.short) > 0 {
 		label := fmt.Sprintf("%d short: ", len(p.short))
-		names := make([]string, len(p.short))
-		for i, d := range p.short {
-			names[i] = labelOf(d.Metadata.Namespace, d.Metadata.Name, p.withNS()) + " " + shortfall(d)
-		}
 		room := rowRoom - missWidth(miss) - utf8.RuneCountInString(head) - sepWidth - utf8.RuneCountInString(label)
-		head += " · " + label + fitList(names, room, noMore, true)
+		head += " · " + label + fitList(shortNames(p.short, p.withNS()), room, noMore, true)
 	}
-	p.deployments = rowFacts{rowWith(miss, head), append(clauses, missClauses("deployments", miss)...)}
+	p.deployments = rowFacts{rowWith(miss, head, func(room int) string {
+		count := countOf(len(p.rolling), "rolling out")
+		names := fitList(shortNames(p.rolling, p.withNS()), room-utf8.RuneCountInString(count)-2, noMore, false)
+		if names != "" {
+			return count + ": " + names
+		}
+		return within(count)(room)
+	}), append(clauses, missClauses("deployments", miss)...)}
+}
+
+// shortNames is the deployments as a row names them, each with what it lacks.
+func shortNames(deps []deploymentItem, withNS bool) []string {
+	names := make([]string, len(deps))
+	for i, d := range deps {
+		names[i] = labelOf(d.Metadata.Namespace, d.Metadata.Name, withNS) + " " + shortfall(d)
+	}
+	return names
 }
 
 func (p *overviewPage) readCerts() {

@@ -31,16 +31,19 @@ type podItem struct {
 		} `json:"initContainers"`
 	} `json:"spec"`
 	Status struct {
-		Phase      string `json:"phase"`
-		Reason     string `json:"reason"`
-		Conditions []struct {
-			Type   string `json:"type"`
-			Status string `json:"status"`
-			Reason string `json:"reason"`
-		} `json:"conditions"`
+		Phase                 string            `json:"phase"`
+		Reason                string            `json:"reason"`
+		Conditions            []podCondition    `json:"conditions"`
 		InitContainerStatuses []containerStatus `json:"initContainerStatuses"`
 		ContainerStatuses     []containerStatus `json:"containerStatuses"`
 	} `json:"status"`
+}
+
+type podCondition struct {
+	Type               string    `json:"type"`
+	Status             string    `json:"status"`
+	Reason             string    `json:"reason"`
+	LastTransitionTime time.Time `json:"lastTransitionTime"`
 }
 
 type containerStatus struct {
@@ -58,9 +61,10 @@ type state struct {
 	} `json:"waiting,omitempty"`
 	Running    *struct{} `json:"running,omitempty"`
 	Terminated *struct {
-		Reason   string `json:"reason"`
-		ExitCode int    `json:"exitCode"`
-		Signal   int    `json:"signal"`
+		Reason     string    `json:"reason"`
+		ExitCode   int       `json:"exitCode"`
+		Signal     int       `json:"signal"`
+		FinishedAt time.Time `json:"finishedAt"`
 	} `json:"terminated,omitempty"`
 }
 
@@ -77,6 +81,7 @@ type deploymentItem struct {
 		Conditions        []struct {
 			Type   string `json:"type"`
 			Status string `json:"status"`
+			Reason string `json:"reason"`
 		} `json:"conditions"`
 	} `json:"status"`
 }
@@ -104,6 +109,28 @@ func shortfall(d deploymentItem) string {
 		}
 	}
 	return ""
+}
+
+// rollingOut is whether a deployment short of its replicas is short because a
+// rollout is under way, which is what a deploy looks like from the first pod it
+// replaces to the last. Its controller says so itself, with a reason for the
+// progress it reports, and says when it is over: the rollout is done
+// (NewReplicaSetAvailable), it stopped waiting for it, or it cannot create the
+// pods. Short in any of those is short.
+func rollingOut(d deploymentItem) bool {
+	if d.Status.ReadyReplicas >= desired(d) {
+		return false
+	}
+	progressing := false
+	for _, c := range d.Status.Conditions {
+		switch {
+		case c.Type == "ReplicaFailure" && c.Status == "True":
+			return false
+		case c.Type == "Progressing" && c.Status == "True":
+			progressing = c.Reason != "NewReplicaSetAvailable"
+		}
+	}
+	return progressing
 }
 
 // runNamespaceList lists the namespaces, or those of them a call names.

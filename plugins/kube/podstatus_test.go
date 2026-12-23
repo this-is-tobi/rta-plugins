@@ -346,7 +346,7 @@ func TestThePodListSaysWhatKubectlSaysOfEachState(t *testing.T) {
 	}
 }
 
-// --unhealthy is the judgement kube.overview makes: a pod stuck terminating
+// --unhealthy keeps every pod that is not serving: a pod stuck terminating
 // past its deletion time is not serving, and a pod inside its grace period is
 // not flagged, so every rollout does not flap the list.
 func TestUnhealthyKeepsAPodStuckTerminatingAndNotOneInItsGracePeriod(t *testing.T) {
@@ -383,25 +383,15 @@ func TestTheOverviewNamesAPodStuckTerminatingAndOneStuckInitializing(t *testing.
 	if !ok {
 		t.Fatalf("got %T, want sections", v)
 	}
-	var notReady view.Table
-	var found bool
-	for _, s := range secs.Items {
-		if s.ID == "pods" {
-			notReady, found = s.View.(view.Table)
-		}
-	}
-	if !found {
-		t.Fatalf("no 'Pods that are not ready' section in %v", secs.Items)
-	}
+	notReady := sectionTable(t, secs, "pods")
 	status := map[string]string{}
-	for _, r := range notReady.Rows {
-		status[r[1]] = r[3]
+	for i := range notReady.Rows {
+		status[cellOf(t, notReady, i, "pod")] = cellOf(t, notReady, i, "status")
 	}
 	for pod, want := range map[string]string{
 		"terminating-overdue-0": "Terminating",
 		"init-crash-0":          "Init:CrashLoopBackOff",
 		"init-wait-0":           "Init:1/3",
-		"evicted-0":             "Evicted",
 	} {
 		if status[pod] != want {
 			t.Errorf("%s = %q under 'not ready', want %q (all: %s)", pod, status[pod], want, fmt.Sprint(status))
@@ -409,5 +399,8 @@ func TestTheOverviewNamesAPodStuckTerminatingAndOneStuckInitializing(t *testing.
 	}
 	if _, ok := status["terminating-grace-0"]; ok {
 		t.Error("a pod inside its grace period was listed as not ready")
+	}
+	if left := sectionTable(t, secs, "failed"); len(left.Rows) != 1 || cellOf(t, left, 0, "status") != "Evicted" {
+		t.Errorf("the pods left over from a failure are %v, want the evicted one", left.Rows)
 	}
 }

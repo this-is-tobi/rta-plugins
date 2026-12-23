@@ -276,8 +276,9 @@ func Plugin() plugin.Plugin {
 				"one of those two facts shows in its status. `unhealthy` narrows to pods that " +
 				"are not serving: Failed, Pending, Unknown, stuck terminating past the time " +
 				"they were to be gone, or Running without every container ready. A pod in " +
-				"Succeeded is not included — a finished Job is not a broken one. The same " +
-				"judgement kube.overview makes, available here without the rest of the overview.",
+				"Succeeded is not included — a finished Job is not a broken one. Every pod that is not " +
+				"serving is kept, where kube.overview says which are a fault: one that is starting is " +
+				"not for its first 15 minutes, and one left in Failed is a warning there.",
 			Agent: "Pods of the namespaces read. " + agentNamespaceWords + " Status, ready and restarts are " +
 				"what kubectl prints: the status is the word that explains the phase (Evicted, Terminating, " +
 				"Init:1/3, CrashLoopBackOff), and ready is ready containers over the containers the spec " +
@@ -506,17 +507,16 @@ func Plugin() plugin.Plugin {
 			Keywords: []string{"summary", "health", "dashboard", "status"},
 			Description: "The first row, `status`, is the verdict: ok, or warn or fail with the worst facts. Fail " +
 				"is a node not Ready, a pod not serving, a deployment with no replica ready, an expired " +
-				"certificate, or nothing readable at all; warn is any other fact the rows name, and a row " +
+				"certificate, or nothing readable at all; warn is any other trouble a row names, and a row " +
 				"the credential could not read. Then: the nodes (not Ready, under pressure or cordoned, " +
-				"by name, and `skew` when the kubelets span minor versions), the pods not serving " +
-				"(Failed, Pending, Unknown, stuck terminating, or Running without every container ready) " +
-				"by the reason they give, and serving pods restarted over 10 times, deployments short of " +
-				"replicas or stuck, TLS certificates expired, expiring within 30 days or that a controller " +
-				"is late to renew, quotas over 80%, " +
-				"pod-slot headroom from the schedulable nodes' own max-pods and the context with the " +
-				"kubelet versions. A finished Job (Succeeded) is not a pod that is not serving, and a " +
-				"cordoned node is reported, not counted as not ready: neither is a fault. `detail` adds " +
-				"the server, the namespaces and the nodes, pods and deployments themselves.\n\n" +
+				"`skew` when the kubelets span minor versions), the pods not serving by the reason they " +
+				"give, those left in Failed with how long ago, serving pods restarted over 10 times, " +
+				"deployments short of replicas or stuck, TLS certificates expired, expiring within 30 days " +
+				"or that a controller is late to renew, quotas over 80%, pod-slot headroom from the " +
+				"schedulable nodes' max-pods, and the context with the kubelet versions. A finished Job, a " +
+				"cordoned node, a rollout under way and a pod in its first 15 minutes are said and are no " +
+				"fault. `detail` adds the server, the namespaces and the nodes, pods and deployments " +
+				"themselves.\n\n" +
 				"Reads more than it names: every pod, Deployment, ResourceQuota and TLS Secret of each " +
 				"namespace `namespace` lists (none: every namespace; at most 30), with a call of its own " +
 				"for each, so a Role per namespace is enough. Give a list in a tile's `with:`, the call " +
@@ -528,13 +528,13 @@ func Plugin() plugin.Plugin {
 				"shared with it; the rest on every run. A credential that cannot list the nodes, or the " +
 				"namespaces when some are named, still gets the rest.",
 			Agent: "`status` is the verdict (ok, or warn or fail with the worst facts), then the nodes (not Ready, under " +
-				"pressure, cordoned, kubelet skew), pods not serving by reason and serving pods over 10 restarts, " +
-				"deployments short of replicas or stuck, expired or expiring TLS certificates, quotas over 80%, pod-slot " +
-				"headroom from the schedulable nodes' max-pods, and the context. A finished Job and a cordoned node " +
-				"are not faults. `detail` adds the server, the namespaces and the pods. `namespace` is " +
+				"pressure, cordoned, kubelet skew), pods not serving by reason, left in Failed, or over 10 restarts, " +
+				"deployments short or stuck, TLS certificates expired or expiring, quotas over 80%, pod-slot " +
+				"headroom, and the context. A finished Job, a cordoned node, a rollout under way and a pod's first 15 " +
+				"minutes are no fault. `detail` adds the server, the namespaces and the pods. `namespace` is " +
 				"an array: each is read with a call of its own (at most 30), none reads every namespace; " +
-				"named ones have no pod slots, and an unreadable or missing one is said. " +
-				"Secrets (keys included) at most every 15 minutes. Without node access the rest answers.",
+				"named ones have no pod slots, an unreadable or missing one is said. " +
+				"Secrets (keys included) at most every 15 minutes.",
 			// No Scope, unlike the lists that take the same two inputs, and on
 			// purpose. An input a capability names as its Scope is the record a
 			// grant is checked against, which no profile may fill (see
