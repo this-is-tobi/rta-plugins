@@ -216,21 +216,6 @@ func TestANodeWithNoActiveNodeToFollowIsAFailure(t *testing.T) {
 	}
 }
 
-func TestAnUnhealthyRaftNamesTheNodeAndWhatItTolerates(t *testing.T) {
-	routes := vaultRoutes(t)
-	routes["/v1/sys/storage/raft/autopilot/state"] = `{"data":{"healthy":false,"failure_tolerance":0,"leader":"node1",` +
-		`"servers":{"node1":{"name":"node1","healthy":true},"node2":{"name":"node2","healthy":true},` +
-		`"node3":{"name":"node3","healthy":false}}}}`
-	kv, _ := compactOf(t, routes)
-	if got, want := pairOf(kv, "raft"), (view.Pair{Key: "raft", Value: "node3 not healthy, tolerates 0 failures", Status: "warn"}); got != want {
-		t.Errorf("raft = %+v, want %+v", got, want)
-	}
-	if got, want := rowOf(kv, "status"), "warn — raft: node3 not healthy"; got != want {
-		t.Errorf("status = %q, want %q", got, want)
-	}
-	assertFitsATile(t, kv)
-}
-
 // A policy is named by whoever wrote it, and a line is graded by the word it
 // begins with: a token holding one called `failover` was drawn as a failure.
 func TestThePoliciesOfATokenAreNotGradedByTheirNames(t *testing.T) {
@@ -433,9 +418,10 @@ func TestASealStatusThatWasRefusedIsARowAndTheRestStands(t *testing.T) {
 	}
 }
 
-// The detail is the compact rows, what the Vault holds, and the names of the
-// policies: the request that counts them is the one that names them.
-func TestTheDetailIsTheRowsAndThePolicyNames(t *testing.T) {
+// The detail is the compact rows, what the Vault holds, the servers of its raft
+// and the names of the policies: the request that counts them is the one that
+// names them.
+func TestTheDetailIsTheRowsTheServersAndThePolicyNames(t *testing.T) {
 	srv, asked := vaultAnswering(t, vaultRoutes(t))
 	v, err := overviewOf(t, srv, true)
 	if err != nil {
@@ -449,7 +435,7 @@ func TestTheDetailIsTheRowsAndThePolicyNames(t *testing.T) {
 	for _, it := range page.Items {
 		titles = append(titles, it.Title)
 	}
-	if got, want := strings.Join(titles, ","), "summary,policies"; got != want {
+	if got, want := strings.Join(titles, ","), "summary,raft,policies"; got != want {
 		t.Errorf("sections = %s, want %s", got, want)
 	}
 	kv := page.Items[0].View.(view.KeyValue)
@@ -461,7 +447,8 @@ func TestTheDetailIsTheRowsAndThePolicyNames(t *testing.T) {
 			t.Errorf("%s = %q, want %q", key, got, want)
 		}
 	}
-	sameSet(t, "policy names", firstColumn(t, page.Items[1].View), []string{"default", "ops", "root"})
+	sameSet(t, "raft servers", firstColumn(t, page.Items[1].View), []string{"node1", "node2", "node3"})
+	sameSet(t, "policy names", firstColumn(t, page.Items[2].View), []string{"default", "ops", "root"})
 	if len(asked()) != 7 {
 		t.Errorf("%d requests, want the 4 of the compact form and three for what the Vault holds", len(asked()))
 	}

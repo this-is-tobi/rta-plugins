@@ -1,9 +1,7 @@
 package main
 
 import (
-	"cmp"
 	"context"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -61,12 +59,11 @@ func overviewCapability() plugin.Capability {
 		Description: "Whether this Vault is worth talking to at all, in a few rows, worst first — never a " +
 			"secret value. `status` leads and is `ok`, or `warn` or `fail` followed by the worst fact: no " +
 			"active node, a token Vault does not know, a raft cluster that is not healthy, a token near its " +
-			"end, a row that could not be read. Then whether " +
-			"this node is the active one or a standby and who leads, for raft storage whether the cluster " +
-			"is healthy and how many failures it tolerates, when the token expires and the policies it " +
-			"holds, and last the version and the storage. What the token's policies do not let it read " +
-			"says so and is no warning: a token made for one path is refused the raft state on a Vault " +
-			"where nothing is wrong.\n\n" +
+			"end, a row that could not be read. Then whether this node is the active one or a standby and " +
+			"who leads, for raft storage whether the cluster is healthy and how many failures it " +
+			"tolerates, when the token expires and the policies it holds, and last the version and the " +
+			"storage. What the token's policies do not let it read says so and is no warning: a token made " +
+			"for one path is refused the raft state on a Vault where nothing is wrong.\n\n" +
 			"A token is near its end in the last tenth of what a renewal gives it, or its last week where " +
 			"that is less. What renews a token does so earlier, Vault's own client with a third of its life " +
 			"left, so one that something renews is not warned about on its way round. A token with a period " +
@@ -75,17 +72,19 @@ func overviewCapability() plugin.Capability {
 			"A sealed or uninitialized Vault is its state alone, since nothing else it could be asked would " +
 			"answer: how many key shares it has been given of how many it needs, or which seal has not " +
 			"opened it, and the next step. A key share is never read, shown or asked for.\n\n" +
-			"Reading the token spends one of its uses, which a token with a use limit is told, and " +
-			"such a token is read for nothing else: every other row is a use more. A Vault that has not " +
-			"answered in ten seconds is a timeout.\n\n" +
+			"Reading the token spends one of its uses, which a token with a use limit is told, and such a " +
+			"token is read for nothing else: every other row is a use more. A Vault that has not answered " +
+			"in ten seconds is a timeout.\n\n" +
 			"The rows are four requests: the seal status, the leader, the token and, for raft storage, the " +
 			"raft state. `detail` makes three more, for how many secret engines and auth methods the Vault " +
-			"has and the policies defined on it, by name.",
+			"has and the policies defined on it, by name. It lists the raft servers as well, the unhealthy " +
+			"ones first and since when, from the answer the health was read from.",
 		Agent: "Whether the Vault serves, worst first: `status` is `ok`, or `warn` or `fail` and the worst fact. " +
 			"Then this node (active or standby, and the leader), the raft cluster's health, when the token " +
-			"expires (a warning near its end) and its policies. A row the token may not read says so, which is no fault of the " +
-			"Vault's. Sealed is its state alone: `status` says sealed and why, `next` what opens it. Reading the token spends one use. `detail` adds counts of secret " +
-			"engines and auth methods, and the names of the policies defined.",
+			"expires (a warning near its end) and its policies. A row the token may not read says so, which " +
+			"is no fault of the Vault's. Sealed is its state alone: `status` says why and `next` what opens " +
+			"it. Reading the token spends one use. `detail` adds counts of secret engines and auth methods, " +
+			"the names of the policies defined and a table of the raft servers.",
 		Actions: []plugin.Action{{Key: "enter", Label: "show", Target: "vault.policy.get", Source: plugin.ActionRow,
 			Bare: true, Section: "policies"}},
 		Run: runOverview,
@@ -105,12 +104,16 @@ func overviewPage(ctx context.Context, client *vaultapi.Client, req plugin.Reque
 	if r.err != nil {
 		return nil, r.err
 	}
-	summary := r.rows(time.Now())
+	now := time.Now()
+	summary := r.rows(now)
 	if !req.Bool("detail") {
 		return summary, nil
 	}
 	p := plugin.NewPage(ctx, req)
 	p.Put("summary", summary)
+	if servers := raftTable(r.raft, now); len(servers.Rows) > 0 {
+		p.PutAs("raft", "raft", servers)
+	}
 	switch {
 	case r.stopped:
 	case r.policiesErr != nil && withheld(r.policiesErr):
@@ -343,7 +346,11 @@ func (r vaultRead) rows(now time.Time) view.KeyValue {
 	case r.raftErr != nil:
 		optional("raft", r.raftErr)
 	case r.seal != nil && r.seal.StorageType == "raft":
-		add(raftLine(r.raft, &found))
+		add(raftLine(r.raft, now, &found))
+		if r.raft != nil {
+			numbers["raft_failure_tolerance"] = float64(r.raft.FailureTolerance)
+			numbers["raft_unhealthy_servers"] = float64(len(unhealthyServers(r.raft)))
+		}
 	}
 	switch {
 	case r.tokenErr != nil && unknownToken(r.tokenErr):
@@ -412,48 +419,6 @@ func nodeLine(l *vaultapi.LeaderResponse, now time.Time, found *view.Verdict) vi
 		line.Value = "standby (leader " + plugin.ListedName(l.LeaderAddress) + ")"
 	}
 	return line
-}
-
-// raftLine is the raft cluster as autopilot sees it: whether it is healthy and
-// how many more servers it can lose and still elect a leader. A Vault too old
-// for autopilot says so; it is no fault of the cluster's.
-//
-// A cluster that is not healthy names the servers first, since a tile cuts the line
-// from its end and which one it is decides what anybody does next.
-func raftLine(s *vaultapi.AutopilotState, found *view.Verdict) view.Pair {
-	line := view.Pair{Key: "raft", Value: "autopilot is not available on this Vault"}
-	if s == nil {
-		return line
-	}
-	tolerates := ", tolerates " + format.CountOf(s.FailureTolerance, "failure")
-	if s.Healthy {
-		line.Value = "healthy" + tolerates
-		return line
-	}
-	what := "not healthy"
-	if down := unhealthyServers(s); len(down) > 0 {
-		what = strings.Join(down, ", ") + " " + what
-	}
-	found.Warn("raft: " + what)
-	line.Value, line.Status = what+tolerates, "warn"
-	return line
-}
-
-// unhealthyServers are the names of the servers autopilot calls unhealthy, sorted.
-func unhealthyServers(s *vaultapi.AutopilotState) []string {
-	var down []string
-	for id, server := range s.Servers {
-		if server == nil || server.Healthy {
-			continue
-		}
-		down = append(down, serverName(id, server))
-	}
-	sort.Strings(down)
-	return down
-}
-
-func serverName(id string, server *vaultapi.AutopilotServer) string {
-	return plugin.ListedName(cmp.Or(server.Name, id))
 }
 
 // mountsLine counts the secret engines and the auth methods the Vault has, which
