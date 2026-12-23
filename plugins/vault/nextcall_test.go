@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -48,5 +49,25 @@ func TestTheListingAPolicyNotFoundOffersReachesTheVaultItCameFrom(t *testing.T) 
 				t.Errorf("hint = %q, want %q and not %q", verr.Hint, tc.want, tc.unwant)
 			}
 		})
+	}
+}
+
+// Vault takes a policy in HCL or in JSON and gives it back as it was written.
+func TestAPolicyIsSaidToBeInTheLanguageItIsWrittenIn(t *testing.T) {
+	for rules, want := range map[string]string{
+		"path \"secret/*\" {\n  capabilities = [\"read\"]\n}\n": "hcl",
+		`{"path":{"secret/*":{"capabilities":["read"]}}}`:       "json",
+	} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"name": "app", "policy": rules}})
+		}))
+		v, err := runPolicyGet(t.Context(), req(t, "vault.policy.get", map[string]any{"url": srv.URL, "token": "t", "name": "app"}))
+		srv.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := v.(view.Text); got.Body != rules || got.Syntax != want {
+			t.Errorf("%q is %+v, want it as written, in %s", rules, got, want)
+		}
 	}
 }
