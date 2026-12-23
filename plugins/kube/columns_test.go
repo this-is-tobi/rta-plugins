@@ -41,7 +41,7 @@ func TestAnObjectIsNamedByItsNameAndNotByWhereItIs(t *testing.T) {
 		"kube.event.list":          {title: "namespace", spare: "first seen, count"},
 		"kube.quota.list":          {title: "quota"},
 		"kube.pvc.list":            {title: "pvc", spare: "requested, storage class"},
-		"kube.cert.list":           {title: "secret", spare: "subject"},
+		"kube.cert.list":           {title: "secret", spare: "renewed by, subject"},
 		"kube.metrics.pod":         {title: "pod"},
 		"kube.serviceaccount.list": {title: "Name"},
 	}

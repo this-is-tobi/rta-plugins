@@ -452,10 +452,10 @@ func TestACertificateInsideItsWindowAndAFullQuotaAreWarnedByName(t *testing.T) {
 	c.list(t, "resourcequotas", quotaFx(t, "apps", "compute",
 		map[string]string{"pods": "50"}, map[string]string{"pods": "50"}))
 	rows := rowsOf(compactOf(t, map[string]any{}))
-	if want := "warn — 1 cert expiring soon +1"; rows["status"] != want {
+	if want := "warn — 1 cert expires in 5d +1"; rows["status"] != want {
 		t.Errorf("status = %q, want %q", rows["status"], want)
 	}
-	if !strings.Contains(rows["certs"], "1 soon: apps/web-tls") {
+	if !strings.Contains(rows["certs"], "1 soon: apps/web-tls 5d") {
 		t.Errorf("certs = %q", rows["certs"])
 	}
 	if !strings.Contains(rows["quotas"], "1 over 80%: apps/compute pods 100%") {
@@ -487,14 +487,79 @@ func TestACertificateThatDoesNotParseFailsTheOverviewByName(t *testing.T) {
 	if got := keyValues(t, secs.Items[0].View)["cert invalid"]; got != "apps/web-tls" {
 		t.Errorf("the cluster section's cert invalid = %q, want apps/web-tls", got)
 	}
-	named := false
+	table := sectionTable(t, secs, "certs")
+	if got := cellOf(t, table, 0, "secret") + ": " + cellOf(t, table, 0, "status"); got != "web-tls: invalid — tls.crt is not valid base64" {
+		t.Errorf("the certs section says %q", got)
+	}
+}
+
+// sectionTable is the table of one section of the detailed page.
+func sectionTable(t *testing.T, secs view.Sections, id string) view.Table {
+	t.Helper()
 	for _, s := range secs.Items {
-		if text, ok := s.View.(view.Text); ok && s.ID == "certs" {
-			named = strings.Contains(text.Body, "apps/web-tls: invalid")
+		if s.ID == id {
+			table, ok := s.View.(view.Table)
+			if !ok {
+				t.Fatalf("section %q is %T, want a table", id, s.View)
+			}
+			return table
 		}
 	}
-	if !named {
-		t.Errorf("no certs section names apps/web-tls as invalid in %+v", secs.Items)
+	t.Fatalf("no %q section in %+v", id, secs.Items)
+	return view.Table{}
+}
+
+func cellOf(t *testing.T, table view.Table, row int, column string) string {
+	t.Helper()
+	i := columnNamed(table.Columns, column)
+	if i < 0 || row >= len(table.Rows) {
+		t.Fatalf("no %q in row %d of %v", column, row, table.Rows)
+	}
+	return table.Rows[row][i]
+}
+
+// Which certificate, and how long there is: the row and the verdict name the one
+// with least left and its time, and the page has the others under it with who was to
+// renew each.
+func TestTheOverviewSaysWhichCertificateLapsesFirstAndWhen(t *testing.T) {
+	c := aHealthyCluster(t)
+	at := func(life, left time.Duration) string {
+		notAfter := time.Now().Add(left)
+		return certPEM(t, "c", notAfter.Add(-life), notAfter)
+	}
+	c.secrets([]string{
+		managedSecret(t, "", "a-tls", at(365*day, 20*day)),
+		managedSecret(t, certManager, "b-tls", at(90*day, 4*day)),
+		managedSecret(t, certManager, "fine-tls", at(90*day, 25*day)),
+	})
+	rows := rowsOf(compactOf(t, map[string]any{}))
+	if want := "3 · 2 soon: prod/b-tls 4d, prod/a-tls 20d"; rows["certs"] != want {
+		t.Errorf("certs = %q, want %q", rows["certs"], want)
+	}
+	if want := "warn — 2 certs expire soon, first in 4d"; rows["status"] != want {
+		t.Errorf("status = %q, want %q", rows["status"], want)
+	}
+
+	detail, err := overviewOf(t, map[string]any{"detail": true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	table := sectionTable(t, detail.(view.Sections), "certs")
+	if len(table.Rows) != 2 || cellOf(t, table, 0, "secret") != "b-tls" ||
+		cellOf(t, table, 0, "status") != "expiring — cert-manager has not renewed it" || cellOf(t, table, 1, "secret") != "a-tls" {
+		t.Errorf("the certificates needing attention are %v, want b-tls and then a-tls", table.Rows)
+	}
+}
+
+func TestALapsedCertificateSaysSinceWhen(t *testing.T) {
+	c := aHealthyCluster(t)
+	c.secrets([]string{secretItem("apps", "web-tls", selfSignedPEM(t, "web", time.Now().Add(-3*time.Hour)), "KEY")})
+	rows := rowsOf(compactOf(t, map[string]any{}))
+	if want := "1 · 1 expired: apps/web-tls 3h ago"; rows["certs"] != want {
+		t.Errorf("certs = %q, want %q", rows["certs"], want)
+	}
+	if want := "fail — 1 cert expired 3h ago"; rows["status"] != want {
+		t.Errorf("status = %q, want %q", rows["status"], want)
 	}
 }
 
@@ -757,8 +822,10 @@ func TestTheOverviewDescriptionsSayTheRestartLimitAndTheThresholdsTheRowsUse(t *
 			t.Errorf("%s does not say %q", name, want)
 		}
 	}
-	if !strings.Contains(c.Description, fmt.Sprintf("within %d days", warnDays)) {
-		t.Error("the description does not say the window a certificate is graded in")
+	for name, text := range map[string]string{"kube.overview": c.Description, "kube.cert.list": capabilityNamed(t, "kube.cert.list").Description} {
+		if !strings.Contains(text, fmt.Sprintf("within %d days", warnDays)) || !strings.Contains(text, "renew") {
+			t.Errorf("%s does not say the window a certificate is graded in and whose renewal is waited for", name)
+		}
 	}
 	if c.Refresh != overviewRefresh || !c.Detailed {
 		t.Errorf("refresh = %v, detailed = %v, want the declared pace and the detailed form", c.Refresh, c.Detailed)

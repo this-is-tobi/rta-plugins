@@ -446,20 +446,9 @@ func (p overviewPage) detail(id identity) view.View {
 			ID: "quotas", Title: "Resource quotas over 80%",
 			View: view.Text{Body: strings.Join(p.pressure, "\n")}})
 	}
-	if len(p.expired)+len(p.invalid)+len(p.soon) > 0 {
-		lines := make([]string, 0, len(p.expired)+len(p.invalid)+len(p.soon))
-		for _, l := range p.expired {
-			lines = append(lines, l+": expired")
-		}
-		for _, l := range p.invalid {
-			lines = append(lines, l+": invalid, its tls.crt holds no certificate that parses")
-		}
-		for _, l := range p.soon {
-			lines = append(lines, fmt.Sprintf("%s: expiring within %d days", l, warnDays))
-		}
+	if certs := p.lapsing.all(); len(certs) > 0 {
 		sections = append(sections, view.Section{
-			ID: "certs", Title: "Certificates needing attention",
-			View: view.Text{Body: strings.Join(lines, "\n")}})
+			ID: "certs", Title: "Certificates needing attention", View: certTable(certs, true, p.now)})
 	}
 	return view.Sections{Items: sections}
 }
@@ -562,20 +551,18 @@ func (p overviewPage) clusterRows(id identity) []view.Pair {
 			Key:   plural(len(p.pressure), "quota over 80%", "quotas over 80%"),
 			Value: truncate(p.pressure, 6)})
 	}
-	if len(p.expired) > 0 {
-		pairs = append(pairs, view.Pair{
-			Key:   plural(len(p.expired), "cert expired", "certs expired"),
-			Value: truncate(p.expired, 6)})
-	}
-	if len(p.invalid) > 0 {
-		pairs = append(pairs, view.Pair{
-			Key:   plural(len(p.invalid), "cert invalid", "certs invalid"),
-			Value: truncate(p.invalid, 6)})
-	}
-	if len(p.soon) > 0 {
-		pairs = append(pairs, view.Pair{
-			Key:   plural(len(p.soon), "cert expiring soon", "certs expiring soon"),
-			Value: truncate(p.soon, 6)})
+	for _, row := range []struct {
+		one, many string
+		certs     []tlsCert
+	}{
+		{"cert expired", "certs expired", p.lapsing.expired},
+		{"cert invalid", "certs invalid", p.lapsing.invalid},
+		{"cert expiring soon", "certs expiring soon", p.lapsing.soon},
+	} {
+		if n := len(row.certs); n > 0 {
+			pairs = append(pairs, view.Pair{Key: plural(n, row.one, row.many),
+				Value: truncate(p.certNames(row.certs, true), 6)})
+		}
 	}
 	return pairs
 }

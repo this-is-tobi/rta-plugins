@@ -33,11 +33,11 @@ type overviewPage struct {
 	missing []string
 
 	// What the tables of `detail` list, found on the way to the rows.
-	notReady               []podItem
-	storm                  []podItem
-	short                  []deploymentItem
-	pressure               []string
-	expired, invalid, soon []string
+	notReady []podItem
+	storm    []podItem
+	short    []deploymentItem
+	pressure []string
+	lapsing  certTrouble
 }
 
 // rowFacts is a row's value and the clauses it adds to the verdict.
@@ -593,22 +593,50 @@ func (p *overviewPage) readCerts() {
 		p.certs = rowFacts{rowWith(miss, "none"), missClauses("certs", miss)}
 		return
 	}
-	p.expired, p.invalid, p.soon = certPressure(certs, p.now)
+	p.lapsing = certPressure(certs, p.now)
+	t := p.lapsing
 	var clauses []clause
-	if n := len(p.expired); n > 0 {
-		clauses = append(clauses, clause{rankFail, fmt.Sprintf("%d %s expired", n, plural(n, "cert", "certs"))})
+	switch n := len(t.expired); {
+	case n == 1:
+		clauses = append(clauses, clause{rankFail, "1 cert expired " + p.whenOf(t.expired[0])})
+	case n > 1:
+		clauses = append(clauses, clause{rankFail, fmt.Sprintf("%d certs expired, last %s", n, p.whenOf(t.expired[0]))})
 	}
-	if n := len(p.invalid); n > 0 {
+	if n := len(t.invalid); n > 0 {
 		clauses = append(clauses, clause{rankFail, fmt.Sprintf("%d %s invalid", n, plural(n, "cert", "certs"))})
 	}
-	if n := len(p.soon); n > 0 {
-		clauses = append(clauses, clause{rankWarn, fmt.Sprintf("%d %s expiring soon", n, plural(n, "cert", "certs"))})
+	switch n := len(t.soon); {
+	case n == 1:
+		clauses = append(clauses, clause{rankWarn, "1 cert expires in " + p.whenOf(t.soon[0])})
+	case n > 1:
+		clauses = append(clauses, clause{rankWarn, fmt.Sprintf("%d certs expire soon, first in %s", n, p.whenOf(t.soon[0]))})
 	}
 	value := rowWith(miss, strconv.Itoa(len(certs)),
-		func(room int) string { return p.lapsed("expired", p.expired, room, true) },
-		func(room int) string { return p.lapsed("invalid", p.invalid, room, true) },
-		func(room int) string { return p.lapsed("soon", p.soon, room, false) })
+		func(room int) string { return p.lapsed("expired", t.expired, room, true) },
+		func(room int) string { return p.lapsed("invalid", t.invalid, room, true) },
+		func(room int) string { return p.lapsed("soon", t.soon, room, false) })
 	p.certs = rowFacts{value, append(clauses, missClauses("certs", miss)...)}
+}
+
+// whenOf is how long ago a certificate lapsed, or how long it has left, and
+// nothing of one that has no date to go by.
+func (p *overviewPage) whenOf(c tlsCert) string {
+	switch {
+	case c.Problem != "":
+		return ""
+	case c.NotAfter.Before(p.now):
+		return format.RelativeAt(c.NotAfter, p.now)
+	}
+	return format.Left(c.NotAfter.Sub(p.now))
+}
+
+// certNames is the certificates as a row names them, each with its time.
+func (p *overviewPage) certNames(certs []tlsCert, withNS bool) []string {
+	names := make([]string, len(certs))
+	for i, c := range certs {
+		names[i] = strings.TrimSpace(labelOf(c.Namespace, c.Name, withNS) + " " + p.whenOf(c))
+	}
+	return names
 }
 
 // lapsed is "n word: names" for the certificates that are, or nothing for none
@@ -616,15 +644,12 @@ func (p *overviewPage) readCerts() {
 // detailed page's, unless must says the first has to be named: a certificate
 // that is expired is the one the row is for, and one about to be is a count that
 // the detailed page names.
-func (p *overviewPage) lapsed(word string, labels []string, room int, must bool) string {
-	if len(labels) == 0 {
+func (p *overviewPage) lapsed(word string, certs []tlsCert, room int, must bool) string {
+	if len(certs) == 0 {
 		return ""
 	}
-	count := fmt.Sprintf("%d %s", len(labels), word)
-	names := make([]string, len(labels))
-	for i, l := range labels {
-		names[i] = p.inScope(l)
-	}
+	count := fmt.Sprintf("%d %s", len(certs), word)
+	names := p.certNames(certs, p.withNS())
 	if list := fitList(names, room-utf8.RuneCountInString(count)-2, noMore, must); list != "" {
 		return count + ": " + list
 	}

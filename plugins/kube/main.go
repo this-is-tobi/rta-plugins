@@ -387,10 +387,15 @@ func Plugin() plugin.Plugin {
 				"log. So the certificates are read at most every 15 minutes per context and " +
 				"namespace, and kube.overview draws on the same read: an answer can be that old, " +
 				"and says so when it is. As a tile it is re-run at most hourly. The leaf " +
-				"certificate's own expiry is judged on the same 30-day window `cert.expiry` and " +
-				"`audit.web` use.\n\n" + namespaceWords,
-			Agent: "Every kubernetes.io/tls Secret's leaf certificate: subject, expiry and a status on the same " +
-				"30-day window `cert.expiry` uses. Only tls.crt is decoded. The Secrets arrive whole, private keys " +
+				"certificate is judged: one a person renews warns within 30 days of its expiry, " +
+				"the window `cert.expiry` and `audit.web` use. One a controller renews warns once " +
+				"its renewal is overdue: with an eighth of its life left, three weeks at most, for " +
+				"cert-manager (`cert-manager.io/certificate-name` on the Secret), which renews with a " +
+				"third left unless its Certificate says later, and with 6 days left for a Secret a " +
+				"CloudNativePG Cluster owns, which it renews with 7 left. `renewed by` says which.\n\n" + namespaceWords,
+			Agent: "Every kubernetes.io/tls Secret's leaf certificate: subject, expiry, who renews it, and a status: " +
+				"30 days ahead for one a person renews, and only once the renewal is overdue for one cert-manager or " +
+				"CloudNativePG renews. Only tls.crt is decoded. The Secrets arrive whole, private keys " +
 				"included, so they are read at most every 15 minutes per context and namespace, shared with " +
 				"kube.overview: an answer can be that old, and says so when it is. " + agentNamespaceWords,
 			Safety:     plugin.Read,
@@ -506,7 +511,8 @@ func Plugin() plugin.Plugin {
 				"by name, and `skew` when the kubelets span minor versions), the pods not serving " +
 				"(Failed, Pending, Unknown, stuck terminating, or Running without every container ready) " +
 				"by the reason they give, and serving pods restarted over 10 times, deployments short of " +
-				"replicas or stuck, TLS certificates expired or expiring within 30 days, quotas over 80%, " +
+				"replicas or stuck, TLS certificates expired, expiring within 30 days or that a controller " +
+				"is late to renew, quotas over 80%, " +
 				"pod-slot headroom from the schedulable nodes' own max-pods and the context with the " +
 				"kubelet versions. A finished Job (Succeeded) is not a pod that is not serving, and a " +
 				"cordoned node is reported, not counted as not ready: neither is a fault. `detail` adds " +
@@ -520,8 +526,7 @@ func Plugin() plugin.Plugin {
 				"missing one is a warning. The TLS Secrets arrive whole, private keys included (see " +
 				"kube.cert.list), so they are read at most every 15 minutes per context and namespace, " +
 				"shared with it; the rest on every run. A credential that cannot list the nodes, or the " +
-				"namespaces when some are named, still gets the rest: that read is stepped over, not a " +
-				"failure.",
+				"namespaces when some are named, still gets the rest.",
 			Agent: "`status` is the verdict (ok, or warn or fail with the worst facts), then the nodes (not Ready, under " +
 				"pressure, cordoned, kubelet skew), pods not serving by reason and serving pods over 10 restarts, " +
 				"deployments short of replicas or stuck, expired or expiring TLS certificates, quotas over 80%, pod-slot " +
