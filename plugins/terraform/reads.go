@@ -22,7 +22,7 @@ type outputRep struct {
 }
 
 func outputs(ctx context.Context, req plugin.Request) (map[string]outputRep, *view.Error) {
-	raw, verr := tf(ctx, req, readTimeout, "output", "-json", "-no-color")
+	raw, verr := tf(ctx, req, readTimeout, "output", "-json")
 	if verr != nil {
 		return nil, verr
 	}
@@ -292,7 +292,7 @@ func runPlan(ctx context.Context, req plugin.Request) (view.View, error) {
 	if req.DryRun {
 		return preview(req, "plan -json -lock=false, saving nothing")
 	}
-	raw, verr := tf(ctx, req, planTimeout, "plan", "-json", "-lock=false", "-input=false", "-no-color")
+	raw, verr := tf(ctx, req, planTimeout, "plan", "-json", "-lock=false", "-input=false")
 	// A failed plan still streamed its diagnostics, which say why better than
 	// stderr does.
 	var rows [][]string
@@ -324,7 +324,7 @@ func runPlan(ctx context.Context, req plugin.Request) (view.View, error) {
 		}
 	}
 	if len(errs) > 0 {
-		return nil, view.Errorf("terraform.plan.failed", "%s", format.Clip(strings.Join(errs, "; "), 300)).
+		return nil, view.Errorf("terraform.plan.failed", "%s", format.Clip(oneLine(strings.Join(errs, "; ")), 300)).
 			WithHint(req.Surface().SettingsHint("terraform.overview"))
 	}
 	if verr != nil {
