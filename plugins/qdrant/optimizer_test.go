@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -109,5 +110,24 @@ func TestACollectionNamedLikeAGradeDoesNotColourItsPage(t *testing.T) {
 	kv := show.(view.KeyValue)
 	if got := kv.GradeWord(0); got != view.StatusPlain {
 		t.Errorf("the collection line is graded %q", got)
+	}
+}
+
+func TestEnterOnACollectionShowsIt(t *testing.T) {
+	want := plugin.Action{Key: "enter", Label: "show", Target: "qdrant.collection.show", Source: plugin.ActionRow,
+		Seed: map[string]string{"collection": "Collection"}, Bare: true}
+	onOverview := want
+	onOverview.Section = "collections"
+	for id, w := range map[string]plugin.Action{"qdrant.collection.list": want, "qdrant.overview": onOverview} {
+		var got []plugin.Action
+		for _, c := range Plugin().Capabilities {
+			if c.ID == id {
+				got = c.Actions
+			}
+		}
+		if len(got) != 1 || got[0].Key != w.Key || got[0].Target != w.Target || got[0].Section != w.Section ||
+			got[0].Seed["collection"] != "Collection" || !got[0].Bare {
+			t.Errorf("%s actions = %+v, want %+v", id, got, w)
+		}
 	}
 }

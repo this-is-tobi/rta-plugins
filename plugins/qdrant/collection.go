@@ -75,6 +75,13 @@ func statusCell(status string) view.Cell {
 	return view.Plain(status)
 }
 
+// showAction opens the collection of a row, on the listing and on the
+// overview's table of them.
+func showAction(section string) plugin.Action {
+	return plugin.Action{Key: "enter", Label: "show", Target: "qdrant.collection.show", Source: plugin.ActionRow,
+		Seed: map[string]string{"collection": "Collection"}, Bare: true, Section: section}
+}
+
 func collectionField(help string) plugin.Field {
 	return plugin.Field{Name: "collection", Short: "c", Type: plugin.String, Required: true, Config: "collection",
 		Help: help, Live: true, Suggest: suggestCollections}
@@ -214,6 +221,7 @@ func overviewCapability() plugin.Capability {
 		Idempotent: true,
 		Detailed:   true,
 		Refresh:    overviewRefresh,
+		Actions:    []plugin.Action{showAction("collections")},
 		Description: "Whether this instance is healthy, in a few rows, worst first. `status` leads and is " +
 			"`ok`, or `warn` or `fail` followed by the worst fact: a collection that is red, a peer that " +
 			"does not answer, an unreadable part. Then the collections " +
@@ -614,6 +622,7 @@ func collectionListCapability() plugin.Capability {
 		Keywords:   []string{"indexes", "vectors", "embeddings", "catalog"},
 		Safety:     plugin.Read,
 		Idempotent: true,
+		Actions:    []plugin.Action{showAction("")},
 		Description: "Names, point counts, how many of those vectors are actually indexed, and " +
 			"each collection's status.\n\n" +
 			"Indexed below points is not by itself a fault: segments under the indexing threshold " +
