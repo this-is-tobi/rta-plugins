@@ -21,7 +21,7 @@ import (
 // The listings the overview reads of a GitLab holding g/p, keyed by path and
 // the parameters that pick each one (listingKey): a list is what its key asks,
 // so a test names the listing it means. graphqlKey is the GraphQL API, which
-// answers the review list; reviewKey is the REST listing the list falls back
+// answers what is the token user's own; reviewKey is the REST listing the list falls back
 // to on an instance whose GraphQL API cannot tell a finished review apart.
 const (
 	graphqlKey   = "/api/graphql"
@@ -90,7 +90,8 @@ func newMorningGitLab(t *testing.T) *morningGitLab {
 				glPipeline(41, "success", "2026-12-17T08:00:00Z"))},
 			"/projects/g%2Fp/issues?state=opened":         {body: `[]`, total: "4"},
 			"/projects/g%2Fp/merge_requests?state=opened": {body: `[]`, total: "2"},
-			graphqlKey: {body: reviewsBody(2, gqlMR(7, "g/p", "fix the probe", false), gqlMR(12, "x/y", "bump the chart", true))},
+			graphqlKey: {body: youBody(2, []map[string]any{gqlMR(7, "g/p", "fix the probe", false), gqlMR(12, "x/y", "bump the chart", true)},
+				1, gqlOwn(20, "x/y", "retry the upload", "FAILED", "CI_MUST_PASS"))},
 			reviewKey: {body: listBody(glMR(7, "g/p", "fix the probe", false), glMR(12, "x/y", "bump the chart", true),
 				glMR(15, "x/y", "approved yesterday", false)), total: "3"},
 			assignedKey:  {body: listBody(confidential(glIssue(3, "x/y", "a flaky test"))), total: "1"},
@@ -201,14 +202,18 @@ func gqlMR(iid int, project, title string, draft bool) map[string]any {
 		"author": map[string]any{"username": "bob"}, "reference": project + "!" + strconv.Itoa(iid)}
 }
 
-// reviewsBody is the review query's answer: count merge requests waiting on
-// the token user's review in all, nodes the newest of them.
-func reviewsBody(count int, nodes ...map[string]any) string {
-	if nodes == nil {
-		nodes = []map[string]any{}
+// youBody is the query's answer: how many merge requests wait on ann's review and
+// the ones of them answered, and how many she has open and the ones of those.
+func youBody(reviews int, waiting []map[string]any, mine int, own ...map[string]any) string {
+	if waiting == nil {
+		waiting = []map[string]any{}
 	}
-	b, err := json.Marshal(map[string]any{"data": map[string]any{"currentUser": map[string]any{
-		"reviewRequestedMergeRequests": map[string]any{"count": count, "nodes": nodes}}}})
+	if own == nil {
+		own = []map[string]any{}
+	}
+	b, err := json.Marshal(map[string]any{"data": map[string]any{"currentUser": map[string]any{"username": "ann",
+		"reviewRequestedMergeRequests": map[string]any{"count": reviews, "nodes": waiting},
+		"authoredMergeRequests":        map[string]any{"count": mine, "nodes": own}}}})
 	if err != nil {
 		panic(err)
 	}
@@ -301,6 +306,16 @@ func factsOf(t *testing.T, p view.Sections, id string) map[string]string {
 	return got
 }
 
+// healthyMorning is a GitLab with nothing to do in it: main passed, and nothing
+// waits on ann, is hers or is on fire.
+func healthyMorning(t *testing.T) *morningGitLab {
+	g := newMorningGitLab(t)
+	g.routes[pipelinesKey] = reply{body: pipelinesBody(glPipeline(42, "success", "2026-12-18T08:00:00Z"))}
+	g.routes[graphqlKey] = reply{body: youBody(0, nil, 0)}
+	g.routes[assignedKey], g.routes[incidentsKey] = reply{body: `[]`, total: "0"}, reply{body: `[]`, total: "0"}
+	return g
+}
+
 func statusOf(t *testing.T, p view.Sections) string {
 	t.Helper()
 	return factsOf(t, p, "summary")["status"]
@@ -308,10 +323,10 @@ func statusOf(t *testing.T, p view.Sections) string {
 
 func TestTheOverviewIsTheMorningPage(t *testing.T) {
 	page := newMorningGitLab(t).page(nil)
-	if got, want := sectionIDs(page), []string{"summary", "review", "assigned", "branch", "incidents", "issues", "repository"}; !slices.Equal(got, want) {
+	if got, want := sectionIDs(page), []string{"summary", "review", "yours", "assigned", "branch", "incidents", "issues", "repository"}; !slices.Equal(got, want) {
 		t.Fatalf("sections = %v, want %v", got, want)
 	}
-	titles := map[string]string{"summary": "Summary", "review": "Waiting on your review", "assigned": "Assigned to you",
+	titles := map[string]string{"summary": "Summary", "review": "Waiting on your review", "yours": "Your merge requests", "assigned": "Assigned to you",
 		"branch": "Failing on main", "incidents": "Open incidents", "issues": "Recent issues", "repository": "Project"}
 	for _, s := range page.Items {
 		if s.Title != titles[s.ID] {
@@ -401,7 +416,7 @@ func TestThePageAsksEachListingOnce(t *testing.T) {
 // Newest first, limit of them, and the count of them all from GraphQL.
 func TestTheReviewListIsWhatWaitsOnYourReview(t *testing.T) {
 	g := newMorningGitLab(t)
-	g.routes[graphqlKey] = reply{body: reviewsBody(14, gqlMR(7, "g/p", "fix the probe", false))}
+	g.routes[graphqlKey] = reply{body: youBody(14, []map[string]any{gqlMR(7, "g/p", "fix the probe", false)}, 0)}
 	page := g.page(map[string]any{"limit": 7})
 	q := g.query(graphqlKey)
 	query := q.Get("query")
@@ -411,7 +426,7 @@ func TestTheReviewListIsWhatWaitsOnYourReview(t *testing.T) {
 			t.Errorf("the review query lacks %q:\n%s", want, query)
 		}
 	}
-	if got := q.Get("variables"); got != `{"first":7}` {
+	if got := q.Get("variables"); got != `{"first":7,"mine":30}` {
 		t.Errorf("variables = %s, want limit as first", got)
 	}
 	review := listOf(t, page, "review")
@@ -437,10 +452,10 @@ func TestAGitLabThatCannotTellReviewsApartListsEveryReviewer(t *testing.T) {
 	}{
 		"an older instance":     {graphql: &reply{body: unknownArgument}},
 		"no user in the answer": {graphql: &reply{body: `{"data":{"currentUser":null}}`}},
-		"a list refused in part": {graphql: &reply{body: `{"data":{"currentUser":{"reviewRequestedMergeRequests":null}},` +
+		"a list refused in part": {graphql: &reply{body: `{"data":{"currentUser":{"username":"ann","reviewRequestedMergeRequests":null}},` +
 			`"errors":[{"message":"The resource that you are attempting to access does not exist or you don't have permission"}]}`}},
-		"a list answered as null": {graphql: &reply{body: `{"data":{"currentUser":{"reviewRequestedMergeRequests":null}}}`}},
-		"a list beside an error": {graphql: &reply{body: `{"data":{"currentUser":{"reviewRequestedMergeRequests":` +
+		"a list answered as null": {graphql: &reply{body: `{"data":{"currentUser":{"username":"ann","reviewRequestedMergeRequests":null}}}`}},
+		"a list beside an error": {graphql: &reply{body: `{"data":{"currentUser":{"username":"ann","reviewRequestedMergeRequests":` +
 			`{"count":1,"nodes":[null]}}},"errors":[{"message":"Internal server error"}]}`}},
 		"no graphql answering":     {code: http.StatusNotFound},
 		"a base that is not v4":    {base: "/"},
@@ -483,6 +498,16 @@ func TestAGitLabThatCannotTellReviewsApartListsEveryReviewer(t *testing.T) {
 				strings.Contains(status, "wait on your review") {
 				t.Errorf("status = %q: want them counted as what they are", status)
 			}
+			if account := factsOf(t, page, "summary")["account"]; account != "ann" {
+				t.Errorf("account = %q", account)
+			}
+			// Your own merge requests have no other place to be read from: said on
+			// their list, and never a warning, since nobody here can repair it.
+			yours := listOf(t, page, "yours")
+			if len(yours.Rows) != 0 || yours.Empty != "could not be read" || len(yours.Warnings) != 1 ||
+				!yours.Warnings[0].Advisory || yours.Warnings[0].Code != "gitlab.overview.yours" || yours.Warnings[0].Hint == "" {
+				t.Errorf("yours = %+v, want its place kept with one advisory note", yours)
+			}
 		})
 	}
 }
@@ -497,6 +522,7 @@ func TestEveryListOnThePageOpensItsRow(t *testing.T) {
 	}
 	want := []plugin.Action{
 		show("gitlab.mr.show", "review", map[string]string{"number": "!"}),
+		show("gitlab.mr.show", "yours", map[string]string{"number": "!"}),
 		show("gitlab.issue.show", "assigned", map[string]string{"number": "#"}),
 		show("gitlab.pipeline.show", "branch", nil),
 		show("gitlab.issue.show", "incidents", map[string]string{"number": "#"}),
@@ -507,7 +533,7 @@ func TestEveryListOnThePageOpensItsRow(t *testing.T) {
 		t.Fatalf("actions = %+v\nwant      %+v", c.Actions, want)
 	}
 	page := newMorningGitLab(t).page(nil)
-	projects := map[string][]string{"review": {"g/p", "x/y"}, "assigned": {"x/y"}, "branch": {"g/p"},
+	projects := map[string][]string{"review": {"g/p", "x/y"}, "yours": {"x/y"}, "assigned": {"x/y"}, "branch": {"g/p"},
 		"incidents": {"g/p"}, "issues": {"g/p", "g/p"}}
 	for _, a := range c.Actions {
 		tbl := listOf(t, page, a.Section)
@@ -639,7 +665,7 @@ func TestAListThatCouldNotBeReadKeepsItsPlace(t *testing.T) {
 	g.refused[graphqlKey] = http.StatusForbidden
 	g.refused[reviewKey] = http.StatusForbidden
 	page := g.page(nil)
-	if got := sectionIDs(page); !slices.Equal(got, []string{"summary", "review", "assigned", "branch", "incidents", "issues", "repository"}) {
+	if got := sectionIDs(page); !slices.Equal(got, []string{"summary", "review", "yours", "assigned", "branch", "incidents", "issues", "repository"}) {
 		t.Fatalf("sections = %v", got)
 	}
 	review := listOf(t, page, "review")
@@ -683,10 +709,10 @@ func TestWithoutATokenTheListsAboutYouAreLeftOut(t *testing.T) {
 func TestWithoutAProjectOnlyTheListsAboutYouAreShown(t *testing.T) {
 	g := newMorningGitLab(t)
 	page := g.page(map[string]any{"project": ""})
-	if got := sectionIDs(page); !slices.Equal(got, []string{"summary", "review", "assigned"}) {
+	if got := sectionIDs(page); !slices.Equal(got, []string{"summary", "review", "yours", "assigned"}) {
 		t.Errorf("sections = %v", got)
 	}
-	if got := g.requested(); !slices.Equal(got, []string{"/user", "/version", graphqlKey, assignedKey}) {
+	if got := g.requested(); !slices.Equal(got, []string{graphqlKey, "/version", assignedKey}) {
 		t.Errorf("requested %q", got)
 	}
 	if status := statusOf(t, page); status != "ok — 2 merge requests wait on your review · 1 issue assigned to you" {
@@ -700,13 +726,13 @@ func TestAProjectThatCouldNotBeReadLeavesTheListsAboutYou(t *testing.T) {
 	g := newMorningGitLab(t)
 	g.refused["/projects/g%2Fp"] = http.StatusNotFound
 	page := g.page(nil)
-	if got := sectionIDs(page); !slices.Equal(got, []string{"summary", "review", "assigned"}) {
+	if got := sectionIDs(page); !slices.Equal(got, []string{"summary", "review", "yours", "assigned"}) {
 		t.Errorf("sections = %v", got)
 	}
 	if len(page.Warnings) != 1 || page.Warnings[0].Advisory || page.Warnings[0].Code != "gitlab.notfound" {
 		t.Errorf("warnings = %+v, want the project's 404, not advisory", page.Warnings)
 	}
-	if got := g.requested(); !slices.Equal(got, []string{"/user", "/version", graphqlKey, assignedKey, "/projects/g%2Fp"}) {
+	if got := g.requested(); !slices.Equal(got, []string{graphqlKey, "/version", assignedKey, "/projects/g%2Fp"}) {
 		t.Errorf("requested %q: nothing about a project it could not read", got)
 	}
 	if status := statusOf(t, page); !strings.HasPrefix(status, "warn — could not read g/p") {

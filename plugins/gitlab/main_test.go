@@ -588,10 +588,9 @@ func TestNobodysWordingColoursAPage(t *testing.T) {
 		"/projects/g%2Fp/pipelines/9/jobs": `[{"name":"unit","stage":"failing"}]`,
 	})
 	morning := newMorningGitLab(t)
-	morning.routes["/user"] = reply{body: `{"username":"failing"}`}
+	morning.routes[graphqlKey] = reply{body: strings.Replace(youBody(0, nil, 0), `"ann"`, `"failing"`, 1)}
 	morning.routes["/projects/g%2Fp"] = reply{body: `{"path_with_namespace":"failing/p","default_branch":"failing","visibility":"public"}`}
 	morning.routes["/projects/g%2Fp/pipelines?ref=failing"] = reply{body: `[]`}
-	morning.routes["/merge_requests?scope=all&state=opened&reviewer_username=failing"] = reply{body: `[]`}
 	for _, tc := range []struct {
 		id, url string
 		extra   map[string]any
@@ -599,7 +598,7 @@ func TestNobodysWordingColoursAPage(t *testing.T) {
 	}{
 		{"gitlab.issue.show", srv.URL, map[string]any{"number": 1}, []string{"title", "author", "assignees", "labels", "milestone"}},
 		{"gitlab.mr.show", srv.URL, map[string]any{"number": 2}, []string{"title", "author", "branches", "failed"}},
-		{"gitlab.overview", morning.serve().URL, nil, []string{"account", "project", "default branch"}},
+		{"gitlab.overview", morning.serve().URL + "/api/v4", nil, []string{"account", "project", "default branch"}},
 	} {
 		inputs := map[string]any{"url": tc.url, "token": fakeToken, "project": "g/p"}
 		maps.Copy(inputs, tc.extra)
