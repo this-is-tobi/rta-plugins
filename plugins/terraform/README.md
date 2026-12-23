@@ -70,7 +70,7 @@ Each output's name, type and value. An output the configuration marks sensitive 
 
 ## terraform.overview
 
-The first row, `status`, is the verdict: ok, or warn naming what could not be read. Then the tool and its version, and whether a newer release is out, the workspace, how many resources the state tracks and how many outputs it has, the sensitive ones counted. Drift is `terraform.plan.show`'s question, behind a grant.
+The first row, `status`, is the verdict: ok, or warn naming what could not be read, or saying the workspace has no state: nothing was applied here, or this is not the directory or the workspace that was meant. Then the tool and its version, and whether a newer release is out, the workspace, how many resources the state tracks and how many outputs it has, the sensitive ones counted. Drift is `terraform.plan.show`'s question, behind a grant.
 
 | Field        | Value                                                                                                                                                                                                            |
 |--------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
