@@ -68,7 +68,7 @@ A file or URL the document names — an image, an include — is not read, since
 | input:heap-mib | int, group target, default 1024, a value from 64 to 65536, local (never offered to MCP callers), from config plugins.convert.heap-mib — the most memory pandoc may use, in MiB                                 |
 | input:timeout  | duration, group target, default 2m, a value from 1s to 1h, local (never offered to MCP callers), from config plugins.convert.timeout — how long one conversion may take                                        |
 | set a key      | rta config set plugins.convert.pandoc pandoc                                                                                                                                                                   |
-| dashboard      | this plugin's automatic tile, re-run every 30s                                                                                                                                                                 |
+| dashboard      | not on the automatic dashboard — it declines to run unasked; \`rta dashboard add convert.overview\`, or + on it in the TUI, puts it there, re-run every 30s                                                    |
 
 ## convert.text
 
