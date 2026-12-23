@@ -21,10 +21,12 @@ import (
 func TestAVerdictOnlyAMacGivesIsAnsweredForWhatItIs(t *testing.T) {
 	sdktest.VerifierSystem(t, "darwin")
 	tenYears := &x509.Certificate{
+		DNSNames:  []string{"cache.internal"},
 		NotBefore: time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC),
 		NotAfter:  time.Date(2034, 1, 1, 0, 0, 0, 0, time.UTC),
 	}
 	withinPolicy := &x509.Certificate{
+		DNSNames:  []string{"cache.internal"},
 		NotBefore: time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC),
 		NotAfter:  time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC),
 	}
@@ -60,7 +62,7 @@ func TestAVerdictOnlyAMacGivesIsAnsweredForWhatItIs(t *testing.T) {
 					t.Errorf("message = %q, want the system's words: %q about cache.internal", got.Message, tc.verdict)
 				}
 				if tc.hint != nil {
-					if want := tc.hint(r.Surface(), err); want == "" || got.Hint != want {
+					if want := tc.hint(r.Surface(), err); want == "" || !strings.HasSuffix(got.Hint, want) {
 						t.Errorf("hint = %q, want %q", got.Hint, want)
 					}
 				}
@@ -91,6 +93,7 @@ func TestAVerdictOnlyAMacGivesIsAnsweredForWhatItIs(t *testing.T) {
 func TestAMacsVerdictIsNoVerdictElsewhere(t *testing.T) {
 	sdktest.VerifierSystem(t, "linux")
 	tenYears := &x509.Certificate{
+		DNSNames:  []string{"cache.internal"},
 		NotBefore: time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC),
 		NotAfter:  time.Date(2034, 1, 1, 0, 0, 0, 0, time.UTC),
 	}

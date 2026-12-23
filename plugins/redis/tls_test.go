@@ -134,7 +134,7 @@ func TestOnlyAnUnknownIssuerIsAnsweredWithTheCA(t *testing.T) {
 		{"Go's verifier, an issuer in no pool", x509.UnknownAuthorityError{}, "redis.tls.untrusted"},
 		{"no pool to read at all", x509.SystemRootsError{}, "redis.tls.untrusted"},
 		{"a signature algorithm Go's verifier refuses", &tls.CertificateVerificationError{
-			Err: x509.InsecureAlgorithmError(x509.SHA1WithRSA)}, "redis.conn.failed"},
+			Err: x509.InsecureAlgorithmError(x509.SHA1WithRSA)}, "redis.tls.rejected"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			verr := classify(tc.err, "10.0.0.1:6379", req(t, "redis.overview", nil).WithSurface(plugin.SurfaceCLI))
@@ -142,7 +142,8 @@ func TestOnlyAnUnknownIssuerIsAnsweredWithTheCA(t *testing.T) {
 				t.Fatalf("code = %q, want %q", verr.Code, tc.code)
 			}
 			if tc.code != "redis.tls.untrusted" {
-				if !strings.Contains(verr.Message, tc.err.Error()) {
+				var said *tls.CertificateVerificationError
+				if errors.As(tc.err, &said) && !strings.Contains(verr.Message, said.Err.Error()) {
 					t.Errorf("message = %q, want the verifier's own words in it", verr.Message)
 				}
 				if strings.Contains(verr.Hint, "ca-file") {
@@ -158,19 +159,21 @@ func TestOnlyAnUnknownIssuerIsAnsweredWithTheCA(t *testing.T) {
 }
 
 // A ca-file named that did not issue the server's certificate is said to be
-// that, with the file named — not sent to put the CA in ca-file, which is
-// where one already is.
+// that — not sent to put the CA in ca-file, which is where one already is.
 func TestACAFileThatDidNotIssueTheCertificateIsNamed(t *testing.T) {
 	addr := tlsServer(t, newTestCA(t).serverCert(t, "127.0.0.1"))
 	other := writeFile(t, "other-ca.pem", newTestCA(t).pem)
 	_, verr := connect(context.Background(), req(t, "redis.overview", map[string]any{
 		"address": addr, "tls": true, "ca-file": other,
 	}))
-	if verr == nil || verr.Code != "redis.tls.untrusted" {
-		t.Fatalf("err = %v, want redis.tls.untrusted", verr)
+	if verr == nil || verr.Code != "redis.tls.untrusted" || verr.Input != "ca-file" {
+		t.Fatalf("err = %v, want redis.tls.untrusted naming ca-file", verr)
 	}
-	if !strings.Contains(verr.Hint, other+", which --ca-file names, does not hold the CA that issued it") {
-		t.Errorf("hint = %q, want %s named as not holding the issuer", verr.Hint, other)
+	if !strings.Contains(verr.Message, "the CA in --ca-file does not vouch for") {
+		t.Errorf("message = %q, want the CA file named as not vouching", verr.Message)
+	}
+	if len(verr.Presented) != 0 {
+		t.Error("a certificate the operator's own CA refused is offered to be trusted")
 	}
 }
 
@@ -217,13 +220,13 @@ func TestThroughAForwardTheCertificateIsCheckedForTheNameGiven(t *testing.T) {
 	c.Close()
 
 	_, verr = connect(context.Background(), through(map[string]any{"tls-server-name": "other.internal"}, plugin.TunnelKube))
-	if verr == nil || verr.Code != "redis.tls.name" || !strings.Contains(verr.Message, "not other.internal") ||
-		!strings.Contains(verr.Hint, "--tls-server-name is the name the certificate is checked against") {
+	if verr == nil || verr.Code != "redis.tls.name" || !strings.Contains(verr.Message, "not for other.internal") ||
+		!strings.Contains(verr.Hint, "the name in --tls-server-name") {
 		t.Errorf("a name the certificate is not for: %v, want redis.tls.name naming the setting", verr)
 	}
 
 	_, verr = connect(context.Background(), through(map[string]any{}, plugin.TunnelNone))
-	if verr == nil || verr.Code != "redis.tls.name" || !strings.Contains(verr.Hint, "--address is the name") {
+	if verr == nil || verr.Code != "redis.tls.name" || !strings.Contains(verr.Hint, "--tls-server-name checks it for") {
 		t.Errorf("a name refused on a direct connection: %v, want redis.tls.name naming the address", verr)
 	}
 
@@ -270,7 +273,7 @@ func TestTLSServerNameIsTheOperators(t *testing.T) {
 // A certificate for another name than the one dialled was "could not reach"
 // a server that had answered, with the page of every input for a hint. It is
 // named as what it is, with the names the certificate does carry and the
-// setting the name came from; one that names no host at all is said to be
+// setting that checks one of them; one that names no host at all is said to be
 // that.
 func TestACertificateForAnotherNameIsNamedAsThat(t *testing.T) {
 	ca := newTestCA(t)
@@ -281,24 +284,25 @@ func TestACertificateForAnotherNameIsNamedAsThat(t *testing.T) {
 	if verr == nil || verr.Code != "redis.tls.name" {
 		t.Fatalf("err = %v, want redis.tls.name", verr)
 	}
-	if want := "presented a certificate for cache.internal, 10.0.0.7, not 127.0.0.1"; !strings.Contains(verr.Message, want) {
+	if want := "is for cache.internal, 10.0.0.7, not for 127.0.0.1"; !strings.Contains(verr.Message, want) {
 		t.Errorf("message = %q, want %q in it", verr.Message, want)
 	}
-	if want := "--address is the name the certificate is checked against"; !strings.Contains(verr.Hint, want) {
+	if want := "--tls-server-name checks it for one of those names"; !strings.Contains(verr.Hint, want) {
 		t.Errorf("hint = %q, want %q in it", verr.Hint, want)
 	}
 	mcp := classifyDial(&tls.CertificateVerificationError{Err: x509.HostnameError{
 		Certificate: &x509.Certificate{DNSNames: []string{"cache.internal"}}, Host: "127.0.0.1"}},
 		"127.0.0.1:6379", req(t, "redis.overview", nil).WithSurface(plugin.SurfaceMCP))
-	if want := "the operator's `address` setting is the name"; !strings.Contains(mcp.Hint, want) {
+	if want := "the operator's `tls-server-name` setting checks it"; !strings.Contains(mcp.Hint, want) {
 		t.Errorf("MCP hint = %q, want %q in it", mcp.Hint, want)
 	}
 
 	none := classifyDial(&tls.CertificateVerificationError{Err: x509.HostnameError{
 		Certificate: &x509.Certificate{}, Host: "127.0.0.1"}}, "127.0.0.1:6379", req(t, "redis.overview", nil))
-	if none.Code != "redis.tls.name" || !strings.Contains(none.Message, "names no host, 127.0.0.1 or any other") {
+	if none.Code != "redis.tls.name" || !strings.Contains(none.Hint, "no subject alternative names") ||
+		strings.Contains(none.Hint, "tls-server-name") {
 		t.Errorf("a certificate with no names: %s %q, want redis.tls.name saying it names none", none.Code,
-			none.Message)
+			none.Hint)
 	}
 }
 

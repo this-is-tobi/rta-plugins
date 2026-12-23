@@ -8,9 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	stdnet "net"
-	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -18,6 +16,22 @@ import (
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
+
+// service is the connection to a Redis server: its settings, where a call goes,
+// how the server's certificate is checked and the words for a connection that
+// failed are the SDK's. What is left here is Redis's own: the ACL user, the
+// password and the database, what the server answers once reached (classify),
+// and what a port on this machine with nothing on it most often is
+// (classifyDial).
+var service = plugin.Service{
+	Namespace:  "redis",
+	Product:    "Redis",
+	Reach:      plugin.EndpointAddress,
+	Default:    "127.0.0.1:6379",
+	Port:       6379,
+	Switch:     plugin.TLSOnOff,
+	ClientCert: true,
+}
 
 // connFields are the inputs every capability here shares.
 //
@@ -28,36 +42,14 @@ import (
 // rta at a server of its own and have the host supply $RTA_REDIS_PASSWORD
 // beside it. Config still fills these and a person at a terminal still passes
 // them as ordinary flags.
-//
-// The three certificate paths are Local for the same reason and one more:
-// they are read off this machine's disk. An input naming a file that the host
-// then opens is a file-read primitive if a caller can choose the path.
 func connFields() []plugin.Field {
-	return []plugin.Field{
-		{Name: "address", Type: plugin.String, Default: "127.0.0.1:6379", Config: "address",
-			Local: true, Endpoint: plugin.EndpointAddress, Help: "redis address, host[:port]"},
-		{Name: "tls", Type: plugin.Bool, Default: false, Config: "tls",
-			Local: true, Endpoint: plugin.EndpointTLS, Help: "connect over TLS"},
-		{Name: "ca-file", Type: plugin.String, Default: "", Config: "ca-file",
-			Local: true, Help: "PEM bundle of the CA to verify the server against, in place of this machine's own trust store"},
-		// The name the certificate is checked for when it is not the host
-		// dialled — above all through a kube: or ssh: forward, whose end is
-		// 127.0.0.1 whatever the server is called, and which a service's
-		// certificate names only by luck. Checked as strictly as the host would
-		// have been: it moves the check, never loosens it. Local for the reason
-		// tls is: what a certificate has to prove is the operator's to say.
-		{Name: "tls-server-name", Type: plugin.String, Default: "", Config: "tls-server-name",
-			Local: true, Help: "name to check the server's certificate for, in place of the address's host"},
-		{Name: "cert-file", Type: plugin.String, Default: "", Config: "cert-file",
-			Local: true, Help: "client certificate, for a server using mTLS"},
-		{Name: "key-file", Type: plugin.String, Default: "", Config: "key-file",
-			Local: true, Help: "private key for `cert-file`"},
+	return append(service.Fields(),
 		// Redis 6 ACLs name a user; before that, and on most servers still,
 		// AUTH takes a bare password and the user is "default". Empty means
 		// the latter, which is why this has no default of its own.
-		{Name: "username", Type: plugin.String, Default: "", Config: "username",
+		plugin.Field{Name: "username", Type: plugin.String, Default: "", Config: "username",
 			Local: true, Help: "ACL user to authenticate as (Redis 6+); empty for the default user"},
-		{Name: "password", Type: plugin.Secret, Local: true, EnvFallback: true,
+		plugin.Field{Name: "password", Type: plugin.Secret, Local: true, EnvFallback: true,
 			Help: "password, or the ACL user's password"},
 		// No Max: 16 databases is only the default of the server's
 		// `databases` setting, which an operator can raise. A bound here would
@@ -65,9 +57,8 @@ func connFields() []plugin.Field {
 		// clamps a configured number into range would quietly SELECT 15 — a
 		// different database, read as though it were the one configured. The
 		// server knows its own count; classify names its refusal.
-		{Name: "db", Type: plugin.Int, Default: 0, Config: "db", Min: 0,
-			Local: true, Help: "logical database to SELECT"},
-	}
+		plugin.Field{Name: "db", Type: plugin.Int, Default: 0, Config: "db", Min: 0,
+			Local: true, Help: "logical database to SELECT"})
 }
 
 const (
@@ -105,43 +96,38 @@ type client struct {
 
 func (c *client) Close() { _ = c.conn.Close() }
 
-// tlsRequested is whether any setting asks for TLS: the switch itself, or a
-// file or a name that only means something over it. tls-server-name turns it
-// on as ca-file does: through a forward the host turns tls off, and a name
-// given in the profile beside it would have been a plaintext call to a TLS
-// port, the name checked by nothing.
-//
-// A key-file is one of them, as a cert-file is. Left out, a key given alone
-// asked for nothing: the connection went out in the clear, AUTH sent the
-// password over it, and the refusal of a key without its certificate was
-// never reached. etcd reads the same settings the same way.
-func tlsRequested(req plugin.Request) bool {
-	return req.Bool("tls") || req.String("ca-file") != "" || req.String("cert-file") != "" ||
-		req.String("key-file") != "" || serverName(req) != ""
+// withHost is req with this machine named in an address that names no host. An
+// address of nothing, or of a port alone, has always reached this machine, as
+// Go dials one, and Service.Target refuses it for naming none.
+func withHost(req plugin.Request) plugin.Request {
+	address := strings.TrimSpace(req.String("address"))
+	if address == "" || strings.HasPrefix(address, ":") && !strings.HasPrefix(address, "::") {
+		return req.With(map[string]any{"address": "localhost" + address})
+	}
+	return req
 }
 
 func connect(ctx context.Context, req plugin.Request) (*client, *view.Error) {
-	addr := req.String("address")
-	if _, _, err := stdnet.SplitHostPort(addr); err != nil {
-		addr = stdnet.JoinHostPort(addr, "6379")
+	req = withHost(req)
+	target, verr := service.Target(req)
+	if verr != nil {
+		return nil, verr
 	}
+	plan, verr := service.TLS(req)
+	if verr != nil {
+		return nil, verr
+	}
+	addr := target.Host
 	dialer := stdnet.Dialer{Timeout: dialTimeout}
 	var conn stdnet.Conn
 	var err error
-	if tlsRequested(req) {
-		cfg, verr := tlsConfig(req)
-		if verr != nil {
-			return nil, verr
-		}
-		if host, _, splitErr := stdnet.SplitHostPort(addr); splitErr == nil && cfg.ServerName == "" {
-			cfg.ServerName = host
-		}
+	if plan.Config != nil {
 		// tls.Dialer and not tls.DialWithDialer, which takes the deadline and
 		// drops the context: a caller who stopped waiting left this sitting
 		// on a handshake for the whole of dialTimeout with nobody to answer.
 		// The plain branch below always honoured ctx; this is the same
 		// promise for the TLS one.
-		conn, err = (&tls.Dialer{NetDialer: &dialer, Config: cfg}).DialContext(ctx, "tcp", addr)
+		conn, err = (&tls.Dialer{NetDialer: &dialer, Config: plan.Config}).DialContext(ctx, "tcp", addr)
 	} else {
 		conn, err = dialer.DialContext(ctx, "tcp", addr)
 	}
@@ -174,77 +160,6 @@ func connect(ctx context.Context, req plugin.Request) (*client, *view.Error) {
 		return nil, classifyDial(err, addr, req)
 	}
 	return c, nil
-}
-
-// tlsConfig is the TLS the three certificate paths describe, each with a
-// leading ~ resolved as every other path a plugin reads is. Opened as typed,
-// ~/ca.pem was a path under a directory named ~, and a CA sitting in the
-// operator's home was answered as no such file.
-func tlsConfig(req plugin.Request) (*tls.Config, *view.Error) {
-	sf := req.Surface()
-	// ServerName is what the certificate is checked for, and what is sent as
-	// SNI; empty, connect fills it with the host it dials.
-	cfg := &tls.Config{MinVersion: tls.VersionTLS12, ServerName: serverName(req)}
-	if ca := plugin.ExpandHome(req.String("ca-file")); ca != "" {
-		pem, err := os.ReadFile(ca)
-		if err != nil {
-			return nil, view.Errorf("redis.tls.ca.unreadable", "%v", err).
-				WithHint(sf.SettingName("ca-file") + " is a path on this machine, read by rta rather than by the server").
-				WithInput(plugin.PathInput("ca-file", err))
-		}
-		pool := x509.NewCertPool()
-		// What the file has to hold, rather than a guess at what it held
-		// instead. The hint once said "not the client certificate", and a
-		// client certificate in PEM never reaches this line: only a file with
-		// no PEM certificate in it does, the client's private key among them,
-		// or a DER-encoded certificate. And a self-signed server's own
-		// certificate is exactly what belongs here, the file the
-		// untrusted-certificate hint in classify sends the reader to name.
-		if !pool.AppendCertsFromPEM(pem) {
-			return nil, view.Errorf("redis.tls.ca.invalid", "%s holds no PEM certificate", ca).
-				WithHint(sf.SettingName("ca-file") + " wants a PEM certificate — the CA's, or a self-signed " +
-					"server's own — and a private key, which belongs in " + sf.SettingName("key-file") +
-					", or a DER-encoded certificate is not one").WithInput("ca-file")
-		}
-		cfg.RootCAs = pool
-	}
-	cert, key := plugin.ExpandHome(req.String("cert-file")), plugin.ExpandHome(req.String("key-file"))
-	switch {
-	case cert != "" && key == "":
-		return nil, view.Errorf("redis.tls.key.missing", "%s given without %s", sf.SettingName("cert-file"), sf.SettingName("key-file")).
-			WithHint("a client certificate is unusable without its private key")
-	case key != "" && cert == "":
-		return nil, view.Errorf("redis.tls.cert.missing", "%s given without %s", sf.SettingName("key-file"), sf.SettingName("cert-file")).
-			WithHint("a private key is unusable without the certificate it belongs to")
-	case cert != "":
-		pair, err := tls.LoadX509KeyPair(cert, key)
-		if err != nil {
-			return nil, view.Errorf("redis.tls.pair.invalid", "%v", err).
-				WithHint("both paths are read on this machine — check they are PEM and belong together").
-				WithInput(pairInput(err, cert, key))
-		}
-		cfg.Certificates = []tls.Certificate{pair}
-	}
-	return cfg, nil
-}
-
-// pairInput is plugin.PathInput for the client pair, which tls.LoadX509KeyPair reads
-// both halves of and answers with the error of the one it could not read:
-// cert-file or key-file by the path that error names. A pair it read and could
-// not make one of names none, since its words do not say which half is wrong,
-// or whether the two only do not belong together.
-func pairInput(err error, cert, key string) string {
-	var pathErr *fs.PathError
-	if !errors.As(err, &pathErr) {
-		return ""
-	}
-	switch pathErr.Path {
-	case cert:
-		return plugin.PathInput("cert-file", err)
-	case key:
-		return plugin.PathInput("key-file", err)
-	}
-	return ""
 }
 
 // reply is one RESP2 value. kind is the type byte the server sent.
@@ -426,6 +341,9 @@ func (r reply) pairs() [][2]string {
 // act on. Server errors arrive as a `-` line whose first word is the code;
 // the words are the stable part, the sentence after them is not.
 //
+// A failed connection is worded by service (Refusal), and what is Redis's own
+// is here or in redisWords.
+//
 // addr is where the connection was made, for the failures of the dial; what the
 // server answered names the server as its reader reaches it again
 // (Request.Reached), since through a forward addr is the end of one that closed
@@ -509,63 +427,14 @@ func classify(err error, addr string, req plugin.Request) *view.Error {
 		return view.Errorf("redis.server.error", "%s: %s", reached, relayed(srv.msg, req))
 	}
 
-	// A dial that found no way to the host, and one the host refused, by the
-	// operating system's own error, as plugin.DialUnroutable and DialRefused
-	// read it, and never by the *net.OpError around it, which every failed
-	// dial and every broken read is: read that way, a server behind a VPN
-	// that was down, and one that reset the connection mid-command, were each
-	// "nothing is listening", about a port that may have been fine. The name
-	// before either, since a dial that could not resolve its host is a
-	// *net.OpError too.
-	var netErr *stdnet.OpError
-	var dnsErr *stdnet.DNSError
-	switch {
-	case errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &netErr) && netErr.Timeout()):
-		return view.Errorf("redis.timeout", "%s did not answer in time", addr).
-			WithHint("a server blocked on a long command, or a firewall that drops rather than refuses, looks exactly like this")
-	case errors.As(err, &dnsErr):
-		unknown := view.Errorf("redis.host.unknown", "no address for %q", plugin.HostOf(addr)).
-			WithHint(sf.DNSHint(addr))
-		// The address's own refusal only when the resolver answered that the
-		// name does not exist, which is what a mistyped one gets. A resolver
-		// that did not answer, or failed, says nothing of the name: the network
-		// is what failed, and no box holds the fix (rta's net.probe draws the
-		// same line).
-		if dnsErr.IsNotFound {
-			return unknown.WithInput("address")
-		}
-		return unknown
-	case plugin.DialUnroutable(err):
-		why := err
-		if errors.As(err, &netErr) {
-			why = netErr.Err
-		}
-		return view.Errorf("redis.conn.unreachable", "%s cannot be reached from this machine: %v", addr, why).
-			WithHint("no route leads there from here — a VPN or tunnel the server sits behind that is down " +
-				"looks exactly like this, and so does " + sf.SettingName("address") + " naming an address on a " +
-				"network this machine is not on")
-	case plugin.DialRefused(err):
-		return view.Errorf("redis.conn.refused", "nothing is listening on %s", addr).
-			WithHint("is the server up, and is " + sf.SettingName("address") + " right? redis listens on 6379 by " +
-				"default, and a server bound to localhost only answers from its own host")
-	}
-	// **Only a certificate plugin.CertUntrusted reads as an unknown issuer's,**
-	// Go's x509.UnknownAuthorityError among them, and on macOS, where the
-	// system's verifier answers whenever no ca-file is named, the one untyped
-	// verdict known to mean the same. Every other verdict of the system's is
-	// a reason of its own, a revoked certificate among them, and keeps its
-	// words in redis.conn.failed: a CA file is no cure for one but a way
-	// round it, since naming one replaces the system's checks with Go's
-	// verifier and that CA alone, which is what the hint says (CAHint). A
-	// ca-file already named that did not issue the certificate is said to be
-	// that, by classifyDial, which has the request to name it.
-	if plugin.CertUntrusted(err) {
-		return view.Errorf("redis.tls.untrusted", "%s presented a certificate nothing here trusts", req.Reached(addr)).
-			WithHint(sf.CAHint("ca-file"))
+	// Asked with the address as dialled, the port given to one that named
+	// none, which the refusal of a dial then says.
+	if verr := service.Refusal(req.With(map[string]any{"address": addr}), err); verr != nil {
+		return redisWords(verr, err, req)
 	}
 	// A call that used TLS is no plaintext client, and told to turn TLS on it
 	// was sent to a setting already on.
-	if errors.Is(err, io.EOF) && tlsRequested(req) {
+	if errors.Is(err, io.EOF) && overTLS(req) {
 		return view.Errorf("redis.conn.closed", "%s closed the connection", reached).
 			WithHint("this call used TLS, and the server hung up — check that the port reached is the server's " +
 				"TLS port, and the server's log for why it refused this client")
@@ -605,28 +474,12 @@ func credentialsRejected(reached string, sf plugin.Surface) *view.Error {
 }
 
 // classifyDial is classify for the dial, its handshake and the commands
-// connect sends before it hands the connection over: the steps that can fail
-// on the server's certificate, or on a TLS server hanging up on plaintext,
-// and the ones with the request to hand — so the ones that can say a ca-file
-// named is not the CA that issued it, rather than send the reader to name
-// the CA in the setting that already names one, and that a forward is what
-// turned TLS off.
+// connect sends before it hands the connection over, where two failures are
+// read for what made them: a forward that turned TLS off, and a port on this
+// machine with nothing on it.
 func classifyDial(err error, addr string, req plugin.Request) *view.Error {
-	// A certificate that is not for the end of a forward the host opened is
-	// no fault of the server's, and not one the address can fix: through a
-	// forward the host fills the address with 127.0.0.1 and a port of its
-	// own, which a service's certificate names only by luck. So the refusal
-	// names the forward and the name the certificate is for, and sends the
-	// reader to tls-server-name, which checks that name in 127.0.0.1's place
-	// — never to anything that checks less. Only when tls-server-name is not
-	// set: a name given and not matched is the certificate's to explain.
-	var nameErr x509.HostnameError
-	if errors.As(err, &nameErr) {
-		if req.Tunnel() != plugin.TunnelNone && serverName(req) == "" {
-			return plugin.ForwardNameRefusal(req, "redis.tls.forward", req.String("address"), "server", nameErr)
-		}
-		return nameRefusal(addr, nameErr, req)
-	}
+	verr := classify(err, addr, req)
+	switch {
 	// **Through a forward the way to TLS is ca-file or tls-server-name, never
 	// tls.** The forward turns tls off, and given by the caller tls is an
 	// input the forward fills: the host then opens no forward at all, and the
@@ -635,135 +488,78 @@ func classifyDial(err error, addr string, req plugin.Request) *view.Error {
 	// that had just hung up on plaintext. Either of the two turns TLS on and
 	// leaves the forward open, and the name is what the certificate is then
 	// checked for, in place of the forward's end.
-	if req.Tunnel() != plugin.TunnelNone && errors.Is(err, io.EOF) && !tlsRequested(req) {
-		return view.Errorf("redis.conn.closed", "%s closed the connection", req.Reached(addr)).
-			WithHint("a TLS server answers a plaintext client by hanging up, and plaintext is what " +
-				"this call asks for — " +
-				req.Surface().SettingName("ca-file", "tls-server-name") + " each turn TLS on over the forward, " +
-				"and the name is the one the certificate is checked for, since the forward ends at " + plugin.HostOf(addr))
-	}
+	case verr.Code == "redis.conn.closed" && req.Tunnel() != plugin.TunnelNone && !overTLS(req):
+		return verr.WithHint("a TLS server answers a plaintext client by hanging up, and plaintext is what " +
+			"this call asks for — " +
+			req.Surface().SettingName("ca-file", "tls-server-name") + " each turn TLS on over the forward, " +
+			"and the name is the one the certificate is checked for, since the forward ends at " + plugin.HostOf(addr))
 	// **A port on this machine with nothing on it is a forward that exited**
 	// far more often than a server that is down, and "a server bound to
-	// localhost only answers from its own host", classify's hint for a
+	// localhost only answers from its own host", redisWords' hint for a
 	// refusal, is no question to ask about one. Through a forward the host
 	// opened, the port was that forward's end, opened for this call and gone
 	// before the call reached it; without one, a loopback address is a server
 	// on this machine or a port-forward the operator runs, as pg's refusal
 	// says.
-	if plugin.DialRefused(err) {
-		switch {
-		case req.Tunnel() != plugin.TunnelNone:
-			behind := "the pod behind it restarts"
-			if req.Tunnel() == plugin.TunnelSSH {
-				behind = "the SSH connection it rides drops"
-			}
-			return view.Errorf("redis.conn.refused", "nothing is listening on %s, the end of %s",
-				addr, req.Reached(addr)).
-				WithHint("a local port with nothing on it is a port-forward that exited — this one was opened for " +
-					"this call and was gone before the call reached it, as a forward is when " + behind)
-		case loopback(plugin.HostOf(addr)):
-			return view.Errorf("redis.conn.refused", "nothing is listening on %s", addr).
-				WithHint("redis listens on 6379 by default, and a local port with nothing on it is a server not " +
-					"running on this machine or a port-forward that exited — check the terminal running it, and that " +
-					req.Surface().SettingName("address") + " names the port it serves")
+	case verr.Code == "redis.conn.refused" && req.Tunnel() != plugin.TunnelNone:
+		behind := "the pod behind it restarts"
+		if req.Tunnel() == plugin.TunnelSSH {
+			behind = "the SSH connection it rides drops"
 		}
+		return view.Errorf("redis.conn.refused", "nothing is listening on %s, the end of %s",
+			addr, req.Reached(addr)).
+			WithHint("a local port with nothing on it is a port-forward that exited — this one was opened for " +
+				"this call and was gone before the call reached it, as a forward is when " + behind)
+	case verr.Code == "redis.conn.refused" && loopback(plugin.HostOf(addr)):
+		return verr.WithHint("redis listens on 6379 by default, and a local port with nothing on it is a server not " +
+			"running on this machine or a port-forward that exited — check the terminal running it, and that " +
+			req.Surface().SettingName("address") + " names the port it serves")
 	}
-	if ca := plugin.ExpandHome(req.String("ca-file")); ca != "" && plugin.CertUntrusted(err) {
-		return view.Errorf("redis.tls.untrusted", "%s presented a certificate nothing here trusts", req.Reached(addr)).
-			WithHint(ca + ", which " + req.Surface().SettingName("ca-file") + " names, does not hold the CA that " +
-				"issued it — a self-signed certificate is its own CA")
-	}
-	// Every other verdict on a certificate is its own reason, quoted in the
-	// verifier's words — the system's, for one macOS gives untyped — and
-	// never "could not reach", which sent its reader to the page of every
-	// input about a server that had answered with a certificate. The one
-	// classify reads as an issuer nothing vouches for is left to it.
-	var verifyErr *tls.CertificateVerificationError
-	if errors.As(err, &verifyErr) && !plugin.CertUntrusted(err) {
-		checked := "the host in " + req.Surface().SettingName("address")
-		if serverName(req) != "" {
-			checked = "the name in " + req.Surface().SettingName("tls-server-name")
-		}
-		rejected := view.Errorf("redis.tls.rejected", "%s presented a certificate that does not verify: %v", req.Reached(addr), verifyErr.Err)
-		// A rule of macOS's own, which the verdict's words do not name: a
-		// ten-year certificate, the usual one for a server of one's own, is
-		// "not standards compliant" there, and the hint below would have
-		// sent its reader to check dates that were fine.
-		if hint := plugin.CertPolicyHint(err); hint != "" {
-			return rejected.WithHint(hint)
-		}
-		return rejected.WithHint("a certificate is checked for " + checked +
-			", its dates and the use it was issued for, as well as for who issued it")
-	}
-	return classify(err, addr, req)
+	return verr
 }
 
-// nameRefusal is redis.tls.name: the certificate presented at addr refused
-// for the name it was checked for, which it does not carry.
-//
-// The server answered, and "could not reach" misnamed it, with the page of
-// every input for a hint. What the reader needs is the names the
-// certificate does carry, and the setting the name checked came from — the
-// host in address, or tls-server-name when one is given — and a ca-file
-// cures nothing here: Go checks the name before it builds a chain, so this
-// says nothing about the CA either way. No mode here checks the chain alone,
-// so the ways on are the name and the certificate.
-func nameRefusal(addr string, nameErr x509.HostnameError, req plugin.Request) *view.Error {
+// redisWords is the SDK's refusal of a failed connection with what this plugin
+// knows about a Redis server said in place of the hint, where it knows more.
+func redisWords(verr *view.Error, err error, req plugin.Request) *view.Error {
 	sf := req.Surface()
-	checked := nameErr.Host
-	if checked == "" {
-		checked = plugin.HostOf(addr)
+	var nameErr x509.HostnameError
+	switch {
+	case verr.Code == "redis.timeout":
+		return verr.WithHint("a server blocked on a long command, or a firewall that drops rather than refuses, " +
+			"looks exactly like this")
+	case verr.Code == "redis.conn.refused":
+		return verr.WithHint("is the server up, and is " + sf.SettingName("address") + " right? redis listens on " +
+			"6379 by default, and a server bound to localhost only answers from its own host")
+	// A certificate with no name at all has none to give tls-server-name, which
+	// is where the SDK's hint sends its reader.
+	case verr.Code == "redis.tls.name" && errors.As(err, &nameErr) && nameless(nameErr.Certificate):
+		return verr.WithHint("a certificate with no subject alternative names verifies as no host at all — it " +
+			"reaches the server once it is reissued with " + nameErr.Host + " among them")
 	}
-	cert := nameErr.Certificate
-	if cert == nil || len(cert.DNSNames)+len(cert.IPAddresses) == 0 {
-		return view.Errorf("redis.tls.name", "%s presented a certificate that names no host, %s or any other",
-			req.Reached(addr), checked).
-			WithHint("a certificate with no subject alternative names verifies as no host at all — it reaches " +
-				"the server once it is reissued with " + checked + " among them")
-	}
-	refusal := view.Errorf("redis.tls.name", "%s presented a certificate for %s, not %s",
-		req.Reached(addr), plugin.CertNames(cert), checked)
-	if serverName(req) != "" {
-		return refusal.WithHint(sf.SettingName("tls-server-name") + " is the name the certificate is checked " +
-			"against — name one it carries, or have it reissued with " + checked + " among its subject " +
-			"alternative names")
-	}
-	return refusal.WithHint(sf.SettingName("address") + " is the name the certificate is checked against — reach " +
-		"the server by one it carries, or have it reissued with " + checked + " among its subject alternative names")
+	return verr
 }
 
-// reachArgs points a call this one hands its reader at the server it reached,
-// as the calls s3's and qdrant's messages name are: the profile it came
-// through whenever there was one, since the password it used may be the
-// profile's and no other layer holds it, and the address only when the host
-// opened no forward (Request.Tunnel) — through one, the address was
-// 127.0.0.1 and a port that closed with the call, and the profile is what
-// reaches the same server again. Reached directly, the address stays, since
-// it may be one typed over the profile's, and with it how it was reached when
-// that was protected — tls when on, the certificate paths and
-// tls-server-name when named — and as whom and where: the ACL user, whose
-// rules decide which keys it may see, and the database, since a key in
-// database 3 is in no listing of database 0.
+func nameless(cert *x509.Certificate) bool {
+	return cert != nil && len(cert.DNSNames)+len(cert.IPAddresses) == 0
+}
+
+// overTLS is whether the call's settings ask for TLS, as service reads them.
+func overTLS(req plugin.Request) bool {
+	plan, verr := service.TLS(req)
+	return verr == nil && plan.Config != nil
+}
+
+// reachArgs points a call this one hands its reader at the server it reached
+// (Service.ReachArgs), and as whom and where: the ACL user, whose rules decide
+// which keys it may see, and the database, since a key in database 3 is in no
+// listing of database 0. An agent can give neither, and gets the profile alone.
 //
 // **Without them, the call named reached another server.** Pasted, it ran
 // against whatever address the configuration there named, and a key "not
-// found" was looked for again somewhere it was never going to be. Over MCP
-// the call gives the profile alone: the rest are Local, and the bridge drops
-// one an agent sends.
+// found" was looked for again somewhere it was never going to be.
 func reachArgs(req plugin.Request) []plugin.Arg {
-	if req.Surface() == plugin.SurfaceMCP {
-		return req.ReachArgs()
-	}
-	args := req.ReachArgs(plugin.Arg{Name: "address", Value: req.String("address")})
-	if req.Bool("tls") {
-		args = append(args, plugin.Arg{Name: "tls", Value: true})
-	}
-	for _, name := range []string{"ca-file", "tls-server-name", "cert-file", "key-file", "username"} {
-		if v := strings.TrimSpace(req.String(name)); v != "" {
-			args = append(args, plugin.Arg{Name: name, Value: v})
-		}
-	}
-	if db := req.Int("db"); db != 0 {
+	args := service.ReachArgs(req, "username")
+	if db := req.Int("db"); db != 0 && req.Surface() != plugin.SurfaceMCP {
 		args = append(args, plugin.Arg{Name: "db", Value: db})
 	}
 	return args
@@ -781,10 +577,6 @@ func nextCall(req plugin.Request, id string, args ...plugin.Arg) string {
 	}
 	return "`" + sf.Call(id, args...) + "`"
 }
-
-// serverName is the name the certificate is checked for in place of the
-// address's host, or "" for the host.
-func serverName(req plugin.Request) string { return strings.TrimSpace(req.String("tls-server-name")) }
 
 // loopback reports whether host names this machine, by parse and by name:
 // an operator writes "localhost" about as often as "127.0.0.1".
