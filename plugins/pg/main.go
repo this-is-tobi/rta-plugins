@@ -794,21 +794,23 @@ func Plugin() plugin.Plugin {
 			cap(plugin.Capability{
 				ID:       "pg.activity",
 				Title:    "Activity",
-				Summary:  "What every connected session is doing right now",
+				Summary:  "What every other session of this database is doing right now",
 				Keywords: []string{"processes", "locks", "blocking", "connections", "queries"},
 				Examples: []plugin.Example{
-					{Title: "the ten busiest sessions", Inputs: map[string]any{"limit": 10}},
+					{Title: "the ten whose statement began first", Inputs: map[string]any{"limit": 10}},
 				},
 				// Write, and nothing here mutates: **a running query is a
 				// place a value hides.** `select * from patients where mrn =
 				// '...'` is a row of somebody's data wearing a WHERE clause,
-				// and this returns eighty characters of every statement on
-				// the server. The same rule pg.schema follows, applied
+				// and this returns eighty characters of every statement in
+				// the database. The same rule pg.schema follows, applied
 				// to the one other capability that hands back text somebody
 				// else wrote.
 				Safety:     plugin.Write,
 				Idempotent: true,
-				Description: "Classified write for what it discloses rather than what it changes: the " +
+				Description: "The sessions of the database it connects to, idle ones included, by when their " +
+					"last statement began; `pg.overview` counts the sessions of the whole server. " +
+					"Classified write for what it discloses rather than what it changes: the " +
 					"query column carries whatever literals are in " +
 					"the statements currently running. `pg.overview` with `detail` answers \"is anything " +
 					"stuck\" without that column: the sessions of every database that are not idle, how long " +

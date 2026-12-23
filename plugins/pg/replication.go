@@ -24,8 +24,8 @@ import (
 
 // minReplicationVersion is the oldest server this reads. wal_status and
 // safe_wal_size, which a slot's headroom is read from, arrived in 13, and 14
-// is the oldest release still maintained; a server older than that is refused
-// by name rather than answered with columns missing.
+// was the oldest release still maintained when this was written; a server older
+// than that is refused by name rather than answered with columns missing.
 const minReplicationVersion = 140000
 
 // serverFacts is what is true of the server before any replication view is
