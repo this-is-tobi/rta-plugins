@@ -454,6 +454,34 @@ func TestEveryListNamesItsRowsRepository(t *testing.T) {
 	}
 }
 
+// A run's page is opened to find what failed, and the log says why: L on a job
+// reads it, with the job's own id and the repository it is in. log.get names its
+// repository in a grant and so takes it from no checkout: a row without that
+// column would open a form asking for what the page already knew.
+func TestAJobsRowOpensItsLog(t *testing.T) {
+	at := slices.IndexFunc(Plugin().Capabilities, func(c plugin.Capability) bool { return c.ID == "github.run.show" })
+	want := []plugin.Action{{Key: "L", Label: "log", Target: "github.log.get", Source: plugin.ActionRow, Bare: true,
+		Seed: map[string]string{"id": "Job ID"}}}
+	if got := Plugin().Capabilities[at].Actions; !reflect.DeepEqual(got, want) {
+		t.Errorf("actions = %+v, want %+v", got, want)
+	}
+	// The shape of the answer documented under "List jobs for a workflow run"
+	// (docs.github.com/en/rest/actions/workflow-jobs).
+	srv := fakeGitHub(t, map[string]string{"/repos/o/r/actions/runs/3/jobs": `{"total_count":1,"jobs":[{"id":21,"name":"test",` +
+		`"status":"completed","conclusion":"failure","started_at":"2026-12-18T08:00:00Z","completed_at":"2026-12-18T08:05:00Z",` +
+		`"steps":[{"name":"Set up job","conclusion":"success"},{"name":"go test","conclusion":"failure"}]}]}`})
+	v, err := run(t, "github.run.show", map[string]any{"url": srv.URL, "token": fakeToken, "repo": "o/r", "id": 3})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tbl := v.(view.Table)
+	for column, want := range map[string]string{"Job ID": "21", "Repo": "o/r", "Failed step": "go test"} {
+		if got := cells(t, tbl, column); !slices.Equal(got, []string{want}) {
+			t.Errorf("%s = %v, want %s", column, got, want)
+		}
+	}
+}
+
 // The description is drawn by rta's renderer and, through -o markdown or a
 // client rendering the JSON, by others: a code block it leaves open, cut or
 // not, is closed by the run that opened it, and a cut falls between
