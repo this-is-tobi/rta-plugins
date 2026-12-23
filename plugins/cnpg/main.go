@@ -325,7 +325,7 @@ func Plugin() plugin.Plugin {
 					"read, one row per cluster, named namespace/name. Status is the worst finding cnpg.status " +
 					"lists for the cluster under Needs attention — ok, warn or fail — so a cluster " +
 					"short of its own spec, whose WAL archiving fails, with no backup, with a " +
-					"certificate near expiry or without a primary is not ok whatever its phase " +
+					"certificate late to be renewed or without a primary is not ok whatever its phase " +
 					"says. Backup is how long ago the last one succeeded, or `none` when nothing " +
 					"is set up to take one, `never` when one is and none has, `failing` when WAL " +
 					"archiving fails or the last attempt failed after the last success, and " +
@@ -345,7 +345,7 @@ func Plugin() plugin.Plugin {
 					"the others answer. " + listsBelongInTheCall + " Reads one custom resource and " +
 					"nothing else: no pods, no exec, no logs.",
 				Agent: "One row per cluster, named namespace/name: Status (ok, warn or fail, the worst finding " +
-					"cnpg.status lists, so failing WAL archiving, no backup, a certificate near expiry or a cluster " +
+					"cnpg.status lists, so failing WAL archiving, no backup, a certificate late to be renewed or a cluster " +
 					"short of its instances is not ok), Backup (age of the last success; none, never, failing, or " +
 					"not recorded for a cluster that archives through a plugin), Ready, Primary and Phase. " +
 					"`namespace` is an array of at most 30, one call each; none reads the context's own " +
@@ -369,26 +369,23 @@ func Plugin() plugin.Plugin {
 				Description: "Everything the Cluster resource reports about itself, laid out as " +
 					"the questions somebody opens it to ask. Instances are listed primary first, " +
 					"with the role taken from the cluster's own currentPrimary rather than each " +
-					"instance's self-report — during a failover those disagree, and the " +
-					"cluster's view is the one the rest of the fields are consistent with. " +
-					"A switchover in flight is derived rather than printed raw: CNPG moves " +
-					"targetPrimary before currentPrimary, so the two differing means a " +
-					"promotion is happening now. Every instance on one node is reported, " +
-					"because the CRD's own documentation calls that the absence of high " +
-					"availability. Conditions are shown only when they are not satisfied. " +
-					"The last successful backup is reported as an age, since that is the form " +
-					"the question is asked in — and a backup that is not configured at all is " +
-					"distinguished from one that is configured and failing, which the resource " +
-					"spells identically. A cluster that archives through a WAL-archiver plugin " +
-					"is told apart from both: the resource records no backup taken through a " +
-					"plugin (CloudNativePG documents its backup fields as not set for them), so " +
-					"the row says the resource cannot tell and points at `cnpg.backup.list`, " +
-					"whose Backup objects are the record, and at `cnpg.backup.show`, which " +
-					"reads where they go, rather than claiming none ever succeeded. The primary's tenure is derived (a young primary on an " +
-					"old cluster is the trace of a failover), certificate expiries are graded " +
-					"against the same 30-day window rta's other certificate checks use, and the " +
-					"replication posture, resource bounds and superuser-access switch are read " +
-					"from the spec. The resource holds no replication positions or lag, and this " +
+					"instance's self-report, which disagrees with it during a failover. " +
+					"A switchover in flight is derived: CNPG moves targetPrimary before " +
+					"currentPrimary, so the two differing means a promotion is happening now. " +
+					"Every instance on one node is reported, because the CRD's own " +
+					"documentation calls that the absence of high availability. Conditions are " +
+					"shown only when they are not satisfied. The last successful backup is an " +
+					"age, and a backup that is not configured is told from one that is " +
+					"configured and failing, which the resource spells identically. A cluster " +
+					"that archives through a WAL-archiver plugin is told from both: the " +
+					"resource records no backup taken through one, so the row says it cannot " +
+					"tell and points at `cnpg.backup.list`, whose Backup objects are the " +
+					"record, and at `cnpg.backup.show`, which reads where they go. The " +
+					"primary's tenure is derived (a young primary on an old cluster is the " +
+					"trace of a failover). A certificate the operator renews warns once that " +
+					"renewal is overdue (it is due 7 days before the expiry), and one named in " +
+					"`spec.certificates` 30 days ahead. The replication posture, resource " +
+					"bounds and superuser-access switch are read from the spec. The resource holds no replication positions or lag, and this " +
 					"reads no pod. For a cluster with replicas one row says where they are read: " +
 					"the pg plugin's replication page, which lists every standby's sent, write, " +
 					"flush and replay LSN and lag from the primary, through a profile's `kube:` " +
@@ -397,7 +394,7 @@ func Plugin() plugin.Plugin {
 					"first, by the cluster's own currentPrimary), a switchover in flight, instances sharing a " +
 					"node, unmet conditions only, the last successful backup as an age (not configured, failing " +
 					"and unrecorded by a backup plugin are told apart; cnpg.backup.list and cnpg.backup.show read them), " +
-					"WAL archiving, certificate expiries graded against 30 days, " +
+					"WAL archiving, certificates late to be renewed, " +
 					"replication posture, resource bounds and superuser access. Replication positions (LSN) and lag " +
 					"are not in the resource: the PostgreSQL plugin's replication capability lists " +
 					"every standby's from the primary, over a profile's kube: forward to " +
@@ -646,13 +643,16 @@ func statusView(c cluster, p pointers) view.View {
 	if line := c.archivingLine(); line != "" {
 		overview = append(overview, view.Pair{Key: "WAL archiving", Value: line})
 	}
-	if name, at, ok, unparsed := c.soonestCert(); ok || len(unparsed) > 0 {
+	if certs, unparsed := c.certs(); len(certs)+len(unparsed) > 0 {
 		var v string
-		switch {
-		case ok && time.Until(at) <= 0:
-			v = name + " expired " + age(at) + " ago"
-		case ok:
-			v = "soonest expires in " + until(at) + " (" + name + ")"
+		if len(certs) > 0 {
+			first := certs[0]
+			if time.Until(first.expires) <= 0 {
+				v = first.secret + " expired " + age(first.expires) + " ago"
+			} else {
+				v = "soonest expires in " + until(first.expires) + " (" + first.secret + ")"
+			}
+			v += ", " + first.renewedBy()
 		}
 		if len(unparsed) > 0 {
 			note := "expiry unreadable for " + strings.Join(unparsed, ", ")
@@ -762,13 +762,6 @@ func shortPhase(phase string) string {
 	return orDash(phase)
 }
 
-// certWarnDays mirrors builtin/internal/x509check.DefaultWarnDays — restated
-// rather than imported, because this plugin is its own module and that
-// package is internal to the core binary. If the two ever disagree, the core
-// value is the one to follow: every certificate rta grades should go amber on
-// the same day.
-const certWarnDays = 30
-
 // problemTable is everything worth acting on, and is empty on a healthy
 // cluster.
 func problemTable(c cluster, p pointers) view.Table {
@@ -862,7 +855,7 @@ func problemTable(c cluster, p pointers) view.Table {
 		add("backup", "warn", "the most recent attempt failed "+age(lastFail)+
 			" ago — the last success is "+age(success.at)+" old")
 	}
-	name, at, ok, unparsedCerts := c.soonestCert()
+	certs, unparsedCerts := c.certs()
 	if len(unparsedCerts) > 0 {
 		// A certificate whose expiry could not be read is not a certificate
 		// that is fine: with no row at all, an expired one is indistinguishable
@@ -870,18 +863,25 @@ func problemTable(c cluster, p pointers) view.Table {
 		add("certificates", "warn", "expiry unreadable for "+strings.Join(unparsedCerts, ", ")+
 			" — whether they are expired or near it could not be determined")
 	}
-	if ok {
+	// The first of them that is late, and not the first to expire: one the operator
+	// is about to renew may be ahead of one nobody has renewed.
+	certs = slices.DeleteFunc(certs, func(cert clusterCert) bool { return !cert.lapsing() })
+	if len(certs) > 0 {
+		first, others := certs[0], ""
+		if more := len(certs) - 1; more > 0 {
+			others = " (and " + strconv.Itoa(more) + " more)"
+		}
 		switch {
-		case time.Until(at) <= 0:
-			add("certificates", "fail", name+" expired "+age(at)+
-				" ago — TLS connections to this cluster are failing or about to")
-		case time.Until(at) < certWarnDays*24*time.Hour:
-			// The operator rotates these certificates itself, so one this
-			// close to expiry is not a renewal somebody forgot — it means the
-			// rotation is not happening, which is an operator problem wearing
-			// a certificate's clothes.
-			add("certificates", "warn", name+" expires in "+until(at)+
-				" — the operator should have rotated it already")
+		case time.Until(first.expires) <= 0:
+			add("certificates", "fail", first.secret+" expired "+age(first.expires)+" ago"+others+
+				" — TLS connections to this cluster are failing or about to")
+		case first.supplied:
+			add("certificates", "warn", first.secret+" expires in "+until(first.expires)+others+" — "+first.renewedBy())
+		default:
+			// Not a renewal somebody forgot: the operator is not doing it, which is
+			// an operator problem wearing a certificate's clothes.
+			add("certificates", "warn", first.secret+" expires in "+until(first.expires)+others+
+				" — the operator renews it "+strconv.Itoa(operatorRenewsDays)+" days before that, and has not")
 		}
 	}
 	for _, pvc := range []struct {
