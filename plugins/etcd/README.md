@@ -186,9 +186,9 @@ A member still learning the cluster's state has no name yet and is shown as unst
 
 ## etcd.overview
 
-Whether writes work, in a few rows, worst first. `status` leads and is `ok`, or `warn` or `fail` followed by the worst fact. Then the alarms, how many voting members answer with a leader against what a write needs, who the leader is, how much of its quota the database takes, the revision, and last the version and the member asked.
+Whether writes work, in a few rows, worst first. `status` leads and is `ok`, or `warn` or `fail` followed by the worst fact. Then the alarms, how many voting members answer with a leader against what a write needs, who the leader is, how much of its quota the database takes on the member nearest it, the revision, and last the version and the member asked.
 
-Storage is the row to watch. etcd raises NOSPACE when the database file reaches its quota and then refuses every write while continuing to answer reads, which looks like a working cluster from anywhere except here: a NOSPACE alarm is a `fail`. A server older than 3.6 does not report a quota, and the row says so rather than guessing one.
+Storage is the row to watch. etcd raises NOSPACE when the database file reaches its quota and then refuses every write while continuing to answer reads, which looks like a working cluster from anywhere except here: a NOSPACE alarm is a `fail`, and the page names the way out, which `detail` spells in etcd's own commands: compact, defragment each member, disarm the alarm. Every member that is read is graded against its own quota. A server older than 3.6 does not report a quota, and the row says so rather than guessing one.
 
 Each member is asked at the client URL it advertises, and waited for two seconds: a member that does not answer is named. Through a kube: or ssh: forward only the endpoint's own member is asked, and the quorum is not counted. A username without TLS asks no other member, and with it asks only those that advertise an https:// URL, so a credential is never sent in the clear to an address the member list supplied.
 

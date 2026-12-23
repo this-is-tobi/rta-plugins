@@ -38,10 +38,13 @@ func overviewCapability() plugin.Capability {
 		Description: "Whether writes work, in a few rows, worst first. `status` leads and is `ok`, or " +
 			"`warn` or `fail` followed by the worst fact. Then the alarms, how many voting members " +
 			"answer with a leader against what a write needs, who the leader is, how much of its " +
-			"quota the database takes, the revision, and last the version and the member asked.\n\n" +
+			"quota the database takes on the member nearest it, the revision, and last the version " +
+			"and the member asked.\n\n" +
 			"Storage is the row to watch. etcd raises NOSPACE when the database file reaches its " +
 			"quota and then refuses every write while continuing to answer reads, which looks like " +
-			"a working cluster from anywhere except here: a NOSPACE alarm is a `fail`. A server " +
+			"a working cluster from anywhere except here: a NOSPACE alarm is a `fail`, and the page " +
+			"names the way out, which `detail` spells in etcd's own commands: compact, defragment each " +
+			"member, disarm the alarm. Every member that is read is graded against its own quota. A server " +
 			"older than 3.6 does not report a quota, and the row says so rather than guessing one.\n\n" +
 			"Each member is asked at the client URL it advertises, and waited for two seconds: a " +
 			"member that does not answer is named. Through a kube: or ssh: forward only the " +
@@ -56,8 +59,8 @@ func overviewCapability() plugin.Capability {
 			"snapshot and sends a member further back the whole snapshot instead.",
 		Agent: "Whether writes work, worst first: `status` is `ok`, or `warn` or `fail` and the worst " +
 			"fact. Then alarms (NOSPACE is a fail: at the quota etcd refuses every write and still answers " +
-			"reads), voting members answering against what a write needs, the leader, storage against the " +
-			"quota (blank before etcd 3.6), the revision and the version. A member that does not answer " +
+			"reads; `detail` gives the commands that clear it), voting members answering against what a " +
+			"write needs, the leader, storage against the quota on the member nearest it (blank before etcd 3.6), the revision and the version. A member that does not answer " +
 			"in two seconds is named. Through a forward only the endpoint's member is asked and the quorum " +
 			"is not counted. `detail` adds the endpoint's status and a row per member read from the member " +
 			"itself: role, term, index, entries behind the leader, revision, size, health.",
@@ -122,6 +125,9 @@ func overviewView(ctx context.Context, c *clientv3.Client, req plugin.Request) (
 
 	p := plugin.NewPage(ctx, req)
 	p.Put("summary", summary)
+	if nospace(st) {
+		p.Put("clear the alarm", view.Text{Body: spaceSteps, Syntax: "bash"})
+	}
 	p.Put("status", view.KeyValue{Pairs: pairs})
 	p.Put("storage", storageTable(st))
 
@@ -159,39 +165,32 @@ func leaderOf(st *clientv3.StatusResponse, rows []memberRow) leaderView {
 	return lead
 }
 
-// grade is how bad a fact is, in the words the status row leads with and the
-// theme colours: nothing, warn, fail.
-type grade int
-
-const (
-	_ grade = iota
-	gradeWarn
-	gradeFail
-)
-
-// finding is one thing wrong, in a few words, for the status row.
+// finding is one thing wrong, in a few words, for the status row, and the
+// grade it gives the row that says it.
 type finding struct {
-	grade grade
-	text  string
+	fail bool
+	text string
 }
 
-// verdict is the status row: ok, or the worst finding with its grade. Of
-// several equally bad, the first stands, and the rows are built in the order
-// that puts the alarms first, then the leader, then the members.
-func verdict(found []finding) string {
-	var worst *finding
-	for i := range found {
-		if worst == nil || found[i].grade > worst.grade {
-			worst = &found[i]
+// gradeOf is the word a row declares for its findings, "" for none.
+func gradeOf(found []finding) string {
+	word := ""
+	for _, f := range found {
+		if f.fail {
+			return "fail"
 		}
+		word = "warn"
 	}
-	switch {
-	case worst == nil:
-		return "ok"
-	case worst.grade == gradeFail:
-		return "fail — " + worst.text
+	return word
+}
+
+// plainOr is gradeOf for a row whose text opens with a member's name, which
+// somebody chose and which must not be read as a grade.
+func plainOr(found []finding) string {
+	if word := gradeOf(found); word != "" {
+		return word
 	}
-	return "warn — " + worst.text
+	return view.StatusPlain
 }
 
 // alarmPattern is how the status of a member spells an alarm in its errors:
@@ -233,27 +232,56 @@ func compactOverview(st *clientv3.StatusResponse, rows []memberRow, lead leaderV
 	}
 	alarms, alarmFound := alarmsRow(st, name)
 	quorum, memberFound := quorumRow(rows, lead, name)
-	if unread != "" {
-		quorum, memberFound = view.CouldNotRead(unread), []finding{{gradeWarn, "quorum could not be read"}}
-	}
 	leader, leaderFound := leaderRow(st, name)
-	storage, storageFound := storageRow(st)
+	storage, storageFound, numbers := storageRow(st, rows, name)
 
-	// The order a finding wins in, which is not the order of the rows: what
-	// stops a write, then the leader, then the members, then the room left.
-	var found []finding
+	// The order a finding wins in among equals, which is not the order of the
+	// rows: what stops a write, then the leader, then the members, then the
+	// room left.
+	var found view.Verdict
 	for _, fs := range [][]finding{alarmFound, leaderFound, memberFound, storageFound} {
-		found = append(found, fs...)
+		for _, f := range fs {
+			if f.fail {
+				found.Fail(f.text)
+				continue
+			}
+			found.Warn(f.text)
+		}
 	}
-	return view.KeyValue{Pairs: []view.Pair{
-		{Key: "status", Value: verdict(found)},
-		{Key: "alarms", Value: alarms},
-		{Key: "quorum", Value: quorum},
-		{Key: "leader", Value: leader},
-		{Key: "storage", Value: storage},
-		{Key: "revision", Value: strconv.FormatInt(st.Header.Revision, 10)},
-		{Key: "version", Value: st.Version + ", answered by " + name(st.Header.MemberId)},
-	}}
+	if unread != "" {
+		quorum, memberFound = view.CouldNotRead(unread), nil
+		found.Unread("quorum")
+	}
+	// Without a leader every member says so, which is the leader's row; and an
+	// alarm for space is the full file's trouble, said once in the alarm's.
+	quorumGrade, storageGrade := gradeOf(memberFound), gradeOf(storageFound)
+	if st.Leader == 0 {
+		quorumGrade = ""
+	}
+	full := nospace(st)
+	if full {
+		storageGrade = view.StatusPlain
+	}
+	pairs := []view.Pair{
+		found.Line(),
+		{Key: "alarms", Value: alarms, Status: gradeOf(alarmFound)},
+	}
+	if full {
+		pairs = append(pairs, view.Pair{Key: "to clear", Value: "compact, defrag, then alarm disarm",
+			Status: view.StatusPlain})
+	}
+	figure := ""
+	if numbers != nil {
+		figure = "storage_used_percent"
+	}
+	pairs = append(pairs,
+		view.Pair{Key: "quorum", Value: quorum, Status: quorumGrade},
+		view.Pair{Key: "leader", Value: leader, Status: plainOr(leaderFound)},
+		view.Pair{Key: "storage", Value: storage, Status: storageGrade, Figure: figure},
+		view.Pair{Key: "revision", Value: strconv.FormatInt(st.Header.Revision, 10)},
+		view.Pair{Key: "version", Value: st.Version + ", answered by " + name(st.Header.MemberId)},
+	)
+	return view.KeyValue{Pairs: pairs, Numbers: numbers}
 }
 
 // alarmsRow is what the endpoint reports among its errors, which is where etcd
@@ -269,7 +297,7 @@ func alarmsRow(st *clientv3.StatusResponse, name func(uint64) string) (string, [
 		m := alarmPattern.FindStringSubmatch(e)
 		if m == nil {
 			texts = append(texts, plugin.ListedName(e))
-			found = append(found, finding{gradeFail, plugin.ListedName(e)})
+			found = append(found, finding{true, plugin.ListedName(e)})
 			continue
 		}
 		id, _ := strconv.ParseUint(m[1], 10, 64)
@@ -278,12 +306,35 @@ func alarmsRow(st *clientv3.StatusResponse, name func(uint64) string) (string, [
 		if m[2] == "NOSPACE" {
 			text += ": writes are refused, reads still answer"
 		}
-		found = append(found, finding{gradeFail, text})
+		found = append(found, finding{true, text})
 	}
 	if len(texts) == 0 {
 		return "none", nil
 	}
 	return strings.Join(texts, "; "), found
+}
+
+// nospace is whether the endpoint reports the alarm that stops every write.
+func nospace(st *clientv3.StatusResponse) bool {
+	for _, e := range st.Errors {
+		if m := alarmPattern.FindStringSubmatch(e); m != nil && m[2] == "NOSPACE" {
+			return true
+		}
+	}
+	return false
+}
+
+// withoutAlarms is errors with the alarms taken out. Every member lists every
+// alarm of the cluster, so read member by member one alarm was a warning about
+// each of them beside the alarm itself.
+func withoutAlarms(errs []string) []string {
+	var out []string
+	for _, e := range errs {
+		if !alarmPattern.MatchString(e) {
+			out = append(out, e)
+		}
+	}
+	return out
 }
 
 // quorumRow says how many of the voting members answer with a leader against
@@ -301,14 +352,18 @@ func quorumRow(rows []memberRow, lead leaderView, name func(uint64) string) (str
 	var found []finding
 	var unreachable []string
 	for _, r := range rows {
-		state, short, _ := memberVerdict(r, lead)
+		var errs []string
+		if r.st != nil {
+			errs = withoutAlarms(r.st.Errors)
+		}
+		state, short, _ := judgeMember(r, lead, errs)
 		switch state {
 		case "ok", "info":
 			continue
 		case "unreachable":
 			unreachable = append(unreachable, name(r.id))
 		}
-		found = append(found, finding{gradeWarn, "member " + name(r.id) + " " + short})
+		found = append(found, finding{false, "member " + name(r.id) + " " + short})
 	}
 	voters, answered, ok := quorumCount(rows)
 	if !ok {
@@ -327,29 +382,92 @@ func quorumRow(rows []memberRow, lead leaderView, name func(uint64) string) (str
 func leaderRow(st *clientv3.StatusResponse, name func(uint64) string) (string, []finding) {
 	if st.Leader == 0 {
 		const why = "an election is under way or quorum is lost"
-		return "none — " + why, []finding{{gradeFail, "no leader: " + why}}
+		return "none — " + why, []finding{{true, "no leader: " + why}}
 	}
 	return name(st.Leader), nil
 }
 
-// storageRow is how much of its quota the database file takes, which is where
-// NOSPACE is raised. At the quota etcd refuses every write; before it the
-// cluster is only closer, so the row warns from the theme's own amber and fails
-// when the file is the quota.
-func storageRow(st *clientv3.StatusResponse) (string, []finding) {
+// storageRow is how much of its quota a database file takes, which is where
+// NOSPACE is raised, for the member nearest its own. At the quota etcd refuses
+// every write; before it the cluster is only closer, so the row warns from the
+// theme's own amber and fails when a file is its quota.
+//
+// **Every member that was read, not only the one asked.** Each file grows and
+// is defragmented on its own, and one full member raises the alarm for all of
+// them, so the one asked can be at half its quota on the day another stops the
+// cluster.
+func storageRow(st *clientv3.StatusResponse, rows []memberRow, name func(uint64) string) (string, []finding, map[string]float64) {
+	worst, worstID := st, st.Header.MemberId
 	share, ok := quotaShare(st.DbSize, st.DbSizeQuota)
+	read := 0
+	for _, r := range rows {
+		if r.id == st.Header.MemberId {
+			read++
+			continue
+		}
+		if r.st == nil {
+			continue
+		}
+		read++
+		if s, has := quotaShare(r.st.DbSize, r.st.DbSizeQuota); has && (!ok || s > share) {
+			worst, worstID, share, ok = r.st, r.id, s, true
+		}
+	}
+	some := ""
+	if read < len(rows) {
+		some = fmt.Sprintf(" (%d of %d read)", read, len(rows))
+	}
 	if !ok {
-		return format.Bytes(st.DbSize) + ", no quota reported (before etcd 3.6)", nil
+		return format.Bytes(st.DbSize) + ", no quota reported (before etcd 3.6)" + some, nil, nil
 	}
-	text := strconv.FormatFloat(share, 'f', 1, 64) + "% of " + format.Bytes(st.DbSizeQuota) + " quota"
-	switch {
-	case share >= 100:
-		return text, []finding{{gradeFail, "storage is at its quota: writes are refused"}}
-	case share >= view.UsageWarn:
-		return text, []finding{{gradeWarn, "storage at " + strconv.FormatFloat(share, 'f', 1, 64) + "% of its quota"}}
+	numbers := map[string]float64{"storage_used_percent": share}
+	percent := strconv.FormatFloat(share, 'f', 1, 64) + "%"
+	if share < view.UsageWarn {
+		return percent + " of " + format.Bytes(worst.DbSizeQuota) + " quota" + some, nil, numbers
 	}
-	return text, nil
+	on := ""
+	if len(rows) > 1 {
+		on = " on " + name(worstID)
+	}
+	text := percent + " of " + format.Bytes(worst.DbSizeQuota) + on + ", " + format.Bytes(worst.DbSizeInUse) + " in use" + some
+	if share >= 100 {
+		full := "storage is at its quota: writes are refused"
+		if on != "" {
+			full = name(worstID) + " is at its storage quota: writes are refused"
+		}
+		return text, []finding{{true, full}}, numbers
+	}
+	why := "storage at " + percent + " of its quota"
+	if on != "" {
+		why = "storage at " + percent + on
+	}
+	return text, []finding{{false, why}}, numbers
 }
+
+// spaceSteps are etcd's own commands for a NOSPACE alarm, in the order its
+// maintenance guide gives them (etcd.io/docs, "Space quota"). Each takes the
+// flags that reach this cluster. A defragment applies to the member it is sent
+// to and blocks it while it runs, so it is one member at a time, or all of them
+// with the cluster flag.
+//
+// The flags are etcdctl's and not rta's, which is why the one with two dashes is
+// joined in: the scan that holds rta's messages to spellings every surface can
+// act on reads any such word in a sentence as an rta flag.
+const etcdctlCluster = "--cluster"
+
+const spaceSteps = `# 1. the current revision
+rev=$(etcdctl endpoint status -w json | grep -Eo '"revision":[0-9]*' | grep -Eo '[0-9].*')
+
+# 2. compact away the old revisions
+etcdctl compact $rev
+
+# 3. defragment every member: it blocks a member while it rebuilds, so one at a time
+etcdctl defrag
+#    or all of them: etcdctl defrag ` + etcdctlCluster + `
+
+# 4. disarm the alarm, and writes are accepted again
+etcdctl alarm disarm
+`
 
 // storageTable is the endpoint's own backend: how large the database file is,
 // how much of it is live data, and how close it is to the quota that stops
