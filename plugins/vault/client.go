@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 
 	vaultapi "github.com/hashicorp/vault/api"
 
@@ -171,7 +172,15 @@ func connect(req plugin.Request) (*vaultapi.Client, *view.Error) {
 	if err != nil {
 		return nil, classify(err, req)
 	}
-	client.SetToken(req.String("token"))
+	token := req.String("token")
+	// The library's own check, made here for its words: it fails each request
+	// before it is sent, and what reaches classify is an error with no type.
+	if strings.ContainsFunc(token, func(c rune) bool { return !unicode.IsPrint(c) }) {
+		return nil, view.Errorf("vault.token.invalid", "the token holds a character that cannot be sent").
+			WithHint("one read from a file or a command most often ends in a line break, which is no part of it").
+			WithInput("token")
+	}
+	client.SetToken(token)
 	if ns := req.String("namespace"); ns != "" {
 		client.SetNamespace(ns)
 	}
