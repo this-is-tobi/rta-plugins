@@ -1,6 +1,7 @@
 package main
 
 import (
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -264,30 +265,29 @@ func TestAScopedInputIsNotAlsoFilledFromConfig(t *testing.T) {
 	}
 }
 
-// **The summary form never asks the server for the query text.**
+// **The overview never asks the server for the query text.**
 //
-// pg.overview stays in the read tier because the activity rows it embeds
-// carry state, duration and what each session is waiting on — no literal
+// pg.overview stays in the read tier because the activity rows it holds
+// carry state, age and what each session is waiting on — no literal
 // anybody stored. That holds only if the column is left out of the SQL
 // rather than trimmed off a table that already contains it: trimming is the
 // protection that survives until somebody logs the intermediate.
-func TestTheOverviewFormNeverSelectsTheQueryText(t *testing.T) {
-	summary, col := activitySQL(false)
-	if strings.Contains(summary, "coalesce(query") {
-		t.Errorf("the summary form selects the query text:\n%s", summary)
+func TestTheOverviewNeverSelectsTheTextOfAStatement(t *testing.T) {
+	q := pageScript()
+	page(t, q)
+	for _, sql := range *q.asked {
+		if strings.Contains(sql, "pg_stat_activity") && regexp.MustCompile(`\bquery\b|\*\s+from pg_stat_activity`).MatchString(sql) {
+			t.Errorf("the overview asks for the text of a statement:\n%s", sql)
+		}
 	}
-	if col.Name == "Query" {
-		t.Errorf("the summary form's last column is %q", col.Name)
+	if !q.askedFor("pg_blocking_pids") {
+		t.Error("the overview's activity was not asked for, so nothing was held to anything")
 	}
 
-	// And the detailed form does, or pg.activity would return nothing worth
-	// the write classification it now carries.
-	detail, col := activitySQL(true)
-	if !strings.Contains(detail, "coalesce(query") {
-		t.Errorf("pg.activity no longer returns the query text:\n%s", detail)
-	}
-	if col.Name != "Query" {
-		t.Errorf("detail form's last column = %q, want Query", col.Name)
+	// And pg.activity does, or it would return nothing worth the write
+	// classification it carries.
+	if !strings.Contains(activitySQL, "coalesce(query") {
+		t.Errorf("pg.activity no longer returns the query text:\n%s", activitySQL)
 	}
 }
 
@@ -350,15 +350,14 @@ func TestTheConnectionIsNeverCallerChosen(t *testing.T) {
 // rendered as `Seconds: 0` with a blank State, which reads as a session that
 // started this instant rather than one this connection may not see into.
 func TestASessionThisRoleCannotSeeIntoIsNotReportedAsZeroSeconds(t *testing.T) {
-	for _, withQuery := range []bool{false, true} {
-		sql, _ := activitySQL(withQuery)
-		if strings.Contains(sql, "coalesce(extract(epoch from now() - query_start)") {
-			t.Errorf("a hidden query_start is still coalesced to a duration:\n%s", sql)
+	for name, sql := range map[string]string{"pg.activity": activitySQL, "the overview": overviewActivitySQL} {
+		if strings.Contains(sql, "coalesce(extract(epoch from now()") {
+			t.Errorf("%s: a hidden start is still coalesced to a duration:\n%s", name, sql)
 		}
 		// And the row says why it is blank rather than leaving the reader to
 		// guess: state is the column PostgreSQL blanks for the same reason.
 		if !strings.Contains(sql, "not visible to this role") {
-			t.Errorf("nothing tells the reader the session is not visible to them:\n%s", sql)
+			t.Errorf("%s: nothing tells the reader the session is not visible to them:\n%s", name, sql)
 		}
 	}
 }

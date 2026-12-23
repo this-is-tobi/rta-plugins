@@ -54,23 +54,21 @@ func TestASessionKeepsItsProcessIDAndWhoRunsIt(t *testing.T) {
 			session(4715, "analytics", "not visible to this role", nil, "<insufficient privilege>"),
 			session(4716, "backup", "not visible to this role", nil, "<insufficient privilege>"),
 		}}}
-	for name, withQuery := range map[string]bool{"the activity": true, "the overview": false} {
-		v, err := activityView(context.Background(), q, reqFor(t, "pg.activity", nil), withQuery, true)
-		if err != nil {
-			t.Fatal(err)
+	v, err := activityView(context.Background(), q, reqFor(t, "pg.activity", nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tbl := v.(view.Table)
+	if got, want := hintsOf(tbl), (hints{title: "PID", spare: "Application"}); got != want {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+	seen := map[string]bool{}
+	for _, row := range tbl.Rows {
+		line := kept(tbl, row)
+		if seen[line] {
+			t.Errorf("on a short line two sessions both read %q", line)
 		}
-		tbl := v.(view.Table)
-		if got, want := hintsOf(tbl), (hints{title: "PID", spare: "Application"}); got != want {
-			t.Errorf("%s: got %+v, want %+v", name, got, want)
-		}
-		seen := map[string]bool{}
-		for _, row := range tbl.Rows {
-			line := kept(tbl, row)
-			if seen[line] {
-				t.Errorf("%s: on a short line two sessions both read %q", name, line)
-			}
-			seen[line] = true
-		}
+		seen[line] = true
 	}
 }
 

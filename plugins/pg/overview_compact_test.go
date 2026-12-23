@@ -595,14 +595,14 @@ func TestAServerTooOldForReplicationSaysSoInsteadOfLeavingTheRowOut(t *testing.T
 }
 
 // pageScript is primaryScript with what only the page asks for. The statements of the
-// page come first, since the activity table reads the view the sessions row does.
+// page come first, since the activity section reads the view the sessions row does.
 func pageScript(front ...answer) asking {
 	q := primaryScript()
 	q.script = append(append(script(front),
 		statusAnswer(),
 		cacheAnswer(99.5, time.Date(2026, 10, 1, 4, 0, 0, 0, time.UTC)),
 		answer{match: "pg_stat_user_tables", cols: []string{"schemaname", "relname", "n_live_tup", "size"}},
-		answer{match: "extract(epoch from now() - query_start)", cols: []string{"pid", "usename", "application_name", "state", "seconds", "waiting"}},
+		activityAnswer(),
 	), q.script...)
 	return q
 }
@@ -683,7 +683,7 @@ func TestASectionThatCannotBeReadIsALineInItsPlace(t *testing.T) {
 		"wraparound":     "datminmxid",
 		"cache":          "pg_statio_user_tables",
 		"largest tables": "pg_stat_user_tables",
-		"activity":       "extract(epoch from now() - query_start)",
+		"activity":       "pg_blocking_pids",
 	} {
 		q := pageScript()
 		q.refuse, q.refuseRows, q.err = refused, refused, errors.New("connection reset")
