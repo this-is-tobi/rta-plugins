@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -19,7 +18,7 @@ func refusingKubectl(t *testing.T, stderr string) {
 	t.Helper()
 	script := filepath.Join(t.TempDir(), "kubectl")
 	body := "#!/bin/sh\ncat >/dev/null 2>&1\nprintf '%s\\n' " + shellQuote(stderr) + " >&2\nexit 1\n"
-	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
+	if err := writeKubectl(script, body); err != nil {
 		t.Fatal(err)
 	}
 	orig := kubectlBin

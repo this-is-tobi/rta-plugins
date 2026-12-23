@@ -114,7 +114,7 @@ case "$1 $2" in
 esac
 `
 	path := filepath.Join(c.dir, "kubectl")
-	if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
+	if err := writeKubectl(path, script); err != nil {
 		t.Fatal(err)
 	}
 	orig := kubectlBin

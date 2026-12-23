@@ -110,7 +110,7 @@ func TestAClampedTokenNamesTheTTLItFellShortOf(t *testing.T) {
 		"*\"config view\"*) cat '" + filepath.Join(dir, "config") + "' ;;\n" +
 		"*) cat >/dev/null ;;\nesac\n"
 	bin := filepath.Join(dir, "kubectl")
-	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+	if err := writeKubectl(bin, script); err != nil {
 		t.Fatal(err)
 	}
 	orig := kubectlBin

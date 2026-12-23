@@ -1,0 +1,4 @@
+#!/bin/sh
+# What every fake kubectl of these tests runs: the script beside the link it was
+# started by (writeKubectl).
+. "$0.sh"

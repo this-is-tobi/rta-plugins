@@ -52,7 +52,7 @@ func TestPluginPassesTheConformanceSuite(t *testing.T) {
 func fakeKubectl(t *testing.T, body string) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "kubectl")
-	if err := os.WriteFile(path, []byte("#!/bin/sh\n"+body), 0o755); err != nil {
+	if err := writeKubectl(path, "#!/bin/sh\n"+body); err != nil {
 		t.Fatal(err)
 	}
 	saved := kubectlBin

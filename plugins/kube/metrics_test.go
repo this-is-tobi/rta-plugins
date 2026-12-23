@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -124,7 +123,7 @@ func TestBudgetOfNoLimits(t *testing.T) {
 // the call read: bare it asks the context of the shell it is pasted into.
 func TestTheApiservicesCheckAMissingMetricsServerOffersAsksTheContextTheCallRead(t *testing.T) {
 	script := filepath.Join(t.TempDir(), "kubectl")
-	if err := os.WriteFile(script, []byte("#!/bin/sh\necho 'Error from server (NotFound): not found' >&2\nexit 1\n"), 0o755); err != nil {
+	if err := writeKubectl(script, "#!/bin/sh\necho 'Error from server (NotFound): not found' >&2\nexit 1\n"); err != nil {
 		t.Fatal(err)
 	}
 	orig := kubectlBin
@@ -186,7 +185,7 @@ func TestAPodsMemoryIsItsContainersSummedAgainstTheirLimits(t *testing.T) {
 		"*--raw*) printf '%s\\n' '" + metrics + "' ;;\n" +
 		"*\"get pods\"*) printf '%s\\n' '" + specs + "' ;;\n" +
 		"*) exit 1 ;;\nesac\n"
-	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
+	if err := writeKubectl(script, body); err != nil {
 		t.Fatal(err)
 	}
 	orig := kubectlBin
@@ -214,7 +213,7 @@ func TestAPodsMemoryIsItsContainersSummedAgainstTheirLimits(t *testing.T) {
 // metrics-server hint, and never a cluster that did not answer.
 func TestTheServerCouldNotFindTheResourceIsNotFoundAndNotUnreachable(t *testing.T) {
 	script := filepath.Join(t.TempDir(), "kubectl")
-	if err := os.WriteFile(script, []byte("#!/bin/sh\necho 'Error from server (NotFound): the server could not find the requested resource' >&2\nexit 1\n"), 0o755); err != nil {
+	if err := writeKubectl(script, "#!/bin/sh\necho 'Error from server (NotFound): the server could not find the requested resource' >&2\nexit 1\n"); err != nil {
 		t.Fatal(err)
 	}
 	orig := kubectlBin

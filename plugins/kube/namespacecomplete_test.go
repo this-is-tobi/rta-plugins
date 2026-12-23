@@ -246,7 +246,7 @@ func hangingKubectl(t *testing.T) (pids func() []int) {
 	script := "#!/bin/sh\necho $$ >> " + shellQuote(pidFile) + "\n" +
 		"n=0\nwhile [ -d " + shellQuote(dir) + " ] && [ ! -f " + shellQuote(release) + " ] && [ $n -lt 600 ]; do sleep 0.1; n=$((n+1)); done\n"
 	path := filepath.Join(dir, "kubectl")
-	if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
+	if err := writeKubectl(path, script); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(release, nil, 0o600); err != nil {

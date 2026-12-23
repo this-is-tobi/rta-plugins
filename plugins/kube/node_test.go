@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -184,7 +183,7 @@ func withKubectlRefusingNodes(t *testing.T, stdout string) {
 		"  fi\n" +
 		"done\n" +
 		"cat <<'RTA_FIXTURE_EOF'\n" + stdout + "\nRTA_FIXTURE_EOF\n"
-	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
+	if err := writeKubectl(script, body); err != nil {
 		t.Fatal(err)
 	}
 	orig := kubectlBin
