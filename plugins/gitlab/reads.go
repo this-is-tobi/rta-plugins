@@ -80,6 +80,7 @@ type noteRep struct {
 
 type pipelineRep struct {
 	ID        int64     `json:"id"`
+	SHA       string    `json:"sha"`
 	Ref       string    `json:"ref"`
 	Source    string    `json:"source"`
 	Status    string    `json:"status"`

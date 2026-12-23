@@ -292,48 +292,98 @@ func projectOfReference(full string) string {
 }
 
 // branchPipelines is the newest twenty pipelines of the default branch: the
-// newest for the project's facts, and among them the newest that finished,
-// for the branch's verdict.
-func (s *session) branchPipelines(ctx context.Context, path, branch string) ([]pipelineRep, *view.Error) {
-	var pipelines []pipelineRep
-	q := url.Values{"ref": {branch}, "per_page": {"20"}}
-	if verr := s.get(ctx, path+"/pipelines", q, &pipelines); verr != nil {
-		return nil, verr
+// newest for the project's facts, and among them the ones that finished, for the
+// branch's verdict and since when it holds. older is whether the branch has more.
+func (s *session) branchPipelines(ctx context.Context, path, branch string) (pipelines []pipelineRep, older bool, verr *view.Error) {
+	older, verr = s.page(ctx, path+"/pipelines", url.Values{"ref": {branch}, "per_page": {"20"}}, &pipelines)
+	if verr != nil {
+		return nil, false, verr
 	}
-	return pipelines, nil
+	return pipelines, older, nil
 }
 
-// branchSection is the default branch's newest finished pipeline, as a row
-// when it failed: what is about to ship broken, deploys being Argo CD's and
-// not the forge's to see.
+// redBranch is a branch whose newest finished pipeline failed.
+type redBranch struct {
+	// latest is that pipeline, the one to open, and first the oldest failure read
+	// with no success between the two.
+	latest, first pipelineRep
+	// bound is whether the branch may have been broken before first: no success
+	// was read under it, and the branch has pipelines older than the ones read.
+	bound bool
+}
+
+// verdict is what the finished ones among pipelines, newest first, say of their
+// branch: red, or nil, and whether any of them finished at all.
 //
 // Only a finished pipeline says whether the branch works. One still going,
 // canceled, skipped or waiting on a person says nothing yet: read as the
 // newest, it hid a red branch until the next one finished, or for good on a
 // branch whose pipelines cancel each other.
-func branchSection(path, branch string, pipelines []pipelineRep, verr *view.Error, m *morning) view.Section {
+func verdict(pipelines []pipelineRep, older bool) (red *redBranch, judged bool) {
+	for _, p := range pipelines {
+		switch {
+		case p.Status == "success":
+			if red != nil {
+				red.bound = false
+			}
+			return red, true
+		case p.Status != "failed":
+		case red == nil:
+			red = &redBranch{latest: p, first: p, bound: older}
+		default:
+			red.first = p
+		}
+	}
+	return red, red != nil
+}
+
+func (r redBranch) sinceCell() view.Cell {
+	if r.bound {
+		return view.Time("at least "+format.Ago(r.first.CreatedAt), r.first.CreatedAt)
+	}
+	return view.Ago(r.first.CreatedAt)
+}
+
+// brokenAt is the commit of the pipeline that broke the branch, by the sha the
+// listing has: its title and who wrote it are a request of their own. It is not
+// known of a streak that starts before the pipelines read: the oldest of them ran
+// on a branch that was red already, and naming its commit would send a person to
+// a change that broke nothing.
+func (r redBranch) brokenAt() string {
+	if r.bound {
+		return "before the ones read"
+	}
+	return r.first.SHA[:min(len(r.first.SHA), shortSHA)]
+}
+
+// shortSHA is how much of a commit's sha GitLab's own pages show.
+const shortSHA = 8
+
+// branchSection is the default branch's newest finished pipeline, as a row
+// when it failed: what is about to ship broken, deploys being Argo CD's and
+// not the forge's to see.
+func branchSection(path, branch string, pipelines []pipelineRep, older bool, verr *view.Error, m *morning) view.Section {
 	id, title := "branch", "Failing on "+branch
 	// The id names the row, there being nothing else to: every pipeline here is
-	// of one project and one branch.
-	cols := []view.Column{projectCol(), {Name: "ID", Role: view.RoleTitle}, {Name: "Source", Priority: 2},
-		{Name: "Result", Kind: view.KindStatus}, {Name: "Started", Kind: view.KindTimestamp, Priority: 1}}
+	// of one project and one branch. Red since is never given up: a branch broken
+	// an hour ago and one broken a month ago are two different mornings.
+	cols := []view.Column{projectCol(), {Name: "ID", Role: view.RoleTitle}, {Name: "Result", Kind: view.KindStatus},
+		{Name: "Red since", Kind: view.KindTimestamp}, {Name: "Commit", Priority: 1}, {Name: "Source", Priority: 2},
+		{Name: "Started", Kind: view.KindTimestamp, Priority: 3}}
 	if verr != nil {
 		m.unread = append(m.unread, branch+"'s pipelines")
 		return unreadSection(id, title, cols, verr)
 	}
 	t := view.Table{Columns: cols}
 	empty := "no finished pipelines on " + branch
-	for _, p := range pipelines {
-		if p.Status != "success" && p.Status != "failed" {
-			continue
-		}
+	red, judged := verdict(pipelines, older)
+	if judged {
 		empty = "the newest finished pipeline on " + branch + " passed"
-		if p.Status == "failed" {
-			m.red = true
-			t.Add(view.Plain(listedProject(path)), view.Plain(strconv.FormatInt(p.ID, 10)), view.Plain(p.Source),
-				pipelineCell(p.Status), stampCell(p.CreatedAt))
-		}
-		break
+	}
+	if red != nil {
+		m.red = true
+		t.Add(view.Plain(listedProject(path)), view.Plain(strconv.FormatInt(red.latest.ID, 10)), pipelineCell(red.latest.Status),
+			red.sinceCell(), view.Plain(red.brokenAt()), view.Plain(red.latest.Source), view.Ago(red.latest.CreatedAt))
 	}
 	return listSection(id, title, t, len(t.Rows), empty)
 }

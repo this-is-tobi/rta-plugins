@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -171,8 +172,12 @@ func (g *morningGitLab) query(key string) url.Values {
 	return g.queries[key]
 }
 
+// glPipeline is one pipeline of a branch, cut down from the answer documented
+// under "List project pipelines" (docs.gitlab.com/api/pipelines): it has the sha
+// of the commit it ran, and neither that commit's title nor who wrote it.
 func glPipeline(id int, status, created string) map[string]any {
-	return map[string]any{"id": id, "ref": "main", "source": "push", "status": status, "created_at": created}
+	return map[string]any{"id": id, "ref": "main", "source": "push", "status": status, "created_at": created,
+		"sha": fmt.Sprintf("%08dcafe", id)}
 }
 
 func glIssue(iid int, project, title string) map[string]any {
@@ -264,6 +269,21 @@ func cells(t *testing.T, tbl view.Table, name string) []string {
 	out := make([]string, 0, len(tbl.Rows))
 	for _, row := range tbl.Rows {
 		out = append(out, row[at])
+	}
+	return out
+}
+
+// moments is one column of times by the moment each cell stands for: its text
+// says how far that is, which is true for a minute.
+func moments(t *testing.T, tbl view.Table, name string) []string {
+	t.Helper()
+	at := slices.IndexFunc(tbl.Columns, func(c view.Column) bool { return c.Name == name })
+	if at < 0 {
+		t.Fatalf("no column %q among %v", name, tbl.Columns)
+	}
+	out := make([]string, 0, len(tbl.Rows))
+	for i := range tbl.Rows {
+		out = append(out, tbl.Value(i, at))
 	}
 	return out
 }
@@ -553,6 +573,58 @@ func TestAPipelineWithoutAVerdictKeepsTheLastOne(t *testing.T) {
 		}
 		if latest := factsOf(t, page, "repository")["latest pipeline"]; !strings.HasPrefix(latest, "#43 "+status+", ") {
 			t.Errorf("newest %s: latest pipeline = %q, want the newest itself, led by its number", status, latest)
+		}
+	}
+}
+
+// A branch is red since the first of the failures its newest verdict ends, and the
+// commit to look at is that pipeline's: the ones after it failed on a branch that
+// was broken already. A pipeline with no verdict between two failures ends
+// nothing.
+func TestARedBranchSaysSinceWhenAndAtWhichCommit(t *testing.T) {
+	g := newMorningGitLab(t)
+	g.routes[pipelinesKey] = reply{body: pipelinesBody(
+		glPipeline(45, "running", "2026-12-18T09:00:00Z"),
+		glPipeline(44, "failed", "2026-12-18T08:00:00Z"),
+		glPipeline(43, "canceled", "2026-12-18T07:00:00Z"),
+		glPipeline(42, "failed", "2026-12-17T08:00:00Z"),
+		glPipeline(41, "success", "2026-12-16T08:00:00Z"),
+		glPipeline(40, "failed", "2026-12-15T08:00:00Z")), next: true}
+	branch := listOf(t, g.page(nil), "branch")
+	for column, want := range map[string]string{"ID": "44", "Commit": "00000042"} {
+		if got := cells(t, branch, column); !slices.Equal(got, []string{want}) {
+			t.Errorf("%s = %q, want %q", column, got, want)
+		}
+	}
+	for column, want := range map[string]string{"Red since": "2026-12-17T08:00:00Z", "Started": "2026-12-18T08:00:00Z"} {
+		if got := moments(t, branch, column); !slices.Equal(got, []string{want}) {
+			t.Errorf("%s = %q, want %q", column, got, want)
+		}
+	}
+}
+
+// Twenty pipelines may not reach back to the one that broke a branch. Then the
+// time told is the oldest failure read, as a bound, and no commit is named: that
+// one failed on a branch that may have been broken already. A branch whose every
+// pipeline was read has no older one, and its first failure is the first it had.
+func TestAStreakLongerThanThePipelinesReadIsABound(t *testing.T) {
+	for _, tc := range []struct {
+		next   bool
+		commit string
+	}{{false, "00000032"}, {true, "before the ones read"}} {
+		g := newMorningGitLab(t)
+		g.routes[pipelinesKey] = reply{body: pipelinesBody(
+			glPipeline(34, "failed", "2026-12-18T08:00:00Z"),
+			glPipeline(32, "failed", "2026-12-17T08:00:00Z")), next: tc.next}
+		branch := listOf(t, g.page(nil), "branch")
+		if got := cells(t, branch, "Red since")[0]; strings.HasPrefix(got, "at least ") != tc.next {
+			t.Errorf("more to read %v: Red since = %q", tc.next, got)
+		}
+		if got := moments(t, branch, "Red since"); !slices.Equal(got, []string{"2026-12-17T08:00:00Z"}) {
+			t.Errorf("more to read %v: Red since = %q", tc.next, got)
+		}
+		if got := cells(t, branch, "Commit"); !slices.Equal(got, []string{tc.commit}) {
+			t.Errorf("more to read %v: Commit = %q, want %q", tc.next, got, tc.commit)
 		}
 	}
 }

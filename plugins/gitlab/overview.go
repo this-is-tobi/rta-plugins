@@ -33,15 +33,16 @@ func overviewCapability() plugin.Capability {
 			"GitLab's own merge requests page; an instance whose GraphQL API cannot tell them apart lists every " +
 			"one naming you as a reviewer, and says so — and the issues assigned to you, across every project " +
 			"it sees. With `project`, the default branch's newest finished pipeline " +
-			"when it failed, the open incidents — read from `incident-project` when incidents are filed there — " +
+			"when it failed, since when the branch is red (`at least` when no pipeline that passed is among the " +
+			"twenty read) and the commit that broke it, the open incidents — read from `incident-project` when incidents are filed there — " +
 			"the five most recently updated issues, and the project's facts. Each list shows `limit` rows, says " +
 			"how many there are in all, and opens a row's own page.",
 		Agent: "A page: `summary` (`status`: fail for a red default branch, warn for an open incident or a list " +
 			"it could not read, counting the reviews waiting on the token user and the issues assigned to them; " +
 			"then the account and version), then lists of up to `limit` rows: `review` (merge requests waiting on " +
 			"their review; every one naming them as a reviewer where a note says the instance could not tell) and " +
-			"`assigned` across projects, with a token only; `branch` (the default branch's newest finished " +
-			"pipeline, when it failed), `incidents` (in `incident-project` when set) and `issues` (the five most " +
+			"`assigned` across projects, with a token; `branch` (the default branch's newest finished " +
+			"pipeline, when it failed, and since when), `incidents` (in `incident-project` when set) and `issues` (the five most " +
 			"recently updated) for `project`; `repository` (its facts). Every row names its Project.",
 		Run: runOverview,
 		Actions: []plugin.Action{
@@ -116,8 +117,9 @@ func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 				var pipelines []pipelineRep
 				var pverr *view.Error
 				if p.DefaultBranch != "" {
-					pipelines, pverr = s.branchPipelines(ctx, path, p.DefaultBranch)
-					lists = append(lists, branchSection(path, p.DefaultBranch, pipelines, pverr, &m))
+					var older bool
+					pipelines, older, pverr = s.branchPipelines(ctx, path, p.DefaultBranch)
+					lists = append(lists, branchSection(path, p.DefaultBranch, pipelines, older, pverr, &m))
 				}
 				facts = s.projectFacts(ctx, path, p, pipelines, pverr, &m)
 			}
