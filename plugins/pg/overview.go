@@ -24,10 +24,10 @@ import (
 // accepts it regardless, because naming a capability in a config file is
 // the asking.
 
-// overviewTableLimit and overviewActivityLimit are the counts pg.overview
-// asks for from pg.table.list and pg.activity — narrower than each
-// capability's own default, because five sections share one screen and this
-// one is a glance, not the report `rta pg table list` gives on its own.
+// overviewTableLimit and overviewActivityLimit are how many tables and sessions
+// pg.overview lists — fewer than pg.table.list and pg.activity do, because the
+// sections share one screen and this one is a glance, not the report
+// `rta pg table list` gives on its own.
 const (
 	overviewTableLimit    = 5
 	overviewActivityLimit = 10
@@ -257,12 +257,7 @@ func detailedOverview(ctx context.Context, conn querier, req plugin.Request) (vi
 	tables, err := tableListView(ctx, conn, req.With(map[string]any{"limit": overviewTableLimit}), false)
 	put("largest tables", tables, err)
 
-	// Without the query text, which is what lets this page stay Read: the
-	// overview answers "is anything stuck" from state, duration and what a
-	// session is waiting on, and none of that is a value anybody stored.
-	// `rta pg activity` is where the query text lives, and it is Write for
-	// exactly that reason.
-	sessions, err := activityView(ctx, conn, req.With(map[string]any{"limit": overviewActivityLimit}), false, false)
+	sessions, err := overviewActivity(ctx, conn, req)
 	put("activity", sessions, err)
 
 	if !answered {

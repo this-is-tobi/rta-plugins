@@ -35,7 +35,7 @@ func TestAnEmptyListingIsItsTable(t *testing.T) {
 		}, "no tables in app"},
 		{"sessions", func() (view.View, error) {
 			q := script{{match: "pg_stat_activity", cols: []string{"pid", "usename", "application_name", "state", "seconds", "query"}}}
-			return activityView(ctx, q, reqFor(t, "pg.activity", nil), true, true)
+			return activityView(ctx, q, reqFor(t, "pg.activity", nil))
 		}, "no other sessions"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

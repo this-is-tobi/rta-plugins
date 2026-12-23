@@ -70,6 +70,7 @@ import (
 	"errors"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -202,7 +203,8 @@ func listed(rows pgx.Rows, limit int, noun string, say bool, sf plugin.Surface) 
 
 // typed fills t's values by the kind of each column, once its columns are
 // declared, rebuilding every row through Table.Add: a size is the byte count
-// the query returned, shown as rta shows one, a status is every word it is
+// the query returned, shown as rta shows one, a duration the seconds it did, a
+// status is every word it is
 // shown in, in lower case, and a name is drawn as a list draws one and valued
 // as the name itself (names.go). A cell the server left empty — a NULL — has
 // no value, rather than reading as zero to a program, and a NULL name stays an
@@ -236,6 +238,11 @@ func typedCell(kind view.ColumnKind, text string) view.Cell {
 	case view.KindName:
 		if text != "" {
 			return view.Name(text)
+		}
+	case view.KindDuration:
+		if n, err := strconv.ParseInt(text, 10, 64); err == nil {
+			d := time.Duration(n) * time.Second
+			return view.Duration(format.Duration(d), d)
 		}
 	}
 	return view.Plain(text)
@@ -323,7 +330,7 @@ func databaseListView(ctx context.Context, conn querier, req plugin.Request) (vi
 	return t, nil
 }
 
-// activityView shows what every connected session is doing right now.
+// activitySQL is what every other session of this database is doing right now.
 //
 // Excludes this call's own backend. Every query against pg_stat_activity
 // sees itself mid-execution — psql does too — but here it is not a person
@@ -332,61 +339,39 @@ func databaseListView(ctx context.Context, conn querier, req plugin.Request) (vi
 // newest active row on every single call is not a session an operator asked
 // to see.
 //
-// withQuery is what separates pg.activity from the summary pg.overview
-// embeds, and it is a disclosure boundary rather than a layout choice. **A
-// running query is a place a value hides** — `select * from patients where
-// mrn = '...'` is a row of somebody's data wearing a WHERE clause — which is
-// the same rule pg.schema follows, and it is why pg.activity is Write
-// while pg.overview stays Read. The overview answers "is anything stuck"
-// from state and duration, which needs no literal; pg.activity answers "what
-// exactly is running", which is the question whose answer carries values.
-// activitySQL builds the statement and names its last column.
+// It has the text of each statement, which is what makes pg.activity Write
+// (overviewActivitySQL, which is Read, says why).
 //
-// **The query text is selected or not in SQL, not trimmed off a table that
-// already holds it.** Dropping a column after the fact is the kind of
-// protection that holds until somebody logs the intermediate, adds a debug
-// dump, or reorders the code; not asking the server for it means the literal
-// never crosses the connection for the summary form at all. Split out as its
-// own function so the property is testable without a database, which is the
-// other half of the same point.
-func activitySQL(withQuery bool) (string, view.Column) {
-	tail, col := "coalesce(wait_event_type, '')",
-		view.Column{Name: "Waiting on", Kind: view.KindStatus}
-	if withQuery {
-		tail, col = "left(coalesce(query, ''), 80)", view.Column{Name: "Query"}
-	}
-	// **A session this role may not see into is said so, not reported as
-	// zero seconds.** pg_stat_activity restricts query_start, state and
-	// wait_event to sessions the caller owns, unless the role holds
-	// pg_read_all_stats or better — which an application credential handed
-	// to rta will not. Wrapping the duration in coalesce(..., 0) turned a
-	// session stuck in a lock wait for six hours into `Seconds: 0` beside a
-	// blank State: a row that reads as a query which started this instant,
-	// on the screen somebody opened to find what is stuck.
-	//
-	// The duration is now left NULL, which renders as an empty cell — "absent
-	// rather than a value", the rule conn.go's cell already states — and
-	// State carries the reason, since it is the column PostgreSQL blanks for
-	// exactly the same reason and has room for a word.
-	return `
-		select pid, usename, application_name,
-		       coalesce(state, 'not visible to this role'),
-		       extract(epoch from now() - query_start)::int,
-		       ` + tail + `
-		from pg_stat_activity
-		where datname = current_database() and pid <> pg_backend_pid()
-		order by query_start nulls last
-		limit $1`, col
-}
+// **A session this role may not see into is said so, not reported as
+// zero seconds.** pg_stat_activity restricts query_start, state and
+// wait_event to sessions the caller owns, unless the role holds
+// pg_read_all_stats or better — which an application credential handed
+// to rta will not. Wrapping the duration in coalesce(..., 0) turned a
+// session stuck in a lock wait for six hours into `Seconds: 0` beside a
+// blank State: a row that reads as a query which started this instant,
+// on the screen somebody opened to find what is stuck.
+//
+// The duration is now left NULL, which renders as an empty cell — "absent
+// rather than a value", the rule conn.go's cell already states — and
+// State carries the reason, since it is the column PostgreSQL blanks for
+// exactly the same reason and has room for a word.
+const activitySQL = `
+	select pid, usename, application_name,
+	       coalesce(state, 'not visible to this role'),
+	       extract(epoch from now() - query_start)::int,
+	       left(coalesce(query, ''), 80)
+	from pg_stat_activity
+	where datname = current_database() and pid <> pg_backend_pid()
+	order by query_start nulls last
+	limit $1`
 
-func activityView(ctx context.Context, conn querier, req plugin.Request, withQuery, say bool) (view.View, error) {
-	sql, tail := activitySQL(withQuery)
-	rows, err := conn.Query(ctx, sql, req.Int("limit")+1)
+func activityView(ctx context.Context, conn querier, req plugin.Request) (view.View, error) {
+	rows, err := conn.Query(ctx, activitySQL, req.Int("limit")+1)
 	if err != nil {
 		return nil, classify(err, req)
 	}
 	defer rows.Close()
-	t, err := listed(rows, req.Int("limit"), "session", say, req.Surface())
+	t, err := listed(rows, req.Int("limit"), "session", true, req.Surface())
 	if err != nil {
 		return nil, classify(err, req)
 	}
@@ -399,7 +384,7 @@ func activityView(ctx context.Context, conn querier, req plugin.Request, withQue
 	t.Columns = []view.Column{
 		{Name: "PID", Kind: view.KindNumber}, {Name: "User", Kind: view.KindName},
 		{Name: "Application", Priority: 1}, {Name: "State", Kind: view.KindStatus},
-		{Name: "Seconds", Kind: view.KindNumber}, tail,
+		{Name: "Seconds", Kind: view.KindNumber}, {Name: "Query"},
 	}
 	typed(&t)
 	t.Empty = "no other sessions"
@@ -825,13 +810,14 @@ func Plugin() plugin.Plugin {
 				Idempotent: true,
 				Description: "Classified write for what it discloses rather than what it changes: the " +
 					"query column carries whatever literals are in " +
-					"the statements currently running. `pg.overview` with `detail` keeps the same rows " +
-					"without that column — state, duration and what each session is waiting on, which " +
-					"answers \"is anything stuck\" and is a value nobody stored — so the glanceable " +
-					"form stays in the read tier and this one does not.",
+					"the statements currently running. `pg.overview` with `detail` answers \"is anything " +
+					"stuck\" without that column: the sessions of every database that are not idle, how long " +
+					"their transaction has been open, what each is waiting on and which one is in its way, " +
+					"none of it a value anybody stored — so the glanceable form stays in the read tier and " +
+					"this one does not.",
 				Run: func(ctx context.Context, req plugin.Request) (view.View, error) {
 					return withConn(ctx, req, func(ctx context.Context, conn *pgx.Conn) (view.View, error) {
-						return activityView(ctx, conn, req, true, true)
+						return activityView(ctx, conn, req)
 					})
 				},
 			},
@@ -892,31 +878,25 @@ func Plugin() plugin.Plugin {
 				Safety:     plugin.Read,
 				Idempotent: true,
 				Detailed:   true,
-				Description: "The compact form is what a dashboard tile shows and what an agent reads by default, " +
-					"ordered for five seconds: `status` first (ok, or warn or fail and the worst fact in a few " +
-					"words, or partial where the role is not shown enough to say ok), then `sessions` (of max_connections, with how many are active, idle in a " +
-					"transaction and waiting on a lock), `oldest xact` (its age and what it is doing), " +
-					"`replication` (the role, how far behind the standbys are in bytes and, where they report " +
-					"it, in time), `archiver` (the last WAL archived, or that archiving is failing), " +
-					"`wraparound` (how much of the way to the point where the server refuses new transaction " +
-					"ids, and new multixacts, is gone, and in which database), `up since` and `database` (its " +
-					"size and how many the server holds). A row that could not be read says so and the status " +
-					"names it. " +
-					"A session idle in a transaction for ten minutes, one that has waited a minute for a lock " +
-					"(an advisory lock apart) and a transaction open for eight hours are each a warning, with " +
-					"the process id and for how long; a report or a dump that runs for less, a standby's " +
-					"walsender and autovacuum are not. " +
-					"What PostgreSQL hides from an ordinary role is said and not graded: without " +
-					"pg_read_all_stats the sessions and the oldest transaction are not countable, and a " +
-					"standby's state is hidden.\n\n" +
-					"The full page (`detail`) opens with the same rows and adds what they leave out: the " +
-					"server banner, the whole replication page (`pg.replication.status`: positions, " +
-					"standbys with their lag, slots, what needs attention), the archiver's counters, the ids " +
-					"behind `wraparound` with what to do where a vacuum is late, the cache hit ratio, the " +
-					"largest tables and current activity — what would otherwise take four calls to " +
-					"assemble, through the one connection this call already opened. A section that could not " +
-					"be read is a line that says why. With a `schema`, or the " +
-					"one a profile fences with `only: schema:`, only its tables are listed.",
+				Description: "The compact form is what a dashboard tile shows, ordered for five seconds: `status` (ok, or " +
+					"warn or fail and the worst fact, or partial where the role is not shown enough to say ok), " +
+					"`sessions` (of max_connections, with how many are active, idle in a transaction and waiting " +
+					"on a lock), `oldest xact` (its age and what it is doing), `replication` (the role and how " +
+					"far behind the standbys are), `archiver` (the last WAL archived, or that archiving is " +
+					"failing), `wraparound` (how much of the way to the point where the server refuses new " +
+					"transaction ids, and new multixacts, is gone, and in which database), `up since` and " +
+					"`database`. A row that could not be read says so and the status names it.\n\n" +
+					"A session idle in a transaction for ten minutes, one that has waited a minute for a lock (an " +
+					"advisory lock apart) and a transaction open for eight hours each warn, with the process id; " +
+					"a shorter report or dump, a standby's walsender and autovacuum do not. What PostgreSQL hides " +
+					"from an ordinary role is said and not graded: the sessions need pg_read_all_stats.\n\n" +
+					"The full page (`detail`) opens with the same rows and adds the server banner, the whole of " +
+					"`pg.replication.status`, the archiver's counters, the ids behind `wraparound` with what to " +
+					"do where a vacuum is late, the cache hit ratio, the largest tables, and the ten sessions " +
+					"with the longest transactions in any database: what each is waiting on and which process " +
+					"blocks it, never the text of a statement. A section that could not be read is a line that " +
+					"says why. With a `schema`, or the one a profile fences with `only: schema:`, only its tables " +
+					"are listed.",
 				Agent: "A status row first: ok, warn or fail with the worst fact, or partial where nothing read is " +
 					"wrong and some of it is hidden from this role. Then sessions of max_connections (active, " +
 					"idle in transaction, waiting on a lock and how long) and the oldest open transaction, with " +
@@ -924,7 +904,8 @@ func Plugin() plugin.Plugin {
 					"(role, standbys, lag; PostgreSQL 14 or newer), the last WAL archived or that archiving " +
 					"fails, how near transaction ID wraparound is, up since, database count and size. `detail` " +
 					"adds the server banner, the whole replication page, the cache hit ratio, the largest tables " +
-					"(`schema` narrows them) and current activity without query text. Never stored values.",
+					"(`schema` narrows them) and the longest transactions with the pid that blocks each, never " +
+					"query text or stored values.",
 				Run: func(ctx context.Context, req plugin.Request) (view.View, error) {
 					return withConn(ctx, req, func(ctx context.Context, conn *pgx.Conn) (view.View, error) {
 						if req.Bool("detail") {

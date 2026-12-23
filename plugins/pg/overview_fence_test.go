@@ -68,7 +68,7 @@ func TestTheDetailedOverviewOfAFencedProfileListsTheTablesOfThatSchemaOnly(t *te
 			{match: "s.sync_state"}, {match: "r.slot_type"},
 			{match: "pg_stat_user_tables", cols: []string{"schemaname", "relname", "n_live_tup", "size"},
 				rows: [][]any{{"public", "orders", int64(10), "8 kB"}}},
-			{match: "pg_stat_activity", cols: []string{"pid", "usename", "application_name", "state", "seconds", "waiting"}},
+			activityAnswer(),
 		},
 		sent: new([]sentQuery),
 	}

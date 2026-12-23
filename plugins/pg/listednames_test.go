@@ -232,15 +232,15 @@ func TestADatabaseListShowsAnOddDatabaseAndOwnerWrittenOut(t *testing.T) {
 // pair of quotes.
 func TestTheActivityListShowsAnOddRoleWrittenOutAndAnEmptyApplicationAsEmpty(t *testing.T) {
 	q := script{{match: "pg_stat_activity",
-		cols: []string{"pid", "usename", "application_name", "state", "seconds", "waiting"},
+		cols: []string{"pid", "usename", "application_name", "state", "seconds", "query"},
 		rows: [][]any{
-			{int32(10), oddName, `psql\x1b`, "active", int32(3), "Lock"},
+			{int32(10), oddName, `psql\x1b`, "active", int32(3), "select 1"},
 			{int32(11), "app role é", "", "idle", int32(9), ""},
 		}}}
-	v, err := activityView(context.Background(), q, reqFor(t, "pg.activity", nil), false, true)
+	v, err := activityView(context.Background(), q, reqFor(t, "pg.activity", nil))
 	rows := rowsOf(t, v, err)
 	want := [][]string{
-		{"10", oddShown, `psql\x1b`, "active", "3", "Lock"},
+		{"10", oddShown, `psql\x1b`, "active", "3", "select 1"},
 		{"11", "app role é", "", "idle", "9", ""},
 	}
 	if !reflect.DeepEqual(rows, want) {
