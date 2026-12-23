@@ -165,6 +165,28 @@ func TestTheRowThatIsTheCauseCarriesTheGradeAndNoOtherDoes(t *testing.T) {
 	})
 }
 
+// The address and the database are names somebody chose, and one that begins with
+// failover is not a failure.
+func TestAServerIsNotGradedByTheWordItsNameBeginsWith(t *testing.T) {
+	forEachEngine(t, func(t *testing.T) {
+		f := newOverviewFake(t, scenario("standalone"))
+		fixedClock(t)
+		in := map[string]any{"host": "failover-db.internal", "database": "warnings"}
+		v, err := compactOverview(t.Context(), f.open(t), req(t, engine.NS+".overview", in))
+		rows := pairRows(t, v, err)
+		if got := valueOf(rows, "server"); !strings.HasPrefix(got, "failover-db.internal") {
+			t.Fatalf("server = %q", got)
+		}
+		if got := gradedRows(rows); got != "" {
+			t.Errorf("graded rows of the overview = %q, want none", got)
+		}
+		v, err = statusView(t.Context(), f.open(t), req(t, engine.NS+".status", in))
+		if got := gradedRows(pairRows(t, v, err)); got != "" {
+			t.Errorf("graded rows of the status = %q, want none", got)
+		}
+	})
+}
+
 func TestTheOtherReplicationRolesEachReadAsOneLine(t *testing.T) {
 	forEachEngine(t, func(t *testing.T) {
 		for state, want := range map[string]string{
