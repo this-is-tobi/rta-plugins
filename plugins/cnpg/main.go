@@ -72,6 +72,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/sdk"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -371,7 +372,8 @@ func Plugin() plugin.Plugin {
 				},
 				Safety: plugin.Read, Idempotent: true,
 				Description: "Everything the Cluster resource reports about itself, laid out as " +
-					"the questions somebody opens it to ask. Instances are listed primary first, " +
+					"the questions somebody opens it to ask. The first line, `status`, is ok, or " +
+					"warn or fail with the first of what is under Needs attention. Instances are listed primary first, " +
 					"with the role taken from the cluster's own currentPrimary rather than each " +
 					"instance's self-report, which disagrees with it during a failover. " +
 					"A switchover in flight is derived: CNPG moves targetPrimary before " +
@@ -394,7 +396,7 @@ func Plugin() plugin.Plugin {
 					"the pg plugin's replication page, which lists every standby's sent, write, " +
 					"flush and replay LSN and lag from the primary, through a profile's `kube:` " +
 					"forward to the read-write service `<cluster>-rw`, as a role in pg_monitor.",
-				Agent: "One cluster as its Cluster resource reports it: phase and reason, instances (primary " +
+				Agent: "One cluster as its Cluster resource reports it: `status` (ok, warn or fail), phase, instances (primary " +
 					"first, by the cluster's own currentPrimary), a switchover in flight, instances sharing a " +
 					"node, unmet conditions only, the last successful backup as an age (not configured, failing " +
 					"and unrecorded by a backup plugin are told apart; cnpg.backup.list and cnpg.backup.show read them), " +
@@ -594,17 +596,41 @@ type pointers struct {
 	arrangement string
 }
 
-// statusView lays one cluster out as three sections: what it is, what its
-// instances are doing, and what is wrong with it.
+// The figures a line of the page is the sentence of, by the names a program reads
+// them under.
+const (
+	backupFigure = "backup_age_seconds"
+	certFigure   = "certificate_left_seconds"
+)
+
+// numbers is the figures of the page, without the ones the resource does not say: a
+// cluster whose backups it does not record has no backup of no age.
+func (c cluster) numbers() map[string]float64 {
+	out := map[string]float64{
+		"instances":       float64(c.desired()),
+		"instances_ready": float64(c.Status.ReadyInstances),
+	}
+	if last, ever := c.lastSuccess(); ever {
+		out[backupFigure] = time.Since(last.at).Round(time.Second).Seconds()
+	}
+	if certs, _ := c.certs(); len(certs) > 0 {
+		out[certFigure] = time.Until(certs[0].expires).Round(time.Second).Seconds()
+	}
+	return out
+}
+
+// statusView lays one cluster out as what it is, what is wrong with it, and what its
+// instances are doing.
 //
-// The third section is absent when there is nothing in it, which is the same
-// conditional-column doctrine the rest of rta follows one level up: a
+// The section of what is wrong is absent when there is nothing in it, which is the
+// same conditional-column doctrine the rest of rta follows one level up: a
 // "Problems" heading with nothing under it trains people to skip the heading.
 func statusView(c cluster, p pointers) view.View {
 	overview := []view.Pair{
 		{Key: "Cluster", Value: c.Metadata.Namespace + "/" + c.Metadata.Name},
 		{Key: "Phase", Value: orDash(c.Status.Phase)},
 	}
+	numbers := c.numbers()
 	if c.Status.PhaseReason != "" {
 		overview = append(overview, view.Pair{Key: "Reason", Value: c.Status.PhaseReason})
 	}
@@ -644,7 +670,7 @@ func statusView(c cluster, p pointers) view.View {
 	}
 	overview = append(overview,
 		view.Pair{Key: "Timeline", Value: strconv.Itoa(c.Status.TimelineID)},
-		view.Pair{Key: "Backup", Value: backupLine(c, p)},
+		view.Pair{Key: "Backup", Value: backupLine(c, p), Figure: figureIn(numbers, backupFigure)},
 	)
 	// Beside the backup row, because it is the half that decides what a backup
 	// is worth: a base backup recovers to the moment it was taken, and
@@ -671,11 +697,19 @@ func statusView(c cluster, p pointers) view.View {
 				v += " · " + note
 			}
 		}
-		overview = append(overview, view.Pair{Key: "Certificates", Value: v})
+		overview = append(overview, view.Pair{Key: "Certificates", Value: v, Figure: figureIn(numbers, certFigure)})
 	}
 	if from := c.recoverableFrom(); from != "" {
 		overview = append(overview, view.Pair{Key: "Recoverable from", Value: from})
 	}
+
+	// These lines are what the resource says, much of it in the operator's words or in
+	// a name somebody chose, and none of them is graded: what is wrong is a finding,
+	// and is graded where it is told, in the line the page opens with and in its row.
+	for i := range overview {
+		overview[i].Value, overview[i].Status = oneLine(overview[i].Value), view.StatusPlain
+	}
+	verdict := c.verdict(func(f finding) string { return f.what + ": " + format.Clip(f.why, whyRoom) })
 
 	instances := view.Table{Columns: []view.Column{
 		{Name: "Instance"}, {Name: "Role"}, {Name: "State"}, {Name: "IP"}, {Name: "Timeline"},
@@ -687,9 +721,12 @@ func statusView(c cluster, p pointers) view.View {
 	instances.Total = len(instances.Rows)
 
 	sections := []view.Section{
-		{Title: "Cluster", View: view.KeyValue{Pairs: overview}},
-		{Title: "Instances", View: instances},
+		{Title: "Cluster", View: view.KeyValue{Pairs: append([]view.Pair{verdict}, overview...), Numbers: numbers}},
 	}
+	if problems := problemTable(c, p); len(problems.Rows) > 0 {
+		sections = append(sections, view.Section{Title: "Needs attention", View: problems})
+	}
+	sections = append(sections, view.Section{Title: "Instances", View: instances})
 	// Both settings sections come out of the read that already happened.
 	// **This capability still makes exactly one GET**, which is the property
 	// its own doc comment claims and the reason it works where `kubectl cnpg
@@ -703,10 +740,20 @@ func statusView(c cluster, p pointers) view.View {
 	if s := settingsTable(c, serverSettings); len(s.Rows) > 0 {
 		sections = append(sections, view.Section{Title: "Server settings", View: s})
 	}
-	if problems := problemTable(c, p); len(problems.Rows) > 0 {
-		sections = append(sections, view.Section{Title: "Needs attention", View: problems})
-	}
 	return view.Sections{Items: sections}
+}
+
+// whyRoom is the room the line the page opens with gives the finding it names, whose
+// row has the whole of it: the reason of a condition may be a thousand characters.
+const whyRoom = 60
+
+// figureIn is name where numbers has it, since a line may only name a figure its page
+// holds.
+func figureIn(numbers map[string]float64, name string) string {
+	if _, ok := numbers[name]; !ok {
+		return ""
+	}
+	return name
 }
 
 // settingsTable renders the parameters a cluster states from one of the
@@ -755,7 +802,8 @@ func shortPhase(phase string) string {
 // problemTable is the findings as rows, and is empty on a healthy cluster.
 func problemTable(c cluster, p pointers) view.Table {
 	t := view.Table{Columns: []view.Column{
-		{Name: "What"}, {Name: "Status", Kind: view.KindStatus}, {Name: "Detail"},
+		// The end of a detail is what to make of it, and whose it is.
+		{Name: "What"}, {Name: "Status", Kind: view.KindStatus}, {Name: "Detail", Whole: true},
 	}}
 	for _, f := range c.findings(p) {
 		t.Rows = append(t.Rows, []string{f.what, f.grade, f.detail()})
