@@ -9,6 +9,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
+	"fmt"
 	"io"
 	"log"
 	"math/big"
@@ -17,6 +18,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -841,5 +843,34 @@ func TestAnExpiredCopyOfTheStoragesCAIsNotSaidToBeTheStorages(t *testing.T) {
 		"token": fakeToken, "repo": "o/r", "id": 9}})
 	if code(verr) != "github.tls.rejected" || !strings.Contains(verr.Hint, "--ca-file") {
 		t.Errorf("%s, want github.tls.rejected and a hint naming --ca-file", told(verr))
+	}
+}
+
+// A proxy that wants a password of its own answers a call in the clear in
+// GitHub's place, and no token given to GitHub is what it asks for.
+//
+// Go reads the operator's proxy from the environment once for a process, so the
+// call is made in one of its own.
+func TestAProxyThatWantsAPasswordIsNotReadAsGitHub(t *testing.T) {
+	const behindAProxy = "TEST_BEHIND_A_PROXY"
+	if os.Getenv(behindAProxy) != "" {
+		_, verr := reach(t, "github.release.list", plugin.Inputs{Caller: map[string]any{"url": "http://ghe.internal/api/v3", "token": fakeToken, "repo": "o/r"}})
+		fmt.Println(told(verr))
+		return
+	}
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusProxyAuthRequired)
+	}))
+	t.Cleanup(proxy.Close)
+	this, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(this, "-test.run=^"+t.Name()+"$")
+	cmd.Env = []string{"HOME=" + t.TempDir(), behindAProxy + "=yes", "HTTP_PROXY=" + proxy.URL}
+	said, err := cmd.CombinedOutput()
+	if err != nil || !strings.HasPrefix(string(said), "github.proxy.auth.missing ") ||
+		!strings.Contains(string(said), strings.TrimPrefix(proxy.URL, "http://")) {
+		t.Errorf("%v: %s, want github.proxy.auth.missing naming the proxy", err, said)
 	}
 }
