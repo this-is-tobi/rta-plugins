@@ -53,7 +53,7 @@ func (i serverInfo) share() int64 {
 
 // connectionsRow is how many of the connections are taken, with the share once it is
 // one worth a warning.
-func (i serverInfo) connectionsRow(found *view.Verdict) view.Pair {
+func (i serverInfo) connectionsRow(found *verdict) view.Pair {
 	row := view.Pair{Key: "connections", Value: fmt.Sprintf("%d of %d", i.threads, i.maxConns)}
 	share := i.share()
 	why := fmt.Sprintf("%d%% of max_connections", share)
@@ -143,7 +143,7 @@ func fit(text string, width int) string {
 // tile has some twenty columns for a value, and "fail — " is a third of them beside a
 // colour that says the same. What it adds to the verdict is the first of its reasons,
 // without the explanation after its dash, which the row itself has.
-func graded(key, grade, body string, found *view.Verdict) view.Pair {
+func graded(key, grade, body string, found *verdict) view.Pair {
 	first, _, _ := strings.Cut(body, "; ")
 	first, _, _ = strings.Cut(first, " — ")
 	why := fit(key+": "+first, valueWidth-len(grade+" — "))
@@ -159,7 +159,7 @@ func graded(key, grade, body string, found *view.Verdict) view.Pair {
 // the line above it says ok once for all of them; one that is not says its reasons and
 // leaves the role out, since a reader whose replica has stopped wants the thread and
 // not the name of its source.
-func gradedFacet(key string, f facet, okBody string, found *view.Verdict) view.Pair {
+func gradedFacet(key string, f facet, okBody string, found *verdict) view.Pair {
 	switch f.status {
 	case "ok", "none":
 		return view.Pair{Key: key, Value: fit(okBody, valueWidth), Status: view.StatusPlain}
@@ -184,39 +184,82 @@ func (st state) withoutCluster() state {
 	return st
 }
 
-// whyUnread is the reason a part could not be read, in a few words: the
-// privilege that would give it when the server refused for want of one, and the
-// refusal's own message when it was anything else.
-func whyUnread(st state, s section) string {
-	e := st.unread[s]
-	if strings.HasSuffix(e.Code, ".replication.denied") {
-		return "needs " + engine.privilegeFor(s, st.version)
-	}
-	return e.Message
+// verdict is what the rows have found and what the account is not shown.
+//
+// **What is hidden is said and not graded.** An application's account has neither
+// REPLICATION CLIENT nor PROCESS and should not, so an amber tile over one is amber for
+// good, with nothing for anybody to do: it teaches the reader to look past the colour.
+// Nor is it ok, which would be a verdict about a replica nobody could see. So the line
+// opens with a word that has no colour, and only where nothing that was read is wrong.
+// A read that failed for any other reason is a warning, as everywhere.
+type verdict struct {
+	view.Verdict
+	hidden []string
 }
 
-func replicationRowOf(st state, found *view.Verdict) view.Pair {
+const hiddenFromAccount = "hidden from this account"
+
+func (v verdict) line() view.Pair {
+	if !v.OK() || len(v.hidden) == 0 {
+		return v.Line()
+	}
+	return view.StatusLine("partial", fit(strings.Join(v.hidden, ", ")+" "+hiddenFromAccount, valueWidth-len("partial — ")))
+}
+
+// denied is whether a part was refused for want of a privilege.
+func (st state) denied(s section) bool {
+	e := st.unread[s]
+	return e != nil && strings.HasSuffix(e.Code, ".replication.denied")
+}
+
+func (st state) needs(s section) string {
+	return hiddenFromAccount + " (needs " + engine.privilegeFor(s, st.version) + ")"
+}
+
+// unreadPart is a row whose part could not be read, or is not the account's to read,
+// with the reason.
+func unreadPart(key string, st state, s section, found *verdict) view.Pair {
+	if st.denied(s) {
+		found.hidden = append(found.hidden, key)
+		return view.Pair{Key: key, Value: st.needs(s)}
+	}
+	found.Unread(key)
+	return view.Pair{Key: key, Value: view.CouldNotRead(st.unread[s].Message)}
+}
+
+// replicationRowOf is the whole of replication as one row.
+//
+// The binary log has a privilege of its own on MariaDB, so an account may be shown the
+// threads of a replica and not that: what was read is then the row, with what was not
+// after it, and it warns only for what is wrong with a thread.
+func replicationRowOf(st state, found *verdict) view.Pair {
 	if st.unread[sectionReplica] != nil {
-		found.Unread("replication")
-		return view.Pair{Key: "replication", Value: view.CouldNotRead(whyUnread(st, sectionReplica))}
+		return unreadPart("replication", st, sectionReplica, found)
 	}
 	st = st.withoutCluster()
+	worst := 0
 	channels := make([]channelRow, len(st.channels))
 	for i, c := range st.channels {
 		channels[i] = assessChannel(c)
+		worst = max(worst, rank(channels[i].status))
 	}
 	f := summarise(st, channels)
-	return gradedFacet("replication", f, join(", ", f.role, f.brief), found)
+	body := join(", ", f.role, f.brief)
+	if worst == 0 && st.denied(sectionBinlog) {
+		found.hidden = append(found.hidden, string(sectionBinlog))
+		return view.Pair{Key: "replication", Value: fit(body+"; "+string(sectionBinlog)+" "+st.needs(sectionBinlog), valueWidth),
+			Status: view.StatusPlain}
+	}
+	return gradedFacet("replication", f, body, found)
 }
 
 // clusterRowOf is the row for a clustering layer, and nil where none is
 // configured: only a Galera node or a Group Replication member has one.
-func clusterRowOf(st state, found *view.Verdict) *view.Pair {
+func clusterRowOf(st state, found *verdict) *view.Pair {
 	var row view.Pair
 	switch {
 	case st.unread[sectionCluster] != nil:
-		found.Unread("cluster")
-		row = view.Pair{Key: "cluster", Value: view.CouldNotRead(whyUnread(st, sectionCluster))}
+		row = unreadPart("cluster", st, sectionCluster, found)
 	case st.cluster.facet != nil:
 		row = gradedFacet("cluster", *st.cluster.facet, st.cluster.facet.detail, found)
 	default:

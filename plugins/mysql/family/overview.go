@@ -163,26 +163,27 @@ func overviewCapability() plugin.Capability {
 		Detailed:   true,
 		Description: "The compact form is what a dashboard tile shows and what an agent reads by default, " +
 			"ordered for five seconds: `status` first (ok, or warn or fail and the worst fact in a few " +
-			"words), then `up since`, `replication` (the thread that " +
+			"words, or partial where the account is not shown enough to say ok), then `up since`, `replication` (the thread that " +
 			"stopped or how far behind a replica is; " + engine.NS + ".replication.status has the rest), " +
 			"`connections` (of max_connections, a warning from 85% and a failure from 95%), `lock waits` " +
 			"(transactions waiting on an InnoDB row lock), `running` (the other threads running a " +
 			"statement and the slow queries since the server started, when there are any), `cluster` " +
 			"(" + engine.Cluster + ") and `server` (the " +
-			"address and the version). A row the account cannot read says so, and the status names " +
-			"it.\n\n" +
+			"address and the version). A row that could not be read says so and the status names it; " +
+			"what the server hides from an ordinary account is said with the privilege it needs, and " +
+			"not graded.\n\n" +
 			"The full page (`detail`) is everything the compact form holds and what it leaves out: the " +
 			"server's status, one line on replication, the largest databases on it, and what every " +
 			"session is doing, without the statement text — state, time and command, which answers " +
 			"\"is anything stuck\" and hands back nothing anybody stored. The statement text is " +
 			engine.NS + ".activity, and it is a write for exactly that reason. The databases are an " +
 			"aggregation over INFORMATION_SCHEMA that the compact form never runs.",
-		Agent: "A status row first (ok, or warn or fail and the worst fact), then up since, replication " +
+		Agent: "A status row first (ok, or warn or fail and the worst fact, or partial where nothing read " +
+			"is wrong and some is hidden from this account), then up since, replication " +
 			"(the stopped thread or the lag), connections of " +
 			"max_connections (warn from 85%, fail from 95%), InnoDB row lock waits, the other threads " +
 			"running and the slow queries since start when there are any, " + engine.ClusterAgent + ", " +
-			"and the address and version. A row the account " +
-			"cannot read says so and the status names it. `detail` adds the largest databases and " +
+			"and the address and version. `detail` adds the largest databases and " +
 			"what every session is doing, without statement text. States and counts only, never " +
 			"stored values.",
 		Run: func(ctx context.Context, req plugin.Request) (view.View, error) {
@@ -222,7 +223,7 @@ func compactOverview(ctx context.Context, db *sql.DB, req plugin.Request) (view.
 
 	var (
 		rows  []view.Pair
-		found view.Verdict
+		found verdict
 		named []string
 	)
 	add := func(r view.Pair) { rows = append(rows, r) }
@@ -279,7 +280,7 @@ func compactOverview(ctx context.Context, db *sql.DB, req plugin.Request) (view.
 		server = serverText(req.Reached(address(req)), info)
 	}
 	add(view.Pair{Key: "server", Value: server, Status: view.StatusPlain})
-	return view.KeyValue{Pairs: append([]view.Pair{found.Line()}, rows...)}, nil
+	return view.KeyValue{Pairs: append([]view.Pair{found.line()}, rows...)}, nil
 }
 
 // detailedOverview is the full page: the server's status, replication, the
