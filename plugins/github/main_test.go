@@ -176,8 +176,8 @@ func TestAJobLogIsFetchedWithoutCarryingTheToken(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := v.(view.Text).Body; got != "line 48\nline 49\nline 50" {
-		t.Errorf("tail = %q", got)
+	if want := (view.Text{Body: "line 48\nline 49\nline 50", Syntax: "log", Empty: "the job wrote no log"}); !reflect.DeepEqual(v, want) {
+		t.Errorf("tail = %#v, want %#v", v, want)
 	}
 }
 

@@ -148,7 +148,7 @@ func runLogGet(ctx context.Context, req plugin.Request) (view.View, error) {
 		if verr != nil {
 			return nil, verr
 		}
-		return view.Text{Body: tail(string(body), req.Int("lines")), Empty: "the job wrote no log"}, nil
+		return view.Text{Body: tail(string(body), req.Int("lines")), Syntax: "log", Empty: "the job wrote no log"}, nil
 	})
 }
 
