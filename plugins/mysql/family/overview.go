@@ -182,8 +182,10 @@ func overviewCapability() plugin.Capability {
 			"words, or partial where the account is not shown enough to say ok), then `up since`, `replication` (the thread that " +
 			"stopped or how far behind a replica is; " + engine.NS + ".replication.status has the rest), " +
 			"`connections` (of max_connections, a warning from 85% and a failure from 95%, with how many were " +
-			"refused and the most there were at once since the server started), `lock waits` " +
-			"(transactions waiting on an InnoDB row lock), `running` (the other threads running a " +
+			"refused and the most there were at once since the server started), `transactions` (InnoDB's, with " +
+			"a warning that names the session and how long for one that has held locks and done nothing " +
+			"for 10 minutes, one waiting 30 seconds for a row and one open for 8 hours; it needs " +
+			"PROCESS), `running` (the other threads running a " +
 			"statement and the slow queries since the server started, when there are any), `cluster` " +
 			"(" + engine.Cluster + ") and `server` (the " +
 			"address and the version). A row that could not be read says so and the status names it; " +
@@ -200,7 +202,8 @@ func overviewCapability() plugin.Capability {
 			"is wrong and some is hidden from this account), then up since, replication " +
 			"(the stopped thread or the lag), connections of " +
 			"max_connections (warn from 85%, fail from 95%) with the peak and the ones refused since start, " +
-			"InnoDB row lock waits, the other threads " +
+			"open transactions (warn for one idle 10m holding locks, waiting 30s for a row or open 8h; " +
+			"needs PROCESS), the other threads " +
 			"running and the slow queries since start when there are any, " + engine.ClusterAgent + ", " +
 			"and the address and version. `detail` adds the largest databases and " +
 			"what every session is doing, without statement text. States and counts only, never " +
@@ -223,9 +226,10 @@ func overviewCapability() plugin.Capability {
 type overviewFacts struct {
 	info serverInfo
 	st   state
+	trx  transactionFacts
 
-	idErr, countersErr error
-	stateErr           *view.Error
+	idErr, countersErr, trxErr error
+	stateErr                   *view.Error
 }
 
 func readOverview(ctx context.Context, db *sql.DB, req plugin.Request) overviewFacts {
@@ -233,6 +237,9 @@ func readOverview(ctx context.Context, db *sql.DB, req plugin.Request) overviewF
 	o.info, o.idErr = readIdentity(ctx, db)
 	o.info, o.countersErr = readCounters(ctx, db, o.info)
 	o.st, o.stateErr = readState(ctx, db, req)
+	if !o.withoutInnoDB() {
+		o.trx, o.trxErr = readTransactions(ctx, db)
+	}
 	return o
 }
 
@@ -245,7 +252,7 @@ func (o overviewFacts) answered() bool {
 // compactOverview is the form a dashboard tile and an agent read by default, and
 // a tile shows the first eight lines of it, so what it says is ordered for
 // someone with five seconds: the verdict, then how the server is doing (when it
-// started, replication, connections, lock waits, what is running, a cluster),
+// started, replication, connections, transactions, what is running, a cluster),
 // and what it is called last.
 //
 // Each part is read on its own, in the same "add what answered" style as
@@ -254,10 +261,11 @@ func (o overviewFacts) answered() bool {
 // page. Only when nothing at all could be read is it an error, and it is the
 // first statement's.
 //
-// **It asks the server for less than the page did**: the same statements, less
-// the aggregation over INFORMATION_SCHEMA that totals every table of every
-// database for a table the compact form does not show. The counters it adds to
-// SHOW GLOBAL STATUS are names in the statement that was already there.
+// **It asks the server for less than the page does**: never the aggregation over
+// INFORMATION_SCHEMA that totals every table of every database for a table the
+// compact form does not show, and the list of sessions only where a transaction has
+// been open for long enough to ask whose it is. The counters it adds to SHOW GLOBAL
+// STATUS are names in the statement that was already there.
 func compactOverview(ctx context.Context, db *sql.DB, req plugin.Request) (view.View, error) {
 	o := readOverview(ctx, db, req)
 	if !o.answered() {
@@ -310,8 +318,8 @@ func (o overviewFacts) summary(req plugin.Request) view.KeyValue {
 	default:
 		add(info.connectionsRow(&found, numbers))
 	}
-	if o.countersErr == nil && info.lockWaitsKnown {
-		plain("lock waits", info.lockWaitsText())
+	if transactions := o.transactionsRow(req, &found, numbers); transactions != nil {
+		add(*transactions)
 	}
 	if o.countersErr == nil && info.loadText() != "" {
 		plain("running", info.loadText())
