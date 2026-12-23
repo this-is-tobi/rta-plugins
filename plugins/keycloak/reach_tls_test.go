@@ -23,7 +23,7 @@ func TestATLSRefusalTheServerGaveNamesTheProfileAndNotTheEndOfItsForward(t *test
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := &session{
-				req:  req(t, "keycloak.overview", map[string]any{}).WithProfile("lab", plugin.TunnelKube),
+				req:  reaching("https://127.0.0.1:41233").WithProfile("lab", plugin.TunnelKube),
 				base: "https://127.0.0.1:41233",
 			}
 			got := s.classifyTransport(tc.err)

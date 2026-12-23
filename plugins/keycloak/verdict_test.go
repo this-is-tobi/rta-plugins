@@ -31,7 +31,7 @@ var verdictSurfaces = []plugin.Surface{plugin.SurfaceCLI, plugin.SurfaceTUI, plu
 // refusedAs is what the plugin answers a handshake that failed with err, as
 // the call's own classification of a transport failure reads it.
 func refusedAs(sf plugin.Surface, tunnel plugin.Tunnel, err error) *view.Error {
-	req := plugin.NewRequest(nil, false, false).WithSurface(sf)
+	req := reaching("https://sso.internal").WithSurface(sf)
 	if tunnel != plugin.TunnelNone {
 		req = req.WithProfile("lab", tunnel)
 	}
@@ -42,7 +42,7 @@ func refusedAs(sf plugin.Surface, tunnel plugin.Tunnel, err error) *view.Error {
 
 // issued is a certificate valid for days from the date given.
 func issued(from time.Time, days int) *x509.Certificate {
-	return &x509.Certificate{NotBefore: from, NotAfter: from.AddDate(0, 0, days)}
+	return &x509.Certificate{DNSNames: []string{"sso.internal"}, NotBefore: from, NotAfter: from.AddDate(0, 0, days)}
 }
 
 var (
@@ -179,7 +179,7 @@ func TestACertificateThePlatformDoesNotTrustIsNamedAsUntrusted(t *testing.T) {
 		{"the system's verifier, a rule of its own", "darwin",
 			sdktest.SystemVerdict("sso", sdktest.VerdictNotStandardsCompliant), "keycloak.tls.rejected"},
 		{"a name it is not for", "darwin",
-			typed(x509.HostnameError{Certificate: &x509.Certificate{}, Host: "sso.internal"}), "keycloak.tls.rejected"},
+			typed(x509.HostnameError{Certificate: &x509.Certificate{}, Host: "sso.internal"}), "keycloak.tls.name"},
 		{"a date it is not valid on", "darwin",
 			typed(x509.CertificateInvalidError{Cert: &x509.Certificate{}, Reason: x509.Expired}), "keycloak.tls.rejected"},
 		// Go's verifier types each reason of its own, and no CA cures one.
@@ -218,8 +218,10 @@ func TestACertificatesOwnNamesAreNeverReadAsTheDialsFailure(t *testing.T) {
 		sdktest.SystemVerdict(syscall.ECONNREFUSED.Error(), sdktest.VerdictRevoked),
 		sdktest.SystemVerdict(syscall.EHOSTUNREACH.Error(), sdktest.VerdictNotStandardsCompliant),
 	} {
-		if got := refusedAs(plugin.SurfaceCLI, plugin.TunnelNone, verdict); got.Code != "keycloak.tls.rejected" {
-			t.Errorf("%v: classified %s %q, want keycloak.tls.rejected", verdict, got.Code, got.Message)
+		// A name it is not for is tls.name, and any other verdict tls.rejected.
+		if got := refusedAs(plugin.SurfaceCLI, plugin.TunnelNone, verdict); got.Code != "keycloak.tls.rejected" &&
+			got.Code != "keycloak.tls.name" {
+			t.Errorf("%v: classified %s %q, want a refusal of the certificate", verdict, got.Code, got.Message)
 		}
 	}
 }

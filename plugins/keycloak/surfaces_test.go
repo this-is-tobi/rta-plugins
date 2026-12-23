@@ -31,7 +31,8 @@ func TestWhatItSaysNamesWhatItsSurfaceGives(t *testing.T) {
 		return verr.Message + "\n" + verr.Hint
 	}
 	caRefusal := func(sf plugin.Surface, ca string) string {
-		_, verr := httpClient(req(t, "keycloak.overview", map[string]any{"ca-file": ca}).WithSurface(sf))
+		_, verr := service.HTTPClient(req(t, "keycloak.overview",
+			map[string]any{"url": "https://sso.internal", "ca-file": ca}).WithSurface(sf))
 		if verr == nil {
 			t.Fatalf("a ca-file of %s was accepted", ca)
 		}
@@ -111,7 +112,7 @@ func TestWhatItSaysNamesWhatItsSurfaceGives(t *testing.T) {
 			cli:  "is the server up, and is --url right?",
 			mcp:  "is the server up, and is the operator's `url` setting right?",
 			say: func(sf plugin.Surface) string {
-				s := &session{req: req(t, "keycloak.overview", nil).WithSurface(sf), base: "http://127.0.0.1:1"}
+				s := &session{req: reaching("http://127.0.0.1:1").WithSurface(sf), base: "http://127.0.0.1:1"}
 				verr := s.classifyTransport(&stdnet.OpError{Op: "dial", Net: "tcp", Err: os.NewSyscallError("connect", syscall.ECONNREFUSED)})
 				return verr.Message + "\n" + verr.Hint
 			},
@@ -129,8 +130,8 @@ func TestWhatItSaysNamesWhatItsSurfaceGives(t *testing.T) {
 			// server's own certificate the wrong file: it is the file the
 			// untrusted-certificate hint sends the reader to name.
 			name: "a CA file with no PEM certificate in it",
-			cli:  "--ca-file wants a PEM certificate — the CA's, or a self-signed server's own",
-			mcp:  "the operator's `ca-file` setting wants a PEM certificate — the CA's, or a self-signed server's own",
+			cli:  "--ca-file wants a PEM certificate, the CA's or a self-signed server's own",
+			mcp:  "the operator's `ca-file` setting wants a PEM certificate, the CA's or a self-signed server's own",
 			say: func(sf plugin.Surface) string {
 				der := filepath.Join(t.TempDir(), "server.der")
 				if err := os.WriteFile(der, []byte{0x30, 0x03, 0x02, 0x01, 0x01}, 0o600); err != nil {
@@ -141,10 +142,10 @@ func TestWhatItSaysNamesWhatItsSurfaceGives(t *testing.T) {
 		},
 		{
 			name: "a certificate nothing here trusts",
-			cli:  "a Keycloak behind an internal CA wants that CA rather than verification turned off: the CA that issued it belongs in --ca-file",
-			mcp:  "a Keycloak behind an internal CA wants that CA rather than verification turned off: the CA that issued it belongs in the operator's `ca-file` setting",
+			cli:  "behind an internal CA, Keycloak wants that CA rather than verification turned off: the CA that issued it belongs in --ca-file",
+			mcp:  "behind an internal CA, Keycloak wants that CA rather than verification turned off: the CA that issued it belongs in the operator's `ca-file` setting",
 			say: func(sf plugin.Surface) string {
-				s := &session{req: req(t, "keycloak.overview", nil).WithSurface(sf), base: "https://sso.internal"}
+				s := &session{req: reaching("https://sso.internal").WithSurface(sf), base: "https://sso.internal"}
 				verr := s.classifyTransport(x509.UnknownAuthorityError{})
 				return verr.Message + "\n" + verr.Hint
 			},
@@ -157,7 +158,7 @@ func TestWhatItSaysNamesWhatItsSurfaceGives(t *testing.T) {
 			cli:  "`rta explain keycloak.overview` lists every input and which of the command line, the rta config",
 			mcp:  "ask the operator to run `rta explain keycloak.overview`, which lists every setting",
 			say: func(sf plugin.Surface) string {
-				s := &session{req: req(t, "keycloak.overview", nil).WithSurface(sf), base: "https://sso.internal"}
+				s := &session{req: reaching("https://sso.internal").WithSurface(sf), base: "https://sso.internal"}
 				verr := s.classifyTransport(errors.New("handshake went sideways"))
 				return verr.Message + "\n" + verr.Hint
 			},

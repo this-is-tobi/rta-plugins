@@ -14,7 +14,7 @@ import (
 // nothing the reader could change.
 func TestARefusalTheServerGaveNamesTheProfileAndNotTheEndOfItsForward(t *testing.T) {
 	s := &session{
-		req:   plugin.NewRequest(nil, false, false).WithProfile("lab", plugin.TunnelKube),
+		req:   reaching("http://127.0.0.1:41233").WithProfile("lab", plugin.TunnelKube),
 		base:  "http://127.0.0.1:41233",
 		realm: "master",
 	}
