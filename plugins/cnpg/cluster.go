@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // The slice of the CloudNativePG Cluster resource this reads.
@@ -458,18 +459,21 @@ func (c condition) unmet() bool {
 	return c.Status != "True"
 }
 
+// condition is what the operator says of one of its conditions, the zero one where
+// it says nothing.
+func (c cluster) condition(kind string) condition {
+	i := slices.IndexFunc(c.Status.Conditions, func(cond condition) bool { return cond.Type == kind })
+	if i < 0 {
+		return condition{}
+	}
+	return c.Status.Conditions[i]
+}
+
 // archivingFailing is the operator saying that WAL is not reaching its
 // destination, which is the failure that fills the volume a database writes its
 // WAL to and stops it. Only a condition that says False: one that is Unknown is
 // not yet known, and a cluster that archives nowhere carries none.
-func (c cluster) archivingFailing() bool {
-	for _, cond := range c.Status.Conditions {
-		if cond.Type == continuousArchiving && cond.Status == "False" {
-			return true
-		}
-	}
-	return false
-}
+func (c cluster) archivingFailing() bool { return c.condition(continuousArchiving).Status == "False" }
 
 // instances lists the pods with what is known about each, primary first and
 // then by name, so the row that matters is the row at the top.
@@ -753,6 +757,18 @@ func quantities(m map[string]string) string {
 		parts = append(parts, v+" memory")
 	}
 	return strings.Join(parts, ", ")
+}
+
+// oneLine is text somebody else wrote as one line of it: what does not print goes, an
+// escape or a character that turns the direction of the line around, since it is text
+// on the page and never an instruction to the terminal it is read on.
+func oneLine(s string) string {
+	return strings.Join(strings.Fields(strings.Map(func(r rune) rune {
+		if unicode.IsSpace(r) || unicode.IsPrint(r) {
+			return r
+		}
+		return -1
+	}, s)), " ")
 }
 
 func orDash(s string) string {

@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -41,18 +40,18 @@ func cellOf(t *testing.T, tbl view.Table, row int, column string) string {
 
 func TestTheListLeadsWithTheNameAndTheVerdictAndHasNoAge(t *testing.T) {
 	tbl := clusterTable(t, healthy())
-	want := []string{"Cluster", "Status", "Backup", "Ready", "Primary", "Phase"}
+	want := []string{"Namespace", "Cluster", "Status", "Backup", "Ready", "Primary", "Phase"}
 	if got := columnNames(tbl); !slices.Equal(got, want) {
 		t.Fatalf("columns = %v, want %v", got, want)
 	}
-	if tbl.Columns[1].Kind != view.KindStatus {
-		t.Errorf("Status is %q, want it graded", tbl.Columns[1].Kind)
+	if tbl.Columns[2].Kind != view.KindStatus {
+		t.Errorf("Status is %q, want it graded", tbl.Columns[2].Kind)
 	}
-	// The first column is the one a narrow tile keeps, and it holds the whole
-	// name: the namespace beside the cluster, so that two clusters of one name
-	// in two namespaces are two rows that can be told apart.
-	if got := cellOf(t, tbl, 0, "Cluster"); got != "databases/app-db" {
-		t.Errorf("Cluster = %q, want namespace/name", got)
+	// What a narrow tile keeps whatever else it gives up is the name of the
+	// cluster, and the namespace is the last of the others to go, so that two
+	// clusters of one name in two namespaces are two rows that can be told apart.
+	if got := tbl.Columns[tbl.TitleColumn()].Name; got != "Cluster" {
+		t.Errorf("a row is read by its %q, want the cluster", got)
 	}
 	// A column a narrow tile gives up before the verdict: the primary and the
 	// phase say what the verdict already does, and the phase is prose that must
@@ -62,8 +61,10 @@ func TestTheListLeadsWithTheNameAndTheVerdictAndHasNoAge(t *testing.T) {
 			t.Errorf("%s has no priority: a narrow tile would keep it over the Status", name)
 		}
 	}
-	if tbl.Columns[0].Priority != 0 || tbl.Columns[1].Priority != 0 {
-		t.Error("the name and the Status are given up before another column")
+	for _, c := range tbl.Columns[:3] {
+		if c.Priority != 0 {
+			t.Errorf("the %s is given up before another column", c.Name)
+		}
 	}
 }
 
@@ -78,22 +79,31 @@ func TestTheStatusIsTheWorstFindingTheStatusPageWouldList(t *testing.T) {
 		want   string
 	}{
 		{"nothing wrong", func(*cluster) {}, "ok"},
-		{"a primary that is unhealthy", func(c *cluster) { c.Status.PrimaryFailingSince = &failing }, "fail"},
-		{"no primary", func(c *cluster) { c.Status.CurrentPrimary, c.Status.TargetPrimary = "", "" }, "fail"},
-		{"fewer instances than asked", func(c *cluster) { c.Status.ReadyInstances = 2 }, "warn"},
+		{"a primary that is unhealthy", func(c *cluster) { c.Status.PrimaryFailingSince = &failing }, "fail — primary"},
+		{"no primary", func(c *cluster) { c.Status.CurrentPrimary, c.Status.TargetPrimary = "", "" }, "fail — primary"},
+		{"fewer instances than asked", func(c *cluster) { c.Status.ReadyInstances = 2 }, "warn — instances"},
 		{"WAL archiving failing", func(c *cluster) {
 			c.Status.Conditions = append(c.Status.Conditions, condition{Type: "ContinuousArchiving", Status: "False"})
-		}, "warn"},
-		{"no backup configured and none ever taken", func(c *cluster) { c.Status.LastSuccessfulBackup = "" }, "warn"},
+		}, "warn — WAL archiving"},
+		{"no backup configured and none ever taken", func(c *cluster) { c.Status.LastSuccessfulBackup = "" }, "warn — backup"},
 		{"an expired certificate", func(c *cluster) {
 			c.Status.Certificates.Expirations = map[string]string{
 				"app-db-server": time.Now().Add(-time.Hour).UTC().Format("2006-01-02 15:04:05 -0700 MST"),
 			}
-		}, "fail"},
+		}, "fail — certificates"},
+		// The failure is named before the warning, wherever each of them is found.
 		{"a warning and a failure", func(c *cluster) {
 			c.Status.ReadyInstances = 2
-			c.Status.PrimaryFailingSince = &failing
-		}, "fail"},
+			c.Status.Certificates.Expirations = map[string]string{
+				"app-db-server": time.Now().Add(-time.Hour).UTC().Format("2006-01-02 15:04:05 -0700 MST"),
+			}
+		}, "fail — certificates, 1 more"},
+		// What turns into an outage by being left, before what only exposes it.
+		{"several warnings", func(c *cluster) {
+			c.Status.Topology.NodesUsed = 1
+			c.Status.LastSuccessfulBackup = ""
+			c.Status.Conditions = append(c.Status.Conditions, condition{Type: "ContinuousArchiving", Status: "False"})
+		}, "warn — WAL archiving, 2 more"},
 		{"a note that is not a finding", func(c *cluster) {
 			c.Spec.Plugins = []clusterPlugin{{Name: barmanCloudPlugin, IsWALArchiver: true}}
 			c.Status.LastSuccessfulBackup = ""
@@ -204,12 +214,12 @@ func TestAFleetReadsAsItIsAndEveryRowCarriesItsName(t *testing.T) {
 
 	tbl := clusterTable(t, shop, scratch, ledger, auth)
 	for i, want := range [][]string{
-		{"payments/shop-db", "warn", "failing"},
-		{"auth/scratch-db", "warn", "none"},
-		{"payments/ledger-db", "warn", "4h ago"},
-		{"auth/auth-db", "fail", "4h ago"},
+		{"payments", "shop-db", "warn — WAL archiving", "failing"},
+		{"auth", "scratch-db", "warn — backup", "none"},
+		{"payments", "ledger-db", "warn — instances", "4h ago"},
+		{"auth", "auth-db", "fail — primary", "4h ago"},
 	} {
-		got := []string{cellOf(t, tbl, i, "Cluster"), cellOf(t, tbl, i, "Status"), cellOf(t, tbl, i, "Backup")}
+		got := []string{cellOf(t, tbl, i, "Namespace"), cellOf(t, tbl, i, "Cluster"), cellOf(t, tbl, i, "Status"), cellOf(t, tbl, i, "Backup")}
 		if !slices.Equal(got, want) {
 			t.Errorf("row %d = %v, want %v", i, got, want)
 		}
@@ -225,8 +235,8 @@ func TestTheSameNameInTwoNamespacesIsTwoRowsAndNoClustersIsASentence(t *testing.
 	a, b := healthy(), healthy()
 	b.Metadata.Namespace = "staging"
 	tbl := clusterTable(t, a, b)
-	if x, y := cellOf(t, tbl, 0, "Cluster"), cellOf(t, tbl, 1, "Cluster"); x == y || !strings.HasSuffix(x, "/app-db") {
-		t.Errorf("rows = %q and %q, want two that can be told apart", x, y)
+	if got, want := clusterNames(tbl), []string{"databases/app-db", "staging/app-db"}; !slices.Equal(got, want) {
+		t.Errorf("rows = %v, want two that can be told apart", got)
 	}
 	empty := clusterTable(t)
 	if len(empty.Rows) != 0 || empty.Empty == "" {
