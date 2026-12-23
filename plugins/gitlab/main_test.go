@@ -546,6 +546,33 @@ func TestEveryListNamesItsRowsProject(t *testing.T) {
 	}
 }
 
+// A pipeline's page is opened to find what failed, and the log says why: L on a
+// job reads it, with the job's own id and the project it is in. log.get names its
+// project in a grant and so takes it from no checkout: a row without that column
+// would open a form asking for what the page already knew.
+func TestAJobsRowOpensItsLog(t *testing.T) {
+	at := slices.IndexFunc(Plugin().Capabilities, func(c plugin.Capability) bool { return c.ID == "gitlab.pipeline.show" })
+	want := []plugin.Action{{Key: "L", Label: "log", Target: "gitlab.log.get", Source: plugin.ActionRow, Bare: true,
+		Seed: map[string]string{"id": "Job ID"}}}
+	if got := Plugin().Capabilities[at].Actions; !reflect.DeepEqual(got, want) {
+		t.Errorf("actions = %+v, want %+v", got, want)
+	}
+	// The shape of the answer documented under "List all jobs by pipeline"
+	// (docs.gitlab.com/api/jobs).
+	srv := fakeGitLab(t, map[string]string{"/projects/g%2Fsub%2Fp/pipelines/3/jobs": `[{"id":21,"name":"unit","stage":"test",` +
+		`"status":"failed","failure_reason":"script_failure","duration":61.4,"allow_failure":false}]`})
+	v, err := run(t, "gitlab.pipeline.show", map[string]any{"url": srv.URL, "token": fakeToken, "project": "g/sub/p", "id": 3})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tbl := v.(view.Table)
+	for column, want := range map[string]string{"Job ID": "21", "Project": "g/sub/p", "Why it failed": "script failure"} {
+		if got := cells(t, tbl, column); !slices.Equal(got, []string{want}) {
+			t.Errorf("%s = %v, want %s", column, got, want)
+		}
+	}
+}
+
 // The description is drawn by rta's renderer and, through -o markdown or a
 // client rendering the JSON, by others: a code block it leaves open, cut or
 // not, is closed by the run that opened it, and a cut falls between
