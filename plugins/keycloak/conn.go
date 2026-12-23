@@ -168,7 +168,7 @@ func newSession(req plugin.Request) (*session, *view.Error) {
 // authenticate mints the token this run's requests carry, from the client
 // secret, which newSession has seen is there.
 func (s *session) authenticate(ctx context.Context) (*session, *view.Error) {
-	req, base, realm, secret := s.req, s.base, s.realm, s.req.String("client-secret")
+	req, realm, secret := s.req, s.realm, s.req.String("client-secret")
 	authRealm := req.String("auth-realm")
 	if authRealm == "" {
 		authRealm = realm
@@ -178,11 +178,24 @@ func (s *session) authenticate(ctx context.Context) (*session, *view.Error) {
 		"client_id":     {req.String("client-id")},
 		"client_secret": {secret},
 	}
-	tokenURL := base + "/realms/" + url.PathEscape(authRealm) + "/protocol/openid-connect/token"
+	realmPath := "/realms/" + url.PathEscape(authRealm)
 	var issued struct {
 		AccessToken string `json:"access_token"`
 	}
-	if verr := s.post(ctx, tokenURL, form, &issued, s.classifyToken); verr != nil {
+	var status int
+	mint := func() *view.Error {
+		return s.post(ctx, s.base+realmPath+"/protocol/openid-connect/token", form, &issued,
+			func(code int, body []byte) *view.Error {
+				status = code
+				return s.classifyToken(code, body)
+			})
+	}
+	verr := mint()
+	if verr != nil && status == http.StatusNotFound && s.underAuth(ctx, realmPath) {
+		s.base += "/auth"
+		verr = mint()
+	}
+	if verr != nil {
 		return nil, verr
 	}
 	if issued.AccessToken == "" {
@@ -191,6 +204,35 @@ func (s *session) authenticate(ctx context.Context) (*session, *view.Error) {
 	}
 	s.token = issued.AccessToken
 	return s, nil
+}
+
+// underAuth reports whether the realm at realmPath is served under /auth at
+// the end of a forward the host opened, having been asked for at its root.
+//
+// **The host fills url with the forward's end and no path**, so the /auth a
+// Keycloak before 17 serves under, and a later one told to keep it, is gone
+// with the address it was written in. Unlike github's /api/v3 it is not every
+// server's, so it is looked for and never assumed, by the realm's discovery
+// document: a request that carries no credential. Only through a forward, and
+// only where url has no path, since anywhere else url is the operator's own
+// words for where the server is.
+func (s *session) underAuth(ctx context.Context, realmPath string) bool {
+	if s.req.Tunnel() == plugin.TunnelNone || !s.atRoot() {
+		return false
+	}
+	var found struct {
+		Issuer string `json:"issuer"`
+	}
+	none := func(int, []byte) *view.Error { return view.Errorf("keycloak.notfound", "nothing there") }
+	verr := s.call(ctx, http.MethodGet, s.base+"/auth"+realmPath+"/.well-known/openid-configuration",
+		nil, "", &found, none)
+	return verr == nil && found.Issuer != ""
+}
+
+// atRoot reports whether base names a server and no path below it.
+func (s *session) atRoot() bool {
+	parsed, err := url.Parse(s.base)
+	return err == nil && parsed.Path == ""
 }
 
 // withSession is the shape every capability here has: connect, or return
@@ -531,9 +573,14 @@ func (s *session) classifyToken(code int, body []byte) *view.Error {
 		if s.req.String("auth-realm") != "" {
 			asked = "auth-realm"
 		}
+		hint := sf.SettingName("auth-realm") + " (or " + sf.SettingName("realm") + ") names the realm the client " +
+			"lives in; the issuer URL's last segment is its name"
+		if s.req.Tunnel() != plugin.TunnelNone {
+			hint += "; a forward carries no path, so through one a Keycloak is found at its root or under /auth " +
+				"and at no other relative path"
+		}
 		return view.Errorf("keycloak.realm.unknown", "%s has no realm to authenticate against: %s", s.reached(), firstOf(desc, oauthErr)).
-			WithHint(sf.SettingName("auth-realm") + " (or " + sf.SettingName("realm") + ") names the realm the client " +
-				"lives in; the issuer URL's last segment is its name").
+			WithHint(hint).
 			WithInput(asked)
 	case code == http.StatusUnauthorized,
 		code == http.StatusBadRequest && (oauthErr == "invalid_client" || oauthErr == "invalid_grant"):
