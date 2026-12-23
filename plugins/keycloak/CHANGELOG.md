@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.16.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/keycloak/v0.15.0...plugins/keycloak/v0.16.0) (2026-12-23)
+
+
+### Features
+
+* **keycloak:** the overview says how many logins failed in the last day ([15b787c](https://github.com/this-is-tobi/rta-plugins/commit/15b787cdca60408243b4b654464837f1323301d0))
+* **keycloak:** the overview's settings are on its page, and its rows open ([48dd872](https://github.com/this-is-tobi/rta-plugins/commit/48dd87230bff3252c7ec49fa96ddcad2ef160555))
+
+
+### Bug Fixes
+
+* **keycloak:** a line is coloured by what it means and not by a name in it ([53d182d](https://github.com/this-is-tobi/rta-plugins/commit/53d182d46b61533b6a97b43b7d85222341e2e034))
+* **keycloak:** a realm whose settings are withheld is not called disabled ([5710b24](https://github.com/this-is-tobi/rta-plugins/commit/5710b247adb60522a81b42b6daca06cd4a169134))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.80.0 ([848ddc2](https://github.com/this-is-tobi/rta-plugins/commit/848ddc2c6a72bffb50c48560f971b7567ac75ca8))
+* every plugin builds against rta v0.81.0 ([d905a68](https://github.com/this-is-tobi/rta-plugins/commit/d905a683527373c46cbd338a5e5a19f0144ddda5))
+
 ## [0.15.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/keycloak/v0.14.1...plugins/keycloak/v0.15.0) (2026-12-23)
 
 

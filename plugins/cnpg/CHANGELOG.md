@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.19.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/cnpg/v0.18.2...plugins/cnpg/v0.19.0) (2026-12-23)
+
+
+### Features
+
+* **cnpg:** the list says which finding, and enter on a row opens its cluster ([b9d379a](https://github.com/this-is-tobi/rta-plugins/commit/b9d379ab98451a1ab8a0b08a108536de24d53de8))
+* **cnpg:** the page of a cluster opens with what is wrong with it ([e0b0262](https://github.com/this-is-tobi/rta-plugins/commit/e0b02620a34cbb0b1c38201164336e86dde8b6c7))
+
+
+### Bug Fixes
+
+* **cnpg:** a certificate the operator renews warns once its renewal is overdue ([d08647a](https://github.com/this-is-tobi/rta-plugins/commit/d08647a34c4512f5788fc5a5badee5e02b28cf93))
+* **cnpg:** a cluster is not a warning for as long as its backup runs ([e509c0d](https://github.com/this-is-tobi/rta-plugins/commit/e509c0dbe985e3cb0cfbfe0c56b795d36e1f0160))
+* **cnpg:** a cluster that is being created is not one without a primary ([37ce9b2](https://github.com/this-is-tobi/rta-plugins/commit/37ce9b236a1099b343a20d39bfc7a17b20d09600))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.80.0 ([848ddc2](https://github.com/this-is-tobi/rta-plugins/commit/848ddc2c6a72bffb50c48560f971b7567ac75ca8))
+* every plugin builds against rta v0.81.0 ([d905a68](https://github.com/this-is-tobi/rta-plugins/commit/d905a683527373c46cbd338a5e5a19f0144ddda5))
+
 ## [0.18.2](https://github.com/this-is-tobi/rta-plugins/compare/plugins/cnpg/v0.18.1...plugins/cnpg/v0.18.2) (2026-12-23)
 
 

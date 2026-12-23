@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.17.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/kube/v0.16.2...plugins/kube/v0.17.0) (2026-12-23)
+
+
+### Features
+
+* **kube:** a provisioned kubeconfig is drawn in the colours of YAML ([a2f567a](https://github.com/this-is-tobi/rta-plugins/commit/a2f567a710399358b1835d751fd06e3fe8aa6b15))
+* **kube:** every line of the overview declares how it stands, and its counts are numbers ([39402de](https://github.com/this-is-tobi/rta-plugins/commit/39402de963d5bd78d310e58ed88d3b8fd6078e45))
+* **kube:** the detailed overview has the last warning events, and no two lines share a key ([6ff8766](https://github.com/this-is-tobi/rta-plugins/commit/6ff8766a2f26c5566550753dd0198ca446d24d28))
+* **kube:** the overview says why a pod or a node is down, and since when ([17126fa](https://github.com/this-is-tobi/rta-plugins/commit/17126faf93526bacb942c02e287998df4d60b22e))
+
+
+### Bug Fixes
+
+* **kube:** a certificate a controller renews warns once its renewal is overdue ([b762922](https://github.com/this-is-tobi/rta-plugins/commit/b762922e45147762ec93fc63da75df422222e20f))
+* **kube:** a cordoned node that is away is a warning and not a failure ([7a26277](https://github.com/this-is-tobi/rta-plugins/commit/7a26277436218a3534acb6c010b549338e5b5e1a))
+* **kube:** a pod that is starting is not a failure, and one left in Failed is a warning with its age ([4cfb7b1](https://github.com/this-is-tobi/rta-plugins/commit/4cfb7b1c0c3b74904474d50654b9731545ef4beb))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.80.0 ([848ddc2](https://github.com/this-is-tobi/rta-plugins/commit/848ddc2c6a72bffb50c48560f971b7567ac75ca8))
+* every plugin builds against rta v0.81.0 ([d905a68](https://github.com/this-is-tobi/rta-plugins/commit/d905a683527373c46cbd338a5e5a19f0144ddda5))
+
 ## [0.16.2](https://github.com/this-is-tobi/rta-plugins/compare/plugins/kube/v0.16.1...plugins/kube/v0.16.2) (2026-12-23)
 
 

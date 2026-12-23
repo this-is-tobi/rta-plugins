@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.19.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/s3/v0.18.0...plugins/s3/v0.19.0) (2026-12-23)
+
+
+### Features
+
+* **s3:** an object and a policy are drawn in the colours of their language ([628c081](https://github.com/this-is-tobi/rta-plugins/commit/628c08108cbf2a415fc5b6fe0ca322bddb28576e))
+* **s3:** an object that is a picture is shown as one ([fcd91ee](https://github.com/this-is-tobi/rta-plugins/commit/fcd91ee4f98f5e555263d9ff0bdbbbb0f580daee))
+* **s3:** the detail of several buckets is one table, the ones to look at first ([da860f0](https://github.com/this-is-tobi/rta-plugins/commit/da860f0a67e0c645d5c0c9d43399461f2c0b2fb4))
+* **s3:** the overview says how much a bucket holds, and leads with its newest write ([699b2dd](https://github.com/this-is-tobi/rta-plugins/commit/699b2dded35a4b0ec96b8d928f3432c356a64a2e))
+* **s3:** the overview warns of a bucket nothing was written to for too long ([78cd8c5](https://github.com/this-is-tobi/rta-plugins/commit/78cd8c5c902f2dea5a8756c83c474b8cc4f7a770))
+
+
+### Bug Fixes
+
+* **s3:** a bucket read in part is not shown as the stalest ([8a298f2](https://github.com/this-is-tobi/rta-plugins/commit/8a298f20f5049fd94d6986848d0b0c28653936e9))
+* **s3:** a setting a key may not read no longer makes the overview amber ([b3abd2f](https://github.com/this-is-tobi/rta-plugins/commit/b3abd2f6f27cca619c4d5fc79ac4b8a5b89d7a01))
+* **s3:** the retention of a bucket says what becomes of old versions and unfinished uploads ([9995af1](https://github.com/this-is-tobi/rta-plugins/commit/9995af11b6dd2d14193e54076fa445cde59f098b))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.80.0 ([848ddc2](https://github.com/this-is-tobi/rta-plugins/commit/848ddc2c6a72bffb50c48560f971b7567ac75ca8))
+* every plugin builds against rta v0.81.0 ([d905a68](https://github.com/this-is-tobi/rta-plugins/commit/d905a683527373c46cbd338a5e5a19f0144ddda5))
+
 ## [0.18.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/s3/v0.17.3...plugins/s3/v0.18.0) (2026-12-23)
 
 

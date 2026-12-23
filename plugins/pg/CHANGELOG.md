@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.23.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/pg/v0.22.0...plugins/pg/v0.23.0) (2026-12-23)
+
+
+### Features
+
+* **pg:** a session left in a transaction, a lock waited for and a transaction open for hours warn ([3252de8](https://github.com/this-is-tobi/rta-plugins/commit/3252de85804b78d9f712aa3c0884655ad15f6602))
+* **pg:** the description of a schema is drawn in the colours of SQL ([434bc3a](https://github.com/this-is-tobi/rta-plugins/commit/434bc3a245fadf4ade85642fec5863238be8bfd5))
+* **pg:** the overview names what is wrong with replication and since when archiving fails ([40ced8b](https://github.com/this-is-tobi/rta-plugins/commit/40ced8bfbd434c36d28a1fbdeb46431c3980e68a))
+* **pg:** the overview says how near transaction ID wraparound is, and in which database ([b84eb23](https://github.com/this-is-tobi/rta-plugins/commit/b84eb2327acb9a27e634f6889ef7b6b6c70dd0fc))
+* **pg:** the overview's page lists the longest transactions of the server and what blocks each ([1878084](https://github.com/this-is-tobi/rta-plugins/commit/187808423797b8ab6a0d8f49a9abb55f4e735e17))
+* **pg:** the overview's page opens with what its tile says, and a section that fails says so ([bfd0101](https://github.com/this-is-tobi/rta-plugins/commit/bfd01014ef97160f72cc306242f5dba92e3808f5))
+
+
+### Bug Fixes
+
+* **pg:** a database or a role is not coloured by the word its name begins with ([ce407eb](https://github.com/this-is-tobi/rta-plugins/commit/ce407eb078b55e29dd1ca638153fdca1d4b85f86))
+* **pg:** pg.activity says it lists one database, and the oldest server read is not called maintained ([bc0eb22](https://github.com/this-is-tobi/rta-plugins/commit/bc0eb229ea70dee7b92742d4acdcee690e7d18de))
+* **pg:** what an ordinary role is not shown is said on the overview and not graded ([8205240](https://github.com/this-is-tobi/rta-plugins/commit/8205240c26657498ce7ec604d66bf90d3ea07c73))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.80.0 ([848ddc2](https://github.com/this-is-tobi/rta-plugins/commit/848ddc2c6a72bffb50c48560f971b7567ac75ca8))
+* every plugin builds against rta v0.81.0 ([d905a68](https://github.com/this-is-tobi/rta-plugins/commit/d905a683527373c46cbd338a5e5a19f0144ddda5))
+
 ## [0.22.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/pg/v0.21.1...plugins/pg/v0.22.0) (2026-12-23)
 
 

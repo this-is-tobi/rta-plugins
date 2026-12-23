@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.15.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/redis/v0.14.0...plugins/redis/v0.15.0) (2026-12-23)
+
+
+### Features
+
+* **redis:** a server that is loading says how far it is ([95357bb](https://github.com/this-is-tobi/rta-plugins/commit/95357bb8a905004e6d8545e2c6eb51e90e7d40b2))
+* **redis:** the overview says when the cluster this node belongs to is down ([ff5204e](https://github.com/this-is-tobi/rta-plugins/commit/ff5204e2458ef6df7be8f5518ea5145717ce8455))
+
+
+### Bug Fixes
+
+* **redis:** a lost AOF write is a failure on the overview ([fb1194d](https://github.com/this-is-tobi/rta-plugins/commit/fb1194de625ebe707f8b720e5357be90d1515268))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.80.0 ([848ddc2](https://github.com/this-is-tobi/rta-plugins/commit/848ddc2c6a72bffb50c48560f971b7567ac75ca8))
+* every plugin builds against rta v0.81.0 ([d905a68](https://github.com/this-is-tobi/rta-plugins/commit/d905a683527373c46cbd338a5e5a19f0144ddda5))
+
 ## [0.14.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/redis/v0.13.1...plugins/redis/v0.14.0) (2026-12-23)
 
 

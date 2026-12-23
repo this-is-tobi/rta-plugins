@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.7.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/gitlab/v0.6.0...plugins/gitlab/v0.7.0) (2026-12-23)
+
+
+### Features
+
+* **gitlab:** a job's log is drawn by how bad its lines are ([4841162](https://github.com/this-is-tobi/rta-plugins/commit/4841162c76e42f95dd79a1759d935dc5afbbbc27))
+* **gitlab:** a listing says how long ago ([ee08bd1](https://github.com/this-is-tobi/rta-plugins/commit/ee08bd1e4a907b61270381314ffa107211569974))
+* **gitlab:** a red branch says since when and at which commit it broke ([83861bf](https://github.com/this-is-tobi/rta-plugins/commit/83861bf86a50b098ab3bc33583a136c9f241744c))
+* **gitlab:** the L key on a job opens its log ([8c43186](https://github.com/this-is-tobi/rta-plugins/commit/8c43186575f7a45943b30a50f3410ba0035b750b))
+* **gitlab:** the overview is a short tile, its lists behind detail ([fa51a4b](https://github.com/this-is-tobi/rta-plugins/commit/fa51a4bb92410583f63d91196ddf19a87d4480e7))
+* **gitlab:** the overview lists the merge requests you opened ([473165f](https://github.com/this-is-tobi/rta-plugins/commit/473165fc71eba6a60d4e961447ea910eae973afd))
+
+
+### Bug Fixes
+
+* **gitlab:** a job that was skipped, canceled or waits to be wanted is not a warning ([502de16](https://github.com/this-is-tobi/rta-plugins/commit/502de16ea6c199955c179efd3f4940c9b8d06b01))
+* **gitlab:** a page is coloured by what is wrong, not by how a title begins ([fb164c5](https://github.com/this-is-tobi/rta-plugins/commit/fb164c502b179c342d522107caede7278cbbd4c5))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.80.0 ([848ddc2](https://github.com/this-is-tobi/rta-plugins/commit/848ddc2c6a72bffb50c48560f971b7567ac75ca8))
+* every plugin builds against rta v0.81.0 ([d905a68](https://github.com/this-is-tobi/rta-plugins/commit/d905a683527373c46cbd338a5e5a19f0144ddda5))
+
 ## [0.6.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/gitlab/v0.5.1...plugins/gitlab/v0.6.0) (2026-12-23)
 
 

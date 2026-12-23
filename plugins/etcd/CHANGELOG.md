@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.15.1](https://github.com/this-is-tobi/rta-plugins/compare/plugins/etcd/v0.15.0...plugins/etcd/v0.15.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **etcd:** an alarm is on the row of the member it is about ([29c1816](https://github.com/this-is-tobi/rta-plugins/commit/29c1816fb7a1a9e7e394a75030a98def668489c2))
+* **etcd:** every member is graded for space, and a NOSPACE alarm says how to clear it ([27e2fd0](https://github.com/this-is-tobi/rta-plugins/commit/27e2fd099f948325c3e7fbe360802a2e1e8ffff9))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.80.0 ([848ddc2](https://github.com/this-is-tobi/rta-plugins/commit/848ddc2c6a72bffb50c48560f971b7567ac75ca8))
+* every plugin builds against rta v0.81.0 ([d905a68](https://github.com/this-is-tobi/rta-plugins/commit/d905a683527373c46cbd338a5e5a19f0144ddda5))
+
 ## [0.15.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/etcd/v0.14.1...plugins/etcd/v0.15.0) (2026-12-23)
 
 

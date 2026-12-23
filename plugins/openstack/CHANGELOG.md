@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.6.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/openstack/v0.5.0...plugins/openstack/v0.6.0) (2026-12-23)
+
+
+### Features
+
+* **openstack:** the overview says which quota runs out first and why a server failed ([8b4b61d](https://github.com/this-is-tobi/rta-plugins/commit/8b4b61d4d2d075725ab344bd259a35d1f8fbecd9))
+
+
+### Bug Fixes
+
+* **openstack:** the overview is not ok over a part it could not read ([13ddeba](https://github.com/this-is-tobi/rta-plugins/commit/13ddeba471d7f7766545ffc323872fb97ebb1efd))
+* **openstack:** volumes and snapshots answer on a cloud that checks versions ([103133c](https://github.com/this-is-tobi/rta-plugins/commit/103133cec37ee77c4fa8a6a5f23c2feadd2156d5))
+* **openstack:** what a restart or a snapshot did is not coloured by a name ([27b09ea](https://github.com/this-is-tobi/rta-plugins/commit/27b09ea6ee31964ab36eedc803a3519b8d97dbed))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.80.0 ([848ddc2](https://github.com/this-is-tobi/rta-plugins/commit/848ddc2c6a72bffb50c48560f971b7567ac75ca8))
+* every plugin builds against rta v0.81.0 ([d905a68](https://github.com/this-is-tobi/rta-plugins/commit/d905a683527373c46cbd338a5e5a19f0144ddda5))
+
 ## [0.5.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/openstack/v0.4.1...plugins/openstack/v0.5.0) (2026-12-23)
 
 
