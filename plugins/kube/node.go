@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -208,6 +209,7 @@ func occupiedSlots(pods []podItem) int {
 // them: the ones that are not Ready, the ones deliberately cordoned, and the
 // ones under a resource pressure the kubelet is reporting.
 func nodeTrouble(nodes []nodeItem) (notReady, cordoned, pressured []string) {
+	var away []string
 	for _, n := range nodes {
 		h := healthOfNode(n)
 		switch {
@@ -216,7 +218,11 @@ func nodeTrouble(nodes []nodeItem) (notReady, cordoned, pressured []string) {
 			if h.why != "" {
 				line += " — " + h.why
 			}
-			notReady = append(notReady, line)
+			if h.cordoned {
+				away = append(away, line)
+			} else {
+				notReady = append(notReady, line)
+			}
 		case h.cordoned:
 			cordoned = append(cordoned, n.Metadata.Name)
 		}
@@ -224,7 +230,7 @@ func nodeTrouble(nodes []nodeItem) (notReady, cordoned, pressured []string) {
 			pressured = append(pressured, n.Metadata.Name+" ("+p+")")
 		}
 	}
-	return notReady, cordoned, pressured
+	return slices.Concat(notReady, away), cordoned, pressured
 }
 
 func runNodeList(ctx context.Context, req plugin.Request) (view.View, error) {

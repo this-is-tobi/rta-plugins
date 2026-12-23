@@ -507,7 +507,7 @@ func Plugin() plugin.Plugin {
 			Summary:  "One cluster at a glance: its verdict, and what is not healthy",
 			Keywords: []string{"summary", "health", "dashboard", "status"},
 			Description: "The first row, `status`, is the verdict: ok, or warn or fail with the worst facts. Fail " +
-				"is a node not Ready, a pod not serving, a deployment with no replica ready, an expired " +
+				"is an uncordoned node not Ready, a pod not serving, a deployment with no replica ready, an expired " +
 				"certificate, or nothing readable at all; warn is any other trouble a row names, or a row " +
 				"not read, but for nodes or Secrets a credential is refused. Then: the nodes (not Ready, " +
 				"under pressure or cordoned, `skew` when the kubelets span minor versions), the pods not serving by the reason they " +
@@ -515,7 +515,7 @@ func Plugin() plugin.Plugin {
 				"deployments short of replicas or stuck, TLS certificates expired, expiring within 30 days " +
 				"or that a controller is late to renew, quotas over 80%, pod-slot headroom from the " +
 				"schedulable nodes' max-pods, and the context with the kubelet versions. A finished Job, a " +
-				"cordoned node, a rollout under way and a pod in its first 15 minutes are said and are no " +
+				"cordoned node, a rollout under way and a pod's first 15 minutes are said and are no " +
 				"fault. `detail` adds the server, the namespaces, the nodes, pods and deployments " +
 				"themselves, why each pod is down, and the ten last warning events.\n\n" +
 				"Reads every pod, Deployment, ResourceQuota and TLS Secret of each namespace `namespace` " +
