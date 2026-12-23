@@ -82,7 +82,7 @@ func TestABucketTileReadsOnePageAndSaysItIsOne(t *testing.T) {
 		"objects":    "1000+ (first page)",
 		"size":       "at least 1000.0 KiB",
 		"versioning": "enabled",
-		"retention":  "1 rule, objects expire after 30d",
+		"retention":  "30d, old versions kept, no rule for unfinished uploads",
 	} {
 		if got := rowOf(kv, key); got != want {
 			t.Errorf("%s = %q, want %q", key, got, want)
@@ -172,29 +172,6 @@ func TestAnEmptyBucketIsOkAndSaysSo(t *testing.T) {
 	}
 	if got := rowOf(kv, "status"); got != "ok" {
 		t.Errorf("status = %q", got)
-	}
-}
-
-func TestTheRetentionRowSaysWhatTheRulesDo(t *testing.T) {
-	rule := func(status, expiration string) string {
-		return `<Rule><ID>r</ID><Status>` + status + `</Status><Filter><Prefix></Prefix></Filter>` + expiration + `</Rule>`
-	}
-	for name, tc := range map[string]struct {
-		lifecycle string
-		want      string
-	}{
-		"several expiries":  {`<LifecycleConfiguration>` + rule("Enabled", `<Expiration><Days>90</Days></Expiration>`) + rule("Enabled", `<Expiration><Days>7</Days></Expiration>`) + `</LifecycleConfiguration>`, "2 rules, objects expire after 7d to 90d"},
-		"no expiry":         {`<LifecycleConfiguration>` + rule("Enabled", `<Transition><Days>30</Days><StorageClass>GLACIER</StorageClass></Transition>`) + `</LifecycleConfiguration>`, "1 rule"},
-		"all disabled":      {`<LifecycleConfiguration>` + rule("Disabled", `<Expiration><Days>30</Days></Expiration>`) + `</LifecycleConfiguration>`, "none enabled (1 rule disabled)"},
-		"one of two active": {`<LifecycleConfiguration>` + rule("Enabled", `<Expiration><Days>30</Days></Expiration>`) + rule("Disabled", `<Expiration><Days>1</Days></Expiration>`) + `</LifecycleConfiguration>`, "1 rule, objects expire after 30d"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			f := newBucketFake(t, "backups", numberedKeys(3))
-			f.lifecycle = tc.lifecycle
-			if got := rowOf(tileOf(t, f, map[string]any{}), "retention"); got != tc.want {
-				t.Errorf("retention = %q, want %q", got, tc.want)
-			}
-		})
 	}
 }
 

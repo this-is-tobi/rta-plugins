@@ -1028,7 +1028,7 @@ func TestTheDetailOfSeveralBucketsIsTheDetailOfEachOne(t *testing.T) {
 			}
 		}
 	}
-	if got := sections["media"]["retention"]; got != "1 rule, objects expire after 30d" {
+	if got := sections["media"]["retention"]; got != "30d, old versions kept, no rule for unfinished uploads" {
 		t.Errorf("media retention = %q", got)
 	}
 	if got := sections["logs"]["status"]; got != "warn — retention could not be read" {
