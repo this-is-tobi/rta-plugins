@@ -88,7 +88,16 @@ type cluster struct {
 		// field is "whatever this operator does", not "disabled" — and
 		// printing a guess would be worse than printing nothing.
 		EnableSuperuserAccess *bool `json:"enableSuperuserAccess,omitempty"`
-		ReplicationSlots      struct {
+		// Certificates names the Secrets a person supplies in place of the ones the
+		// operator would generate, one by one: a cluster may bring the server's and
+		// leave the clients' to the operator.
+		Certificates struct {
+			ServerCASecret       string `json:"serverCASecret,omitempty"`
+			ServerTLSSecret      string `json:"serverTLSSecret,omitempty"`
+			ClientCASecret       string `json:"clientCASecret,omitempty"`
+			ReplicationTLSSecret string `json:"replicationTLSSecret,omitempty"`
+		} `json:"certificates"`
+		ReplicationSlots struct {
 			HighAvailability struct {
 				Enabled *bool `json:"enabled,omitempty"`
 			} `json:"highAvailability"`
@@ -118,9 +127,8 @@ type cluster struct {
 		} `json:"pgDataImageInfo"`
 		TimelineID int `json:"timelineID"`
 
-		// The operator rotates these itself, so an expiry approaching means
-		// the rotation is not happening — an operator wedged or paused — not
-		// a renewal somebody forgot.
+		// When each certificate the cluster uses expires, by the name of its
+		// Secret, whoever renews it (clusterCert).
 		Certificates struct {
 			Expirations map[string]string `json:"expirations"`
 		} `json:"certificates"`
@@ -573,29 +581,80 @@ func (c cluster) primaryFor() (string, bool) {
 	return age(t), true
 }
 
-// soonestCert is the certificate closest to expiry, because the one nearest
-// the cliff is the one the question is about — the operator rotates all of a
-// cluster's certificates together, so in practice they expire together too.
+// clusterCert is one certificate the cluster uses: when it expires, and whether
+// somebody supplied it.
+type clusterCert struct {
+	secret   string
+	expires  time.Time
+	supplied bool
+}
+
+const (
+	// certWarnDays mirrors builtin/internal/x509check.DefaultWarnDays — restated
+	// rather than imported, because this plugin is its own module and that package
+	// is internal to the core binary. If the two ever disagree, the core value is
+	// the one to follow.
+	certWarnDays = 30
+	// operatorRenewsDays is how long before it expires the operator renews a
+	// certificate it generated, unless it was configured otherwise
+	// (EXPIRING_CHECK_THRESHOLD), which it says nowhere in the resource.
+	operatorRenewsDays = 7
+)
+
+const day = 24 * time.Hour
+
+// window is how much of its life a certificate may have left before somebody has to
+// look at it.
+//
+// One the operator generated is nobody's until the operator is late. It lives ninety
+// days, and thirty of them ahead called every healthy cluster a warning for three
+// weeks of each quarter, under a sentence that said the operator should have renewed
+// it already, which it had no reason to. Late is a day past its turn, because the
+// operator looks when it next reconciles the cluster and not on the hour.
+//
+// One somebody supplied is theirs, thirty days ahead like every other certificate
+// rta grades. cert-manager may be the one that renews it, and then thirty days is
+// early for some; but that is written on the Secret and not on the cluster, so this
+// stays on the side of saying it (kube.cert.list reads the Secrets, and knows).
+func (c clusterCert) window() time.Duration {
+	if c.supplied {
+		return certWarnDays * day
+	}
+	return (operatorRenewsDays - 1) * day
+}
+
+// lapsing is whether the certificate has expired or is inside its window.
+func (c clusterCert) lapsing() bool { return time.Until(c.expires) < c.window() }
+
+// renewedBy is whose the renewal is, which is what a date means.
+func (c clusterCert) renewedBy() string {
+	if c.supplied {
+		return "supplied in spec.certificates, so whoever issued it renews it"
+	}
+	return "renewed by the operator"
+}
+
+// certs is the cluster's certificates, the first to expire first.
 //
 // unparsed names the expirations it could not read. Skipping them silently
 // meant a cluster whose only certificate carried a timestamp in a spelling
 // parseWhen does not know produced no certificate row at all — and no row
 // is how this page says "nothing to worry about here", on the check that
 // answers whether TLS to the cluster is about to stop working.
-func (c cluster) soonestCert() (name string, at time.Time, ok bool, unparsed []string) {
-	for n, raw := range c.Status.Certificates.Expirations {
-		t, parsed := parseWhen(raw)
+func (c cluster) certs() (certs []clusterCert, unparsed []string) {
+	stated := c.Spec.Certificates
+	supplied := []string{stated.ServerCASecret, stated.ServerTLSSecret, stated.ClientCASecret, stated.ReplicationTLSSecret}
+	// In the order of their names: that of a map is no order, and both are printed.
+	for _, secret := range slices.Sorted(maps.Keys(c.Status.Certificates.Expirations)) {
+		at, parsed := parseWhen(c.Status.Certificates.Expirations[secret])
 		if !parsed {
-			unparsed = append(unparsed, n)
+			unparsed = append(unparsed, secret)
 			continue
 		}
-		if !ok || t.Before(at) {
-			name, at, ok = n, t, true
-		}
+		certs = append(certs, clusterCert{secret: secret, expires: at, supplied: slices.Contains(supplied, secret)})
 	}
-	// Map iteration order is not an order, and this list is printed.
-	sort.Strings(unparsed)
-	return name, at, ok, unparsed
+	slices.SortStableFunc(certs, func(a, b clusterCert) int { return a.expires.Compare(b.expires) })
+	return certs, unparsed
 }
 
 // parseWhen reads the two timestamp spellings the Cluster resource actually

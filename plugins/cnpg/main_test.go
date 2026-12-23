@@ -226,7 +226,7 @@ func TestEachProblemIsFoundFromItsOwnField(t *testing.T) {
 		}, "backup", "most recent attempt failed"},
 		{"a certificate close to expiry", func(c *cluster) {
 			c.Status.Certificates.Expirations = map[string]string{
-				"app-db-server": time.Now().Add(10 * 24 * time.Hour).UTC().
+				"app-db-server": time.Now().Add(4 * 24 * time.Hour).UTC().
 					Format("2006-01-02 15:04:05 -0700 MST"),
 			}
 		}, "certificates", "expires in"},
@@ -601,13 +601,12 @@ func TestEitherNamespaceFormAloneIsAccepted(t *testing.T) {
 // **A certificate whose expiry could not be read is not a certificate that
 // is fine.**
 //
-// soonestCert skipped every expiration parseWhen could not read and
-// returned ok=false when none parsed, and both callers act only on ok — so
-// a cluster whose certificate timestamps come in a spelling this does not
-// know produced no certificate row in the overview and no certificate
-// problem, which is exactly how both surfaces say "nothing to worry about
-// here". The check that answers whether TLS to the cluster is about to stop
-// working answered it for a cluster it never read.
+// The read of them skipped every expiration parseWhen could not read, and both
+// callers act only on what was read — so a cluster whose certificate timestamps
+// come in a spelling this does not know produced no certificate row in the
+// overview and no certificate problem, which is exactly how both surfaces say
+// "nothing to worry about here". The check that answers whether TLS to the
+// cluster is about to stop working answered it for a cluster it never read.
 func TestACertificateExpiryThatCannotBeReadIsSaidRatherThanSkipped(t *testing.T) {
 	c := healthy()
 	c.Status.Certificates.Expirations = map[string]string{
