@@ -2,8 +2,9 @@
 #
 # release-please computes each changed plugin's version from conventional
 # commits, writes its changelog and publishes its release, which is what
-# makes the tag `plugins/<name>/v<x.y.z>` exist. One matrix leg per released
-# plugin then builds its archives and attaches them to that release;
+# makes the tag `plugins/<name>/v<x.y.z>` exist. A plan reads what was released
+# back from the repository, and one matrix leg per released plugin builds its
+# archives from the tagged commit and attaches them to that release;
 # attest-go attests each release by its tag. Last, one job reads the binaries
 # just built and regenerates the index entries under index/ — a manifest is never written
 # by hand — and commits them to main with this repository's own App. No
@@ -27,15 +28,29 @@
 # that skip.
 #
 # main only: no develop branch, no prerelease channel.
+#
+# Started by hand, it builds releases that exist and have no archives. A leg
+# that failed is re-run from its own run; this is for the run whose workflow was
+# at fault, because a re-run keeps the workflow it started with and
+# release-please creates a release once:
+#
+#   gh workflow run cd.yml -f plugins="pg kube"
 name: CD
 
 on:
   push:
     branches: [main]
+  workflow_dispatch:
+    inputs:
+      plugins:
+        description: Released plugins to build again, by name (pg kube)
+        required: true
+        type: string
 
 jobs:
   release:
     name: Release please
+    if: ${{ github.ref_name == 'main' }}
     uses: this-is-tobi/github-workflows/.github/workflows/release-app.yml@v0
     permissions:
       contents: write
@@ -48,16 +63,50 @@ jobs:
       APP_CLIENT_ID: ${{ secrets.APP_CLIENT_ID }}
       APP_PRIVATE_KEY: ${{ secrets.APP_PRIVATE_KEY }}
 
-  # One leg per released plugin. `paths-released` is release-please's list of
-  # package paths, `plugins/pg`; the Makefile addresses a plugin by name.
-  binaries:
-    name: Release archives
+  # `paths-released` is release-please's list of package paths, `plugins/pg`;
+  # the Makefile addresses a plugin by name. Its `release-outputs` is not read:
+  # `make release-plan` says why.
+  plan:
+    name: Plan the archives
     needs: [release]
-    if: ${{ needs.release.outputs.releases-created == 'true' }}
+    if: ${{ needs.release.outputs.releases-created == 'true' || inputs.plugins != '' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      releases: ${{ steps.plan.outputs.releases }}
+    steps:
+    # Whole, because the plan reads tags and asks whether main holds them.
+    - name: Checks-out repository
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        fetch-depth: 0
+        persist-credentials: false
+
+    # The names typed by hand reach make, which would run what a `$(...)` in
+    # them says.
+    - name: Read back what was released
+      id: plan
+      env:
+        PATHS_RELEASED: ${{ needs.release.outputs.paths-released }}
+        ASKED: ${{ inputs.plugins }}
+      run: |-
+        if [[ ! "$ASKED" =~ ^[a-z0-9\ -]*$ ]]; then
+          echo "::error::plugins takes plugin names separated by spaces, such as: pg kube"
+          exit 1
+        fi
+        released=$(jq -rn '(env.PATHS_RELEASED | if . == "" then "[]" else . end | fromjson) | map(ltrimstr("plugins/")) | join(" ")')
+        releases=$(make --silent release-plan PLUGINS_RELEASED="$released $ASKED")
+        echo "releases=$releases" >> "$GITHUB_OUTPUT"
+
+  # One leg per released plugin.
+  binaries:
+    name: Release archives (${{ matrix.path }})
+    needs: [plan]
     strategy:
       fail-fast: false
       matrix:
-        path: ${{ fromJSON(needs.release.outputs.paths-released) }}
+        include: ${{ fromJSON(needs.plan.outputs.releases) }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -65,6 +114,7 @@ jobs:
     - name: Checks-out repository
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
+        ref: ${{ matrix.commit }}
         persist-credentials: false
 
     - name: Setup Go
@@ -76,18 +126,16 @@ jobs:
 
     - name: Build the release archives
       env:
-        PLUGIN_PATH: ${{ matrix.path }}
-        VERSION: ${{ fromJSON(needs.release.outputs.release-outputs)[format('{0}--version', matrix.path)] }}
-      run: make release PLUGIN="$(basename "$PLUGIN_PATH")" VERSION="$VERSION"
+        PLUGIN: ${{ matrix.plugin }}
+        VERSION: ${{ matrix.version }}
+      run: make release PLUGIN="$PLUGIN" VERSION="$VERSION"
 
     - name: Attach them to the release
       env:
         GH_TOKEN: ${{ github.token }}
-        PLUGIN_PATH: ${{ matrix.path }}
-        TAG: ${{ fromJSON(needs.release.outputs.release-outputs)[format('{0}--tag_name', matrix.path)] }}
-      run: |-
-        plugin=$(basename "$PLUGIN_PATH")
-        gh release upload "$TAG" dist/"$plugin"/*.tar.gz dist/"$plugin"/checksums.txt --clobber
+        PLUGIN: ${{ matrix.plugin }}
+        TAG: ${{ matrix.tag }}
+      run: gh release upload "$TAG" dist/"$PLUGIN"/*.tar.gz dist/"$PLUGIN"/checksums.txt --clobber
 
     # The index job reads these rather than downloading the release again:
     # the manifest describes the bytes this leg built, and a same-run copy is
@@ -103,19 +151,19 @@ jobs:
   # every archive attached to the release — rather than a same-run copy.
   # Provenance, SBOM from the plugin's own module, and a cosign signature.
   attest:
-    name: Attest
-    needs: [release, binaries]
+    name: Attest (${{ matrix.path }})
+    needs: [plan, binaries]
     strategy:
       fail-fast: false
       matrix:
-        path: ${{ fromJSON(needs.release.outputs.paths-released) }}
+        include: ${{ fromJSON(needs.plan.outputs.releases) }}
     uses: this-is-tobi/github-workflows/.github/workflows/attest-go.yml@v0
     permissions:
       contents: write
       id-token: write
       attestations: write
     with:
-      TAG: ${{ fromJSON(needs.release.outputs.release-outputs)[format('{0}--tag_name', matrix.path)] }}
+      TAG: ${{ matrix.tag }}
       WORKING_DIRECTORY: ${{ matrix.path }}
       PROVENANCE: true
       SBOM: true
@@ -123,7 +171,7 @@ jobs:
 
   index:
     name: Update the index
-    needs: [release, binaries]
+    needs: [plan, binaries]
     runs-on: ubuntu-latest
     # Read, because the write this job does is the App's and not this token's.
     permissions:
@@ -178,19 +226,19 @@ jobs:
 
     - name: Regenerate the manifests
       env:
-        PATHS_RELEASED: ${{ needs.release.outputs.paths-released }}
+        RELEASES: ${{ needs.plan.outputs.releases }}
       run: |-
-        released=$(echo "$PATHS_RELEASED" | jq -r '.[]' | xargs -n1 basename | tr '\n' ' ')
+        released=$(jq -rn 'env.RELEASES | fromjson | map(.plugin) | join(" ")')
         make index-release PLUGINS_RELEASED="$released"
 
     - name: Commit them
       env:
-        PATHS_RELEASED: ${{ needs.release.outputs.paths-released }}
+        RELEASES: ${{ needs.plan.outputs.releases }}
       run: |-
         git config user.name "github-actions[bot]"
         git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
         git add index/*.yaml
         if git diff --cached --quiet; then echo "index unchanged"; exit 0; fi
-        released=$(echo "$PATHS_RELEASED" | jq -r '.[]' | xargs -n1 basename | paste -sd ',' - | sed 's/,/, /g')
+        released=$(jq -rn 'env.RELEASES | fromjson | map(.plugin) | join(", ")')
         git commit -m "chore(index): $released"
         git push origin HEAD:main
