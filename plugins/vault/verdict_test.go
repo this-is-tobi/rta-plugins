@@ -29,7 +29,7 @@ var verdictSurfaces = []plugin.Surface{plugin.SurfaceCLI, plugin.SurfaceTUI, plu
 // certValidFor is a leaf issued on 1 January 2024 and valid for days.
 func certValidFor(days int) *x509.Certificate {
 	issued := time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC)
-	return &x509.Certificate{NotBefore: issued, NotAfter: issued.AddDate(0, 0, days)}
+	return &x509.Certificate{DNSNames: []string{"vault.internal"}, NotBefore: issued, NotAfter: issued.AddDate(0, 0, days)}
 }
 
 // offersAWayRound reports the first thing in hint that would hand its reader a

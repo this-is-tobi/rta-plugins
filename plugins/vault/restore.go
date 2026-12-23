@@ -92,17 +92,16 @@ func runRestoreSnapshot(ctx context.Context, req plugin.Request) (view.View, err
 		return nil, verr
 	}
 
-	if req.DryRun {
-		what := "verifying it came from this cluster"
-		if req.Bool("force") {
-			what = "skipping the cluster identity check (" + req.Surface().InputName("force") + ")"
-		}
-		return view.Text{Body: fmt.Sprintf(
-			"would replace the storage of %s with %s, %s",
-			reached(req), path, what)}, nil
-	}
-
 	return withClient(req, func(client *vaultapi.Client) (view.View, error) {
+		if req.DryRun {
+			what := "verifying it came from this cluster"
+			if req.Bool("force") {
+				what = "skipping the cluster identity check (" + req.Surface().InputName("force") + ")"
+			}
+			return view.Text{Body: fmt.Sprintf(
+				"would replace the storage of %s with %s, %s",
+				reached(req), path, what)}, nil
+		}
 		f, err := os.Open(path)
 		if err != nil {
 			return nil, view.Errorf("vault.restore.unreadable", "opening %s: %v", path, err).WithInput(plugin.PathInput("file", err))

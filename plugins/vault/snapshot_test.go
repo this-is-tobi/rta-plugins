@@ -139,7 +139,7 @@ func TestTheRestoreReachesTheVaultTheSnapshotCameFrom(t *testing.T) {
 		"ca-file": "/etc/vault/ca.pem", "token": "hunter2", "out": "/backups/vault.snap",
 	}), "/backups/vault.snap")
 	want := "rta vault restore /backups/vault.snap --url https://vault.internal:8200 " +
-		"--namespace ops --ca-file /etc/vault/ca.pem"
+		"--ca-file /etc/vault/ca.pem --namespace ops"
 	if got != want {
 		t.Errorf("restore = %q, want %q", got, want)
 	}

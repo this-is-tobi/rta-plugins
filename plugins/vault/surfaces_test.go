@@ -39,8 +39,8 @@ func TestWhatItSaysNamesWhatItsSurfaceGives(t *testing.T) {
 		},
 		{
 			name:    "a CA file that cannot be used",
-			cli:     "--ca-file is a path on this machine, read by rta rather than by Vault",
-			other:   "the operator's `ca-file` setting is a path on this machine, read by rta rather than by Vault",
+			cli:     "--ca-file is a path on this machine, read here rather than by the server",
+			other:   "the operator's `ca-file` setting is a path on this machine, read here rather than by the server",
 			surface: plugin.SurfaceMCP,
 			say: func(sf plugin.Surface) string {
 				_, verr := connect(req(t, "vault.seal.status", map[string]any{
@@ -63,8 +63,8 @@ func TestWhatItSaysNamesWhatItsSurfaceGives(t *testing.T) {
 		},
 		{
 			name:    "a certificate nothing here trusts",
-			cli:     "wanted rather than verification turned off: the CA that issued it belongs in --ca-file",
-			other:   "wanted rather than verification turned off: the CA that issued it belongs in the operator's `ca-file` setting",
+			cli:     "Vault wants that CA rather than verification turned off: the CA that issued it belongs in --ca-file",
+			other:   "Vault wants that CA rather than verification turned off: the CA that issued it belongs in the operator's `ca-file` setting",
 			surface: plugin.SurfaceMCP,
 			say: func(sf plugin.Surface) string {
 				return refusal(classify(x509.UnknownAuthorityError{}, r(sf)))
@@ -120,20 +120,5 @@ func TestWhatItSaysNamesWhatItsSurfaceGives(t *testing.T) {
 				t.Errorf("%s reads the CLI's %q", tc.surface, tc.cli)
 			}
 		})
-	}
-}
-
-// The host DNS was asked for is the name in address, never the URL around
-// it: a bracketed IPv6 literal loses its brackets and the port its colon, and
-// an address with no host to take is named as it was given.
-func TestTheHostIsTheNameInTheAddress(t *testing.T) {
-	for address, want := range map[string]string{
-		"https://vault.internal:8200": "vault.internal",
-		"http://[fd00::1]:8200":       "fd00::1",
-		"vault.internal":              "vault.internal",
-	} {
-		if got := hostOf(address); got != want {
-			t.Errorf("hostOf(%q) = %q, want %q", address, got, want)
-		}
 	}
 }

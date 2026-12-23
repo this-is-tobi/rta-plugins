@@ -28,8 +28,6 @@ import (
 // vault.transit.encrypt really used the key.
 func TestConformance(t *testing.T) {
 	sdktest.Check(t, Plugin(), sdktest.WithInputs(conformanceInputs), sdktest.WithSource("."),
-		sdktest.Skip(sdktest.RuleService, "vault",
-			"its connection is older than plugin.Service and has not moved to one yet"),
 		sdktest.Skip(sdktest.RuleDryRunOffline, "vault.kv.get", disclosed),
 		sdktest.Skip(sdktest.RuleDryRunOffline, "vault.transit.decrypt", disclosed),
 		sdktest.Skip(sdktest.RuleDryRunOffline, "vault.wrap.get",
@@ -108,8 +106,8 @@ func TestEveryClassifiedFailureNamesTheNextStep(t *testing.T) {
 		{"sealed", &vaultapi.ResponseError{StatusCode: 412}, "vault.sealed"},
 		{"server error", &vaultapi.ResponseError{StatusCode: 500, Errors: []string{"internal error"}}, "vault.request.failed"},
 		{"kv secret missing", vaultapi.ErrSecretNotFound, "vault.notfound"},
-		{"a redirect", &url.Error{Op: "Get", URL: "https://x", Err: &redirectRefused{
-			status: 307, to: &url.URL{Scheme: "https", Host: "vault-1:8200", Path: "/v1/sys/health"}}}, "vault.redirected"},
+		{"a redirect", &url.Error{Op: "Get", URL: "https://x", Err: &plugin.RedirectRefusal{Status: 307, Method: "GET",
+			From: &url.URL{Scheme: "https", Host: "x"}, To: &url.URL{Scheme: "https", Host: "vault-1:8200"}}}, "vault.redirect.refused"},
 		{"refused", &net.OpError{Op: "dial", Err: os.NewSyscallError("connect", syscall.ECONNREFUSED)}, "vault.conn.refused"},
 		// A dial is read by the operating system's error it carries, never by
 		// the *net.OpError every failed dial is: a reset refused nothing, a
@@ -174,7 +172,7 @@ func TestACertificateThatFailsVerificationIsNamedForWhy(t *testing.T) {
 		{"the system's words on a system that gives none", "linux",
 			sdktest.SystemVerdict("vault", sdktest.VerdictNotTrusted), "vault.tls.rejected", "certificate is not trusted"},
 		{"a name it is not for", "linux",
-			x509.HostnameError{Certificate: &x509.Certificate{}, Host: "vault.internal"}, "vault.tls.rejected", "vault.internal"},
+			x509.HostnameError{Certificate: &x509.Certificate{}, Host: "vault.internal"}, "vault.tls.name", "vault.internal"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			sdktest.VerifierSystem(t, tc.system)
@@ -209,15 +207,18 @@ func handshakeRefusal(err error) error {
 func TestACertificatesOwnNamesAreNeverReadAsTheDialsFailure(t *testing.T) {
 	r := req(t, "vault.seal.status", map[string]any{"url": "https://vault.internal:8200"})
 	sdktest.VerifierSystem(t, "darwin")
-	for _, verdict := range []error{
-		x509.HostnameError{Certificate: &x509.Certificate{DNSNames: []string{syscall.ECONNREFUSED.Error()}},
-			Host: "vault.internal"},
-		x509.HostnameError{Certificate: &x509.Certificate{DNSNames: []string{syscall.EHOSTUNREACH.Error()}},
-			Host: "vault.internal"},
-		sdktest.SystemVerdict(syscall.ECONNREFUSED.Error(), sdktest.VerdictRevoked),
+	for _, tc := range []struct {
+		verdict error
+		want    string
+	}{
+		{x509.HostnameError{Certificate: &x509.Certificate{DNSNames: []string{syscall.ECONNREFUSED.Error()}},
+			Host: "vault.internal"}, "vault.tls.name"},
+		{x509.HostnameError{Certificate: &x509.Certificate{DNSNames: []string{syscall.EHOSTUNREACH.Error()}},
+			Host: "vault.internal"}, "vault.tls.name"},
+		{sdktest.SystemVerdict(syscall.ECONNREFUSED.Error(), sdktest.VerdictRevoked), "vault.tls.rejected"},
 	} {
-		if got := classify(handshakeRefusal(verdict), r); got.Code != "vault.tls.rejected" {
-			t.Errorf("%v: classified %s %q, want vault.tls.rejected", verdict, got.Code, got.Message)
+		if got := classify(handshakeRefusal(tc.verdict), r); got.Code != tc.want {
+			t.Errorf("%v: classified %s %q, want %s", tc.verdict, got.Code, got.Message, tc.want)
 		}
 	}
 }

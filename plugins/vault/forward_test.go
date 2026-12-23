@@ -130,13 +130,14 @@ func TestThroughAForwardTheCertificateIsCheckedForTheNameGiven(t *testing.T) {
 	}
 
 	verr = seal(t, at(map[string]any{"tls-server-name": "other.example.internal"}), plugin.TunnelKube)
-	if verr == nil || verr.Code != "vault.tls.rejected" || !strings.Contains(verr.Hint, "the name in --tls-server-name") {
-		t.Errorf("a name the certificate is not for: %+v, want vault.tls.rejected naming the setting", verr)
+	if verr == nil || verr.Code != "vault.tls.name" || !strings.Contains(verr.Hint, "the name in --tls-server-name") {
+		t.Errorf("a name the certificate is not for: %+v, want vault.tls.name naming the setting", verr)
 	}
 
 	verr = seal(t, at(nil), plugin.TunnelNone)
-	if verr == nil || verr.Code != "vault.tls.rejected" || !strings.Contains(verr.Hint, "the host in --url") {
-		t.Errorf("reached directly: %+v, want vault.tls.rejected naming the address", verr)
+	if verr == nil || verr.Code != "vault.tls.name" || !strings.Contains(verr.Message, "https://"+hostport) ||
+		!strings.Contains(verr.Hint, "or reach the server by one of them") {
+		t.Errorf("reached directly: %+v, want vault.tls.name naming the address, and that another would do", verr)
 	}
 }
 
@@ -144,15 +145,15 @@ func TestThroughAForwardTheCertificateIsCheckedForTheNameGiven(t *testing.T) {
 // the call is refused before it goes in the clear; through a forward the way
 // out is the connection's tunnel-tls, since the host wrote the http://.
 func TestAServerNameOverPlainHTTPIsRefused(t *testing.T) {
-	hostport, ca := vaultBehindAForward(t)
-	values := map[string]any{"url": "http://" + hostport, "ca-file": ca, "tls-server-name": "svc.example.internal"}
+	hostport, _ := vaultBehindAForward(t)
+	values := map[string]any{"url": "http://" + hostport, "tls-server-name": "svc.example.internal"}
 	verr := seal(t, values, plugin.TunnelKube)
-	if verr == nil || verr.Code != "vault.tls.plaintext" || !strings.Contains(verr.Hint, "tunnel-tls: true") {
-		t.Errorf("through a forward: %+v, want vault.tls.plaintext naming tunnel-tls", verr)
+	if verr == nil || verr.Code != "vault.tls.name.unused" || !strings.Contains(verr.Hint, "tunnel-tls: true") {
+		t.Errorf("through a forward: %+v, want vault.tls.name.unused naming tunnel-tls", verr)
 	}
 	verr = seal(t, values, plugin.TunnelNone)
-	if verr == nil || verr.Code != "vault.tls.plaintext" || !strings.Contains(verr.Hint, "an https:// URL") {
-		t.Errorf("reached directly: %+v, want vault.tls.plaintext naming the scheme", verr)
+	if verr == nil || verr.Code != "vault.tls.name.unused" || !strings.Contains(verr.Hint, "an https:// URL") {
+		t.Errorf("reached directly: %+v, want vault.tls.name.unused naming the scheme", verr)
 	}
 }
 
@@ -238,7 +239,7 @@ func TestPlainHTTPToATLSListenerNamesTheScheme(t *testing.T) {
 	if verr == nil || verr.Code != "vault.tls.expected" || !strings.Contains(verr.Hint, "tunnel-tls: true") {
 		t.Errorf("through a forward: %+v, want vault.tls.expected naming tunnel-tls", verr)
 	}
-	if verr != nil && !strings.Contains(verr.Message, "to profile lab (through its kube: forward), which speaks only HTTPS") {
+	if verr != nil && !strings.Contains(verr.Message, "this call reached profile lab (through its kube: forward) in the clear") {
 		t.Errorf("%q names the forward's end rather than the profile", verr.Message)
 	}
 	verr = seal(t, map[string]any{"url": "http://" + hostport}, plugin.TunnelNone)
@@ -265,8 +266,8 @@ func TestAForwardRefusalNamesTheSettingForItsSurface(t *testing.T) {
 		if !strings.Contains(verr.Message, "(through its ssh: forward) is for a, b, c and 1 more") {
 			t.Errorf("%s: %q does not list the certificate's names", sf, verr.Message)
 		}
-		if !strings.Contains(verr.Hint, "the name the Vault answers as") || strings.Contains(verr.Hint, "ca-file") {
-			t.Errorf("%s: hint %q should name the Vault's own name and no CA file", sf, verr.Hint)
+		if !strings.Contains(verr.Hint, "the name the server answers as") || strings.Contains(verr.Hint, "ca-file") {
+			t.Errorf("%s: hint %q should name the server's own name and no CA file", sf, verr.Hint)
 		}
 	}
 }

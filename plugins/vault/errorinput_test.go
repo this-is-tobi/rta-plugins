@@ -81,8 +81,8 @@ func fileIn(t *testing.T, name, body string) string {
 // Beside them, the refusals that name none on purpose: the connection and the
 // token, a version asked for that the path could equally be missing, a write's
 // 404, which is the mount's and no input the caller gave, and the ones two
-// inputs could each answer — a CA file over plain HTTP, a snapshot from
-// another cluster, a ciphertext the key could as well be wrong for.
+// inputs could each answer — a snapshot from another cluster, a ciphertext the
+// key could as well be wrong for.
 func TestARefusalOfOneInputNamesIt(t *testing.T) {
 	absent := filepath.Join(t.TempDir(), "absent")
 	notes := fileIn(t, "notes.txt", "not a directory\n")
@@ -171,6 +171,9 @@ func TestARefusalOfOneInputNamesIt(t *testing.T) {
 			vault:  func(*testing.T) string { return "https://127.0.0.1:1" },
 			values: map[string]any{"ca-file": notACA},
 			code:   "vault.tls.ca.invalid", input: "ca-file"},
+		{name: "a CA file over plain HTTP", id: "vault.kv.list",
+			values: map[string]any{"ca-file": notACA},
+			code:   "vault.tls.ca.unused", input: "ca-file"},
 
 		{name: "a version the path could as well be missing", id: "vault.kv.get", vault: vaultHolding(nil),
 			values: map[string]any{"path": "app/db", "version": 3},
@@ -185,9 +188,6 @@ func TestARefusalOfOneInputNamesIt(t *testing.T) {
 		{name: "a connection nothing answers", id: "vault.seal.status",
 			values: map[string]any{},
 			code:   "vault.conn.refused"},
-		{name: "a CA file over plain HTTP, which the url answers as well", id: "vault.kv.list",
-			values: map[string]any{"ca-file": notACA},
-			code:   "vault.tls.ca.unused"},
 		{name: "a ciphertext the key could as well be wrong for", id: "vault.transit.decrypt",
 			vault:  vaultRefusing(http.StatusBadRequest, "invalid ciphertext: no prefix"),
 			values: map[string]any{"key": "app", "ciphertext": "not-a-ciphertext"},
