@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -124,6 +125,17 @@ func readTransactions(ctx context.Context, db *sql.DB) (transactionFacts, error)
 	return t, rows.Err()
 }
 
+// sessions are the ones the row names.
+func (t transactionFacts) sessions() []int64 {
+	var ids []int64
+	for _, o := range []*openTransaction{t.idle, t.old} {
+		if o != nil && !slices.Contains(ids, o.session) {
+			ids = append(ids, o.session)
+		}
+	}
+	return ids
+}
+
 // row is the transactions of the server. What is wrong leads it, in the words the
 // verdict has, with the session as KILL takes it; how many there are follows where the
 // line has room for it.
@@ -143,7 +155,7 @@ func (t transactionFacts) row(found *verdict, numbers map[string]float64) view.P
 	if t.waiting > 0 && t.longestWait >= rowLockWarn {
 		wrong = append(wrong, fmt.Sprintf("%d waiting %s on a row lock", t.waiting, format.Duration(t.longestWait)))
 	}
-	// The session that went quiet is named once.
+	// A session that went quiet and is the oldest as well is one finding.
 	if t.old != nil && (t.idle == nil || t.idle.session != t.old.session) {
 		wrong = append(wrong, fmt.Sprintf("session %d in one transaction for %s", t.old.session, format.Duration(t.old.age)))
 	}

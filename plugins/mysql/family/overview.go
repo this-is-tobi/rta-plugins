@@ -193,7 +193,8 @@ func overviewCapability() plugin.Capability {
 			"not graded.\n\n" +
 			"The full page (`detail`) opens with the same rows and adds what they leave out: the " +
 			"server's status, replication in full sentences, the largest databases on it, and what every " +
-			"session is doing, without the statement text — state, time and command, which answers " +
+			"session that is not asleep is doing, with the ones `transactions` names, without the " +
+			"statement text — state, time and command, which answers " +
 			"\"is anything stuck\" and hands back nothing anybody stored. The statement text is " +
 			engine.NS + ".activity, and it is a write for exactly that reason. The databases are an " +
 			"aggregation over INFORMATION_SCHEMA that the compact form never runs. A section that " +
@@ -206,8 +207,8 @@ func overviewCapability() plugin.Capability {
 			"needs PROCESS), the other threads " +
 			"running and the slow queries since start when there are any, " + engine.ClusterAgent + ", " +
 			"and the address and version. `detail` adds the largest databases and " +
-			"what every session is doing, without statement text. States and counts only, never " +
-			"stored values.",
+			"what every session at work or named above is doing, without statement text. States and " +
+			"counts only, never stored values.",
 		Run: func(ctx context.Context, req plugin.Request) (view.View, error) {
 			return withDB(ctx, req, func(ctx context.Context, db *sql.DB) (view.View, error) {
 				if req.Bool("detail") {
@@ -384,7 +385,7 @@ func detailedOverview(ctx context.Context, db *sql.DB, req plugin.Request) (view
 
 	databases, err := databaseTable(ctx, db, req, 10, false)
 	put("databases", databases, err)
-	activity, err := activityView(ctx, db, req, false, false)
+	activity, err := activityView(ctx, db, req, false, false, o.trx.sessions()...)
 	put("activity", activity, err)
 
 	if !answered {

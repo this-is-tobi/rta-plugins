@@ -205,7 +205,10 @@ func activityCapability() plugin.Capability {
 // function means the two can never drift into disagreeing about what a
 // session's state is called — and, more importantly, that the read-tier
 // caller physically cannot produce the column it is not allowed to show.
-func activityView(ctx context.Context, db *sql.DB, req plugin.Request, withStatements, say bool) (view.View, error) {
+//
+// named are the sessions to list whatever they are doing: the one the overview's summary
+// warns of is asleep, which is what is wrong with it.
+func activityView(ctx context.Context, db *sql.DB, req plugin.Request, withStatements, say bool, named ...int64) (view.View, error) {
 	limit := req.Int("limit")
 	if limit == 0 {
 		limit = 50
@@ -216,6 +219,12 @@ func activityView(ctx context.Context, db *sql.DB, req plugin.Request, withState
 	if withStatements {
 		info = "COALESCE(INFO,'')"
 	}
+	which := "COMMAND <> 'Sleep'"
+	args := make([]any, 0, len(named)+1)
+	for _, id := range named {
+		which += " OR ID = ?"
+		args = append(args, id)
+	}
 	// INFORMATION_SCHEMA.PROCESSLIST rather than SHOW PROCESSLIST, because it
 	// can be filtered and ordered in SQL. Sleeping sessions are excluded: on
 	// any real server they are most of the list and none of the answer.
@@ -223,9 +232,9 @@ func activityView(ctx context.Context, db *sql.DB, req plugin.Request, withState
 		SELECT ID, COALESCE(USER,''), COALESCE(HOST,''), COALESCE(DB,''),
 		       COALESCE(COMMAND,''), TIME, COALESCE(STATE,''), `+info+`
 		  FROM INFORMATION_SCHEMA.PROCESSLIST
-		 WHERE COMMAND <> 'Sleep'
+		 WHERE `+which+`
 		 ORDER BY TIME DESC
-		 LIMIT ?`, limit+1)
+		 LIMIT ?`, append(args, limit+1)...)
 	if err != nil {
 		return nil, classify(err, req)
 	}
