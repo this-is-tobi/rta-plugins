@@ -601,7 +601,7 @@ func TestANamespaceThatCannotBeReadIsNamedAndTheOthersStillAnswer(t *testing.T) 
 	pairs = compactOf(t, map[string]any{"namespace": homelabNamespaces})
 	assertTileShape(t, pairs)
 	rows = rowsOf(pairs)
-	if !strings.HasPrefix(rows["status"], "fail — 1 pod not ready") || !strings.Contains(rows["status"], "+1") {
+	if !strings.HasPrefix(rows["status"], "fail — 1 pod CrashLoopBackOff") || !strings.Contains(rows["status"], "+1") {
 		t.Errorf("status = %q, want the pod first and the unread pods counted behind it", rows["status"])
 	}
 	if !strings.Contains(rows["pods"], "could not be read in gitea") || !strings.Contains(rows["pods"], "CrashLoopBackOff 1") {
@@ -861,7 +861,7 @@ func TestTheCompactPageOfSeveralNamespacesNamesThingsWithTheirNamespaceAndFitsAT
 	assertTileShape(t, pairs)
 	rows := rowsOf(pairs)
 	for key, wants := range map[string][]string{
-		"status":      {"fail — 1 pod not ready"},
+		"status":      {"fail — 1 pod CrashLoopBackOff"},
 		"pods":        {"14 · CrashLoopBackOff 1"},
 		"deployments": {"8", "1 short", "gitea/runner 0/1"},
 		"certs":       {"7", "1 expired", "keycloak-system/kc-tls"},

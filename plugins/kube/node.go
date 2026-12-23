@@ -5,6 +5,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -35,9 +36,11 @@ import (
 // kubelet rather than the kubelet reporting a problem. Decoding this into a
 // bool would collapse "broken" and "gone" into the same answer.
 type nodeCondition struct {
-	Type   string `json:"type"`
-	Status string `json:"status"`
-	Reason string `json:"reason"`
+	Type               string    `json:"type"`
+	Status             string    `json:"status"`
+	Reason             string    `json:"reason"`
+	Message            string    `json:"message"`
+	LastTransitionTime time.Time `json:"lastTransitionTime"`
 }
 
 // nodeItem is the Node shape this plugin reads. Shared with metrics.go, which
@@ -77,9 +80,18 @@ type nodeHealth struct {
 	// cordon appended to it: the word a compact page names a node that is gone
 	// by, without the second fact it states on its own.
 	condition string
+	// since is when the readiness last changed, and why is what the cluster says of
+	// it: a node gone for a minute is restarting, and one gone for an hour is not.
+	since     time.Time
+	why       string
 	ready     bool
 	cordoned  bool
 	pressures []string
+}
+
+// down names the node with its condition and since when: "worker-2 Unknown 14m".
+func (h nodeHealth) down(name string) string {
+	return joinWords(joinWords(name, h.condition), age(h.since))
 }
 
 // healthOfNode reduces a Node's conditions the way healthOf reduces a pod's
@@ -98,6 +110,7 @@ func healthOfNode(n nodeItem) nodeHealth {
 	h := nodeHealth{cordoned: n.Spec.Unschedulable, status: "Unknown"}
 	for _, c := range n.Status.Conditions {
 		if c.Type == "Ready" {
+			h.since, h.why = c.LastTransitionTime, oneLine(c.Message)
 			switch c.Status {
 			case "True":
 				h.ready, h.status = true, "Ready"
@@ -199,7 +212,11 @@ func nodeTrouble(nodes []nodeItem) (notReady, cordoned, pressured []string) {
 		h := healthOfNode(n)
 		switch {
 		case !h.ready:
-			notReady = append(notReady, n.Metadata.Name+" ("+h.status+")")
+			line := joinWords(n.Metadata.Name+" ("+h.status+")", age(h.since))
+			if h.why != "" {
+				line += " — " + h.why
+			}
+			notReady = append(notReady, line)
 		case h.cordoned:
 			cordoned = append(cordoned, n.Metadata.Name)
 		}
@@ -237,6 +254,7 @@ func nodeTable(nodes []nodeItem) view.Table {
 	cols := []view.Column{
 		{Name: "node"},
 		{Name: "status", Kind: view.KindStatus},
+		{Name: "since", Kind: view.KindDuration},
 		{Name: "pressure"},
 		{Name: "max pods", Kind: view.KindNumber, Priority: 2},
 		{Name: "version", Priority: 1},
@@ -250,7 +268,7 @@ func nodeTable(nodes []nodeItem) view.Table {
 			pressure = truncate(h.pressures, 3)
 		}
 		t.Add(
-			view.Plain(n.Metadata.Name), nodeStatusCell(h), view.Plain(pressure),
+			view.Plain(n.Metadata.Name), nodeStatusCell(h), ageCell(h.since), view.Plain(pressure),
 			view.Plain(n.Status.Allocatable.Pods), view.Plain(n.Status.NodeInfo.KubeletVersion),
 			ageCell(n.Metadata.CreationTimestamp),
 		)

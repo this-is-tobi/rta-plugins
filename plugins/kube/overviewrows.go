@@ -50,10 +50,11 @@ type rowFacts struct {
 
 // clause is one fact the verdict may name, ranked: a failure first, then a
 // part of the page that could not be read, then a warning. The order inside a
-// rank is the order of the rows.
+// rank is the order of the rows. when is since when, or by when, which the row the
+// clause comes from says too.
 type clause struct {
-	rank int
-	text string
+	rank       int
+	text, when string
 }
 
 const (
@@ -106,9 +107,9 @@ func (p *overviewPage) readNamespaces() {
 	}
 	switch n := len(p.missing); {
 	case n == 1:
-		p.spaces = rowFacts{clauses: []clause{{rankWarn, "namespace " + p.missing[0] + " does not exist"}}}
+		p.spaces = rowFacts{clauses: []clause{{rank: rankWarn, text: "namespace " + p.missing[0] + " does not exist"}}}
 	case n > 1:
-		p.spaces = rowFacts{clauses: []clause{{rankWarn, fmt.Sprintf("%d namespaces do not exist", n)}}}
+		p.spaces = rowFacts{clauses: []clause{{rank: rankWarn, text: fmt.Sprintf("%d namespaces do not exist", n)}}}
 	}
 }
 
@@ -172,12 +173,17 @@ func (p overviewPage) verdict() string {
 	if all[0].rank == rankFail || p.blind() {
 		word = "fail"
 	}
-	texts := make([]string, len(all))
+	texts, dated := make([]string, len(all)), make([]string, len(all))
 	for i, c := range all {
-		texts[i] = c.text
+		texts[i], dated[i] = c.text, joinWords(c.text, c.when)
 	}
 	lead := word + " — "
-	return lead + fitList(texts, rowRoom-utf8.RuneCountInString(lead), moreCount, true)
+	room := rowRoom - utf8.RuneCountInString(lead)
+	// A second fact is worth more than the time of the first, which its row has.
+	if fitting(dated, room, moreCount) >= fitting(texts, room, moreCount) {
+		texts = dated
+	}
+	return lead + fitList(texts, room, moreCount, true)
 }
 
 // compact is the page a tile and an agent read: the verdict, the state of the
@@ -317,6 +323,15 @@ func rowWith(miss []unreadNS, first string, rest ...func(room int) string) strin
 	return out
 }
 
+// ofSeveral is the time of the one a count is led by, said to be that one's where
+// the count is of more: "3h ago", "(last 3h ago)".
+func ofSeveral(n int, which, when string) string {
+	if n == 1 || when == "" {
+		return when
+	}
+	return "(" + which + " " + when + ")"
+}
+
 func (p *overviewPage) readNodes() {
 	if p.f.nodeErr != nil {
 		p.nodes = rowFacts{unreadable(p.f.nodeErr), unreadClause("nodes")}
@@ -328,14 +343,14 @@ func (p *overviewPage) readNodes() {
 		return
 	}
 	var down, pressured, cordoned []string
-	words := map[string]int{}
+	var gone []nodeHealth
 	pressuredNodes := map[string]bool{}
 	for _, n := range nodes {
 		h := healthOfNode(n)
 		name := n.Metadata.Name
 		if !h.ready {
-			down = append(down, name+" "+h.condition)
-			words[h.condition]++
+			down = append(down, h.down(name))
+			gone = append(gone, h)
 		}
 		for _, pressure := range h.pressures {
 			pressured = append(pressured, name+" "+pressure)
@@ -347,10 +362,10 @@ func (p *overviewPage) readNodes() {
 	}
 	var clauses []clause
 	if len(down) > 0 {
-		clauses = append(clauses, clause{rankFail, nodesDown(len(down), words)})
+		clauses = append(clauses, nodesDown(gone))
 	}
 	if n := len(pressuredNodes); n > 0 {
-		clauses = append(clauses, clause{rankWarn, fmt.Sprintf("%d %s under pressure", n, plural(n, "node", "nodes"))})
+		clauses = append(clauses, clause{rank: rankWarn, text: fmt.Sprintf("%d %s under pressure", n, plural(n, "node", "nodes"))})
 	}
 	trouble := slices.Concat(down, pressured, cordoned)
 	skew := ""
@@ -376,15 +391,34 @@ func (p *overviewPage) readNodes() {
 // nodesDown names the nodes the control plane has lost or that report
 // themselves unwell, in the word they share when they share one: NotReady and
 // Unknown send an operator to different places (healthOfNode says where).
-func nodesDown(n int, words map[string]int) string {
-	noun := plural(n, "node", "nodes")
-	if len(words) == 1 {
-		for word := range words {
-			return fmt.Sprintf("%d %s %s", n, noun, word)
-		}
+func nodesDown(gone []nodeHealth) clause {
+	words := make([]string, len(gone))
+	for i, h := range gone {
+		words[i] = h.condition
 	}
-	return fmt.Sprintf("%d %s not ready", n, noun)
+	return downClause("node", words, gone[0].since)
 }
+
+// downClause counts what is down in the word all of it shares, and says only that it
+// is not ready when it shares none. Of one thing it says since when: of several,
+// each has a time of its own, which the page has.
+func downClause(noun string, words []string, since time.Time) clause {
+	n := len(words)
+	word := format.Clip(words[0], reasonWidth)
+	if slices.ContainsFunc(words, func(w string) bool { return w != words[0] }) {
+		word = "not ready"
+	}
+	c := clause{rank: rankFail, text: fmt.Sprintf("%d %s %s", n, plural(n, noun, noun+"s"), word)}
+	if n == 1 {
+		c.when = age(since)
+	}
+	return c
+}
+
+// reasonWidth is the room the verdict gives a reason, which holds the longest the
+// kubelet has with its init container named: it is a word whoever may write a pod's
+// status chose.
+const reasonWidth = 32
 
 // kubeletVersions is the distinct kubelet versions of the nodes read, in order.
 func kubeletVersions(nodes []nodeItem) []string {
@@ -431,12 +465,15 @@ func (p *overviewPage) readPods() {
 		return
 	}
 	reasons := map[string]int{}
+	var down []string
 	for _, pod := range pods {
 		h := healthOf(pod)
 		switch standingOf(pod, p.now) {
 		case podDown:
 			p.notReady = append(p.notReady, pod)
-			reasons[notReadyReason(h)]++
+			reason := notReadyReason(pod)
+			down = append(down, reason)
+			reasons[reason]++
 		case podFailed:
 			p.failed = append(p.failed, pod)
 		case podStarting:
@@ -451,15 +488,16 @@ func (p *overviewPage) readPods() {
 	}
 	slices.SortStableFunc(p.failed, lastEnded)
 	var clauses []clause
-	if n := len(p.notReady); n > 0 {
-		clauses = append(clauses, clause{rankFail, fmt.Sprintf("%d %s not ready", n, plural(n, "pod", "pods"))})
+	if len(down) > 0 {
+		clauses = append(clauses, downClause("pod", down, downSince(p.notReady[0])))
 	}
 	if n := len(p.failed); n > 0 {
-		clauses = append(clauses, clause{rankWarn, strings.Replace(p.failedWords(), "failed", plural(n, "pod", "pods")+" failed", 1)})
+		clauses = append(clauses, clause{rank: rankWarn, text: fmt.Sprintf("%d %s failed", n, plural(n, "pod", "pods")),
+			when: ofSeveral(n, "last", endedWords(p.failed[0], p.now))})
 	}
 	if n := len(p.storm); n > 0 {
-		clauses = append(clauses, clause{rankWarn,
-			fmt.Sprintf("%d %s over %d restarts", n, plural(n, "pod", "pods"), restartStorm)})
+		clauses = append(clauses, clause{rank: rankWarn,
+			text: fmt.Sprintf("%d %s over %d restarts", n, plural(n, "pod", "pods"), restartStorm)})
 	}
 
 	// The reasons are the pods that are not serving, counted, and they are not
@@ -518,16 +556,6 @@ func stormWord(n int) string {
 		return ""
 	}
 	return fmt.Sprintf("%d over %d restarts", n, restartStorm)
-}
-
-// notReadyReason is the word a pod that is not serving is grouped under: the
-// reason its status gives, and NotReady for a pod that is Running with a
-// container that is not, whose status says only Running.
-func notReadyReason(h podHealth) string {
-	if h.status == "" || h.status == "Running" {
-		return "NotReady"
-	}
-	return h.status
 }
 
 // reasonGroups is "Reason n" for each reason the pods that are not ready give,
@@ -612,10 +640,10 @@ func (p *overviewPage) readDeployments() {
 	})
 	var clauses []clause
 	if down > 0 {
-		clauses = append(clauses, clause{rankFail, fmt.Sprintf("%d %s down", down, plural(down, "deployment", "deployments"))})
+		clauses = append(clauses, clause{rank: rankFail, text: fmt.Sprintf("%d %s down", down, plural(down, "deployment", "deployments"))})
 	}
 	if n := len(p.short) - down; n > 0 {
-		clauses = append(clauses, clause{rankWarn, fmt.Sprintf("%d %s short", n, plural(n, "deployment", "deployments"))})
+		clauses = append(clauses, clause{rank: rankWarn, text: fmt.Sprintf("%d %s short", n, plural(n, "deployment", "deployments"))})
 	}
 	head := strconv.Itoa(len(deps))
 	if len(p.short) > 0 {
@@ -656,20 +684,16 @@ func (p *overviewPage) readCerts() {
 	p.lapsing = certPressure(certs, p.now)
 	t := p.lapsing
 	var clauses []clause
-	switch n := len(t.expired); {
-	case n == 1:
-		clauses = append(clauses, clause{rankFail, "1 cert expired " + p.whenOf(t.expired[0])})
-	case n > 1:
-		clauses = append(clauses, clause{rankFail, fmt.Sprintf("%d certs expired, last %s", n, p.whenOf(t.expired[0]))})
+	if n := len(t.expired); n > 0 {
+		clauses = append(clauses, clause{rank: rankFail, text: fmt.Sprintf("%d %s expired", n, plural(n, "cert", "certs")),
+			when: ofSeveral(n, "last", p.whenOf(t.expired[0]))})
 	}
 	if n := len(t.invalid); n > 0 {
-		clauses = append(clauses, clause{rankFail, fmt.Sprintf("%d %s invalid", n, plural(n, "cert", "certs"))})
+		clauses = append(clauses, clause{rank: rankFail, text: fmt.Sprintf("%d %s invalid", n, plural(n, "cert", "certs"))})
 	}
-	switch n := len(t.soon); {
-	case n == 1:
-		clauses = append(clauses, clause{rankWarn, "1 cert expires in " + p.whenOf(t.soon[0])})
-	case n > 1:
-		clauses = append(clauses, clause{rankWarn, fmt.Sprintf("%d certs expire soon, first in %s", n, p.whenOf(t.soon[0]))})
+	if n := len(t.soon); n > 0 {
+		clauses = append(clauses, clause{rank: rankWarn, text: fmt.Sprintf("%d %s expiring", n, plural(n, "cert", "certs")),
+			when: ofSeveral(n, "first", "in "+p.whenOf(t.soon[0]))})
 	}
 	value := rowWith(miss, strconv.Itoa(len(certs)),
 		func(room int) string { return p.lapsed("expired", t.expired, room, true) },
@@ -740,7 +764,7 @@ func (p *overviewPage) readQuotas() {
 	sort.SliceStable(hits, func(i, j int) bool { return hits[i].used > hits[j].used })
 	var clauses []clause
 	if n := len(hits); n > 0 {
-		clauses = append(clauses, clause{rankWarn, fmt.Sprintf("%d %s over 80%%", n, plural(n, "quota", "quotas"))})
+		clauses = append(clauses, clause{rank: rankWarn, text: fmt.Sprintf("%d %s over 80%%", n, plural(n, "quota", "quotas"))})
 	}
 	p.quotas = rowFacts{
 		value: rowWith(miss, strconv.Itoa(len(p.f.quotas.Items)), func(room int) string {
@@ -790,7 +814,7 @@ func (p *overviewPage) readSlots() {
 	used := occupiedSlots(p.f.pods)
 	var clauses []clause
 	if float64(used) >= slotPressure*float64(slots) {
-		clauses = append(clauses, clause{rankWarn, "pod slots " + percentOf(float64(used), float64(slots)) + " used"})
+		clauses = append(clauses, clause{rank: rankWarn, text: "pod slots " + percentOf(float64(used), float64(slots)) + " used"})
 	}
 	p.slots = rowFacts{
 		value:   fmt.Sprintf("%d of %d used (%s)", used, slots, percentOf(float64(used), float64(slots))),
@@ -842,20 +866,31 @@ const (
 // says. With must it says the first one whatever the room, and without it says
 // nothing when not even that fits.
 func fitList(items []string, room int, more string, must bool) string {
-	tail := func(left int) string {
-		if left == 0 || more == "" {
-			return ""
-		}
-		return fmt.Sprintf(more, left)
+	k := fitting(items, room, more)
+	if k == 0 && must && len(items) > 0 {
+		k = 1
 	}
+	return firstOf(items, k, more)
+}
+
+// fitting is how many of items fit in room with the rest counted.
+func fitting(items []string, room int, more string) int {
 	for k := len(items); k >= 1; k-- {
-		s := strings.Join(items[:k], ", ") + tail(len(items)-k)
-		if utf8.RuneCountInString(s) <= room {
-			return s
+		if utf8.RuneCountInString(firstOf(items, k, more)) <= room {
+			return k
 		}
 	}
-	if must && len(items) > 0 {
-		return items[0] + tail(len(items)-1)
+	return 0
+}
+
+// firstOf is the first k of items and the rest counted, or nothing for none.
+func firstOf(items []string, k int, more string) string {
+	if k == 0 {
+		return ""
 	}
-	return ""
+	out := strings.Join(items[:k], ", ")
+	if left := len(items) - k; left > 0 && more != "" {
+		out += fmt.Sprintf(more, left)
+	}
+	return out
 }

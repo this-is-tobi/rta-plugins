@@ -33,6 +33,7 @@ type podItem struct {
 	Status struct {
 		Phase                 string            `json:"phase"`
 		Reason                string            `json:"reason"`
+		Message               string            `json:"message"`
 		Conditions            []podCondition    `json:"conditions"`
 		InitContainerStatuses []containerStatus `json:"initContainerStatuses"`
 		ContainerStatuses     []containerStatus `json:"containerStatuses"`
@@ -43,6 +44,7 @@ type podCondition struct {
 	Type               string    `json:"type"`
 	Status             string    `json:"status"`
 	Reason             string    `json:"reason"`
+	Message            string    `json:"message"`
 	LastTransitionTime time.Time `json:"lastTransitionTime"`
 }
 
@@ -52,20 +54,28 @@ type containerStatus struct {
 	Started      *bool  `json:"started"`
 	RestartCount int    `json:"restartCount"`
 	State        state  `json:"state"`
+	LastState    state  `json:"lastState"`
 }
 
-// state is a container's current state, of which exactly one field is set.
+// state is a container's current state, of which exactly one field is set, or how
+// its last run ended.
 type state struct {
 	Waiting *struct {
-		Reason string `json:"reason"`
+		Reason  string `json:"reason"`
+		Message string `json:"message"`
 	} `json:"waiting,omitempty"`
-	Running    *struct{} `json:"running,omitempty"`
-	Terminated *struct {
-		Reason     string    `json:"reason"`
-		ExitCode   int       `json:"exitCode"`
-		Signal     int       `json:"signal"`
-		FinishedAt time.Time `json:"finishedAt"`
-	} `json:"terminated,omitempty"`
+	Running    *struct{}    `json:"running,omitempty"`
+	Terminated *termination `json:"terminated,omitempty"`
+}
+
+// termination is how a container ended, without its message: that is the end of
+// what the program printed, which no page here shows, so it is dropped where the
+// answer is decoded.
+type termination struct {
+	Reason     string    `json:"reason"`
+	ExitCode   int       `json:"exitCode"`
+	Signal     int       `json:"signal"`
+	FinishedAt time.Time `json:"finishedAt"`
 }
 
 type deploymentItem struct {
@@ -638,9 +648,12 @@ func plural(n int, one, many string) string {
 }
 
 // truncate keeps a joined list readable when a cluster is very unhealthy.
-func truncate(items []string, max int) string {
+func truncate(items []string, max int) string { return truncateBy(items, max, ", ") }
+
+// truncateBy is truncate for items that have commas of their own.
+func truncateBy(items []string, max int, sep string) string {
 	if len(items) <= max {
-		return strings.Join(items, ", ")
+		return strings.Join(items, sep)
 	}
-	return strings.Join(items[:max], ", ") + fmt.Sprintf(" and %d more", len(items)-max)
+	return strings.Join(items[:max], sep) + fmt.Sprintf(" and %d more", len(items)-max)
 }
