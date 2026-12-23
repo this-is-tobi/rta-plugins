@@ -142,7 +142,7 @@ func Plugin() plugin.Plugin {
 				Description: "The first row, `status`, is the verdict: ok, or warn or fail with the worst " +
 					"facts in a few words. Fail is a container failing its healthcheck, restarting or " +
 					"dead; warn is one that exited with a code other than 0 within the last day, one that " +
-					"is paused or was never started, one the daemon restarted within the last ten minutes or " +
+					"is paused or was created within the day and not started, one the daemon restarted within the last ten minutes or " +
 					"killed a process of for memory, and a disk the daemon would not report. Then how many containers " +
 					"are running of those that exist, with the one-shots that exited cleanly (code 0) " +
 					"counted and not named; the problems, the unhealthy and the restarting first, then " +
@@ -150,7 +150,7 @@ func Plugin() plugin.Plugin {
 					"read from their status text, then the " +
 					"rest, six at most. A crash loop is caught while the container runs, and an OOM kill said, " +
 					"from one `docker inspect` of the containers that are up, which selects the restart " +
-					"count, the OOM flag and the start time and nothing else. An exit older than a day is counted beside the containers and " +
+					"count, the OOM flag and the start time and nothing else. An exit, or a container never started, that is older than a day is counted beside the containers and " +
 					"neither named nor graded; and where the disk went, from one `docker system df`: images, " +
 					"volumes and build cache, the largest first, and how much of them is reclaimable. " +
 					"Adding up the size of every volume takes the daemon seconds on a host with many, " +

@@ -116,8 +116,11 @@ const (
 	// graded. Graded for ever, one job that failed in the spring kept the tile
 	// of a healthy daemon amber until somebody removed the container.
 	kindCrashedEarlier
-	// kindStopped is the rest: paused, created and never started, removing, and
-	// an exit whose code the status text does not give.
+	// kindNeverStarted was created more than a day ago and never run: counted,
+	// and no more graded than an exit that old.
+	kindNeverStarted
+	// kindStopped is the rest: paused, created within the day and not started,
+	// removing, and an exit whose code the status text does not give.
 	kindStopped
 )
 
@@ -132,6 +135,10 @@ func kindOf(r containerRow) kind {
 		return kindRestarting
 	case "dead":
 		return kindDead
+	case "created":
+		if !lately(strings.TrimSuffix(r.RunningFor, " ago")) {
+			return kindNeverStarted
+		}
 	case "exited":
 		code, ok := exitCode(r)
 		switch {
@@ -267,20 +274,24 @@ func shortAge(age string) string {
 // (github.com/docker/go-units, HumanDuration).
 var olderThanADay = regexp.MustCompile(`^(\d+) (hours|days|weeks|months|years)$`)
 
-// exitedLately is whether an exit is still news. An age this cannot read is
-// taken as recent: an exit nobody can date is named rather than hidden.
-//
-// Neither a 137 nor a 143 is excused for having followed a `docker stop`: the
-// daemon keeps no word of who asked for a stop in anything `ps` or `inspect`
-// answer, so the age is all there is to judge it by.
-func exitedLately(r containerRow) bool {
-	m := olderThanADay.FindStringSubmatch(exitAge(r))
+// lately is whether what happened that long ago, in the daemon's words, is still
+// news. An age this cannot read is taken as recent: what nobody can date is
+// named rather than hidden.
+func lately(age string) bool {
+	m := olderThanADay.FindStringSubmatch(age)
 	if m == nil {
 		return true
 	}
 	n, _ := strconv.Atoi(m[1])
 	return m[2] == "hours" && n <= 24
 }
+
+// exitedLately is whether an exit is still news.
+//
+// Neither a 137 nor a 143 is excused for having followed a `docker stop`: the
+// daemon keeps no word of who asked for a stop in anything `ps` or `inspect`
+// answer, so the age is all there is to judge it by.
+func exitedLately(r containerRow) bool { return lately(exitAge(r)) }
 
 func containerTable(rows []containerRow) view.Table {
 	out := make([][]string, 0, len(rows))

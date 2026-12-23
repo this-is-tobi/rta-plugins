@@ -2,6 +2,7 @@ package main
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -47,6 +48,26 @@ func TestAnExitIsNewsForADayAndCountedWithoutAColourAfterThat(t *testing.T) {
 				t.Errorf("containers = %q, want %q", rows["containers"], want)
 			}
 		})
+	}
+}
+
+// A container somebody created and never ran is news on the day it was made, as one that
+// could not start is, and is counted after that.
+func TestAContainerNeverStartedIsNewsForADay(t *testing.T) {
+	for age, news := range map[string]bool{"2 hours": true, "": true, "3 weeks": false} {
+		created := container("spare", "created", "Created", "")
+		if age != "" {
+			created = strings.Replace(created, `{`, `{"RunningFor":"`+age+` ago",`, 1)
+		}
+		served(t, fixture{containers: []string{container("db", "running", "Up 2 days", ""), created}, df: dfJSON})
+		rows := rowsByKey(compactPairs(t, map[string]any{}))
+		status, problems, containers := "ok", "none", "1 running of 2 · 1 never started"
+		if news {
+			status, problems, containers = "warn — 1 not running", "spare (created)", "1 running of 2"
+		}
+		if rows["status"] != status || rows["problems"] != problems || rows["containers"] != containers {
+			t.Errorf("created %q ago: status %q, problems %q, containers %q", age, rows["status"], rows["problems"], rows["containers"])
+		}
 	}
 }
 
