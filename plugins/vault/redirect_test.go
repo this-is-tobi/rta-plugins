@@ -156,3 +156,29 @@ func TestTheLibraryItselfIsToldNotToFollow(t *testing.T) {
 		t.Errorf("the library followed the redirect: %d requests reached the node it pointed at", n)
 	}
 }
+
+// A standby never passes a restore on to the active node: it answers 307, for
+// the client to send the file there itself. The file is read once and cannot be
+// sent again, and net/http hands such a redirect back as an answer without
+// asking whether to follow it. The library takes any 3xx for one that went well,
+// so the receipt said the storage had been replaced, on a Vault that had read
+// nothing. An answer that names no address at all is handed back the same way.
+func TestARestoreAVaultSendsElsewhereIsRefusedAndNotSaidToBeDone(t *testing.T) {
+	nowhere := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusTemporaryRedirect)
+	}))
+	t.Cleanup(nowhere.Close)
+	kept, hits := redirectingVault(t, http.StatusTemporaryRedirect)
+	permanent, permanentHits := redirectingVault(t, http.StatusPermanentRedirect)
+	for name, at := range map[string]string{"307": kept.URL, "308": permanent.URL, "307 to no address": nowhere.URL} {
+		v, err := runRestoreSnapshot(context.Background(), req(t, "vault.restore",
+			map[string]any{"url": at, "token": "s.secret", "file": archiveOnDisk(t, "archive")}))
+		verr := view.AsError(err, "")
+		if verr == nil || verr.Code != "vault.redirected" || verr.Hint == "" {
+			t.Errorf("%s: answered %v, err = %+v, want vault.redirected and what to do about it", name, v, err)
+		}
+	}
+	if n := hits() + permanentHits(); n != 0 {
+		t.Errorf("%d requests reached the node the redirects pointed at, the token on them", n)
+	}
+}
