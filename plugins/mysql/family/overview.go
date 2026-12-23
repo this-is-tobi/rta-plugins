@@ -160,7 +160,7 @@ func statusPairs(info serverInfo, req plugin.Request) []view.Pair {
 		{Key: "version", Value: info.version},
 		{Key: "uptime", Value: format.Uptime(info.uptime)},
 		{Key: "connections", Value: fmt.Sprintf("%d of %d", info.threads, info.maxConns)},
-		{Key: "running", Value: strconv.FormatInt(info.running, 10)},
+		{Key: "running", Value: strconv.FormatInt(info.othersRunning(), 10)},
 	}
 	if dbName := req.String("database"); dbName != "" {
 		pairs = append(pairs, view.Pair{Key: "database", Value: dbName, Status: view.StatusPlain})
