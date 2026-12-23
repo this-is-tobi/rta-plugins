@@ -462,7 +462,7 @@ func classify(err error, addr string, req plugin.Request) *view.Error {
 		case "WRONGPASS":
 			return credentialsRejected(reached, sf)
 		case "NOPERM":
-			denied := view.Errorf("redis.denied", "%s: %s", reached, srv.msg)
+			denied := view.Errorf("redis.denied", "%s: %s", reached, relayed(srv.msg, req))
 			// The connection's own PING, which no capability asked for and no
 			// grant of the commands a view reads covers: a monitoring user was
 			// sent to look for the command in the view it was running.
@@ -475,7 +475,7 @@ func classify(err error, addr string, req plugin.Request) *view.Error {
 			return view.Errorf("redis.loading", "%s is still loading its dataset", reached).
 				WithHint("a server restoring a large RDB or AOF answers this until it is done — try again shortly")
 		case "MOVED", "ASK":
-			return view.Errorf("redis.cluster.redirect", "%s: %s", reached, srv.msg).
+			return view.Errorf("redis.cluster.redirect", "%s: %s", reached, relayed(srv.msg, req)).
 				WithHint("this is a cluster and that key lives on another node — " + nextCall(req, "redis.cluster") +
 					" lists them; point " + sf.SettingName("address") + " at the one named")
 		case "ERR":
@@ -487,7 +487,7 @@ func classify(err error, addr string, req plugin.Request) *view.Error {
 				return credentialsRejected(reached, sf)
 			}
 			if strings.Contains(srv.msg, "unknown command") {
-				return view.Errorf("redis.unsupported", "%s: %s", reached, srv.msg).
+				return view.Errorf("redis.unsupported", "%s: %s", reached, relayed(srv.msg, req)).
 					WithHint("the server is older than the command, or a proxy in front of it does not pass it through")
 			}
 			if strings.Contains(srv.msg, "DB index is out of range") {
@@ -506,7 +506,7 @@ func classify(err error, addr string, req plugin.Request) *view.Error {
 					WithHint("drop " + sf.SettingName("password") + " (or the environment variable) for this server")
 			}
 		}
-		return view.Errorf("redis.server.error", "%s: %s", reached, srv.msg)
+		return view.Errorf("redis.server.error", "%s: %s", reached, relayed(srv.msg, req))
 	}
 
 	// A dial that found no way to the host, and one the host refused, by the
@@ -569,6 +569,25 @@ func classify(err error, addr string, req plugin.Request) *view.Error {
 	}
 	return view.Errorf("redis.conn.failed", "could not reach %s: %v", addr, err).
 		WithHint(sf.SettingsHint("redis.overview"))
+}
+
+// relayed is the server's own words, for a refusal that repeats them, without
+// the password. A server with no AUTH, a proxy above all, answers it as an
+// unknown command and quotes its arguments, and a refusal is printed, sent to
+// an agent and recorded. The quoted arguments are cut rather than searched for
+// the password alone, since a server shortens a long one, and what is left is
+// dropped whole if it still holds it, a password being short enough to be
+// found inside an ordinary word.
+func relayed(msg string, req plugin.Request) string {
+	password := req.String("password")
+	if password == "" {
+		return msg
+	}
+	words, _, _ := strings.Cut(msg, ", with args")
+	if strings.Contains(words, password) {
+		return "its answer repeated the password, and is not shown"
+	}
+	return words
 }
 
 // credentialsRejected is the server turning the account down: redis.auth.failed,
