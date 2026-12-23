@@ -84,9 +84,6 @@ type readScope struct {
 	// credentials see, of which targets are the first maxBuckets by name.
 	named bool
 	total int
-	// created is when the account says each bucket was made, for the detail. Empty
-	// when the key may not list the account.
-	created map[string]time.Time
 }
 
 func (s readScope) capped() bool { return !s.named && s.total > len(s.targets) }
@@ -94,51 +91,32 @@ func (s readScope) capped() bool { return !s.named && s.total > len(s.targets) }
 // scopeOf finds the buckets to read. None named is the account's listing, which
 // is the one request the page makes beyond a request a bucket, and a key that
 // cannot make it is the error it always was: there is nothing to read the
-// buckets of. The detail asks the account for the dates the buckets were created
-// in either case, once, and does without them when the key may not.
-func scopeOf(ctx context.Context, req plugin.Request, client *minio.Client, named []string, detail bool) (readScope, *view.Error) {
+// buckets of.
+func scopeOf(ctx context.Context, req plugin.Request, client *minio.Client, named []string) (readScope, *view.Error) {
 	if len(named) > 0 {
-		scope := readScope{targets: named, named: true}
-		if detail {
-			if account, err := client.ListBuckets(ctx); err == nil {
-				scope.created = createdDates(account)
-			}
-		}
-		return scope, nil
+		return readScope{targets: named, named: true}, nil
 	}
 	account, err := client.ListBuckets(ctx)
 	if err != nil {
 		return readScope{}, classify(err, req)
 	}
 	sort.Slice(account, func(i, j int) bool { return account[i].Name < account[j].Name })
-	scope := readScope{total: len(account), created: createdDates(account)}
+	scope := readScope{total: len(account)}
 	for _, b := range account[:min(len(account), maxBuckets)] {
 		scope.targets = append(scope.targets, b.Name)
 	}
 	return scope, nil
 }
 
-func createdDates(account []minio.BucketInfo) map[string]time.Time {
-	dates := make(map[string]time.Time, len(account))
-	for _, b := range account {
-		if !b.CreationDate.IsZero() {
-			dates[b.Name] = b.CreationDate
-		}
-	}
-	return dates
-}
-
 // bucketRead is what was read of one bucket of a list.
 type bucketRead struct {
 	name string
-	// page is what the first page of the bucket's keys holds, which is the whole of
-	// the compact form's reading.
+	// page is what the bucket holds: over the first page of its keys, which is the
+	// whole of the compact form's reading, or over the detail's walk.
 	page held
-	// rows and failed are the detail's: the rows of the bucket's section, the first of
-	// them its own verdict, and the ones among them that could not be read.
-	rows   []view.Pair
-	failed []string
-	// unread is why the bucket could not be read at all: not there, refused, or a
+	// head is how the bucket keeps what is in it, which the detail alone asks.
+	head bucketHead
+	// unread is why the bucket's keys could not be read: not there, refused, or a
 	// service that failed it.
 	unread *view.Error
 }
@@ -182,7 +160,7 @@ func listOverview(caller context.Context, req plugin.Request, client *minio.Clie
 	detail := req.Bool("detail")
 
 	listing, cancel := context.WithTimeout(caller, overviewTimeout)
-	scope, verr := scopeOf(listing, req, client, named, detail)
+	scope, verr := scopeOf(listing, req, client, named)
 	cancel()
 	if verr != nil {
 		return nil, verr
@@ -199,7 +177,7 @@ func listOverview(caller context.Context, req plugin.Request, client *minio.Clie
 	reads := make([]bucketRead, len(scope.targets))
 	eachAtOnce(len(reads), func(i int) {
 		if detail {
-			reads[i] = readBucketDetail(ctx, req, client, scope, scope.targets[i], prefix)
+			reads[i] = readBucketDetail(ctx, req, client, scope.targets[i], prefix)
 		} else {
 			reads[i] = readBucketPage(ctx, req, client, scope.targets[i], prefix)
 		}
@@ -210,11 +188,10 @@ func listOverview(caller context.Context, req plugin.Request, client *minio.Clie
 	if verr := serviceFailure(reads); verr != nil {
 		return nil, verr
 	}
-	if detail {
-		sortByTrouble(reads)
-		return detailedBuckets(caller, req, scope, reads), nil
-	}
 	sortByStaleness(reads)
+	if detail {
+		return detailedBuckets(caller, req, scope, reads, prefix), nil
+	}
 	return compactBuckets(req, scope, reads, prefix), nil
 }
 
@@ -226,35 +203,20 @@ func readBucketPage(ctx context.Context, req plugin.Request, client *minio.Clien
 	return bucketRead{name: name, page: page, unread: unread}
 }
 
-// readBucketDetail is the detail of one bucket, as the page for that bucket alone
-// reads it: whether it is there, how it keeps versions, what its rules do, and
-// what it holds over the first walkKeys keys. The date it was created is the
-// account's, asked once for all of them.
-func readBucketDetail(ctx context.Context, req plugin.Request, client *minio.Client, scope readScope, name, prefix string) bucketRead {
-	r := bucketRead{name: name}
+// readBucketDetail is the detail of one bucket: what it holds over the first walkKeys
+// keys, how it keeps versions, and what its rules do. Three requests of a bucket of a
+// page of keys, and five of a large one.
+//
+// The keys first, since whether the bucket is there is what their listing says: one
+// that is not has no settings to ask for, and one that did not answer has had its
+// time. A bucket the key may not list may still say how it keeps versions.
+func readBucketDetail(ctx context.Context, req plugin.Request, client *minio.Client, name, prefix string) bucketRead {
 	one := req.With(map[string]any{"bucket": name})
-	exists, err := client.BucketExists(ctx, name)
-	switch {
-	case err != nil:
-		r.unread = classify(err, one)
-		return r
-	case !exists:
-		r.unread = missingBucket(one, name)
-		return r
+	r := bucketRead{name: name}
+	r.page, r.unread = walkFirstKeys(ctx, one, client, name, prefix)
+	if r.unread == nil || r.unread.Code == "s3.denied" {
+		r.head = readSettings(ctx, one, client, name)
 	}
-	head := readSettings(ctx, one, client, name)
-	if created, ok := scope.created[name]; ok {
-		head.created = createdText(created)
-	}
-	contents, unread, verr := detailContents(ctx, one, client, name, prefix)
-	if verr != nil {
-		r.unread = verr
-		return r
-	}
-	r.failed = append(unread, head.failed()...)
-	var found view.Verdict
-	found.Unread(r.failed...)
-	r.rows = append(append([]view.Pair{found.Line()}, head.rows()...), contents.Pairs...)
 	return r
 }
 
@@ -287,16 +249,15 @@ func serviceFailure(reads []bucketRead) *view.Error {
 }
 
 // troubles are the facts of a bucket that could not be read, for the verdict: the
-// bucket, when all of it could not, and each of its rows that could not, when
-// only those could.
+// bucket, when its keys could not, and else each of its settings that failed.
 func (r bucketRead) troubles() []string {
 	name := plugin.ListedName(r.name)
 	if r.unread != nil {
 		return []string{name}
 	}
-	out := make([]string, len(r.failed))
-	for i, key := range r.failed {
-		out[i] = name + " " + key
+	var out []string
+	for _, key := range r.head.failed() {
+		out = append(out, name+" "+key)
 	}
 	return out
 }
@@ -338,7 +299,17 @@ func bucketsRow(scope readScope) string {
 	return strconv.Itoa(scope.total)
 }
 
-// keyset is the keys a page has, so that no two rows or sections share one.
+// listHead is what both forms of the page open with: the verdict, what is counted, and
+// the prefix the counts are held to.
+func listHead(scope readScope, reads []bucketRead, prefix string) []view.Pair {
+	pairs := []view.Pair{listVerdict(reads, scope), {Key: "buckets", Value: bucketsRow(scope)}}
+	if prefix != "" {
+		pairs = append(pairs, namedLine("prefix", prefix))
+	}
+	return pairs
+}
+
+// keyset is the keys a page has, so that no two rows share one.
 type keyset map[string]bool
 
 // claim is the first of the candidates the page does not have yet, taken. When
@@ -371,10 +342,7 @@ func (k keyset) claim(candidates ...string) string {
 // has and on the filter, and a reader should not have to tell a bucket's row
 // from the page's by which of them happened to be there.
 func compactBuckets(req plugin.Request, scope readScope, reads []bucketRead, prefix string) view.KeyValue {
-	pairs := []view.Pair{listVerdict(reads, scope), {Key: "buckets", Value: bucketsRow(scope)}}
-	if prefix != "" {
-		pairs = append(pairs, namedLine("prefix", prefix))
-	}
+	pairs := listHead(scope, reads, prefix)
 	room := rowsInATile - len(pairs) - 1
 	shown, folded := reads, []bucketRead(nil)
 	if len(reads) > room {
@@ -461,24 +429,26 @@ func fitName(name string, room int) string {
 }
 
 // sortByStaleness puts the buckets worst first, which for a tile is the order in
-// which it is cut from the bottom: what could not be read, what holds nothing,
-// then the one written longest ago. A backup bucket whose newest object is a
-// week old is a backup that has stopped, and it is the row a glance should find.
-// Last, the ones read in part: the newest of a first page is not the bucket's, and
-// where keys are dates it is among its oldest, so by that date the busiest bucket
-// of an account was its stalest. By name within them, so that the same account is
-// the same page.
+// which it is cut from the bottom: what could not be read, what had a setting that
+// failed, what holds nothing, then the one written longest ago. A backup bucket whose
+// newest object is a week old is a backup that has stopped, and it is the row a glance
+// should find. Last, the ones read in part: the newest of a first page is not the
+// bucket's, and where keys are dates it is among its oldest, so by that date the
+// busiest bucket of an account was its stalest. By name within them, so that the same
+// account is the same page.
 func sortByStaleness(reads []bucketRead) {
 	rank := func(r bucketRead) int {
 		switch {
 		case r.unread != nil:
 			return 0
-		case r.page.partial:
-			return 3
-		case r.page.objects == 0:
+		case len(r.head.failed()) > 0:
 			return 1
+		case r.page.partial:
+			return 4
+		case r.page.objects == 0:
+			return 2
 		}
-		return 2
+		return 3
 	}
 	sort.SliceStable(reads, func(i, j int) bool {
 		a, b := reads[i], reads[j]
@@ -492,46 +462,15 @@ func sortByStaleness(reads []bucketRead) {
 	})
 }
 
-// sortByTrouble is the detail's order: what could not be read, then what had a
-// row that could not be, then by name. The detail does not read the first page
-// the tile does, and what is written when is not what it sorts by.
-func sortByTrouble(reads []bucketRead) {
-	rank := func(r bucketRead) int {
-		switch {
-		case r.unread != nil:
-			return 0
-		case len(r.failed) > 0:
-			return 1
-		}
-		return 2
-	}
-	sort.SliceStable(reads, func(i, j int) bool {
-		a, b := reads[i], reads[j]
-		if ra, rb := rank(a), rank(b); ra != rb {
-			return ra < rb
-		}
-		return a.name < b.name
-	})
-}
-
-// detailedBuckets is the page of several buckets with the detail of each: the
-// status block, then a section for each bucket with what the page for that
-// bucket alone would say of it. A bucket that could not be read is a section
-// that says so, and the page is said to be partial when it read part of an
+// detailedBuckets is the page of several buckets with the detail of each: the status
+// block, then a table with a row for each bucket, worst first as on the tile. One table
+// and not a section each, since what is asked of several is which of them, and the page
+// for one bucket alone has the rest. It is said to be partial when it read part of an
 // account.
-func detailedBuckets(ctx context.Context, req plugin.Request, scope readScope, reads []bucketRead) view.View {
+func detailedBuckets(ctx context.Context, req plugin.Request, scope readScope, reads []bucketRead, prefix string) view.View {
 	p := plugin.NewPage(ctx, req)
-	p.Put("status", view.KeyValue{Pairs: []view.Pair{
-		listVerdict(reads, scope), {Key: "buckets", Value: bucketsRow(scope)}, addressLine(req),
-	}})
-	titles := keyset{"status": true}
-	for _, r := range reads {
-		section := view.KeyValue{Pairs: r.rows}
-		if r.unread != nil {
-			section.Pairs = []view.Pair{{Key: "status", Value: view.CouldNotRead(unreadWhy(r.unread))}}
-		}
-		p.Put(titles.claim(plugin.ListedName(r.name)), section)
-	}
+	p.Put("status", view.KeyValue{Pairs: append(listHead(scope, reads, prefix), addressLine(req)), Numbers: bucketNumbers(scope, reads)})
+	p.PutAs("buckets", "buckets", detailTable(scope, reads))
 	if scope.capped() {
 		p.Warn(&view.Error{
 			Code:    "s3.buckets.partial",
@@ -540,4 +479,64 @@ func detailedBuckets(ctx context.Context, req plugin.Request, scope readScope, r
 		})
 	}
 	return p.View()
+}
+
+// detailTable is a row for each bucket of the detail. The columns a narrow terminal
+// gives up go from what is a choice of the bucket's owner to what it holds. The total
+// is the account's, so that a table of the first thirty is seen to be cut.
+func detailTable(scope readScope, reads []bucketRead) view.Table {
+	t := view.Table{
+		Empty: "the credentials see no bucket",
+		Columns: []view.Column{
+			{Name: "Bucket", Kind: view.KindName},
+			{Name: "Status", Kind: view.KindStatus},
+			{Name: "Newest", Kind: view.KindTimestamp},
+			{Name: "Objects", Kind: view.KindNumber, Priority: 2},
+			{Name: "Size", Kind: view.KindBytes, Priority: 1},
+			{Name: "Versioning", Priority: 3},
+			{Name: "Retention", Priority: 1},
+		},
+	}
+	for _, r := range reads {
+		newest, objects, size := r.cells()
+		t.Add(view.Name(r.name), r.status(), newest, objects, size,
+			settingCell(r.head.versioning, r.head.versioningErr), settingCell(r.head.retention, r.head.retentionErr))
+	}
+	t.Total = max(scope.total, len(t.Rows))
+	return t
+}
+
+func (r bucketRead) status() view.Cell {
+	if r.unread != nil {
+		return view.Status(unreadWhy(r.unread), "warn")
+	}
+	if failed := r.head.failed(); len(failed) > 0 {
+		return view.Status(strings.Join(failed, ", ")+" could not be read", "warn")
+	}
+	return view.Status("ok", "ok")
+}
+
+// cells are when the newest object of a bucket was written, how many there are and
+// what they take. Those of a bucket read in part are bounds, which are text and no
+// number: a program that added the sizes up would have the sum of what was read.
+func (r bucketRead) cells() (newest, objects, size view.Cell) {
+	p := r.page
+	switch {
+	case r.unread != nil:
+		return view.Plain(""), view.Plain(""), view.Plain("")
+	case p.partial && p.objects == 0:
+		return view.Plain(""), view.Plain("0+"), view.Plain("")
+	case p.partial:
+		return view.Plain(format.Ago(p.newest) + " or later"), view.Plain(strconv.Itoa(p.objects) + "+"), view.Plain("over " + format.Bytes(p.bytes))
+	case p.objects == 0:
+		return view.Plain(""), view.Count(0), view.Bytes(int64(0))
+	}
+	return view.Ago(p.newest), view.Count(p.objects), view.Bytes(p.bytes)
+}
+
+func settingCell(value string, verr *view.Error) view.Cell {
+	if verr != nil {
+		return view.Plain(unreadWhy(verr))
+	}
+	return view.Plain(value)
 }

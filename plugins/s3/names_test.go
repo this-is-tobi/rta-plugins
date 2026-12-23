@@ -205,13 +205,12 @@ func TestABucketNameThatDoesNotDrawAsItselfIsListedQuoted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// A section a bucket, titled by its name, after the status block.
-	var titles []string
-	for _, section := range v.(view.Sections).Items[1:] {
-		titles = append(titles, section.Title)
+	_, detail, _ := bucketsOf(t, v)
+	if got := names(detail); !slices.Equal(got, want) {
+		t.Errorf("s3.overview names = %q, want %q", got, want)
 	}
-	if !slices.Equal(titles, want) {
-		t.Errorf("s3.overview names = %q, want %q", titles, want)
+	if got, want := nameValues(t, detail, 0), []string{odd, "bücher 2026"}; !slices.Equal(got, want) {
+		t.Errorf("s3.overview values = %q, want %q", got, want)
 	}
 
 	rows := bucketTable([]minio.BucketInfo{{Name: escKey}}).Rows

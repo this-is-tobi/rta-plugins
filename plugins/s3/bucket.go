@@ -145,10 +145,9 @@ func notFoundRow(columns []view.Column, name string) []view.Cell {
 	return row
 }
 
-// bucketTable is the listing s3.bucket.list answers with and s3.overview's
-// detail carries, one table so the two cannot show a bucket two ways. Bucket
-// names are the server's to accept, and a lenient one accepts what AWS does
-// not: a name holding a newline or a bidirectional override reaches here.
+// bucketTable is the listing s3.bucket.list answers with. Bucket names are the
+// server's to accept, and a lenient one accepts what AWS does not: a name
+// holding a newline or a bidirectional override reaches here.
 func bucketTable(buckets []minio.BucketInfo) view.Table {
 	sort.Slice(buckets, func(i, j int) bool { return buckets[i].Name < buckets[j].Name })
 	// Only when a bucket reports one: AWS does, and RustFS and SeaweedFS leave

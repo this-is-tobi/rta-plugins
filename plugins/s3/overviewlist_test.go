@@ -639,20 +639,20 @@ func TestWhatARefreshCostsIsCountedFromTheRequestsTheServiceSaw(t *testing.T) {
 		"one bucket":                    {small, map[string]any{"bucket": "b00"}, 5},
 		"one bucket in a list":          {small, map[string]any{"bucket": []string{"b00"}}, 5},
 		"three named":                   {small, map[string]any{"bucket": three}, 3},
-		"three named, detail":           {small, map[string]any{"bucket": three, "detail": true}, 1 + 3*4},
+		"three named, detail":           {small, map[string]any{"bucket": three, "detail": true}, 3 * 3},
 		"eight, none named":             {small, map[string]any{}, 1 + 8},
-		"eight, none named, detail":     {small, map[string]any{"detail": true}, 1 + 8*4},
+		"eight, none named, detail":     {small, map[string]any{"detail": true}, 1 + 8*3},
 		"thirty big ones, none named":   {newAccount(t, big), map[string]any{}, 1 + 30},
-		"thirty small ones, detail":     {thirty, map[string]any{"detail": true}, 1 + 30*4},
-		"thirty big ones, detail":       {newAccount(t, big), map[string]any{"detail": true}, 1 + 30*(3+3)},
+		"thirty small ones, detail":     {thirty, map[string]any{"detail": true}, 1 + 30*3},
+		"thirty big ones, detail":       {newAccount(t, big), map[string]any{"detail": true}, 1 + 30*(2+3)},
 		"thirty big ones named":         {newAccount(t, big), map[string]any{"bucket": names("b", 30)}, 30},
-		"thirty big ones named, detail": {newAccount(t, big), map[string]any{"bucket": names("b", 30), "detail": true}, 1 + 30*(3+3)},
+		"thirty big ones named, detail": {newAccount(t, big), map[string]any{"bucket": names("b", 30), "detail": true}, 30 * (2 + 3)},
 	} {
 		before := len(c.account.requests())
 		if _, err := overviewOn(t, c.account, c.values); err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
-		// A bucket costs HEAD, versioning and lifecycle in the detail, and then the
+		// A bucket costs its versioning and its lifecycle in the detail, and the
 		// listings of its first two thousand keys: two pages and one for a peek past
 		// them when it has more, which is where three comes from.
 		if got := len(c.account.requests()) - before; got != c.want {
@@ -918,186 +918,215 @@ func assertUniqueKeys(t *testing.T, keys string) {
 	}
 }
 
-// The same in the detail: a section is titled by its bucket, and the one the
-// page opens with is `status`.
-func TestADetailBucketNamedStatusIsNotTheStatusSection(t *testing.T) {
-	a := newAccount(t, map[string][]fakeKey{"status": numberedKeys(3), "logs": numberedKeys(1)})
-	a.buckets["status"].listDenied = true
-	v, err := overviewOn(t, a, map[string]any{"detail": true})
+// tableOn is the detail of several buckets: its status block, and the table of them by
+// the name each bucket has.
+func tableOn(t *testing.T, a *accountFake, values map[string]any) (view.KeyValue, view.Table, map[string]map[string]string) {
+	t.Helper()
+	values["detail"] = true
+	v, err := overviewOn(t, a, values)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var titles []string
-	sections := map[string]map[string]string{}
-	for _, s := range v.(view.Sections).Items {
-		titles = append(titles, s.Title)
-		sections[s.Title] = pairsOf(t, s.View)
-	}
-	if got, want := strings.Join(titles, ","), "status,bucket status,logs"; got != want {
-		t.Fatalf("sections = %s, want %s", got, want)
-	}
-	if got, want := sections["status"]["status"], "warn — status objects could not be read"; got != want {
-		t.Errorf("the status section says %q, want %q", got, want)
-	}
-	if got := sections["status"]["address"]; got != endpointOf(t, a.Server) {
-		t.Errorf("the status section's address = %q", got)
-	}
-	if got, want := sections["bucket status"]["objects"], "could not be read — access denied"; got != want {
-		t.Errorf("the bucket's section says %q, want %q", got, want)
-	}
+	return bucketsOf(t, v)
+}
 
-	// A bucket named status that is not there is a section that says so, and is
-	// not the verdict either.
-	v, err = overviewOn(t, newAccount(t, map[string][]fakeKey{"logs": numberedKeys(1)}),
-		map[string]any{"bucket": []string{"status", "logs"}, "detail": true})
-	if err != nil {
-		t.Fatal(err)
+func bucketsOf(t *testing.T, v view.View) (view.KeyValue, view.Table, map[string]map[string]string) {
+	t.Helper()
+	page, ok := v.(view.Sections)
+	if !ok || len(page.Items) != 2 || page.Items[0].Title != "status" || page.Items[1].ID != "buckets" {
+		t.Fatalf("the detail is %+v, want the status and one table of the buckets", v)
 	}
-	titles, sections = nil, map[string]map[string]string{}
-	for _, s := range v.(view.Sections).Items {
-		titles = append(titles, s.Title)
-		sections[s.Title] = pairsOf(t, s.View)
+	table := page.Items[1].View.(view.Table)
+	rows := map[string]map[string]string{}
+	for i, row := range table.Rows {
+		cells := map[string]string{}
+		for j, c := range table.Columns {
+			cells[c.Name] = row[j]
+		}
+		rows[table.Value(i, 0)] = cells
 	}
-	if got, want := strings.Join(titles, ","), "status,bucket status,logs"; got != want {
-		t.Fatalf("sections = %s, want %s", got, want)
+	return page.Items[0].View.(view.KeyValue), table, rows
+}
+
+func order(table view.Table) string {
+	var names []string
+	for i := range table.Rows {
+		names = append(names, table.Value(i, 0))
 	}
-	if got, want := sections["status"]["status"], "warn — status could not be read"; got != want {
-		t.Errorf("the status section says %q, want %q", got, want)
+	return strings.Join(names, ",")
+}
+
+// Thirty buckets were thirty sections of seven lines, and which one had stopped being
+// written was read by scrolling through them. They are a table, one row each, in the
+// order of the tile: what could not be read, what is empty, then what was written
+// longest ago, and last the ones whose newest is not known.
+func TestTheDetailOfSeveralBucketsIsOneTableWorstFirst(t *testing.T) {
+	a := newAccount(t, map[string][]fakeKey{
+		"backups": numberedKeys(3), "empty": nil, "logs": numberedKeys(1), "media": numberedKeys(2500), "photos": numberedKeys(2),
+	})
+	a.buckets["media"].lifecycle = thirtyDays
+	a.buckets["photos"].listDenied = true
+	a.buckets["photos"].lifecycle = "denied"
+	status, table, rows := tableOn(t, a, map[string]any{})
+
+	if got, want := keysOf(status), "status,buckets,address"; got != want {
+		t.Errorf("status block = %s, want %s", got, want)
 	}
-	if got, want := sections["bucket status"]["status"], "could not be read — not found"; got != want {
-		t.Errorf("the bucket's section says %q, want %q", got, want)
+	if got, want := pairOf(status, "status"), view.StatusLine("warn", "photos could not be read"); got != want {
+		t.Errorf("status = %+v, want %+v", got, want)
+	}
+	if status.Numbers["buckets"] != 5 || status.Numbers["buckets_unreadable"] != 1 {
+		t.Errorf("numbers = %v", status.Numbers)
+	}
+	if got, want := order(table), "photos,empty,logs,backups,media"; got != want {
+		t.Errorf("rows = %s, want %s", got, want)
+	}
+	ago := func(hours int) string {
+		return format.Ago(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC).Add(time.Duration(hours) * time.Hour))
+	}
+	for name, want := range map[string]map[string]string{
+		"photos":  {"Status": "access denied", "Newest": "", "Objects": "", "Size": "", "Versioning": "enabled", "Retention": "access denied"},
+		"empty":   {"Status": "ok", "Newest": "", "Objects": "0", "Size": "0 B", "Versioning": "enabled", "Retention": "none"},
+		"logs":    {"Status": "ok", "Newest": ago(0), "Objects": "1", "Size": "1.0 KiB", "Versioning": "enabled", "Retention": "none"},
+		"backups": {"Status": "ok", "Newest": ago(2), "Objects": "3", "Size": "3.0 KiB", "Versioning": "enabled", "Retention": "none"},
+		"media": {"Status": "ok", "Newest": ago(1999) + " or later", "Objects": "2000+", "Size": "over 2.0 MiB", "Versioning": "enabled",
+			"Retention": "30d, old versions kept, no rule for unfinished uploads"},
+	} {
+		for column, cell := range want {
+			if got := rows[name][column]; got != cell {
+				t.Errorf("%s: %s = %q, want %q", name, column, got, cell)
+			}
+		}
+	}
+	for i, word := range []string{"warn", "ok", "ok", "ok", "ok"} {
+		if got := table.GradeWord(i, 1); got != word {
+			t.Errorf("row %d is graded %q, want %q", i, got, word)
+		}
+	}
+	// A bound is no number: a program that adds the sizes up is not handed 2000 for
+	// "2000 or more".
+	if got := table.Value(4, 3); got == "2000" {
+		t.Errorf("the objects of a bucket read in part are valued %q", got)
+	}
+	if got := table.Value(3, 4); got != "3072" {
+		t.Errorf("the size of a bucket read whole is valued %q, want its bytes", got)
 	}
 }
 
-// The detail is the single-bucket detail of each: a section a bucket, in the
-// order of the compact page, with the account asked once for the dates.
-func TestTheDetailOfSeveralBucketsIsTheDetailOfEachOne(t *testing.T) {
-	a := newAccount(t, map[string][]fakeKey{"backups": numberedKeys(3), "media": numberedKeys(2500), "logs": numberedKeys(1)})
-	a.buckets["media"].lifecycle = thirtyDays
-	a.buckets["logs"].lifecycle = "broken"
-	v, err := overviewOn(t, a, map[string]any{"bucket": []string{"media", "backups", "logs"}, "detail": true})
-	if err != nil {
-		t.Fatal(err)
+// The counts of a page held to a prefix are of the keys under it, which the page says
+// where it says what it read.
+func TestTheDetailOfSeveralBucketsSaysThePrefixItIsHeldTo(t *testing.T) {
+	a := newAccount(t, map[string][]fakeKey{"backups": numberedKeys(3), "logs": numberedKeys(1)})
+	status, _, rows := tableOn(t, a, map[string]any{"prefix": "nothing/"})
+	if got, want := pairOf(status, "prefix"), (view.Pair{Key: "prefix", Value: "nothing/", Status: view.StatusPlain}); got != want {
+		t.Errorf("prefix = %+v, want %+v", got, want)
 	}
-	page, ok := v.(view.Sections)
-	if !ok {
-		t.Fatalf("the detail is a %s, want a page", view.TypeOf(v))
+	if got := rows["backups"]["Objects"]; got != "0" {
+		t.Errorf("backups holds %s objects under a prefix nothing has", got)
 	}
-	var titles []string
-	sections := map[string]map[string]string{}
-	for _, s := range page.Items {
-		titles = append(titles, s.Title)
-		sections[s.Title] = pairsOf(t, s.View)
-	}
-	if got, want := strings.Join(titles, ","), "status,logs,backups,media"; got != want {
-		t.Fatalf("sections = %s, want %s", got, want)
-	}
-	if got, want := sections["status"]["status"], "warn — logs retention could not be read"; got != want {
-		t.Errorf("status = %q, want %q", got, want)
-	}
-	if got := sections["status"]["buckets"]; got != "3 named" {
-		t.Errorf("buckets = %q", got)
-	}
-	if got := sections["status"]["address"]; got != endpointOf(t, a.Server) {
-		t.Errorf("address = %q", got)
-	}
+}
 
-	// Each section is what the detail of that bucket alone says of it.
-	for _, name := range []string{"backups", "media", "logs"} {
+// A setting that failed is the bucket's trouble and not that of its objects, which
+// were read: the row says which, and it comes after those that were not read at all.
+func TestADetailRowSaysWhichSettingFailed(t *testing.T) {
+	a := newAccount(t, map[string][]fakeKey{"backups": numberedKeys(3), "logs": numberedKeys(5)})
+	a.buckets["logs"].lifecycle = "broken"
+	status, table, rows := tableOn(t, a, map[string]any{"bucket": []string{"backups", "logs"}})
+	if got, want := pairOf(status, "status"), view.StatusLine("warn", "logs retention could not be read"); got != want {
+		t.Errorf("status = %+v, want %+v", got, want)
+	}
+	if got, want := rowOf(status, "buckets"), "2 named"; got != want {
+		t.Errorf("buckets = %q, want %q", got, want)
+	}
+	if got, want := order(table), "logs,backups"; got != want {
+		t.Errorf("rows = %s, want %s", got, want)
+	}
+	if got := rows["logs"]; got["Status"] != "retention could not be read" || got["Objects"] != "5" || !strings.HasPrefix(got["Retention"], "InternalError") {
+		t.Errorf("logs = %v, want the setting that failed named and the objects standing", got)
+	}
+	if got := table.GradeWord(0, 1); got != "warn" {
+		t.Errorf("logs is graded %q, want warn", got)
+	}
+}
+
+// Every bucket's row is what the detail of that bucket alone says of it.
+func TestARowOfTheDetailIsTheDetailOfThatBucketAlone(t *testing.T) {
+	a := newAccount(t, map[string][]fakeKey{"backups": numberedKeys(3), "logs": numberedKeys(1)})
+	a.buckets["logs"].lifecycle = thirtyDays
+	_, _, rows := tableOn(t, a, map[string]any{"bucket": []string{"backups", "logs"}})
+	for name, row := range rows {
 		single, err := overviewOn(t, a, map[string]any{"bucket": name, "detail": true})
 		if err != nil {
 			t.Fatal(err)
 		}
-		want := map[string]string{}
+		alone := map[string]string{}
 		for _, s := range single.(view.Sections).Items {
 			for k, val := range pairsOf(t, s.View) {
-				if k != "address" && k != "bucket" {
-					want[k] = val
-				}
+				alone[k] = val
 			}
 		}
-		got := sections[name]
-		for k, val := range want {
-			if got[k] != val {
-				t.Errorf("%s: %s = %q, the detail of the bucket alone says %q", name, k, got[k], val)
-			}
+		newest, _, _ := strings.Cut(alone["newest"], " (")
+		objects, _, _ := strings.Cut(alone["objects"], " ")
+		if row["Versioning"] != alone["versioning"] || row["Retention"] != alone["retention"] || row["Size"] != alone["size"] ||
+			row["Newest"] != newest || row["Objects"] != objects {
+			t.Errorf("%s = %v, the detail of the bucket alone says %v", name, row, alone)
 		}
-		for k := range got {
-			if _, ok := want[k]; !ok {
-				t.Errorf("%s: %s = %q is a row the detail of the bucket alone does not have", name, k, got[k])
-			}
-		}
-	}
-	if got := sections["media"]["retention"]; got != "30d, old versions kept, no rule for unfinished uploads" {
-		t.Errorf("media retention = %q", got)
-	}
-	if got := sections["logs"]["status"]; got != "warn — retention could not be read" {
-		t.Errorf("logs status = %q", got)
 	}
 }
 
-// The detail asks the account once, however many buckets: the dates of
-// creation are in its listing and nowhere else.
-func TestTheDetailAsksTheAccountOnceAndEachBucketForItsOwn(t *testing.T) {
-	a := newAccount(t, map[string][]fakeKey{"backups": numberedKeys(3), "media": numberedKeys(5)})
-	if _, err := overviewOn(t, a, map[string]any{"bucket": []string{"backups", "media"}, "detail": true}); err != nil {
-		t.Fatal(err)
+// Enter opens the shape of the bucket under the cursor. The conformance suite reaches
+// no server, so it never sees a page to hold the column to.
+func TestEnterOnABucketOfTheDetailOpensItsTree(t *testing.T) {
+	want := plugin.Action{Key: "enter", Label: "open", Target: "s3.object.tree", Source: plugin.ActionRow, Bare: true,
+		Seed: map[string]string{"bucket": "Bucket"}, Section: "buckets"}
+	actions := capabilityOf(t, "s3.overview").Actions
+	if len(actions) != 1 || fmt.Sprint(actions[0]) != fmt.Sprint(want) {
+		t.Fatalf("actions = %+v, want %+v", actions, want)
 	}
-	if got := a.requestsLike(`^GET /$`); got != 1 {
-		t.Errorf("the account was listed %d times, want once: %v", got, a.requests())
+	const odd = "odd name"
+	_, table, _ := tableOn(t, newAccount(t, map[string][]fakeKey{odd: nil, "logs": nil}), map[string]any{})
+	if got := table.Columns[0].Name; got != "Bucket" {
+		t.Errorf("the first column is %q, which the action does not read", got)
+	}
+	if !strings.Contains(order(table), odd) {
+		t.Errorf("rows stand for %s, want the names themselves and not their drawing", order(table))
+	}
+	for _, f := range capabilityOf(t, "s3.object.tree").Inputs {
+		if f.Name == "bucket" && !f.Seedable() {
+			t.Error("the tree's bucket cannot be seeded from a row")
+		}
+	}
+}
+
+// The detail lists the account only to find the buckets, and asks each for its
+// settings and its keys. Whether a bucket is there is what its listing says.
+func TestTheDetailAsksEachBucketForItsOwnAndTheAccountForNothing(t *testing.T) {
+	a := newAccount(t, map[string][]fakeKey{"backups": numberedKeys(3), "media": numberedKeys(5)})
+	a.accountDenied = true
+	_, _, rows := tableOn(t, a, map[string]any{"bucket": []string{"backups", "media", "nosuch"}})
+	if got := a.requestsLike(`^GET /$|^HEAD `); got != 0 {
+		t.Errorf("requests = %v, want neither the account's listing nor a look for each bucket", a.requests())
 	}
 	for _, name := range []string{"backups", "media"} {
-		if got := a.requestsLike(`^HEAD /` + name + `/`); got != 1 {
-			t.Errorf("%s was looked up %d times, want once", name, got)
-		}
 		if got := a.requestsLike(`^GET /` + name + `/\?versioning`); got != 1 {
 			t.Errorf("%s had its versioning read %d times, want once", name, got)
 		}
 		if got := a.requestsLike(`^GET /` + name + `/\?lifecycle`); got != 1 {
 			t.Errorf("%s had its lifecycle read %d times, want once", name, got)
 		}
-		if a.listingsOf(name) == 0 {
-			t.Errorf("%s was never listed", name)
+		if a.listingsOf(name) != 1 {
+			t.Errorf("%s was listed %d times, want once", name, a.listingsOf(name))
 		}
 	}
-
-	// A key that may not list the account still gets the buckets, without dates.
-	a = newAccount(t, map[string][]fakeKey{"backups": numberedKeys(3), "media": numberedKeys(5)})
-	a.accountDenied = true
-	v, err := overviewOn(t, a, map[string]any{"bucket": []string{"backups", "media"}, "detail": true})
-	if err != nil {
-		t.Fatalf("a key that may not list the account lost the detail: %v", err)
+	// A bucket that is not there has no settings to ask for.
+	if got := a.requestsLike(`/nosuch/\?(versioning|lifecycle)`); got != 0 {
+		t.Errorf("requests = %v: a bucket that is not there was asked how it keeps versions", a.requests())
 	}
-	for _, s := range v.(view.Sections).Items {
-		if _, dated := pairsOf(t, s.View)["created"]; dated {
-			t.Errorf("section %s has a creation date the account never gave", s.Title)
-		}
+	if got := rows["nosuch"]["Status"]; got != "not found" {
+		t.Errorf("nosuch = %v, want it said not to be there", rows["nosuch"])
 	}
-}
-
-func TestADetailBucketThatIsNotThereIsASectionSayingSo(t *testing.T) {
-	a := newAccount(t, map[string][]fakeKey{"backups": numberedKeys(3)})
-	v, err := overviewOn(t, a, map[string]any{"bucket": []string{"backups", "nosuch"}, "detail": true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	sections := map[string]map[string]string{}
-	var titles []string
-	for _, s := range v.(view.Sections).Items {
-		titles = append(titles, s.Title)
-		sections[s.Title] = pairsOf(t, s.View)
-	}
-	if got, want := strings.Join(titles, ","), "status,nosuch,backups"; got != want {
-		t.Fatalf("sections = %s, want %s", got, want)
-	}
-	if got, want := sections["nosuch"]["status"], "could not be read — not found"; got != want {
-		t.Errorf("nosuch = %v, want %q", sections["nosuch"], want)
-	}
-	if got, want := sections["status"]["status"], "warn — nosuch could not be read"; got != want {
-		t.Errorf("status = %q, want %q", got, want)
-	}
-	if sections["backups"]["objects"] != "3 objects" {
-		t.Errorf("backups = %v, want the bucket that is there to answer", sections["backups"])
+	if rows["backups"]["Objects"] != "3" {
+		t.Errorf("backups = %v, want the bucket that is there to answer", rows["backups"])
 	}
 }
 
@@ -1110,11 +1139,12 @@ func TestTheDetailOfAnAccountPastTheCutSaysHowManyWereRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	page := v.(view.Sections)
-	if got, want := pairsOf(t, page.Items[0].View)["status"], "ok — 30 of 35 buckets read"; got != want {
+	status, table, _ := bucketsOf(t, v)
+	if got, want := rowOf(status, "status"), "ok — 30 of 35 buckets read"; got != want {
 		t.Errorf("status = %q, want %q", got, want)
 	}
-	if len(page.Items) != 31 {
-		t.Errorf("%d sections, want the status and thirty buckets", len(page.Items))
+	if len(table.Rows) != 30 || table.Total != 35 {
+		t.Errorf("%d rows of %d, want thirty buckets of thirty-five", len(table.Rows), table.Total)
 	}
 	if len(page.Warnings) != 1 || page.Warnings[0].Code != "s3.buckets.partial" || page.Warnings[0].Hint == "" {
 		t.Errorf("warnings = %+v, want the page said to be partial", page.Warnings)
@@ -1171,11 +1201,8 @@ func TestABucketThatDoesNotAnswerInTimeIsARowAndTheOthersStillAnswer(t *testing.
 			case view.KeyValue:
 				status, slow, fine1 = rowOf(page, "status"), rowOf(page, "slow"), rowOf(page, "fine1")
 			case view.Sections:
-				sections := map[string]map[string]string{}
-				for _, s := range page.Items {
-					sections[s.Title] = pairsOf(t, s.View)
-				}
-				status, slow, fine1 = sections["status"]["status"], sections["slow"]["status"], sections["fine1"]["objects"]
+				head, _, rows := bucketsOf(t, page)
+				status, slow, fine1 = rowOf(head, "status"), view.CouldNotRead(rows["slow"]["Status"]), rows["fine1"]["Objects"]+" objects"
 			default:
 				t.Fatalf("the page is a %s", view.TypeOf(v))
 			}
@@ -1231,12 +1258,12 @@ func TestTheDetailsDeadlineGrowsByTheBoundForEachRoundOfSixBuckets(t *testing.T)
 	if took := time.Since(started); took <= 200*time.Millisecond {
 		t.Fatalf("took %s: the test never needed more than the flat bound", took)
 	}
-	page := v.(view.Sections)
-	if got := pairsOf(t, page.Items[0].View)["status"]; got != "ok" {
+	status, table, _ := bucketsOf(t, v)
+	if got := rowOf(status, "status"); got != "ok" {
 		t.Errorf("status = %q: a bucket in the last round was cut by a bound of one round's", got)
 	}
-	if len(page.Items) != 14 {
-		t.Errorf("%d sections, want the status and thirteen buckets", len(page.Items))
+	if len(table.Rows) != 13 {
+		t.Errorf("%d rows, want thirteen buckets", len(table.Rows))
 	}
 
 	// And it is still one deadline for the page: thirteen buckets of which one
