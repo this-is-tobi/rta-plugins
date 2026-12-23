@@ -323,7 +323,8 @@ func Plugin() plugin.Plugin {
 				},
 				Safety: plugin.Read, Idempotent: true,
 				Description: "One `kubectl get clusters.postgresql.cnpg.io -o json` for each namespace " +
-					"read, one row per cluster and its namespace. Status is ok, or warn or fail with the worst " +
+					"read, one row per cluster and its namespace. Status is ok, info for one in " +
+					"its first 15 minutes and still being set up, or warn or fail with the worst " +
 					"finding cnpg.status lists for the cluster under Needs attention and how many " +
 					"more there are (`warn — backup, 2 more`), so a cluster " +
 					"short of its own spec, whose WAL archiving fails, with no backup, with a " +
@@ -333,10 +334,9 @@ func Plugin() plugin.Plugin {
 					"archiving fails or the last attempt failed after the last success, and " +
 					"`not recorded` for a cluster that archives through a plugin, whose backups " +
 					"the resource does not record (cnpg.backup.list does). Ready is " +
-					"ready/desired instances; Phase is the operator's own, with the sentence of a " +
-					"healthy cluster said as `healthy`. `namespace` is a list of at most 30, each " +
-					"read with one call of its own (never the whole cluster with the rest filtered " +
-					"out, so a Role per namespace is enough); none reads the context's own " +
+					"ready/desired instances; Phase is the operator's own, its " +
+					"sentence for a healthy cluster said as `healthy`. `namespace` is a list of at most 30, each " +
+					"read with one call of its own, so a Role per namespace is enough; none reads the context's own " +
 					"namespace, `all-namespaces` reads every one in one call, and an empty answer " +
 					"says which it read. `cluster` is a list of at most 30 that keeps the clusters " +
 					"it names: one name is asked of the API server, several are filtered from the " +
@@ -346,7 +346,7 @@ func Plugin() plugin.Plugin {
 					"and no other. A namespace that cannot be read is a row, and a warning, while " +
 					"the others answer. " + listsBelongInTheCall + " Reads one custom resource and " +
 					"nothing else: no pods, no exec, no logs.",
-				Agent: "One row per cluster, with its namespace: Status (ok, or warn or fail with the worst finding " +
+				Agent: "One row per cluster, with its namespace: Status (ok, info while being set up, warn or fail with the worst " +
 					"cnpg.status lists, so failing WAL archiving, no backup, a certificate late to be renewed or a cluster " +
 					"short of its instances is not ok), Backup (age of the last success; none, never, failing, or " +
 					"not recorded for a cluster that archives through a plugin), Ready, Primary and Phase. " +
@@ -373,7 +373,8 @@ func Plugin() plugin.Plugin {
 				Safety: plugin.Read, Idempotent: true,
 				Description: "Everything the Cluster resource reports about itself, laid out as " +
 					"the questions somebody opens it to ask. The first line, `status`, is ok, or " +
-					"warn or fail with the first of what is under Needs attention. Instances are listed primary first, " +
+					"warn or fail with the first of what is under Needs attention, or info for a cluster still being " +
+					"set up in its first 15 minutes. Instances are listed primary first, " +
 					"with the role taken from the cluster's own currentPrimary rather than each " +
 					"instance's self-report, which disagrees with it during a failover. " +
 					"A switchover in flight is derived: CNPG moves targetPrimary before " +
@@ -396,13 +397,13 @@ func Plugin() plugin.Plugin {
 					"the pg plugin's replication page, which lists every standby's sent, write, " +
 					"flush and replay LSN and lag from the primary, through a profile's `kube:` " +
 					"forward to the read-write service `<cluster>-rw`, as a role in pg_monitor.",
-				Agent: "One cluster as its Cluster resource reports it: `status` (ok, warn or fail), phase, instances (primary " +
+				Agent: "One cluster as its Cluster resource reports it: `status` (ok, info while set up, warn, fail), phase, instances (primary " +
 					"first, by the cluster's own currentPrimary), a switchover in flight, instances sharing a " +
 					"node, unmet conditions only, the last successful backup as an age (not configured, failing " +
 					"and unrecorded by a backup plugin are told apart; cnpg.backup.list and cnpg.backup.show read them), " +
-					"WAL archiving, certificates late to be renewed, " +
+					"WAL archiving, certificates renewed late, " +
 					"replication posture, resource bounds and superuser access. Replication positions (LSN) and lag " +
-					"are not in the resource: the PostgreSQL plugin's replication capability lists " +
+					"are not in it: the PostgreSQL plugin's replication capability lists " +
 					"every standby's from the primary, over a profile's kube: forward to " +
 					"<cluster>-rw. One GET of one resource: no pods, exec or logs.",
 				Inputs: []plugin.Field{clusterField("the cluster to read", true)},
@@ -814,6 +815,9 @@ func problemTable(c cluster, p pointers) view.Table {
 
 func primaryLine(c cluster) string {
 	if c.Status.CurrentPrimary == "" {
+		if c.settingUp() {
+			return "none yet"
+		}
 		return "none — the cluster has no primary right now"
 	}
 	if c.switchingOver() {

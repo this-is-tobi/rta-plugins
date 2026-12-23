@@ -46,7 +46,13 @@ func (c cluster) findings(p pointers) []finding {
 	// from the same field, and the page somebody opens to find out *why* said
 	// nothing at all. Found by writing the test for every field and asking
 	// what each one's absence means.
+	//
+	// The operator names a primary once and does not take the name back, so a young
+	// cluster without one never had one and is being created.
+	created := "the cluster was created " + age(c.Metadata.CreationTimestamp) + " ago"
 	switch {
+	case c.Status.CurrentPrimary == "" && c.settingUp():
+		add(finding{"primary", "info", "there is none yet", created})
 	case c.Status.CurrentPrimary == "":
 		add(finding{"primary", "fail", "there is no primary", "nothing can be written to this cluster"})
 	case c.Status.PrimaryFailingSince != nil:
@@ -73,7 +79,11 @@ func (c cluster) findings(p pointers) []finding {
 	if c.switchingOver() {
 		add(finding{"switchover", "warn", "promoting " + c.Status.TargetPrimary, "the primary is still " + c.Status.CurrentPrimary})
 	}
-	if !c.healthy() {
+	switch {
+	case c.healthy():
+	case c.settingUp():
+		add(finding{"instances", "info", c.ready() + " ready", joinedWith("; ", joinClipped(c.notHealthy()), created)})
+	default:
 		add(finding{"instances", "warn", c.ready() + " ready",
 			joinedWith("; ", joinClipped(c.notHealthy()), "the cluster is short of its own spec")})
 	}
@@ -118,9 +128,12 @@ func (c cluster) findings(p pointers) []finding {
 
 // alreadyFound is whether a condition that is not true says again what a finding has
 // said: two rows for one trouble make a cluster short of one instance look like one
-// with two things wrong.
+// with two things wrong. A note says nothing is known to be wrong and the condition says
+// something is, so a note has not said it: but for the notes of a cluster that is being
+// created, which is what its Ready waits for.
 func alreadyFound(cond condition, found []finding) bool {
 	var by []string
+	notes := cond.Type == "Ready"
 	switch cond.Type {
 	case continuousArchiving:
 		by = []string{"WAL archiving"}
@@ -131,7 +144,7 @@ func alreadyFound(cond condition, found []finding) bool {
 	case lastBackupSucceeded:
 		by = []string{"backup"}
 	}
-	return slices.ContainsFunc(found, func(f finding) bool { return f.grade != "info" && slices.Contains(by, f.what) })
+	return slices.ContainsFunc(found, func(f finding) bool { return (notes || f.grade != "info") && slices.Contains(by, f.what) })
 }
 
 // backupFinding is what is wrong with the backups, one row whatever it is: "nothing
@@ -224,9 +237,14 @@ func (c cluster) certFindings() []finding {
 // verdict is the worst of the findings, named by name, and how many more there are:
 // fail, else warn, else ok. The rows of "Needs attention" from the same function, so
 // that the list cannot call a cluster ok whose status page has a warning on it. A
-// note (info) is not a finding.
+// note (info) is not a finding, and a cluster that is being created has nothing wrong
+// with it and is not ok either: nothing can be written to it yet.
 func (c cluster) verdict(name func(finding) string) view.Pair {
-	graded := slices.DeleteFunc(c.findings(pointers{}), func(f finding) bool { return f.grade == "info" })
+	found := c.findings(pointers{})
+	comingUp := slices.ContainsFunc(found, func(f finding) bool {
+		return f.grade == "info" && (f.what == "primary" || f.what == "instances")
+	})
+	graded := slices.DeleteFunc(found, func(f finding) bool { return f.grade == "info" })
 	more := ""
 	if n := len(graded) - 1; n > 0 {
 		more = ", " + strconv.Itoa(n) + " more"
@@ -238,6 +256,9 @@ func (c cluster) verdict(name func(finding) string) view.Pair {
 		} else {
 			v.Warn(name(f) + more)
 		}
+	}
+	if v.OK() && comingUp {
+		return view.StatusLine("info", "being set up")
 	}
 	return v.Line()
 }
