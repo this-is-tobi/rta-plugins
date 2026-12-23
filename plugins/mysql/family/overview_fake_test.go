@@ -26,7 +26,9 @@ type overviewFake struct {
 	// version and maxConns are the answer of the first statement; idErr refuses it.
 	version  string
 	maxConns int64
-	idErr    error
+	// scheduler is @@event_scheduler, whose third word is DISABLED.
+	scheduler string
+	idErr     error
 	// counters are the answer of SHOW GLOBAL STATUS, of the names the statement
 	// asked for, and cErr refuses it.
 	counters map[string]string
@@ -82,11 +84,11 @@ func (s overviewStmt) Query([]driver.Value) (driver.Rows, error) {
 	f.asked = append(f.asked, s.q)
 	f.mu.Unlock()
 	switch {
-	case strings.Contains(s.q, "SELECT VERSION(), @@max_connections"):
+	case strings.Contains(s.q, "SELECT VERSION(), @@max_connections, @@event_scheduler"):
 		if f.idErr != nil {
 			return nil, f.idErr
 		}
-		return &fixtureRows{a: answerOf([]string{"v", "m"}, []string{f.version, strconv.FormatInt(f.maxConns, 10)})}, nil
+		return &fixtureRows{a: answerOf([]string{"v", "m", "e"}, []string{f.version, strconv.FormatInt(f.maxConns, 10), f.scheduler})}, nil
 	case strings.Contains(s.q, "SHOW GLOBAL STATUS WHERE"):
 		if f.cErr != nil {
 			return nil, f.cErr
@@ -204,7 +206,7 @@ func newOverviewFake(t *testing.T, scenario string) *overviewFake {
 	if err != nil {
 		t.Fatalf("scenario %s: %v", scenario, err)
 	}
-	return &overviewFake{scenario: scenario, version: captured().version, maxConns: 151, counters: quietCounters(), fixture: fixture}
+	return &overviewFake{scenario: scenario, version: captured().version, maxConns: 151, scheduler: "OFF", counters: quietCounters(), fixture: fixture}
 }
 
 func (f *overviewFake) open(t *testing.T) *sql.DB {

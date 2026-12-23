@@ -31,7 +31,7 @@ func TestDurationsReadTheWayAPersonTypesThem(t *testing.T) {
 		match  string
 		result fakeResult
 	}{
-		route("VERSION()", []string{"v", "m"}, [][]driver.Value{{[]byte("8.4.1"), int64(151)}}),
+		route("VERSION()", []string{"v", "m", "e"}, [][]driver.Value{{[]byte("8.4.1"), int64(151), []byte("ON")}}),
 		route("SHOW GLOBAL STATUS", []string{"Variable_name", "Value"}, [][]driver.Value{
 			{[]byte("Uptime"), []byte("5400")}, {[]byte("Threads_connected"), []byte("3")},
 			{[]byte("Threads_running"), []byte("1")},
