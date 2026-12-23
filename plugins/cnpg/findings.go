@@ -74,7 +74,8 @@ func (c cluster) findings(p pointers) []finding {
 		add(finding{"switchover", "warn", "promoting " + c.Status.TargetPrimary, "the primary is still " + c.Status.CurrentPrimary})
 	}
 	if !c.healthy() {
-		add(finding{"instances", "warn", c.ready() + " ready", "the cluster is short of its own spec"})
+		add(finding{"instances", "warn", c.ready() + " ready",
+			joinedWith("; ", joinClipped(c.notHealthy()), "the cluster is short of its own spec")})
 	}
 	if f, found := c.backupFinding(p); found {
 		add(f)

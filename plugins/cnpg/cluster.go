@@ -379,22 +379,32 @@ type condition struct {
 	Message string `json:"message"`
 }
 
+// desired is how many instances there should be.
+func (c cluster) desired() int {
+	if c.Spec.Instances == 0 {
+		return c.Status.Instances
+	}
+	return c.Spec.Instances
+}
+
 // ready is the ready/desired pair the way an operator says it out loud.
 func (c cluster) ready() string {
-	desired := c.Spec.Instances
-	if desired == 0 {
-		desired = c.Status.Instances
-	}
-	return strconv.Itoa(c.Status.ReadyInstances) + "/" + strconv.Itoa(desired)
+	return strconv.Itoa(c.Status.ReadyInstances) + "/" + strconv.Itoa(c.desired())
 }
 
 // healthy reports whether every instance the spec asks for is ready.
-func (c cluster) healthy() bool {
-	desired := c.Spec.Instances
-	if desired == 0 {
-		desired = c.Status.Instances
+func (c cluster) healthy() bool { return c.desired() > 0 && c.Status.ReadyInstances >= c.desired() }
+
+// notHealthy names the instances the operator counts as anything but healthy, each
+// with its word for it. One that does not exist yet has no name to give.
+func (c cluster) notHealthy() []string {
+	var out []string
+	for _, i := range c.instances() {
+		if i.state != "healthy" && i.state != "—" {
+			out = append(out, i.name+" "+i.state)
+		}
 	}
-	return desired > 0 && c.Status.ReadyInstances >= desired
+	return out
 }
 
 // switchingOver reports a promotion in flight.
