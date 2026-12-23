@@ -30,24 +30,27 @@ func overviewCapability() plugin.Capability {
 			"finished run on the default branch failed; warn for an open incident, a list that could not be read, " +
 			"under a tenth of the hour's request budget left or an archived repository; ok otherwise. It also " +
 			"counts the pull requests waiting on your review and the issues assigned to you, which change no " +
-			"colour. Then the account the token belongs to and its budget. With a token, the pull requests " +
-			"waiting on your review and the issues assigned to you, across every repository it sees. With " +
+			"colour. Then the account the token belongs to and its budget. With a token, across every " +
+			"repository it sees: the pull requests waiting on your review, the ones you opened with where " +
+			"their checks, review and merge stand (the ones in conflict, failed or ready first, of the thirty " +
+			"last updated), and the issues assigned to you. With " +
 			"`repo`, the workflows failing on its default branch, each with since when and the commit that broke " +
 			"it (a streak older than the fifty runs read says `at least`), its open incidents — issues carrying " +
 			"`incident-label`, read from `incident-repo` when incidents are filed there — its five most " +
 			"recently updated other issues, and its facts. Each list shows `limit` rows, says how many there " +
 			"are in all, and opens a row's own page. A refresh spends at most three requests of the hour's " +
-			"budget and five searches of the thirty a minute a token has.",
+			"budget, one point of the hour's GraphQL budget and five searches of the thirty a minute a token has.",
 		Agent: "A page: `summary` (`status`: fail for a red default branch, warn for an open incident or a list " +
-			"it could not read, counting the pull requests waiting on the token user's review and the issues " +
-			"assigned to them; then the account and request budget), then lists of up to `limit` rows: " +
-			"`review` and `assigned` across repositories, with a token only; `branch` (workflows whose latest " +
+			"it could not read, counting the reviews waiting on the token's user and the issues assigned to them; " +
+			"the account; the request budget), then lists of up to `limit` rows: `review`, `yours` (the user's own " +
+			"open pull requests) and `assigned` across repositories, with a token; `branch` (workflows whose latest " +
 			"finished run on the default branch failed, since when, the commit that broke it), `incidents` (open " +
 			"issues labelled `incident-label`, in `incident-repo` when set) and `issues` (the five most recently " +
 			"updated) for `repo`; `repository` (its facts). Every row names its Repo.",
 		Run: runOverview,
 		Actions: []plugin.Action{
 			show("github.pr.show", "review", number),
+			show("github.pr.show", "yours", number),
 			show("github.issue.show", "assigned", number),
 			show("github.run.show", "branch", nil),
 			show("github.issue.show", "incidents", number),
@@ -63,6 +66,11 @@ func overviewCapability() plugin.Capability {
 	)
 }
 
+// runOverview reads the page one request after another: the repository and its
+// runs from the hour's budget, one query of GraphQL's, and a search for each of
+// four lists and for the count of open pull requests. What is left of the budget
+// is asked for nothing, and the account costs a request only where the query was
+// refused (readMine).
 func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 	return withSession(ctx, req, func(ctx context.Context, s *session) (view.View, error) {
 		var path string
@@ -87,17 +95,24 @@ func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 		limit := req.Int("limit")
 
 		var m morning
-		summary, verr := s.summary(ctx, &m)
-		if verr != nil {
-			return nil, verr
+		// A token refused here fails the whole page: every list after would be
+		// refused the same.
+		var yours mine
+		if s.token != "" {
+			m, verr := s.readMine(ctx, max(limit, mineRead))
+			if verr != nil {
+				return nil, verr
+			}
+			yours = m
 		}
+		summary := s.summary(ctx, yours.login, &m)
 		page := plugin.NewPage(ctx, req)
 		var lists []view.Section
 		if s.token != "" {
 			review, waiting := s.read(ctx, reviewList(limit), &m)
-			assigned, mine := s.read(ctx, assignedList(limit), &m)
-			m.waiting, m.assigned = waiting, mine
-			lists = append(lists, review, assigned)
+			assigned, onMe := s.read(ctx, assignedList(limit), &m)
+			m.waiting, m.assigned = waiting, onMe
+			lists = append(lists, review, yours.section(limit), assigned)
 		} else {
 			note := view.Errorf("github.overview.anonymous",
 				"without a token, GitHub cannot say who you are: the pull requests waiting on your review "+
@@ -150,20 +165,10 @@ func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 	})
 }
 
-// summary is who the token is and what is left of the hour's request budget.
-// A token the account read refuses fails the whole page: every list after it
-// would be refused the same.
-func (s *session) summary(ctx context.Context, m *morning) ([]view.Pair, *view.Error) {
-	var rows []view.Pair
-	account := "anonymous — public repositories only"
-	if s.token != "" {
-		var me userRep
-		if verr := s.get(ctx, "user", nil, &me); verr != nil {
-			return nil, verr
-		}
-		account = me.Login
-	}
-	rows = append(rows, view.Pair{Key: "account", Value: account})
+// summary is who the token is, login being "" for no token, and what is left of
+// the hour's request budget, which GitHub answers for nothing.
+func (s *session) summary(ctx context.Context, login string, m *morning) []view.Pair {
+	rows := []view.Pair{{Key: "account", Value: orElse(login, "anonymous — public repositories only")}}
 
 	var limits struct {
 		Resources struct {
@@ -187,7 +192,7 @@ func (s *session) summary(ctx context.Context, m *morning) ([]view.Pair, *view.E
 			m.warns = append(m.warns, "under a tenth of the request budget left")
 		}
 	}
-	return rows, nil
+	return rows
 }
 
 // repositoryFacts is the repository at a glance: its name, visibility,

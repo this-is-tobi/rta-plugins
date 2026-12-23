@@ -1,0 +1,363 @@
+package main
+
+import (
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/this-is-tobi/rta/pkg/view"
+)
+
+// ghPull is one of the viewer's pull requests as GitHub's GraphQL API answers
+// it. The field names and the words are the reference's
+// (docs.github.com/en/graphql/reference: PullRequest, MergeableState,
+// MergeStateStatus, PullRequestReviewDecision, StatusState); checks and review
+// are "" for the null both may be.
+func ghPull(number int, repo, title, checks, review, mergeable, state string) map[string]any {
+	pull := map[string]any{"number": number, "title": title, "isDraft": false, "updatedAt": "2026-12-18T09:00:00Z",
+		"mergeable": mergeable, "mergeStateStatus": state, "reviewDecision": nil, "statusCheckRollup": nil,
+		"repository": map[string]any{"nameWithOwner": repo, "isArchived": false}}
+	if checks != "" {
+		pull["statusCheckRollup"] = map[string]any{"state": checks}
+	}
+	if review != "" {
+		pull["reviewDecision"] = review
+	}
+	return pull
+}
+
+func pullsBody(total int, pulls ...map[string]any) string {
+	return mustJSON(map[string]any{"data": viewerWith(total, pulls...)})
+}
+
+func viewerWith(total int, pulls ...map[string]any) map[string]any {
+	if pulls == nil {
+		pulls = []map[string]any{}
+	}
+	return map[string]any{"viewer": map[string]any{"login": "ann",
+		"pullRequests": map[string]any{"totalCount": total, "nodes": pulls}}}
+}
+
+// Three things make a pull request of yours yours to act on, and the page says
+// which: it conflicts, its checks failed, or nothing is left but to merge it.
+// Those rows come first; the others keep GitHub's order, the last updated first.
+func TestYourPullRequestsSayWhereEachStands(t *testing.T) {
+	g := newMorningGitHub(t)
+	draft := ghPull(20, "o/r", "a draft", "FAILURE", "", "MERGEABLE", "DRAFT")
+	draft["isDraft"] = true
+	g.graphql = pullsBody(8,
+		ghPull(13, "x/y", "wait for it", "PENDING", "CHANGES_REQUESTED", "MERGEABLE", "BLOCKED"),
+		ghPull(14, "x/y", "nobody looked", "SUCCESS", "REVIEW_REQUIRED", "MERGEABLE", "BLOCKED"),
+		ghPull(15, "x/y", "just pushed", "EXPECTED", "", "UNKNOWN", "UNKNOWN"),
+		ghPull(16, "x/y", "far behind", "", "APPROVED", "MERGEABLE", "BEHIND"),
+		ghPull(44, "o/r", "a newer linter", "SUCCESS", "APPROVED", "MERGEABLE", "CLEAN"),
+		ghPull(41, "o/r", "retry the upload", "FAILURE", "APPROVED", "MERGEABLE", "UNSTABLE"),
+		draft,
+		ghPull(12, "x/y", "tabs", "ERROR", "REVIEW_REQUIRED", "CONFLICTING", "DIRTY"))
+	yours := listOf(t, g.page(nil), "yours")
+	for column, want := range map[string][]string{
+		"#":      {"12", "41", "20", "44", "13", "14", "15", "16"},
+		"Repo":   {"x/y", "o/r", "o/r", "o/r", "x/y", "x/y", "x/y", "x/y"},
+		"Checks": {"failed", "failed", "failed", "passed", "pending", "passed", "pending", "none"},
+		"Review": {"waiting", "approved", "none", "approved", "changes", "waiting", "none", "approved"},
+		"Merge":  {"conflict", "mergeable", "draft", "ready", "blocked", "blocked", "unknown", "behind"},
+	} {
+		if got := cells(t, yours, column); !slices.Equal(got, want) {
+			t.Errorf("%s = %q\nwant %q", column, got, want)
+		}
+	}
+	// Your own work is never drawn as something broken: a column that grades
+	// nothing has no status in it.
+	for _, c := range yours.Columns {
+		if c.Kind == view.KindStatus {
+			t.Errorf("%s is graded", c.Name)
+		}
+	}
+	if len(yours.Warnings) != 0 || yours.Total != 8 {
+		t.Errorf("total = %d, warnings = %v", yours.Total, yours.Warnings)
+	}
+}
+
+// GitHub calls a pull request clean when nothing stops the merge, which on a
+// branch nothing protects is so of one somebody asked for changes on, and of a
+// draft. Neither is ready.
+func TestReadyIsWhatNothingAndNobodyHolds(t *testing.T) {
+	for _, tc := range []struct {
+		review, state string
+		draft, ready  bool
+	}{
+		{review: "APPROVED", state: "CLEAN", ready: true},
+		{review: "", state: "CLEAN", ready: true},
+		{review: "", state: "HAS_HOOKS", ready: true},
+		{review: "CHANGES_REQUESTED", state: "CLEAN"},
+		{review: "APPROVED", state: "CLEAN", draft: true},
+		{review: "APPROVED", state: "BLOCKED"},
+		{review: "APPROVED", state: "UNSTABLE"},
+		{review: "APPROVED", state: "BEHIND"},
+		{review: "APPROVED", state: "UNKNOWN"},
+	} {
+		p := pullRep{IsDraft: tc.draft, Mergeable: "MERGEABLE", MergeStateStatus: tc.state, ReviewDecision: tc.review}
+		if got := p.needs() == toMerge; got != tc.ready || (p.merge() == "ready") != tc.ready {
+			t.Errorf("%+v: ready = %v, merge = %q, want ready %v", tc, got, p.merge(), tc.ready)
+		}
+	}
+}
+
+// GitHub gives a decision only where a rule of the repository asks for a review.
+// Without one the reviews are read themselves: a pull request somebody approved,
+// asked for changes on or was asked to look at said "none" for all three, and the
+// last two were ready to merge.
+func TestAReviewNoRuleAsksForIsReadFromTheReviews(t *testing.T) {
+	for _, tc := range []struct {
+		decision string
+		reviews  []any
+		asked    int
+		want     string
+		ready    bool
+	}{
+		{want: "none", ready: true},
+		{reviews: []any{"APPROVED"}, want: "approved", ready: true},
+		{reviews: []any{"APPROVED"}, asked: 1, want: "approved", ready: true},
+		{reviews: []any{"APPROVED", nil, "CHANGES_REQUESTED"}, asked: 1, want: "changes"},
+		{reviews: []any{"DISMISSED"}, want: "none", ready: true},
+		{asked: 2, want: "waiting"},
+		// The decision is GitHub's, over every rule it knows of.
+		{decision: "REVIEW_REQUIRED", reviews: []any{"APPROVED"}, want: "waiting"},
+		{decision: "APPROVED", asked: 1, want: "approved", ready: true},
+	} {
+		pull := ghPull(1, "o/r", "a", "SUCCESS", tc.decision, "MERGEABLE", "CLEAN")
+		var nodes []any
+		for _, state := range tc.reviews {
+			if state != nil {
+				state = map[string]any{"state": state}
+			}
+			nodes = append(nodes, state)
+		}
+		pull["latestOpinionatedReviews"] = map[string]any{"nodes": nodes}
+		pull["reviewRequests"] = map[string]any{"totalCount": tc.asked}
+		g := newMorningGitHub(t)
+		g.graphql = pullsBody(1, pull)
+		yours := listOf(t, g.page(nil), "yours")
+		if got := cells(t, yours, "Review")[0]; got != tc.want {
+			t.Errorf("%+v: Review = %q", tc, got)
+		}
+		if got := cells(t, yours, "Merge")[0]; (got == "ready") != tc.ready {
+			t.Errorf("%+v: Merge = %q", tc, got)
+		}
+	}
+}
+
+// The list is cut at limit after the rows that need you are put first, and the
+// query reads thirty whatever the limit, or one waiting on you would be past
+// the end of a list of three.
+func TestARowThatNeedsYouIsNotCutByTheLimit(t *testing.T) {
+	g := newMorningGitHub(t)
+	g.graphql = pullsBody(4,
+		ghPull(1, "o/r", "a", "PENDING", "", "MERGEABLE", "BLOCKED"),
+		ghPull(2, "o/r", "b", "PENDING", "", "MERGEABLE", "BLOCKED"),
+		ghPull(3, "o/r", "c", "PENDING", "", "MERGEABLE", "BLOCKED"),
+		ghPull(4, "o/r", "d", "FAILURE", "", "MERGEABLE", "BLOCKED"))
+	yours := listOf(t, g.page(map[string]any{"limit": 2}), "yours")
+	if got := cells(t, yours, "#"); !slices.Equal(got, []string{"4", "1"}) || yours.Total != 4 {
+		t.Errorf("rows = %v of %d, want the red one first and four in all", got, yours.Total)
+	}
+	if got := g.query["first"]; got != 30.0 {
+		t.Errorf("asked for %v, want 30", got)
+	}
+	g = newMorningGitHub(t)
+	if g.page(map[string]any{"limit": 80}); g.query["first"] != 80.0 {
+		t.Errorf("asked for %v, want a page of 80 to be read whole", g.query["first"])
+	}
+}
+
+// An archived repository's pull request can be neither merged nor pushed to, as
+// the searches of the page leave archived ones out.
+func TestAPullRequestOfAnArchivedRepositoryIsLeftOut(t *testing.T) {
+	g := newMorningGitHub(t)
+	archived := ghPull(5, "x/old", "never merged", "FAILURE", "", "CONFLICTING", "DIRTY")
+	archived["repository"] = map[string]any{"nameWithOwner": "x/old", "isArchived": true}
+	g.graphql = pullsBody(2, archived, ghPull(1, "o/r", "a", "PENDING", "", "MERGEABLE", "BLOCKED"))
+	if yours := listOf(t, g.page(nil), "yours"); !slices.Equal(cells(t, yours, "#"), []string{"1"}) || yours.Total != 1 {
+		t.Errorf("rows = %v of %d", cells(t, yours, "#"), yours.Total)
+	}
+}
+
+// A fine-grained token cannot be given access to checks, so on a private
+// repository GitHub answers null for them, with an error naming the field, and
+// everything else about the pull request. The column says it, and the note why;
+// neither changes the page's colour, since no setting of the token would.
+func TestChecksTheTokenMayNotReadCostTheirColumnAlone(t *testing.T) {
+	g := newMorningGitHub(t)
+	body := map[string]any{
+		"data": viewerWith(2,
+			ghPull(41, "o/r", "retry the upload", "", "APPROVED", "MERGEABLE", "UNSTABLE"),
+			ghPull(44, "x/y", "a newer linter", "SUCCESS", "APPROVED", "MERGEABLE", "CLEAN")),
+		// The shape GitHub gives a field it withholds: the null's own path, and a
+		// type (docs.github.com/en/graphql/guides/forming-calls-with-graphql, and
+		// github.com/orgs/community/discussions/111324 for this field).
+		"errors": []any{map[string]any{"type": "FORBIDDEN",
+			"path":    []any{"viewer", "pullRequests", "nodes", 0, "statusCheckRollup"},
+			"message": "Resource not accessible by personal access token"}},
+	}
+	g.graphql = mustJSON(body)
+	page := g.page(nil)
+	yours := listOf(t, page, "yours")
+	if got := cells(t, yours, "Checks"); !slices.Equal(got, []string{"passed", "could not be read"}) {
+		t.Errorf("Checks = %q", got)
+	}
+	if got := cells(t, yours, "Merge"); !slices.Equal(got, []string{"ready", "mergeable"}) {
+		t.Errorf("Merge = %q: the rest of the row was read", got)
+	}
+	if len(yours.Warnings) != 1 || !yours.Warnings[0].Advisory || yours.Warnings[0].Hint == "" ||
+		!strings.Contains(yours.Warnings[0].Message, "Resource not accessible by personal access token") {
+		t.Errorf("warnings = %+v, want one advisory note with GitHub's reason", yours.Warnings)
+	}
+	if status := statusOf(t, page); strings.Contains(status, "could not") {
+		t.Errorf("status = %q: a permission nobody can give the token is no warning", status)
+	}
+}
+
+// An organization that wants its single sign-on hides a pull request whole: the
+// node is null. The rest is read, and how many are missing is said.
+func TestAPullRequestGitHubHidesIsCounted(t *testing.T) {
+	g := newMorningGitHub(t)
+	body := map[string]any{"data": viewerWith(2, nil, ghPull(44, "x/y", "a newer linter", "SUCCESS", "", "MERGEABLE", "CLEAN")),
+		"errors": []any{map[string]any{"type": "FORBIDDEN", "path": []any{"viewer", "pullRequests", "nodes", 0},
+			"message": "Resource protected by organization SAML enforcement."}}}
+	g.graphql = mustJSON(body)
+	yours := listOf(t, g.page(nil), "yours")
+	if got := cells(t, yours, "#"); !slices.Equal(got, []string{"44"}) {
+		t.Errorf("rows = %v", got)
+	}
+	if len(yours.Warnings) != 1 || !yours.Warnings[0].Advisory ||
+		!strings.HasPrefix(yours.Warnings[0].Message, "1 of your pull requests could not be read: Resource protected") {
+		t.Errorf("warnings = %+v", yours.Warnings)
+	}
+}
+
+// A GitHub Enterprise Server older than a field the query names refuses it
+// whole, one behind a proxy may have no GraphQL API to reach, and a budget may
+// be spent. The page is then what it is without the query, account included, and
+// says what is missing without a colour: none of it is a person's to repair.
+func TestAPageWhoseQueryIsRefusedKeepsTheRest(t *testing.T) {
+	for name, tc := range map[string]struct {
+		status  int
+		body    string
+		remains string
+		message string
+	}{
+		// What api.github.com answers a field it does not have.
+		"an unknown field": {status: 200, message: "Field 'mergeStateStatus' doesn't exist on type 'PullRequest'",
+			body: `{"errors":[{"path":["query","viewer","pullRequests","nodes","mergeStateStatus"],` +
+				`"extensions":{"code":"undefinedField","typeName":"PullRequest","fieldName":"mergeStateStatus"},` +
+				`"locations":[{"line":7,"column":9}],"message":"Field 'mergeStateStatus' doesn't exist on type 'PullRequest'"}]}`},
+		"no such API":     {status: 404, body: `{"message":"Not Found"}`, message: "has no GraphQL API at /graphql"},
+		"refused":         {status: 403, body: `{"message":"no GraphQL here"}`, message: "may not read this: no GraphQL here"},
+		"a spent budget":  {status: 200, body: `{"errors":[{"message":"API rate limit exceeded"}]}`, remains: "0", message: "has spent this hour's GraphQL budget"},
+		"nothing at all":  {status: 200, body: `{}`, message: "did not answer the query: no detail given"},
+		"a login page":    {status: 200, body: `<html>`, message: "did not answer with the JSON expected"},
+		"data that is no": {status: 200, body: `{"data":{"viewer":null}}`, message: "did not answer the query"},
+	} {
+		g := newMorningGitHub(t)
+		g.graphqlStatus, g.graphql, g.graphqlRemains = tc.status, tc.body, tc.remains
+		page := g.page(nil)
+		if got := sectionIDs(page); !slices.Equal(got, []string{"summary", "review", "yours", "assigned", "branch", "incidents", "issues", "repository"}) {
+			t.Errorf("%s: sections = %v", name, got)
+		}
+		if account := factsOf(t, page, "summary")["account"]; account != "ann" {
+			t.Errorf("%s: account = %q, want it read from the account itself", name, account)
+		}
+		yours := listOf(t, page, "yours")
+		if len(yours.Rows) != 0 || yours.Empty != "could not be read" || len(yours.Warnings) != 1 {
+			t.Fatalf("%s: yours = %+v", name, yours)
+		}
+		note := yours.Warnings[0]
+		if !note.Advisory || !strings.Contains(note.Message, tc.message) || note.Hint == "" ||
+			strings.Contains(note.Hint, "read and write") || strings.Contains(note.Hint, "re-run") {
+			t.Errorf("%s: note = %+v, want it advisory and saying %q", name, note, tc.message)
+		}
+		if status := statusOf(t, page); strings.Contains(status, "pull requests of yours") || strings.Contains(status, "your own") {
+			t.Errorf("%s: status = %q", name, status)
+		}
+	}
+}
+
+// A token GitHub refuses is refused for every list after, so it fails the page
+// once, as it did when the account was read by itself.
+func TestATokenTheQueryRefusesFailsThePage(t *testing.T) {
+	g := newMorningGitHub(t)
+	g.graphqlStatus, g.graphql = http.StatusUnauthorized, `{"message":"Bad credentials"}`
+	_, err := run(t, "github.overview", map[string]any{"url": g.serve().URL, "token": g.token, "repo": "o/r"})
+	if verr, ok := err.(*view.Error); !ok || verr.Code != "github.auth.failed" {
+		t.Errorf("err = %v, want github.auth.failed", err)
+	}
+	if got := g.read(); !slices.Equal(got, []string{"/graphql"}) {
+		t.Errorf("asked %v after the token was refused", got)
+	}
+}
+
+// Who the token is comes with the query, so the account costs no request of its
+// own, and without a token there is nobody to ask about.
+func TestTheQueryIsOneRequestAndNoneWithoutAToken(t *testing.T) {
+	g := newMorningGitHub(t)
+	if account := factsOf(t, g.page(nil), "summary")["account"]; account != "ann" {
+		t.Errorf("account = %q", account)
+	}
+	if got := g.read(); slices.Contains(got, "/user") || countOf(got, "/graphql") != 1 {
+		t.Errorf("asked %v, want one query and no account by itself", got)
+	}
+	g = newMorningGitHub(t)
+	g.token = ""
+	if page := g.page(map[string]any{"token": ""}); slices.Contains(sectionIDs(page), "yours") || slices.Contains(g.read(), "/graphql") {
+		t.Errorf("sections = %v, asked %v: nobody's pull requests", sectionIDs(page), g.read())
+	}
+}
+
+func countOf(paths []string, path string) int {
+	n := 0
+	for _, p := range paths {
+		if p == path {
+			n++
+		}
+	}
+	return n
+}
+
+// The query is a read sent the way GraphQL takes one: a POST whose body is the
+// plugin's own words and a number. A GitHub Enterprise Server has it beside the
+// REST API and not under it.
+func TestTheQueryIsAskedWhereTheServerHasIt(t *testing.T) {
+	for base, want := range map[string]string{"": "/graphql", "/api/v3": "/api/graphql", "/ghe/api/v3": "/ghe/api/graphql"} {
+		var method, path, kind string
+		var sent struct {
+			Query     string         `json:"query"`
+			Variables map[string]any `json:"variables"`
+		}
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if !strings.HasSuffix(r.URL.Path, "graphql") {
+				http.NotFound(w, r)
+				return
+			}
+			method, path, kind = r.Method, r.URL.Path, r.Header.Get("Content-Type")
+			body, _ := io.ReadAll(r.Body)
+			if err := json.Unmarshal(body, &sent); err != nil {
+				t.Errorf("sent %q: %v", body, err)
+			}
+			_, _ = w.Write([]byte(pullsBody(0)))
+		}))
+		if _, err := run(t, "github.overview", map[string]any{"url": srv.URL + base, "token": fakeToken}); err != nil {
+			t.Errorf("%q: %v", base, err)
+		}
+		srv.Close()
+		if method != http.MethodPost || path != want || kind != "application/json" {
+			t.Errorf("%q: asked %s %s as %q, want POST %s", base, method, path, kind, want)
+		}
+		if !strings.HasPrefix(sent.Query, "query(") || strings.Contains(sent.Query, "mutation") || len(sent.Variables) != 1 {
+			t.Errorf("%q: sent %q with %v", base, sent.Query, sent.Variables)
+		}
+	}
+}

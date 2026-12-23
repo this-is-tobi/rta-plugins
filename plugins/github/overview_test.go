@@ -39,10 +39,17 @@ type morningGitHub struct {
 	routes   map[string]string
 	searches map[string]string
 	refused  map[string]bool
+	// graphql is the body the query of ann's own pull requests is answered with,
+	// under graphqlStatus, and graphqlRemains what is left of its budget.
+	graphql        string
+	graphqlStatus  int
+	graphqlRemains string
 
 	mu    sync.Mutex
 	asked []url.Values
 	runs  url.Values
+	paths []string
+	query map[string]any
 }
 
 func newMorningGitHub(t *testing.T) *morningGitHub {
@@ -68,7 +75,12 @@ func newMorningGitHub(t *testing.T) *morningGitHub {
 			issuesQ:    searchBody(6, ghIssue(4, "o/r", "a typo"), ghIssue(5, "o/r", "a slow start")),
 			openPRsQ:   searchBody(2),
 		},
-		refused: map[string]bool{},
+		refused:       map[string]bool{},
+		graphqlStatus: http.StatusOK,
+		graphql: pullsBody(3,
+			ghPull(41, "o/r", "retry the upload", "FAILURE", "APPROVED", "MERGEABLE", "UNSTABLE"),
+			ghPull(13, "x/y", "a dark theme", "PENDING", "REVIEW_REQUIRED", "MERGEABLE", "BLOCKED"),
+			ghPull(44, "o/r", "a newer linter", "SUCCESS", "APPROVED", "MERGEABLE", "CLEAN")),
 	}
 }
 
@@ -83,7 +95,23 @@ func (g *morningGitHub) serve() *httptest.Server {
 		}
 		g.mu.Lock()
 		defer g.mu.Unlock()
+		g.paths = append(g.paths, r.URL.Path)
 		switch r.URL.Path {
+		case "/graphql":
+			var sent struct {
+				Variables map[string]any `json:"variables"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&sent); err != nil || r.Method != http.MethodPost {
+				g.t.Errorf("%s /graphql with a body that is no query: %v", r.Method, err)
+			}
+			g.query = sent.Variables
+			if g.graphqlRemains != "" {
+				w.Header().Set("X-RateLimit-Remaining", g.graphqlRemains)
+				w.Header().Set("X-RateLimit-Resource", "graphql")
+			}
+			w.WriteHeader(g.graphqlStatus)
+			_, _ = w.Write([]byte(g.graphql))
+			return
 		case "/search/issues":
 			q := r.URL.Query().Get("q")
 			g.asked = append(g.asked, r.URL.Query())
@@ -148,6 +176,13 @@ func (g *morningGitHub) queries() []url.Values {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	return slices.Clone(g.asked)
+}
+
+// read is the path of every request made, in order.
+func (g *morningGitHub) read() []string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return slices.Clone(g.paths)
 }
 
 func (g *morningGitHub) runsAsked() url.Values {
@@ -273,11 +308,11 @@ func statusOf(t *testing.T, p view.Sections) string {
 
 func TestTheOverviewIsTheMorningPage(t *testing.T) {
 	page := newMorningGitHub(t).page(nil)
-	if got, want := sectionIDs(page), []string{"summary", "review", "assigned", "branch", "incidents", "issues", "repository"}; !slices.Equal(got, want) {
+	if got, want := sectionIDs(page), []string{"summary", "review", "yours", "assigned", "branch", "incidents", "issues", "repository"}; !slices.Equal(got, want) {
 		t.Fatalf("sections = %v, want %v", got, want)
 	}
-	titles := map[string]string{"summary": "Summary", "review": "Waiting on your review", "assigned": "Assigned to you",
-		"branch": "Failing on main", "incidents": "Open incidents", "issues": "Recent issues", "repository": "Repository"}
+	titles := map[string]string{"summary": "Summary", "review": "Waiting on your review", "yours": "Your pull requests",
+		"assigned": "Assigned to you", "branch": "Failing on main", "incidents": "Open incidents", "issues": "Recent issues", "repository": "Repository"}
 	for _, s := range page.Items {
 		if s.Title != titles[s.ID] {
 			t.Errorf("section %s is titled %q, want %q", s.ID, s.Title, titles[s.ID])
@@ -365,6 +400,7 @@ func TestEveryListOnThePageOpensItsRow(t *testing.T) {
 	number := map[string]string{"number": "#"}
 	want := []plugin.Action{
 		show("github.pr.show", "review", number),
+		show("github.pr.show", "yours", number),
 		show("github.issue.show", "assigned", number),
 		show("github.run.show", "branch", nil),
 		show("github.issue.show", "incidents", number),
@@ -375,8 +411,8 @@ func TestEveryListOnThePageOpensItsRow(t *testing.T) {
 		t.Fatalf("actions = %+v\nwant      %+v", c.Actions, want)
 	}
 	page := newMorningGitHub(t).page(nil)
-	repos := map[string][]string{"review": {"o/r", "x/y"}, "assigned": {"x/y"}, "branch": {"o/r"},
-		"incidents": {"o/r"}, "issues": {"o/r", "o/r"}}
+	repos := map[string][]string{"review": {"o/r", "x/y"}, "yours": {"o/r", "o/r", "x/y"}, "assigned": {"x/y"},
+		"branch": {"o/r"}, "incidents": {"o/r"}, "issues": {"o/r", "o/r"}}
 	for _, a := range c.Actions {
 		tbl := listOf(t, page, a.Section)
 		if got := cells(t, tbl, "Repo"); !slices.Equal(got, repos[a.Section]) {
@@ -554,7 +590,7 @@ func TestAListThatCouldNotBeReadKeepsItsPlace(t *testing.T) {
 	g := newMorningGitHub(t)
 	g.refused[reviewQ] = true
 	page := g.page(nil)
-	if got := sectionIDs(page); !slices.Equal(got, []string{"summary", "review", "assigned", "branch", "incidents", "issues", "repository"}) {
+	if got := sectionIDs(page); !slices.Equal(got, []string{"summary", "review", "yours", "assigned", "branch", "incidents", "issues", "repository"}) {
 		t.Fatalf("sections = %v", got)
 	}
 	review := listOf(t, page, "review")
@@ -597,7 +633,7 @@ func TestWithoutATokenTheListsAboutYouAreLeftOut(t *testing.T) {
 func TestWithoutARepositoryOnlyTheListsAboutYouAreShown(t *testing.T) {
 	g := newMorningGitHub(t)
 	page := g.page(map[string]any{"repo": ""})
-	if got := sectionIDs(page); !slices.Equal(got, []string{"summary", "review", "assigned"}) {
+	if got := sectionIDs(page); !slices.Equal(got, []string{"summary", "review", "yours", "assigned"}) {
 		t.Errorf("sections = %v", got)
 	}
 	if got := g.searched(); !slices.Equal(got, []string{reviewQ, assignedQ}) {
@@ -615,7 +651,7 @@ func TestARepositoryThatCouldNotBeReadLeavesTheListsAboutYou(t *testing.T) {
 	g := newMorningGitHub(t)
 	delete(g.routes, "/repos/o/r")
 	page := g.page(nil)
-	if got := sectionIDs(page); !slices.Equal(got, []string{"summary", "review", "assigned"}) {
+	if got := sectionIDs(page); !slices.Equal(got, []string{"summary", "review", "yours", "assigned"}) {
 		t.Errorf("sections = %v", got)
 	}
 	if len(page.Warnings) != 1 || page.Warnings[0].Advisory || page.Warnings[0].Code != "github.notfound" {
