@@ -59,7 +59,7 @@ func TestATokenWithAUseLimitSaysThisPageSpendsOne(t *testing.T) {
 	}{
 		{"three left", `,"num_uses":3`, "expires in 1h, has 3 uses left; this page spends one"},
 		{"one left", `,"num_uses":1`, "expires in 1h, has 1 use left; this page spends one"},
-		{"the last was just spent", `,"num_uses":-1`, "expires in 1h, has no uses left; this page spent the last one"},
+		{"the last was just spent", `,"num_uses":-1`, "no uses left, this page spent the last one"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			for _, detail := range []bool{false, true} {

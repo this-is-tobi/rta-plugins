@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -25,8 +26,7 @@ const (
 )
 
 // vaultRoutes is a healthy three-node raft Vault as the node asked, the active
-// one, answers it. A test changes the routes it needs to; a route set to a
-// number is that status with the paragraph a refusal comes as.
+// one, answers it. A test changes the routes it needs to.
 func vaultRoutes(t *testing.T) map[string]string {
 	t.Helper()
 	since := time.Now().Add(-(26*time.Hour + 10*time.Minute)).UTC().Format(time.RFC3339)
@@ -45,11 +45,12 @@ func vaultRoutes(t *testing.T) map[string]string {
 	}
 }
 
-const denied, broken = "denied", "broken"
+const denied, broken, refusedFor = "denied", "broken", "refused: "
 
 // vaultAnswering serves the routes; a path whose body is the word "denied"
-// answers 403 the way a token without the policy is, one that is "broken" 500,
-// and an unknown one 404.
+// answers 403 the way a token without the policy is, one that opens with
+// refusedFor 403 with the reason that follows, one that is "broken" 500, and an
+// unknown one 404.
 func vaultAnswering(t *testing.T, routes map[string]string) (*httptest.Server, func() []string) {
 	t.Helper()
 	return recordingVaultWith(t, func(w http.ResponseWriter, r *http.Request) {
@@ -65,6 +66,10 @@ func vaultAnswering(t *testing.T, routes map[string]string) (*httptest.Server, f
 		case body == denied:
 			w.WriteHeader(http.StatusForbidden)
 			_, _ = w.Write([]byte(`{"errors":["permission denied"]}`))
+		case strings.HasPrefix(body, refusedFor):
+			w.WriteHeader(http.StatusForbidden)
+			reasons, _ := json.Marshal(map[string][]string{"errors": {strings.TrimPrefix(body, refusedFor)}})
+			_, _ = w.Write(reasons)
 		case body == broken:
 			w.WriteHeader(http.StatusInternalServerError)
 			_, _ = w.Write([]byte(`{"errors":["internal error"]}`))

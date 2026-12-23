@@ -3,7 +3,6 @@ package main
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"sort"
 	"strconv"
 	"strings"
@@ -61,12 +60,18 @@ func overviewCapability() plugin.Capability {
 		Refresh:    overviewRefresh,
 		Description: "Whether this Vault is worth talking to at all, in a few rows, worst first — never a " +
 			"secret value. `status` leads and is `ok`, or `warn` or `fail` followed by the worst fact: no " +
-			"active node, a raft cluster that is not healthy, a row that could not be read. Then whether " +
+			"active node, a token Vault does not know, a raft cluster that is not healthy, a token near its " +
+			"end, a row that could not be read. Then whether " +
 			"this node is the active one or a standby and who leads, for raft storage whether the cluster " +
 			"is healthy and how many failures it tolerates, when the token expires and the policies it " +
 			"holds, and last the version and the storage. What the token's policies do not let it read " +
 			"says so and is no warning: a token made for one path is refused the raft state on a Vault " +
 			"where nothing is wrong.\n\n" +
+			"A token is near its end in the last tenth of what a renewal gives it, or its last week where " +
+			"that is less. What renews a token does so earlier, Vault's own client with a third of its life " +
+			"left, so one that something renews is not warned about on its way round. A token with a period " +
+			"is told of its explicit max TTL as well, which no renewal moves. One that never expires, as a " +
+			"root token, says so.\n\n" +
 			"A sealed or uninitialized Vault is its state alone: nothing else it could be asked would " +
 			"answer. Reading the token spends one of its uses, which a token with a use limit is told, and " +
 			"such a token is read for nothing else: every other row is a use more. A Vault that has not " +
@@ -76,7 +81,7 @@ func overviewCapability() plugin.Capability {
 			"has and the policies defined on it, by name.",
 		Agent: "Whether the Vault serves, worst first: `status` is `ok`, or `warn` or `fail` and the worst fact. " +
 			"Then this node (active or standby, and the leader), the raft cluster's health, when the token " +
-			"expires and its policies. A row the token may not read says so, which is no fault of the " +
+			"expires (a warning near its end) and its policies. A row the token may not read says so, which is no fault of the " +
 			"Vault's. Sealed is one row. Reading the token spends one use. `detail` adds counts of secret " +
 			"engines and auth methods, and the names of the policies defined.",
 		Actions: []plugin.Action{{Key: "enter", Label: "show", Target: "vault.policy.get", Source: plugin.ActionRow,
@@ -313,6 +318,7 @@ func (r vaultRead) rows(now time.Time) view.KeyValue {
 	}
 	var found view.Verdict
 	var rows []view.Pair
+	numbers := map[string]float64{}
 	add := func(p view.Pair) { rows = append(rows, p) }
 	unread := func(key string, verr *view.Error) {
 		add(view.Pair{Key: key, Value: view.CouldNotRead(unreadWhy(verr))})
@@ -337,10 +343,17 @@ func (r vaultRead) rows(now time.Time) view.KeyValue {
 	case r.seal != nil && r.seal.StorageType == "raft":
 		add(raftLine(r.raft, &found))
 	}
-	if r.tokenErr != nil {
+	switch {
+	case r.tokenErr != nil && unknownToken(r.tokenErr):
+		add(view.Pair{Key: "token", Value: "not valid: expired, revoked or mistyped", Status: "fail"})
+		found.Fail("the token is not valid")
+	case r.tokenErr != nil:
 		unread("token", r.tokenErr)
-	} else if r.token != nil {
-		add(view.Pair{Key: "token", Value: tokenText(r.token)})
+	case r.token != nil:
+		add(tokenLine(r.token, now, &found))
+		if left, _ := wholeNumber(r.token.Data["ttl"]); left > 0 {
+			numbers["token_ttl_seconds"] = float64(left)
+		}
 		if policies, ok := r.token.Data["policies"]; ok {
 			// A token made without the default policy carries none, and the
 			// row's absence would read as a page that did not look.
@@ -366,7 +379,7 @@ func (r vaultRead) rows(now time.Time) view.KeyValue {
 			add(view.Pair{Key: "policies defined", Value: strconv.Itoa(len(r.policies))})
 		}
 	}
-	return view.KeyValue{Pairs: append([]view.Pair{found.Line()}, rows...)}
+	return view.KeyValue{Pairs: append([]view.Pair{found.Line()}, rows...), Numbers: numbers}
 }
 
 // stateText is the seal state, the version and the storage: what the Vault is.
@@ -454,32 +467,6 @@ func serverName(id string, server *vaultapi.AutopilotServer) string {
 	return plugin.ListedName(cmp.Or(server.Name, id))
 }
 
-// tokenText is when the token the page reads with stops working, and what the page
-// costs a token that can be used only so many times. A token that never expires
-// says so: a bare "0" reads as one already out of time, which is the opposite
-// fact and the one an agent would act on.
-func tokenText(secret *vaultapi.Secret) string {
-	text := "expiry not reported"
-	if ttl, ok := secret.Data["ttl"]; ok {
-		text = tokenExpiry(ttl)
-	}
-	if uses := tokenUses(secret.Data["num_uses"]); uses != "" {
-		text += ", " + uses
-	}
-	return text
-}
-
-func tokenExpiry(v any) string {
-	n, ok := wholeNumber(v)
-	switch {
-	case !ok:
-		return "expiry not reported"
-	case n <= 0:
-		return "does not expire"
-	}
-	return "expires in " + format.Duration(time.Duration(n)*time.Second)
-}
-
 // mountsLine counts the secret engines and the auth methods the Vault has, which
 // is what the token can read of them: a count, never a path or a name. Each is
 // its own request, and the one that was refused is said beside the one that
@@ -508,44 +495,6 @@ func (r vaultRead) mountsLine(found *view.Verdict) view.Pair {
 	}
 	line.Status = view.StatusPlain
 	return line
-}
-
-// wholeNumber reads the integer Vault's JSON decoded into whichever type the
-// decoder handed back.
-func wholeNumber(v any) (int64, bool) {
-	switch t := v.(type) {
-	case json.Number:
-		n, err := t.Int64()
-		return n, err == nil
-	case float64:
-		return int64(t), true
-	case int:
-		return int64(t), true
-	case int64:
-		return t, true
-	}
-	return 0, false
-}
-
-// tokenUses says what this page costs a token that can be used only so many
-// times, and nothing for one that can be used without limit.
-//
-// **Reading a token spends one of its uses**, and the overview reads it every
-// time: a token made with -use-limit=3 answered three runs and the fourth said
-// "token unreadable — permission denied", on a tile that re-ran every thirty
-// seconds. Vault reports num_uses once the lookup has been counted: 0 for a
-// token with no limit, the uses left otherwise, and -1 on the lookup that spent
-// the last, after which the token is gone. The last is said because it is the
-// run after which the tile goes red, and the number alone is not there to say it.
-func tokenUses(v any) string {
-	n, _ := wholeNumber(v)
-	switch {
-	case n > 0:
-		return "has " + format.CountOf(int(n), "use") + " left; this page spends one"
-	case n < 0:
-		return "has no uses left; this page spent the last one"
-	}
-	return ""
 }
 
 // nothingRead is the refusal for an overview that read nothing, and it says why
