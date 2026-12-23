@@ -282,7 +282,7 @@ A sealed or uninitialized Vault is its state alone, since nothing else it could 
 
 Reading the token spends one of its uses, which a token with a use limit is told, and such a token is read for nothing else: every other row is a use more. A Vault that has not answered in ten seconds is a timeout.
 
-The rows are four requests: the seal status, the leader, the token and, for raft storage, the raft state. `detail` makes three more, for how many secret engines and auth methods the Vault has and the policies defined on it, by name.
+The rows are four requests: the seal status, the leader, the token and, for raft storage, the raft state. `detail` makes three more, for how many secret engines and auth methods the Vault has and the policies defined on it, by name. It lists the raft servers as well, the unhealthy ones first and since when, from the answer the health was read from.
 
 | Field                   | Value                                                                                                                                                                                                                                                                                                                  |
 |-------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
