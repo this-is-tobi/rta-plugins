@@ -137,8 +137,11 @@ func TestTheStatusRowNamesTheWorstFactAndLeadsWithAGradedWord(t *testing.T) {
 		"loading its dataset": {
 			healthyInfo(map[string]string{"loading": "1"}), ":0\r\n",
 			"warn — loading its dataset"},
-		"a slow log that could not be read": {
+		"a slow log the user may not read": {
 			healthyInfo(nil), "-NOPERM this user has no permissions to run the 'slowlog|len' command\r\n",
+			"ok"},
+		"a slow log that could not be read": {
+			healthyInfo(nil), "-ERR something\r\n",
 			"warn — slow log could not be read"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -254,6 +257,13 @@ func TestASlowLogTheCredentialCannotReadIsSaidAndTheRestStands(t *testing.T) {
 			}
 			if got := pairValue(kv, "pressure"); got != "9 keys evicted since start" {
 				t.Errorf("pressure = %q, want the evictions that could be read", got)
+			}
+			want := view.StatusPlain
+			if name != "no ACL permission" {
+				want = "could not be read — " + tc.why
+			}
+			if got := gradeOfRow(kv, "slow log"); got != want {
+				t.Errorf("slow log is graded %q, want %q", got, want)
 			}
 			if pairValue(kv, "memory") == "" || pairValue(kv, "state") == "" {
 				t.Errorf("rows = %v, want the others kept", kv.Pairs)

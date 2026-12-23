@@ -28,11 +28,11 @@ func overviewCapability() plugin.Capability {
 		Detailed:   true,
 		Description: "The state of this server in a few rows, worst first. `status` leads and is `ok`, or " +
 			"`warn` or `fail` followed by the worst fact: memory against maxmemory and what happens at " +
-			"the ceiling, clients against maxclients, whether the last RDB save and the last AOF " +
-			"rewrite succeeded, and the replication link. Then each of those in a line, the " +
+			"the ceiling, clients against maxclients, whether the last RDB save, the last AOF " +
+			"rewrite and the last AOF write succeeded, and the replication link. Then each of those in a line, the " +
 			"evictions and the slow log's length when either is not zero, and last the role, the " +
 			"version and the uptime. It is the default sections of INFO and the length of the slow " +
-			"log: a user without `+slowlog|len` gets that row saying so, and the rest.\n\n" +
+			"log: a user without `+slowlog|len` gets that row saying so, ungraded, and the rest.\n\n" +
 			"Memory is the row to watch. A server at maxmemory with `noeviction` refuses every " +
 			"write while answering reads, which looks like a working cache from anywhere except " +
 			"here; one with an eviction policy quietly loses keys instead, and the evicted count is " +
@@ -49,7 +49,7 @@ func overviewCapability() plugin.Capability {
 			"The stream section holds the replication id, which a promotion changes, and the " +
 			"backlog. The hit ratio counts since the server started, or its counters were reset.",
 		Agent: "A few rows, worst first: `status` is `ok`, or `warn` or `fail` and the worst fact. Then " +
-			"memory against maxmemory, clients against maxclients, the last RDB save and AOF rewrite, the " +
+			"memory against maxmemory, clients against maxclients, the last RDB save, AOF rewrite and AOF write, the " +
 			"replication link, evictions and the slow log's length when not zero, and the role, version " +
 			"and uptime. Memory is the row to watch: at maxmemory with `noeviction` every write is " +
 			"refused while reads answer; with an eviction policy keys are lost quietly. `detail` adds " +
@@ -191,52 +191,51 @@ func overviewView(ctx context.Context, c *client, req plugin.Request) (view.View
 	return p.View(), nil
 }
 
-// grade is how bad a fact is, in the words the status row leads with and the
-// theme colours: nothing, warn, fail.
-type grade int
+// finding is one thing wrong, in a few words, for the status row, and the
+// grade it gives the row that says it.
+type finding struct {
+	fail bool
+	text string
+}
 
-const (
-	_ grade = iota
-	gradeWarn
-	gradeFail
-)
-
-func (g grade) word() string {
-	switch g {
-	case gradeWarn:
-		return "warn"
-	case gradeFail:
+func (f finding) word() string {
+	if f.fail {
 		return "fail"
 	}
-	return "ok"
+	return "warn"
 }
 
-// finding is one thing wrong, in a few words, for the status row.
-type finding struct {
-	grade grade
-	text  string
-}
-
-// verdict is the status row: ok, or the worst finding with its grade. Of
-// several equally bad, the first stands, and the rows are built in the order
-// that puts loading, then capacity, then durability, then replication first.
-func verdict(found []finding) string {
-	var worst *finding
-	for i := range found {
-		if worst == nil || found[i].grade > worst.grade {
-			worst = &found[i]
+// gradeOf is the word a row declares for its findings, and "" for none: its
+// text is then graded as it stands.
+func gradeOf(found []finding) string {
+	word := ""
+	for _, f := range found {
+		if f.fail {
+			return "fail"
 		}
+		word = f.word()
 	}
-	if worst == nil {
-		return "ok"
+	return word
+}
+
+// note adds the findings to the status row's verdict.
+func note(v *view.Verdict, found []finding) {
+	for _, f := range found {
+		if f.fail {
+			v.Fail(f.text)
+			continue
+		}
+		v.Warn(f.text)
 	}
-	return worst.grade.word() + " — " + worst.text
 }
 
 // slowLog is the length of the slow log, or why it could not be read.
 type slowLog struct {
 	entries int64
 	unread  string
+	// refused is a user the ACL does not let ask, which is how an account for
+	// reading is commonly set up: said, and no fault of the server's.
+	refused bool
 }
 
 // readSlowLog asks for the slow log's length, which is a count and none of the
@@ -247,19 +246,19 @@ type slowLog struct {
 func readSlowLog(ctx context.Context, c *client) slowLog {
 	r, err := c.do(ctx, "SLOWLOG", "LEN")
 	if err != nil {
-		return slowLog{unread: unreadReason(err)}
+		return slowLog{unread: unreadReason(err, "SLOWLOG LEN"), refused: refused(err)}
 	}
 	return slowLog{entries: r.num}
 }
 
 // unreadReason is why a read failed, short enough for a row: the answer a
 // server gives for a refusal is a sentence naming the user and the command.
-func unreadReason(err error) string {
+func unreadReason(err error, command string) string {
 	var srv *serverError
 	if asServerError(err, &srv) {
 		switch code, _, _ := strings.Cut(srv.msg, " "); code {
 		case "NOPERM":
-			return "the ACL user may not run SLOWLOG LEN"
+			return "the ACL user may not run " + command
 		case "LOADING":
 			return "the server is still loading its dataset"
 		}
@@ -273,6 +272,11 @@ func unreadReason(err error) string {
 		return "no answer in time"
 	}
 	return "the connection failed"
+}
+
+func refused(err error) bool {
+	var srv *serverError
+	return asServerError(err, &srv) && strings.HasPrefix(srv.msg, "NOPERM")
 }
 
 // compactOverview is the answer a tile and an agent read by default, built from
@@ -289,35 +293,54 @@ func unreadReason(err error) string {
 // the row below for whoever wants to know. A server with no maxmemory has no
 // ceiling to be near and is not graded on its size.
 func compactOverview(in info, now time.Time, slow slowLog) view.KeyValue {
-	var found []finding
+	memory, memoryFound := memoryRow(in)
+	clients, clientsFound := clientsRow(in)
+	persistence, persistenceFound := persistenceRow(in, now)
+	replication, replicationFound := replicationRow(in)
+	pressure, unread := pressureRows(in, slow)
+
+	// The order a finding wins in among equals, which is the order to read
+	// them in: what keeps the server from serving, then capacity, then
+	// durability, then replication.
+	var found view.Verdict
+	if in.get("loading") == "1" {
+		found.Warn("loading its dataset")
+	}
+	for _, fs := range [][]finding{memoryFound, clientsFound, persistenceFound, replicationFound} {
+		note(&found, fs)
+	}
+	if unread != "" && !slow.refused {
+		found.Unread("slow log")
+	}
+
 	var rows []view.Pair
-	add := func(key, value string, fs ...finding) {
+	add := func(key, value, figure string, fs []finding) {
 		if value == "" {
 			return
 		}
-		rows = append(rows, view.Pair{Key: key, Value: value})
-		found = append(found, fs...)
+		rows = append(rows, view.Pair{Key: key, Value: value, Status: gradeOf(fs), Figure: figure})
 	}
-
-	if in.get("loading") == "1" {
-		found = append(found, finding{gradeWarn, "loading its dataset"})
+	numbers := map[string]float64{"connected_clients": float64(in.int("connected_clients"))}
+	memoryFigure := ""
+	if share, ok := usageShare(in.int("used_memory"), in.int("maxmemory")); ok {
+		numbers["used_memory_percent"], memoryFigure = share, "used_memory_percent"
 	}
-	memory, fs := memoryRow(in)
-	add("memory", memory, fs...)
-	clients, fs := clientsRow(in)
-	add("clients", clients, fs...)
-	persistence, fs := persistenceRow(in, now)
-	add("persistence", persistence, fs...)
-	replication, fs := replicationRow(in)
-	add("replication", replication, fs...)
-	pressure, unread := pressureRows(in, slow)
-	add("pressure", pressure)
+	add("memory", memory, memoryFigure, memoryFound)
+	add("clients", clients, "connected_clients", clientsFound)
+	add("persistence", persistence, "", persistenceFound)
+	add("replication", replication, "", replicationFound)
+	add("pressure", pressure, "", nil)
 	if unread != "" {
-		add("slow log", view.CouldNotRead(unread), finding{gradeWarn, "slow log could not be read"})
+		add("slow log", view.CouldNotRead(unread), "", nil)
+		// A row that begins "could not be read" is graded by those words, and
+		// a refusal is not one to grade.
+		if slow.refused {
+			rows[len(rows)-1].Status = view.StatusPlain
+		}
 	}
-	add("state", stateRow(in))
+	add("state", stateRow(in), "", nil)
 
-	return view.KeyValue{Pairs: append([]view.Pair{{Key: "status", Value: verdict(found)}}, rows...)}
+	return view.KeyValue{Pairs: append([]view.Pair{found.Line()}, rows...), Numbers: numbers}
 }
 
 func memoryRow(in info) (string, []finding) {
@@ -333,9 +356,9 @@ func memoryRow(in info) (string, []finding) {
 	}
 	switch {
 	case share >= 100:
-		return text, []finding{{gradeFail, "memory is full and noeviction refuses writes"}}
+		return text, []finding{{true, "memory is full and noeviction refuses writes"}}
 	case share >= view.UsageWarn:
-		return text, []finding{{gradeWarn, "memory at " + strconv.FormatFloat(share, 'f', 1, 64) + "% of maxmemory, noeviction"}}
+		return text, []finding{{false, "memory at " + strconv.FormatFloat(share, 'f', 1, 64) + "% of maxmemory, noeviction"}}
 	}
 	return text, nil
 }
@@ -350,7 +373,7 @@ func clientsRow(in info) (string, []finding) {
 	if limit := in.int("maxclients"); limit > 0 {
 		text = strconv.FormatInt(connected, 10) + " of " + strconv.FormatInt(limit, 10)
 		if share, _ := usageShare(connected, limit); share >= view.UsageWarn {
-			found = append(found, finding{gradeWarn, strconv.FormatFloat(share, 'f', 1, 64) + "% of maxclients"})
+			found = append(found, finding{false, strconv.FormatFloat(share, 'f', 1, 64) + "% of maxclients"})
 		}
 	}
 	if rejected := in.int("rejected_connections"); rejected > 0 {
@@ -359,13 +382,24 @@ func clientsRow(in info) (string, []finding) {
 	return text, found
 }
 
-// persistenceRow is how old the last RDB save is and whether it, and the last
-// AOF rewrite, succeeded. The writes an RDB does not cover are said only when
-// the save is failing: while it works they are the next save's.
+// persistenceRow is how old the last RDB save is and whether it, the last AOF
+// rewrite and the last AOF write succeeded. The writes an RDB does not cover are
+// said only when the save is failing: while it works they are the next save's.
+//
+// A failed write of the AOF comes first in the row: it is the one that says the
+// writes being acknowledged are not reaching the disk, and a tile cuts a row at
+// its end.
 func persistenceRow(in info, now time.Time) (string, []finding) {
 	status := in.get("rdb_last_bgsave_status")
-	text := "RDB " + status
+	aofOn := in.get("aof_enabled") == "1"
+	writeFailed := aofOn && in.get("aof_last_write_status") == "err"
 	var found []finding
+	text := ""
+	if writeFailed {
+		text = "AOF write failed · "
+		found = append(found, finding{true, "the last AOF write failed"})
+	}
+	text += "RDB " + status
 	if saved := in.int("rdb_last_save_time"); saved > 0 {
 		text += " " + span(now.Sub(time.Unix(saved, 0)).Truncate(time.Second)) + " ago"
 	} else {
@@ -373,16 +407,20 @@ func persistenceRow(in info, now time.Time) (string, []finding) {
 	}
 	if status == "err" {
 		text += ", " + in.get("rdb_changes_since_last_save") + " writes since"
-		found = append(found, finding{gradeFail, "the last RDB save failed"})
+		found = append(found, finding{true, "the last RDB save failed"})
 	}
 	if in.get("rdb_bgsave_in_progress") == "1" {
 		text += ", saving now"
 	}
-	if in.get("aof_enabled") == "1" {
+	if aofOn {
 		aof := in.get("aof_last_bgrewrite_status")
-		text += ", AOF " + aof
+		if writeFailed {
+			text += ", AOF rewrite " + aof
+		} else {
+			text += ", AOF " + aof
+		}
 		if aof == "err" {
-			found = append(found, finding{gradeFail, "the last AOF rewrite failed"})
+			found = append(found, finding{true, "the last AOF rewrite failed"})
 		}
 	}
 	return text, found
@@ -412,7 +450,7 @@ func replicationRow(in info) (string, []finding) {
 		}
 		attention++
 		_, why, _ := strings.Cut(row[2].Text, " — ")
-		found = append(found, finding{gradeWarn, "a replica: " + why})
+		found = append(found, finding{false, "a replica: " + why})
 	}
 	text := "primary, " + format.CountOf(n, "replica")
 	if attention > 0 {
@@ -429,15 +467,15 @@ func replicaRow(in info) (string, []finding) {
 	case "ok":
 		return of + ", link up, last heard " + span(secondsOf(in.int("master_last_io_seconds_ago"))) + " ago", nil
 	case "pending":
-		return of + ", " + why, []finding{{gradeWarn, "link to its primary: " + why}}
+		return of + ", " + why, []finding{{false, "link to its primary: " + why}}
 	case "warn":
-		return of + ", link up, " + why, []finding{{gradeWarn, "link to its primary: " + why}}
+		return of + ", link up, " + why, []finding{{false, "link to its primary: " + why}}
 	}
 	down := of + ", link down"
 	if since, ok := parseInt(in.get("master_link_down_since_seconds")); ok && since >= 0 {
 		down += " for " + span(secondsOf(since))
 	}
-	return down, []finding{{gradeFail, "the link to its primary is down"}}
+	return down, []finding{{true, "the link to its primary is down"}}
 }
 
 // pressureRows are the evictions and the slow log's length as one row, only
@@ -549,9 +587,10 @@ func persistenceTable(in info, now time.Time) view.Table {
 		rdbStatus = "saving"
 	}
 	aof := "off"
-	aofStatus := "-"
+	aofStatus, aofWrite := "-", "-"
 	if in.get("aof_enabled") == "1" {
 		aof = "on"
+		aofWrite = in.get("aof_last_write_status")
 		aofStatus = in.get("aof_last_bgrewrite_status")
 		if in.get("aof_rewrite_in_progress") == "1" {
 			aofStatus = "rewriting"
@@ -564,10 +603,11 @@ func persistenceTable(in info, now time.Time) view.Table {
 			{Name: "RDB status", Kind: view.KindStatus},
 			{Name: "AOF"},
 			{Name: "AOF status", Kind: view.KindStatus},
+			{Name: "AOF write", Kind: view.KindStatus},
 			{Name: "Loading", Kind: view.KindStatus},
 		},
 		Rows: [][]string{{
-			age, in.get("rdb_changes_since_last_save"), rdbStatus, aof, aofStatus, loadingText(in),
+			age, in.get("rdb_changes_since_last_save"), rdbStatus, aof, aofStatus, aofWrite, loadingText(in),
 		}},
 		Total: 1,
 	}
