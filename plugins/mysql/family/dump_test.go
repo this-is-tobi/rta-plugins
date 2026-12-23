@@ -52,7 +52,7 @@ func TestDumpRequiresAnOutput(t *testing.T) {
 // **The argv table.** Each row is a decision with a reason in dumpArgs'
 // comments; this pins the decisions so a refactor cannot quietly drop one.
 func TestDumpArgsCarryTheDecidedFlags(t *testing.T) {
-	args := strings.Join(dumpArgs(req(t, "mysql.dump", map[string]any{
+	args := strings.Join(dumpArgv(t, req(t, "mysql.dump", map[string]any{
 		"database": "app", "out": "x.sql",
 	})), " ")
 	for _, want := range []string{
@@ -78,13 +78,13 @@ func TestDumpArgsCarryTheDecidedFlags(t *testing.T) {
 }
 
 func TestDumpArgsIncludeNarrowsWhatTheFileHolds(t *testing.T) {
-	schema := strings.Join(dumpArgs(req(t, "mysql.dump", map[string]any{
+	schema := strings.Join(dumpArgv(t, req(t, "mysql.dump", map[string]any{
 		"database": "app", "include": "schema",
 	})), " ")
 	if !strings.Contains(schema, "--no-data") || !strings.Contains(schema, "--routines") {
 		t.Errorf("include=schema: %q, want --no-data with routines kept", schema)
 	}
-	data := strings.Join(dumpArgs(req(t, "mysql.dump", map[string]any{
+	data := strings.Join(dumpArgv(t, req(t, "mysql.dump", map[string]any{
 		"database": "app", "include": "data",
 	})), " ")
 	if !strings.Contains(data, "--no-create-info") || !strings.Contains(data, "--skip-triggers") {
@@ -132,17 +132,17 @@ func TestTheRestoreLineReachesTheServerAgainByItsProfile(t *testing.T) {
 	}
 }
 
-// The restore connects as protected as the dump did. A dump over tls=true
-// printed a line with no tls, which ran at preferred on a machine whose
+// The restore connects as protected as the dump did. A dump over verify-full
+// printed a line with no tls, which ran at prefer on a machine whose
 // config said nothing: the password went to a server nothing had verified.
-// A looser tls stays off the line, false above all, since that is what a
-// tunnel forces for the forward alone — and the password never goes on it.
+// The default stays off the line, so a stricter config there still wins, and
+// the password never goes on it.
 func TestTheRestoreConnectsAsProtectedAsTheDump(t *testing.T) {
 	for tls, want := range map[string]string{
-		"true":        "--tls true",
-		"skip-verify": "--tls skip-verify",
-		"preferred":   "",
-		"false":       "",
+		"verify-full": "--tls verify-full",
+		"require":     "--tls require",
+		"prefer":      "",
+		"disable":     "--tls disable",
 	} {
 		got := restoreCommand(req(t, "mysql.dump", map[string]any{
 			"host": "db.internal", "database": "app", "tls": tls, "password": "hunter2",

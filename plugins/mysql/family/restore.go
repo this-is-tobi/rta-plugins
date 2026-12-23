@@ -98,7 +98,8 @@ func runRestore(ctx context.Context, req plugin.Request) (view.View, error) {
 	}
 	// The dump's reason: the dry run connects to nothing, and refuses the CA
 	// the real run would.
-	if _, verr := tlsConfig(req); verr != nil {
+	plan, verr := transport(req)
+	if verr != nil {
 		return nil, verr
 	}
 	if verr := checkClientTLS(req); verr != nil {
@@ -112,14 +113,14 @@ func runRestore(ctx context.Context, req plugin.Request) (view.View, error) {
 				"Install " + engine.clientInstall)
 	}
 
-	args := spokenTo(ctx, tool, req, restoreArgs(req))
-	pinning := engine.pinsTLS && req.String("tls") == "verify-ca" && takesPin(ctx, tool)
+	args := spokenTo(ctx, tool, plan, restoreArgs(req, plan))
+	pinning := pins(ctx, tool, plan)
 	if req.DryRun {
 		if pinning {
 			args = pinned(args, pinPending)
 		}
 		return view.Text{Body: fmt.Sprintf("would run %s %s\nfeeding it %s, restoring into %s on %s",
-			filepath.Base(tool), strings.Join(args, " "), path, database, req.Reached(address(req)))}, nil
+			filepath.Base(tool), withoutCallsCA(req, strings.Join(args, " ")), path, database, req.Reached(address(req)))}, nil
 	}
 
 	// Ask the server what it is before writing into it — the dump's
@@ -185,10 +186,10 @@ func checkDumpFile(sf plugin.Surface, path string) *view.Error {
 // restoreArgs builds the restore client's argv — never a shell string, never
 // the password (childEnv's MYSQL_PWD), option files ignored for the dump's
 // ambient-credential reason.
-func restoreArgs(req plugin.Request) []string {
+func restoreArgs(req plugin.Request, plan *plugin.TLSPlan) []string {
 	args := []string{
 		"--no-defaults",
-		"--host=" + req.String("host"),
+		"--host=" + hostName(req),
 		"--port=" + strconv.Itoa(req.Int("port")),
 		// dumpArgs' reason, with more at stake: the Unix socket localhost
 		// can otherwise mean is a server checkTarget never asked, and this
@@ -214,7 +215,7 @@ func restoreArgs(req plugin.Request) []string {
 		// the whole guarantee this direction has.
 		"--batch",
 	}
-	args = append(args, engine.tlsArgs(req)...)
+	args = append(args, engine.tlsArgs(plan)...)
 	return append(args, req.String("database"))
 }
 
@@ -234,8 +235,7 @@ func createDatabase(database string) string {
 }
 
 // checkTarget asks the server what it is before anything writes into it, on
-// one connection, and answers with the certificate pin.go hands the child
-// when tls is verify-ca.
+// one connection, and answers with the certificate pin.go hands the child.
 func checkTarget(ctx context.Context, req plugin.Request, database string) (string, *view.Error) {
 	db, pin, verr := connectPinned(ctx, req)
 	if verr != nil {
@@ -309,6 +309,7 @@ func runRestoreTool(ctx context.Context, tool string, args []string,
 // on — classifyDump's job, for the failures that only happen in this
 // direction.
 func classifyRestore(err error, stderr string, req plugin.Request) *view.Error {
+	stderr = withoutCallsCA(req, stderr)
 	msg := func(needles ...string) string {
 		if line := lineMatching(stderr, needles...); line != "" {
 			return line
@@ -334,7 +335,7 @@ func classifyRestore(err error, stderr string, req plugin.Request) *view.Error {
 	case strings.Contains(stderr, "CA certificate is required"):
 		return noCA(req.Surface(), msg("CA certificate is required"))
 	case strings.Contains(stderr, "Fingerprint validation"):
-		return pinRefusal(req.Surface(), msg("Fingerprint validation"))
+		return pinRefusal(msg("Fingerprint validation"))
 	case strings.Contains(stderr, "Can't connect"):
 		return unreached(req.Surface(), msg("Can't connect"))
 	case strings.Contains(stderr, "at line"):

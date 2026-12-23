@@ -61,29 +61,29 @@ func TestTransactionSetsSubtractAcrossIdentitiesAndTags(t *testing.T) {
 	}
 }
 
-// The tls input speaks go-sql-driver's vocabulary everywhere in this plugin;
-// the child speaks --ssl-mode. The mapping is by meaning, and "preferred"
-// passes nothing because it is the client's own default.
+// The child speaks --ssl-mode, whose five are the tls input's by meaning, and
+// prefer passes nothing because it is the client's own default.
 func TestMySQLTLSModesMapByMeaning(t *testing.T) {
+	ca := writeFile(t, "ca.pem", newPrivateCA(t).pem)
 	for tls, want := range map[string]string{
-		"false":       "--ssl-mode=DISABLED",
-		"true":        "--ssl-mode=VERIFY_IDENTITY",
-		"skip-verify": "--ssl-mode=REQUIRED",
-		"verify-ca":   "--ssl-mode=VERIFY_CA --ssl-ca=/etc/mysql/ca.pem",
+		"disable":     "--ssl-mode=DISABLED",
+		"verify-full": "--ssl-mode=VERIFY_IDENTITY",
+		"require":     "--ssl-mode=REQUIRED",
+		"verify-ca":   "--ssl-mode=VERIFY_CA --ssl-ca=" + ca,
 	} {
 		values := map[string]any{"database": "app", "tls": tls}
 		if tls == "verify-ca" {
-			values["ca-file"] = "/etc/mysql/ca.pem"
+			values["ca-file"] = ca
 		}
-		args := strings.Join(dumpArgs(req(t, "mysql.dump", values)), " ")
+		args := strings.Join(dumpArgv(t, req(t, "mysql.dump", values)), " ")
 		if !strings.Contains(args, want) {
 			t.Errorf("tls=%s: missing %q in %q", tls, want, args)
 		}
 	}
-	preferred := strings.Join(dumpArgs(req(t, "mysql.dump", map[string]any{
-		"database": "app", "tls": "preferred",
+	prefer := strings.Join(dumpArgv(t, req(t, "mysql.dump", map[string]any{
+		"database": "app", "tls": "prefer",
 	})), " ")
-	if strings.Contains(preferred, "--ssl-mode") {
-		t.Errorf("tls=preferred passes a flag where the client default is the meaning: %q", preferred)
+	if strings.Contains(prefer, "--ssl-mode") {
+		t.Errorf("tls=prefer passes a flag where the client default is the meaning: %q", prefer)
 	}
 }

@@ -24,11 +24,11 @@ func TestACertificateRefusalThroughAForwardNamesTheProfile(t *testing.T) {
 		cert       tls.Certificate
 		values     map[string]any
 	}{
-		{"an unknown issuer", "mysql.tls.untrusted", ca.serverCert(t), map[string]any{"tls": "true"}},
+		{"an unknown issuer", "mysql.tls.untrusted", ca.serverCert(t), map[string]any{"tls": "verify-full"}},
 		{"another name", "mysql.tls.name", ca.certFor(t, "db.internal", nil, "db.internal"),
-			map[string]any{"tls": "true", "ca-file": caFile, "tls-server-name": "other.internal"}},
+			map[string]any{"tls": "verify-full", "ca-file": caFile, "tls-server-name": "other.internal"}},
 		{"no name at all", "mysql.tls.name", ca.certFor(t, "MySQL_Server_Auto_Generated_Server_Certificate", nil),
-			map[string]any{"tls": "true", "ca-file": caFile}},
+			map[string]any{"tls": "verify-full", "ca-file": caFile}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			port := tlsServer(t, tc.cert)

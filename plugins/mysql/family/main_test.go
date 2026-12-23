@@ -31,6 +31,27 @@ func req(t *testing.T, capID string, values map[string]any) plugin.Request {
 	return plugin.Request{}
 }
 
+// planOf is the transport security of r's connection, which it must have one of.
+func planOf(t *testing.T, r plugin.Request) *plugin.TLSPlan {
+	t.Helper()
+	plan, verr := transport(r)
+	if verr != nil {
+		t.Fatalf("the settings were refused: %s: %s", verr.Code, verr.Message)
+	}
+	return plan
+}
+
+// dumpArgv and restoreArgv are the child's argv as the handlers make it.
+func dumpArgv(t *testing.T, r plugin.Request) []string {
+	t.Helper()
+	return dumpArgs(r, planOf(t, r))
+}
+
+func restoreArgv(t *testing.T, r plugin.Request) []string {
+	t.Helper()
+	return restoreArgs(r, planOf(t, r))
+}
+
 // sdktest is the definition of "a correct plugin", and neither engine gets an
 // exemption from it — the spelling rule among the others, which holds what
 // every capability declares to the SDK's speller.
@@ -42,8 +63,6 @@ func req(t *testing.T, capID string, values map[string]any) plugin.Request {
 func TestConformance(t *testing.T) {
 	forEachEngine(t, func(t *testing.T) {
 		sdktest.Check(t, Plugin(engine, "dev"), sdktest.WithInputs(conformanceInputs), sdktest.WithSource("."),
-			sdktest.Skip(sdktest.RuleService, engine.NS,
-				"its connection is older than plugin.Service and has not moved to one yet"),
 			sdktest.Skip(sdktest.RuleDryRunOffline, engine.NS+".query", disclosed),
 			sdktest.Skip(sdktest.RuleDryRunOffline, engine.NS+".activity", disclosed))
 	})

@@ -121,7 +121,7 @@ func TestPositionsPendingAreCountedWithinEachDomain(t *testing.T) {
 // reaching this engine would break every dump, and this is what would catch it.
 func TestMariaDBsDumpLeavesOutMySQLsFlags(t *testing.T) {
 	useEngine(t, MariaDB)
-	args := strings.Join(dumpArgs(req(t, "mariadb.dump", map[string]any{
+	args := strings.Join(dumpArgv(t, req(t, "mariadb.dump", map[string]any{
 		"database": "app", "out": "x.sql",
 	})), " ")
 	for _, mysqlOnly := range []string{"--no-tablespaces", "--set-gtid-purged"} {
@@ -139,24 +139,24 @@ func TestMariaDBsDumpLeavesOutMySQLsFlags(t *testing.T) {
 	}
 }
 
-// The tls input speaks go-sql-driver's vocabulary everywhere in this plugin;
 // MariaDB's child speaks the --ssl family. **Not --ssl-mode**, which is the
 // MySQL 8 spelling — pinned here because it is the single likeliest thing to
 // cross from MySQL's dialect, and it would fail on every MariaDB client
 // rather than degrading.
 func TestMariaDBTLSModesMapByMeaning(t *testing.T) {
 	useEngine(t, MariaDB)
+	ca := writeFile(t, "ca.pem", newPrivateCA(t).pem)
 	for tls, want := range map[string][]string{
-		"false":       {"--skip-ssl"},
-		"true":        {"--ssl", "--ssl-verify-server-cert"},
-		"skip-verify": {"--ssl"},
-		"verify-ca":   {"--ssl", "--ssl-ca=/etc/mysql/ca.pem", "--skip-ssl-verify-server-cert"},
+		"disable":     {"--skip-ssl"},
+		"verify-full": {"--ssl", "--ssl-verify-server-cert"},
+		"require":     {"--ssl"},
+		"verify-ca":   {"--ssl", "--ssl-ca=" + ca, "--skip-ssl-verify-server-cert"},
 	} {
 		values := map[string]any{"database": "app", "tls": tls}
 		if tls == "verify-ca" {
-			values["ca-file"] = "/etc/mysql/ca.pem"
+			values["ca-file"] = ca
 		}
-		args := dumpArgs(req(t, "mariadb.dump", values))
+		args := dumpArgv(t, req(t, "mariadb.dump", values))
 		joined := strings.Join(args, " ")
 		for _, w := range want {
 			if !slices.Contains(args, w) {
@@ -167,17 +167,17 @@ func TestMariaDBTLSModesMapByMeaning(t *testing.T) {
 			t.Errorf("tls=%s: passes MySQL's --ssl-mode, which this client does not have: %q", tls, joined)
 		}
 	}
-	// skip-verify encrypts without verifying, so the verify flag must be the
-	// difference between it and "true" rather than something both carry.
-	skip := dumpArgs(req(t, "mariadb.dump", map[string]any{"database": "app", "tls": "skip-verify"}))
-	if slices.Contains(skip, "--ssl-verify-server-cert") {
-		t.Errorf("tls=skip-verify still verifies the server: %v", skip)
+	// require encrypts without verifying, so the verify flag must be the
+	// difference between it and verify-full rather than something both carry.
+	require := dumpArgv(t, req(t, "mariadb.dump", map[string]any{"database": "app", "tls": "require"}))
+	if slices.Contains(require, "--ssl-verify-server-cert") {
+		t.Errorf("tls=require still verifies the server: %v", require)
 	}
-	// preferred is TLS wherever the server offers it, and this client has to be
+	// prefer is TLS wherever the server offers it, and this client has to be
 	// asked: before 10.10 it speaks none unless told to.
-	preferred := dumpArgs(req(t, "mariadb.dump", map[string]any{"database": "app", "tls": "preferred"}))
-	if !slices.Contains(preferred, "--ssl") || slices.Contains(preferred, "--ssl-verify-server-cert") {
-		t.Errorf("tls=preferred: argv = %q, want TLS asked for and nothing verified", preferred)
+	prefer := dumpArgv(t, req(t, "mariadb.dump", map[string]any{"database": "app", "tls": "prefer"}))
+	if !slices.Contains(prefer, "--ssl") || slices.Contains(prefer, "--ssl-verify-server-cert") {
+		t.Errorf("tls=prefer: argv = %q, want TLS asked for and nothing verified", prefer)
 	}
 }
 

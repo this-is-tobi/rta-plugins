@@ -19,8 +19,8 @@ import (
 // included, with the fingerprint alone.
 func TestThePinReplacesTheChainCheckSpelling(t *testing.T) {
 	useEngine(t, MariaDB)
-	args := dumpArgs(req(t, "mariadb.dump", map[string]any{
-		"database": "app", "tls": "verify-ca", "ca-file": "/etc/mysql/ca.pem",
+	args := dumpArgv(t, req(t, "mariadb.dump", map[string]any{
+		"database": "app", "tls": "verify-ca", "ca-file": writeFile(t, "ca.pem", newPrivateCA(t).pem),
 	}))
 	joined := strings.Join(pinned(args, "ab12"), " ")
 	if !strings.Contains(joined, "--ssl --ssl-fp=ab12") || strings.Contains(joined, "--ssl-ca") ||
@@ -49,14 +49,14 @@ func TestThePreflightRecordsTheCertificateItVerified(t *testing.T) {
 		t.Errorf("pin = %q, want the served certificate's %q", fp, want)
 	}
 	db, fp, verr = connectPinned(context.Background(), req(t, "mariadb.status", map[string]any{
-		"host": "127.0.0.1", "port": port, "tls": "skip-verify",
+		"host": "127.0.0.1", "port": port, "tls": "require",
 	}))
 	if verr != nil {
-		t.Fatalf("skip-verify was refused: %s: %s", verr.Code, verr.Message)
+		t.Fatalf("require was refused: %s: %s", verr.Code, verr.Message)
 	}
 	_ = db.Close()
 	if fp != "" {
-		t.Errorf("skip-verify recorded a pin, %q, for a chain nothing checked", fp)
+		t.Errorf("require recorded a pin, %q, for a chain nothing checked", fp)
 	}
 }
 
@@ -116,8 +116,8 @@ func TestAPinnedChildRefusingTheCertificateIsNamed(t *testing.T) {
 		"dump":    classifyDump(errors.New("exit status 2"), stderr, r),
 		"restore": classifyRestore(errors.New("exit status 1"), stderr, r),
 	} {
-		if got.Code != "mariadb.tls.changed" || !strings.Contains(got.Hint, "--ca-file") {
-			t.Errorf("%s: %s (%s), want mariadb.tls.changed naming --ca-file", name, got.Code, got.Hint)
+		if got.Code != "mariadb.tls.changed" || !strings.Contains(got.Hint, "another certificate than the one rta verified") {
+			t.Errorf("%s: %s (%s), want mariadb.tls.changed saying what changed", name, got.Code, got.Hint)
 		}
 	}
 }

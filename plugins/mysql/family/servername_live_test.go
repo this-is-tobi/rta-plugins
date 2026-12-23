@@ -28,7 +28,7 @@ func TestLiveAServerThatInsistsOnTLSIsReachedThroughAForward(t *testing.T) {
 		through := func(extra map[string]any) plugin.Request {
 			values := map[string]any{
 				"host": "127.0.0.1", "port": port, "user": "root", "password": env("PASSWORD"),
-				"tls": "false",
+				"tls": "disable",
 			}
 			for k, v := range extra {
 				values[k] = v

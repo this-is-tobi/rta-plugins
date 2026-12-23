@@ -122,49 +122,46 @@ func (mysqlDialect) gtidOf(row map[string]string) gtidState {
 	return g
 }
 
-// tlsArgs maps the plugin's tls input — go-sql-driver's vocabulary, shared
-// with every in-process capability here — onto mysqldump/mysql's --ssl-mode.
-// The mapping is by *meaning*: "true" verifies the server is who it claims
-// (VERIFY_IDENTITY, the driver's own behaviour for true), "verify-ca" its
-// chain alone (VERIFY_CA, which is where the name came from), "skip-verify"
-// encrypts without verifying (REQUIRED), "preferred" is the client default
-// and passes nothing.
+// tlsArgs maps the plugin's tls modes onto mysqldump/mysql's --ssl-mode, by
+// *meaning*: verify-full checks that the server is who it claims
+// (VERIFY_IDENTITY), verify-ca its chain alone (VERIFY_CA), require encrypts
+// without verifying (REQUIRED), and prefer is the client's default and passes
+// no mode.
 //
-// ca-file goes with true and verify-ca as --ssl-ca, the CA the child verifies
-// against, so the dump verifies the server the pre-flight connection did. It
-// is only ever beside those two: tlsConfig refuses it beside the two modes
-// that never verify, and verify-ca without it, before any child is described.
-func (mysqlDialect) tlsArgs(req plugin.Request) []string {
-	switch tlsMode(req) {
-	case "false":
+// ca-file goes with the two that verify as --ssl-ca, the CA the child verifies
+// against, so the dump verifies the server the pre-flight connection did, and
+// the client pair with every mode that has TLS: an account that asks for a
+// certificate asks the child for it too.
+func (mysqlDialect) tlsArgs(plan *plugin.TLSPlan) []string {
+	var args []string
+	switch plan.Mode {
+	case plugin.TLSDisable:
 		return []string{"--ssl-mode=DISABLED"}
-	case "true":
-		if ca := caFile(req); ca != "" {
-			return []string{"--ssl-mode=VERIFY_IDENTITY", "--ssl-ca=" + ca}
-		}
-		return []string{"--ssl-mode=VERIFY_IDENTITY"}
-	case "verify-ca":
-		return []string{"--ssl-mode=VERIFY_CA", "--ssl-ca=" + caFile(req)}
-	case "skip-verify":
-		return []string{"--ssl-mode=REQUIRED"}
+	case plugin.TLSRequire:
+		args = append(args, "--ssl-mode=REQUIRED")
+	case plugin.TLSVerifyCA:
+		args = append(args, "--ssl-mode=VERIFY_CA")
+	case plugin.TLSVerifyFull:
+		args = append(args, "--ssl-mode=VERIFY_IDENTITY")
 	}
-	return nil
+	return append(args, tlsFiles(plan)...)
 }
 
 // sourceNote adds nothing on MySQL, whose dump has never read the group's
 // state; dialect_mariadb.go says why MariaDB's reads Galera's.
 func (mysqlDialect) sourceNote(context.Context, *sql.DB, plugin.Surface) string { return "" }
 
-// noCA answers MySQL's client refusing tls=true for want of a CA, which
-// MariaDB's never does (classifyDump reads both). true is VERIFY_IDENTITY to
-// the child, and the MySQL client, unlike the driver, never reads the
-// machine's own trust store: with no --ssl-ca it will not connect at all. The pre-flight connection verified against that store and passed — a
-// certificate nothing here trusts is refused there, naming ca-file — so this
-// is a server the machine already vouches for, and the CA that does so is
-// what the child needs named.
+// noCA answers MySQL's client refusing verify-full for want of a CA, which
+// MariaDB's never does (classifyDump reads both). verify-full is
+// VERIFY_IDENTITY to the child, and the MySQL client, unlike the driver, never
+// reads the machine's own trust store, nor a certificate the operator trusted
+// on first use: with no --ssl-ca it will not connect at all. The pre-flight
+// connection verified against one of those and passed — a certificate nothing
+// here trusts is refused there — so this is a server this machine already
+// vouches for, and the CA that does so is what the child needs named.
 func noCA(sf plugin.Surface, line string) *view.Error {
 	return view.Errorf(engine.NS+".tls.ca.required", "%s", line).
-		WithHint("the MySQL client verifies only against a CA it is given, never the store this machine " +
-			"trusted the server through — " + sf.SettingName("ca-file") + " names one: the CA that issued " +
-			"the server's certificate, or the machine's CA bundle")
+		WithHint("the MySQL client verifies only against a CA it is given, never this machine's own store or a " +
+			"certificate trusted on first use — " + sf.SettingName("ca-file") + " names one: the CA that issued " +
+			"the server's certificate, the certificate itself when it is self-signed, or the machine's CA bundle")
 }

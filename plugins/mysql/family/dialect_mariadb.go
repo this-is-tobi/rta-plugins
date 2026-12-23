@@ -175,44 +175,39 @@ func parsePositions(s string) (map[int64]int64, bool) {
 	return out, true
 }
 
-// tlsArgs maps the plugin's tls input — go-sql-driver's vocabulary, shared
-// with every in-process capability here — onto the MariaDB client's own
-// --ssl family. **Not --ssl-mode**, which is the MySQL 8 spelling: the
+// tlsArgs maps the plugin's tls modes onto the MariaDB client's own --ssl
+// family. **Not --ssl-mode**, which is the MySQL 8 spelling: the
 // --ssl/--ssl-verify-server-cert pair is what MariaDB's client has carried
 // across every version this is likely to meet, and choosing the spelling the
 // installed fork does not know turns a working dump into "unknown option".
 //
-// The mapping is by *meaning*, matching MySQL's: "true" both encrypts and
-// verifies the server is who it claims (the driver's own behaviour for true),
-// "verify-ca" its chain alone, "skip-verify" encrypts without verifying.
+// The mapping is by *meaning*, matching MySQL's: verify-full both encrypts and
+// verifies the server is who it claims, verify-ca its chain alone, and require
+// encrypts without verifying.
 //
-// **preferred asks for TLS, which MySQL's client does unasked.** This one
-// speaks none by default before 10.10, so passing nothing sent a whole
-// database in the clear to a server the connection before it had reached over
-// TLS. Asked, it speaks TLS wherever the server offers it and falls back where
-// it does not, as preferred does. A client without the flag is left to its own
-// default (spokenTo).
+// **prefer asks for TLS, which MySQL's client does unasked.** This one speaks
+// none by default before 10.10, so passing nothing sent a whole database in the
+// clear to a server the connection before it had reached over TLS. Asked, it
+// speaks TLS wherever the server offers it and falls back where it does not, as
+// prefer does. A client without the flag is left to its own default (spokenTo).
+// It falls back the same way under require, and what holds require is the
+// pre-flight, which refuses a server that offers no TLS.
 //
-// ca-file goes with true and verify-ca as --ssl-ca, the CA the child verifies
-// against, so the dump verifies the server the pre-flight connection did. It
-// is only ever beside those two: tlsConfig refuses it beside the two modes
-// that never verify, and verify-ca without it, before any child is described.
-// verify-ca has no word of its own in this client, and this spelling of it is
-// the one a client before 11.4 reads as a chain check; pin.go says what a
-// newer one is handed instead.
-func (mariadbDialect) tlsArgs(req plugin.Request) []string {
-	switch tlsMode(req) {
-	case "false":
+// ca-file goes with the two that verify as --ssl-ca, the CA the child verifies
+// against, so the dump verifies the server the pre-flight connection did, and
+// the client pair with every mode that has TLS. verify-ca has no word of its
+// own in this client, and this spelling of it is the one a client before 11.4
+// reads as a chain check; pin.go says what a newer one is handed instead.
+func (mariadbDialect) tlsArgs(plan *plugin.TLSPlan) []string {
+	switch plan.Mode {
+	case plugin.TLSDisable:
 		return []string{"--skip-ssl"}
-	case "true":
-		if ca := caFile(req); ca != "" {
-			return []string{"--ssl", "--ssl-verify-server-cert", "--ssl-ca=" + ca}
-		}
-		return []string{"--ssl", "--ssl-verify-server-cert"}
-	case "verify-ca":
-		return []string{"--ssl", "--ssl-ca=" + caFile(req), "--skip-ssl-verify-server-cert"}
+	case plugin.TLSVerifyFull:
+		return append([]string{"--ssl", "--ssl-verify-server-cert"}, tlsFiles(plan)...)
+	case plugin.TLSVerifyCA:
+		return append(append([]string{"--ssl"}, tlsFiles(plan)...), "--skip-ssl-verify-server-cert")
 	}
-	return []string{"--ssl"}
+	return append([]string{"--ssl"}, tlsFiles(plan)...)
 }
 
 // sourceNote is the Galera question MySQL's dump has no reason to ask. A node

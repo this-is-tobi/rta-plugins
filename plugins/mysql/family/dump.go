@@ -132,7 +132,8 @@ func runDump(ctx context.Context, req plugin.Request) (view.View, error) {
 	// Here and not only in connect, so the dry run, which connects to
 	// nothing, refuses the CA the real run would, rather than describing a
 	// child with an --ssl-ca that was never going to be read.
-	if _, verr := tlsConfig(req); verr != nil {
+	plan, verr := transport(req)
+	if verr != nil {
 		return nil, verr
 	}
 	if verr := checkClientTLS(req); verr != nil {
@@ -154,14 +155,14 @@ func runDump(ctx context.Context, req plugin.Request) (view.View, error) {
 		return nil, alreadyThere(path)
 	}
 
-	args := spokenTo(ctx, tool, req, dumpArgs(req))
-	pinning := engine.pinsTLS && req.String("tls") == "verify-ca" && takesPin(ctx, tool)
+	args := spokenTo(ctx, tool, plan, dumpArgs(req, plan))
+	pinning := pins(ctx, tool, plan)
 	if req.DryRun {
 		if pinning {
 			args = pinned(args, pinPending)
 		}
 		return view.Text{Body: fmt.Sprintf("would run %s %s\nand write %s",
-			filepath.Base(tool), strings.Join(args, " "), path)}, nil
+			filepath.Base(tool), withoutCallsCA(req, strings.Join(args, " ")), path)}, nil
 	}
 
 	// **Ask the server what it is before dumping it** — pg.dump's
@@ -215,9 +216,8 @@ type source struct {
 	liveTables int
 	// note is what the engine adds about the source (dialect.sourceNote).
 	note string
-	// pin is the SHA-256 fingerprint of the certificate a verify-ca
-	// connection verified against ca-file, which pin.go hands a child that
-	// takes one.
+	// pin is the SHA-256 fingerprint of the certificate the connection
+	// verified, which pin.go hands a child that takes one.
 	pin string
 }
 
@@ -282,10 +282,10 @@ func describeSource(ctx context.Context, req plugin.Request, database string) (s
 // requires it, and it is the argv half of the ambient-credential rule: the
 // operator's ~/.my.cnf is not silently read, the same closure childEnv's
 // PGPASSFILE line makes for pg.
-func dumpArgs(req plugin.Request) []string {
+func dumpArgs(req plugin.Request, plan *plugin.TLSPlan) []string {
 	args := []string{
 		"--no-defaults",
-		"--host=" + req.String("host"),
+		"--host=" + hostName(req),
 		"--port=" + strconv.Itoa(req.Int("port")),
 		// TCP, said outright, because the client does not assume it: given
 		// localhost, this plugin's default host, it may take the name for
@@ -307,7 +307,7 @@ func dumpArgs(req plugin.Request) []string {
 		"--single-transaction",
 	}
 	args = append(args, engine.dumpFlags...)
-	args = append(args, engine.tlsArgs(req)...)
+	args = append(args, engine.tlsArgs(plan)...)
 	switch req.String("include") {
 	case "schema":
 		args = append(args, "--no-data", "--routines", "--events", "--triggers")
@@ -387,6 +387,7 @@ func childEnv(req plugin.Request) []string {
 // — the same job classify does for the driver, for the failures that only
 // happen out here.
 func classifyDump(err error, stderr string, req plugin.Request) *view.Error {
+	stderr = withoutCallsCA(req, stderr)
 	msg := func(needles ...string) string {
 		if line := lineMatching(stderr, needles...); line != "" {
 			return line
@@ -409,13 +410,13 @@ func classifyDump(err error, stderr string, req plugin.Request) *view.Error {
 			WithHint(nextCall(req, engine.NS+".database.list") + " shows what is there").WithInput("database")
 	case strings.Contains(stderr, "Unknown MySQL server host"):
 		return view.Errorf(engine.NS+".host.unknown", "%s", msg("Unknown MySQL server host")).
-			WithHint(req.Surface().DNSHint(req.String("host")))
+			WithHint(req.Surface().DNSHint(hostName(req)))
 	// Each client's own refusal of the certificate it was told to check:
 	// MySQL's for want of a CA, MariaDB's for one other than it was pinned to.
 	case strings.Contains(stderr, "CA certificate is required"):
 		return noCA(req.Surface(), msg("CA certificate is required"))
 	case strings.Contains(stderr, "Fingerprint validation"):
-		return pinRefusal(req.Surface(), msg("Fingerprint validation"))
+		return pinRefusal(msg("Fingerprint validation"))
 	case strings.Contains(stderr, "Can't connect"):
 		return unreached(req.Surface(), msg("Can't connect"))
 	case strings.Contains(stderr, "unknown variable") || strings.Contains(stderr, "unknown option"):
@@ -484,19 +485,11 @@ var errnoInLine = regexp.MustCompile(`\((\d+)\)`)
 // restoreCommand names the other half. A backup capability that does not say
 // how to restore is the shape of every backup that turned out not to be one.
 //
-// **tls travels when the dump insisted on it** — true and verify-ca, which
-// verify, and skip-verify, which at least never falls back to plaintext. Left
-// out, the line connected however the config where it was pasted said,
-// preferred on a machine with none: a dump taken over a verified connection
-// printed a restore that sent the password to a server nothing had verified,
-// or in the clear to one that offered no TLS. A looser tls stays off the line —
-// the default is at least as protected, a stricter config there still wins,
-// and false is what a tunnel forces for the forward alone, which a line that
-// spelled it would carry to a restore with no tunnel. Never the password.
-//
-// ca-file travels beside true and verify-ca, the modes that read it. Left
-// off, the line would verify against whatever the machine it is pasted on
-// trusts, and refuse the server this dump verified against its own CA.
+// **The TLS settings go on it** (Service.ReachArgs). Left out, the line connected
+// however the config where it was pasted said, prefer on a machine with none: a
+// dump taken over a verified connection printed a restore that sent the password
+// to a server nothing had verified, or in the clear to one that offered no TLS,
+// and one from a server with a CA of its own was refused for want of it.
 //
 // **The profile the dump came through, whenever there was one, and the
 // address only when the dump reached it directly.** Through a kube: or ssh:
@@ -506,55 +499,26 @@ var errnoInLine = regexp.MustCompile(`\((\d+)\)`)
 // again. Named beside a direct address too, since the credentials may be the
 // profile's and no other layer holds them; and the address beside it then,
 // since it may be one the caller typed over the profile's (Request.Profile).
+// The account and the database decide what the restore may do. Never the
+// password.
 func restoreCommand(req plugin.Request, path string) string {
-	args := append([]plugin.Arg{{Name: "file", Value: path, Positional: true}}, reachArgs(req)...)
+	args := append([]plugin.Arg{{Name: "file", Value: path, Positional: true}},
+		engine.service().ReachArgs(req, "user", "database")...)
 	return req.Surface().Call(engine.NS+".restore", args...)
 }
 
-// reachArgs points a call this one hands its reader at the server it reached
-// (Request.ReachArgs): the profile whenever there was one, the host and the
-// port only when no forward was open, then the account and the database, which
-// decide what the call may see, and the TLS it insisted on, that being what the
-// server may insist on in turn. To an agent the profile alone: the rest is
-// Local, and the bridge drops what an agent sends. Never the password.
+// nextCall names capability id called with args and what reaches the server
+// this call did, for a hint that sends its reader to it next, quoted for the
+// sentence around it — or by its name alone when there is nothing to give,
+// which reads better to an agent than a tool beside an empty object.
 //
-// **Without them, the call named reached another server.** Pasted, it ran
-// against whatever the configuration there names, and a database "not found"
-// was looked for again somewhere it was never going to be.
-func reachArgs(req plugin.Request) []plugin.Arg {
-	if req.Surface() == plugin.SurfaceMCP {
-		return req.ReachArgs()
-	}
-	args := req.ReachArgs(plugin.Arg{Name: "host", Value: req.String("host")},
-		plugin.Arg{Name: "port", Value: req.Int("port")})
-	args = append(args, plugin.Arg{Name: "user", Value: req.String("user")})
-	if database := req.String("database"); database != "" {
-		args = append(args, plugin.Arg{Name: "database", Value: database})
-	}
-	switch mode := req.String("tls"); {
-	case req.Tunnel() != plugin.TunnelNone:
-		if ca := caFile(req); ca != "" {
-			args = append(args, plugin.Arg{Name: "ca-file", Value: ca})
-		}
-	case mode == "true" || mode == "verify-ca" || mode == "skip-verify":
-		args = append(args, plugin.Arg{Name: "tls", Value: mode})
-		if ca := caFile(req); mode != "skip-verify" && ca != "" {
-			args = append(args, plugin.Arg{Name: "ca-file", Value: ca})
-		}
-	}
-	if name := serverName(req); name != "" {
-		args = append(args, plugin.Arg{Name: "tls-server-name", Value: name})
-	}
-	return args
-}
-
-// nextCall names capability id called with args and reachArgs, for a hint
-// that sends its reader to it next, quoted for the sentence around it — or by
-// its name alone when there is nothing to give, which reads better to an
-// agent than a tool beside an empty object.
+// **Without the account and the database, the call named answered about
+// another server.** Pasted, it ran against whatever the configuration there
+// names, and a database "not found" was looked for again somewhere it was
+// never going to be.
 func nextCall(req plugin.Request, id string, args ...plugin.Arg) string {
 	sf := req.Surface()
-	args = append(args, reachArgs(req)...)
+	args = append(args, engine.service().ReachArgs(req, "user", "database")...)
 	if len(args) == 0 {
 		return sf.CapabilityName(id)
 	}

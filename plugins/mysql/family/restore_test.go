@@ -75,7 +75,7 @@ func TestRestoreRefusesAnEmptyFile(t *testing.T) {
 // calls the survivor a restore, and stop-at-first-error is the only
 // guarantee this direction has.
 func TestRestoreArgsCarryTheDecidedFlags(t *testing.T) {
-	args := strings.Join(restoreArgs(req(t, "mysql.restore", map[string]any{
+	args := strings.Join(restoreArgv(t, req(t, "mysql.restore", map[string]any{
 		"database": "app", "file": "x.sql",
 	})), " ")
 	if !strings.HasPrefix(args, "--no-defaults") {
@@ -106,10 +106,10 @@ func TestRestoreArgsCarryTheDecidedFlags(t *testing.T) {
 // one, so the dump's argv carries none.
 func TestTheRestoreChildConnectsWithinThePluginsBound(t *testing.T) {
 	values := map[string]any{"database": "app"}
-	if args := restoreArgs(req(t, "mysql.restore", values)); !slices.Contains(args, "--connect-timeout=10") {
+	if args := restoreArgv(t, req(t, "mysql.restore", values)); !slices.Contains(args, "--connect-timeout=10") {
 		t.Errorf("restore argv = %q, want --connect-timeout=10", args)
 	}
-	if args := strings.Join(dumpArgs(req(t, "mysql.dump", values)), " "); strings.Contains(args, "connect-timeout") {
+	if args := strings.Join(dumpArgv(t, req(t, "mysql.dump", values)), " "); strings.Contains(args, "connect-timeout") {
 		t.Errorf("dump argv = %q, which the dump tool refuses as an unknown variable", args)
 	}
 }

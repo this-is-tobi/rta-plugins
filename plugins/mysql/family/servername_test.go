@@ -15,55 +15,52 @@ import (
 )
 
 // The forward turns tls off, and a CA or a name to check turns TLS back on over
-// it, at true: the one mode that checks a name, which a forward's end never
-// is. Nothing else on the line says TLS, so without this a server that insists
-// on it was unreachable through a profile at all.
+// it, at verify-full: the one mode that checks a name, which a forward's end
+// never is. Nothing else on the line says TLS, so without this a server that
+// insists on it was unreachable through a profile at all.
 func TestAServerNameOrACATurnsTLSOnOverAForward(t *testing.T) {
-	ca := writeFile(t, "ca.pem", newPrivateCA(t).pem)
+	issuer := newPrivateCA(t)
+	ca := writeFile(t, "ca.pem", issuer.pem)
+	cert, key := clientPair(t, issuer)
 	for _, tc := range []struct {
 		name   string
 		extra  map[string]any
 		tunnel plugin.Tunnel
 		want   string
 	}{
-		{"nothing asks for TLS", nil, plugin.TunnelKube, "false"},
-		{"a name", map[string]any{"tls-server-name": "db.internal"}, plugin.TunnelKube, "true"},
-		{"a CA", map[string]any{"ca-file": ca}, plugin.TunnelKube, "true"},
-		{"a name through an ssh forward", map[string]any{"tls-server-name": "db.internal"}, plugin.TunnelSSH, "true"},
-		{"a CA, direct and off", map[string]any{"ca-file": ca}, plugin.TunnelNone, "false"},
+		{"nothing asks for TLS", nil, plugin.TunnelKube, "disable"},
+		{"a name", map[string]any{"tls-server-name": "db.internal"}, plugin.TunnelKube, "verify-full"},
+		{"a CA", map[string]any{"ca-file": ca}, plugin.TunnelKube, "verify-full"},
+		{"a client pair", map[string]any{"cert-file": cert, "key-file": key}, plugin.TunnelKube, "verify-full"},
+		{"a name through an ssh forward", map[string]any{"tls-server-name": "db.internal"}, plugin.TunnelSSH, "verify-full"},
+		{"nothing, direct and off", nil, plugin.TunnelNone, "disable"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			values := map[string]any{"host": "127.0.0.1", "port": 54321, "tls": "false"}
+			values := map[string]any{"host": "127.0.0.1", "port": 54321, "tls": "disable"}
 			for k, v := range tc.extra {
 				values[k] = v
 			}
 			r := req(t, "mysql.status", values).WithProfile("prod", tc.tunnel)
-			if got := tlsMode(r); got != tc.want {
-				t.Errorf("tlsMode = %q, want %q", got, tc.want)
+			plan := planOf(t, r)
+			if plan.Mode != tc.want || (plan.Config == nil) != (tc.want == "disable") {
+				t.Errorf("mode = %q, config %v, want %q", plan.Mode, plan.Config, tc.want)
 			}
 		})
 	}
 }
 
 // A name beside a connection that would not check it is refused, since a name
-// given is an operator expecting a check: beside false the call goes in the
-// clear, and beside the modes below true no name is checked at all.
+// given is an operator expecting a check: beside disable the call goes in the
+// clear, and beside the modes below verify-full no name is checked at all.
 func TestAServerNameBesideAConnectionThatChecksNoNameIsRefused(t *testing.T) {
 	ca := writeFile(t, "ca.pem", newPrivateCA(t).pem)
-	for _, tc := range []struct {
-		mode, code string
-	}{
-		{"false", "mysql.tls.name.plaintext"},
-		{"preferred", "mysql.tls.name.unchecked"},
-		{"skip-verify", "mysql.tls.name.unchecked"},
-		{"verify-ca", "mysql.tls.name.unchecked"},
-	} {
-		t.Run(tc.mode, func(t *testing.T) {
-			_, verr := tlsConfig(req(t, "mysql.status", map[string]any{
-				"host": "10.0.0.5", "tls": tc.mode, "ca-file": ca, "tls-server-name": "db.internal",
+	for mode, caFile := range map[string]string{"disable": "", "prefer": "", "require": "", "verify-ca": ca} {
+		t.Run(mode, func(t *testing.T) {
+			_, verr := transport(req(t, "mysql.status", map[string]any{
+				"host": "10.0.0.5", "tls": mode, "ca-file": caFile, "tls-server-name": "db.internal",
 			}))
-			if verr == nil || verr.Code != tc.code {
-				t.Fatalf("err = %v, want %s", verr, tc.code)
+			if verr == nil || verr.Code != "mysql.tls.name.unused" || verr.Input != "tls-server-name" {
+				t.Fatalf("err = %v, want mysql.tls.name.unused naming tls-server-name", verr)
 			}
 		})
 	}
@@ -79,7 +76,7 @@ func TestTheDriverChecksTheCertificateForTheNameGiven(t *testing.T) {
 	caFile := writeFile(t, "ca.pem", ca.pem)
 	port := tlsServer(t, ca.certFor(t, "db.internal", nil, "db.internal"))
 	through := func(extra map[string]any) plugin.Request {
-		values := map[string]any{"host": "127.0.0.1", "port": port, "tls": "false", "ca-file": caFile}
+		values := map[string]any{"host": "127.0.0.1", "port": port, "tls": "disable", "ca-file": caFile}
 		for k, v := range extra {
 			values[k] = v
 		}
@@ -103,8 +100,8 @@ func TestTheDriverChecksTheCertificateForTheNameGiven(t *testing.T) {
 	_ = db.Close()
 
 	_, verr = connect(context.Background(), through(map[string]any{"tls-server-name": "other.internal"}))
-	if verr == nil || verr.Code != "mysql.tls.name" || !strings.Contains(verr.Hint, "--tls-server-name is the name") ||
-		!strings.Contains(verr.Message, "not other.internal") {
+	if verr == nil || verr.Code != "mysql.tls.name" || !strings.Contains(verr.Hint, "checked for the name in --tls-server-name") ||
+		!strings.Contains(verr.Message, "not for other.internal") {
 		t.Errorf("a name the certificate is not for: %v, want mysql.tls.name naming the setting and the name", verr)
 	}
 
@@ -131,7 +128,7 @@ func TestACertificateForAnotherNameThroughAForwardIsRefusedUnderThePluginsCode(t
 		}
 	}
 	through := func(extra map[string]any, tunnel plugin.Tunnel) plugin.Request {
-		values := map[string]any{"host": "127.0.0.1", "port": 54321, "tls": "false"}
+		values := map[string]any{"host": "127.0.0.1", "port": 54321, "tls": "disable"}
 		for k, v := range extra {
 			values[k] = v
 		}
@@ -151,7 +148,7 @@ func TestACertificateForAnotherNameThroughAForwardIsRefusedUnderThePluginsCode(t
 			t.Errorf("hint = %q, want it to say %q", got.Hint, part)
 		}
 	}
-	for _, bad := range []string{"--tls ", "verify-ca", "skip-verify", "--ca-file"} {
+	for _, bad := range []string{"--tls ", "verify-ca", "require", "--ca-file"} {
 		if strings.Contains(got.Hint, bad) {
 			t.Errorf("hint = %q names %q, which checks less or opens no forward", got.Hint, bad)
 		}
@@ -201,13 +198,13 @@ func TestADumpOrARestoreThatCouldNotCheckTheCertificateIsRefused(t *testing.T) {
 			values     map[string]any
 			tunnel     plugin.Tunnel
 		}{
-			{"a name", "mysql.tls.client.name", map[string]any{"tls": "true", "ca-file": ca, "tls-server-name": "db.internal"},
+			{"a name", "mysql.tls.client.name", map[string]any{"tls": "verify-full", "ca-file": ca, "tls-server-name": "db.internal"},
 				plugin.TunnelNone},
 			{"a name through a kube forward", "mysql.tls.client.name",
-				map[string]any{"tls": "false", "ca-file": ca, "tls-server-name": "db.internal"}, plugin.TunnelKube},
+				map[string]any{"tls": "disable", "ca-file": ca, "tls-server-name": "db.internal"}, plugin.TunnelKube},
 			// Measured: a kube forward serves a TLS connection's close and the next, so the child has
 			// one, and a CA with no name is checked by both for the forward's end.
-			{"a CA through a kube forward", "", map[string]any{"tls": "false", "ca-file": ca}, plugin.TunnelKube},
+			{"a CA through a kube forward", "", map[string]any{"tls": "disable", "ca-file": ca}, plugin.TunnelKube},
 		} {
 			t.Run(id+"/"+tc.name, func(t *testing.T) {
 				var verr *view.Error
@@ -236,11 +233,14 @@ func TestTheLineACallHandsOverCarriesWhatTurnedTLSOn(t *testing.T) {
 		want   []string
 		not    []string
 	}{
-		{"through a forward", map[string]any{"ca-file": ca, "tls-server-name": "db.internal", "tls": "false"},
+		{"through a forward", map[string]any{"ca-file": ca, "tls-server-name": "db.internal", "tls": "disable"},
 			plugin.TunnelKube, []string{"--profile prod", "--ca-file " + ca, "--tls-server-name db.internal"},
 			[]string{"--tls ", "--host", port}},
-		{"direct", map[string]any{"ca-file": ca, "tls-server-name": "db.internal", "tls": "true"},
-			plugin.TunnelNone, []string{"--tls true", "--ca-file " + ca, "--tls-server-name db.internal"}, nil},
+		// tls is an input the forward fills, so a line that gives it opens none.
+		{"through a forward, at a mode the profile states", map[string]any{"ca-file": ca, "tls": "verify-full"},
+			plugin.TunnelKube, []string{"--profile prod", "--ca-file " + ca}, []string{"--tls ", "--host"}},
+		{"direct", map[string]any{"ca-file": ca, "tls-server-name": "db.internal", "tls": "verify-full"},
+			plugin.TunnelNone, []string{"--tls verify-full", "--ca-file " + ca, "--tls-server-name db.internal"}, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			tc.values["host"], tc.values["port"] = "127.0.0.1", 54321
