@@ -347,6 +347,41 @@ func TestAHangUpThroughAForwardIsNotSentToTLS(t *testing.T) {
 	}
 }
 
+// A hang-up on a call that already spoke TLS is no plaintext client's: to say
+// "try --tls", or that plaintext is what the call asked for, sent its reader to
+// turn on what was on.
+func TestAHangUpOverTLSDoesNotAskForTLS(t *testing.T) {
+	ln, err := stdnet.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			_, _ = conn.Read(make([]byte, 4096))
+			_ = conn.Close()
+		}
+	}()
+	values := map[string]any{"address": ln.Addr().String(), "tls-server-name": "cache.internal"}
+
+	for _, tunnel := range []plugin.Tunnel{plugin.TunnelNone, plugin.TunnelKube} {
+		_, verr := connect(context.Background(), req(t, "redis.overview", values).WithProfile("prod", tunnel))
+		if verr == nil || verr.Code != "redis.conn.closed" {
+			t.Fatalf("%q: %v, want redis.conn.closed", tunnel, verr)
+		}
+		if strings.Contains(verr.Hint, "plaintext") || strings.Contains(verr.Hint, "try --tls") {
+			t.Errorf("%q: hint = %q speaks of plaintext to a call that used TLS", tunnel, verr.Hint)
+		}
+		if !strings.Contains(verr.Hint, "TLS port") {
+			t.Errorf("%q: hint = %q, want the port questioned", tunnel, verr.Hint)
+		}
+	}
+}
+
 // A port on this machine with nothing on it is a forward that exited far more
 // often than a server that is down. Through the host's forward it is said to
 // be that forward's end, gone before the call reached it; reached directly,

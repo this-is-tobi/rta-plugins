@@ -563,6 +563,13 @@ func classify(err error, addr string, req plugin.Request) *view.Error {
 		return view.Errorf("redis.tls.untrusted", "%s presented a certificate nothing here trusts", req.Reached(addr)).
 			WithHint(sf.CAHint("ca-file"))
 	}
+	// A call that used TLS is no plaintext client, and told to turn TLS on it
+	// was sent to a setting already on.
+	if errors.Is(err, io.EOF) && tlsRequested(req) {
+		return view.Errorf("redis.conn.closed", "%s closed the connection", reached).
+			WithHint("this call used TLS, and the server hung up — check that the port reached is the server's " +
+				"TLS port, and the server's log for why it refused this client")
+	}
 	if errors.Is(err, io.EOF) {
 		return view.Errorf("redis.conn.closed", "%s closed the connection", reached).
 			WithHint("a TLS server answers a plaintext client by hanging up — try " + sf.SettingTo("tls", true))
@@ -628,7 +635,7 @@ func classifyDial(err error, addr string, req plugin.Request) *view.Error {
 	// that had just hung up on plaintext. Either of the two turns TLS on and
 	// leaves the forward open, and the name is what the certificate is then
 	// checked for, in place of the forward's end.
-	if req.Tunnel() != plugin.TunnelNone && errors.Is(err, io.EOF) {
+	if req.Tunnel() != plugin.TunnelNone && errors.Is(err, io.EOF) && !tlsRequested(req) {
 		return view.Errorf("redis.conn.closed", "%s closed the connection", req.Reached(addr)).
 			WithHint("a TLS server answers a plaintext client by hanging up, and plaintext is what " +
 				"this call asks for — " +
