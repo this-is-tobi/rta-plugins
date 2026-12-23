@@ -134,10 +134,10 @@ type bucketRead struct {
 	// page is the first page of the bucket's keys, which is the whole of the
 	// compact form's reading.
 	page firstPage
-	// rows and found are the detail's: the rows of the bucket's section, and the
-	// ones among them that could not be read.
-	rows  []view.Pair
-	found []finding
+	// rows and failed are the detail's: the rows of the bucket's section, the first of
+	// them its own verdict, and the ones among them that could not be read.
+	rows   []view.Pair
+	failed []string
 	// unread is why the bucket could not be read at all: not there, refused, or a
 	// service that failed it.
 	unread *view.Error
@@ -246,14 +246,15 @@ func readBucketDetail(ctx context.Context, req plugin.Request, client *minio.Cli
 	if created, ok := scope.created[name]; ok {
 		head.created = createdText(created)
 	}
-	contents, found, verr := detailContents(ctx, one, client, name, prefix)
+	contents, unread, verr := detailContents(ctx, one, client, name, prefix)
 	if verr != nil {
 		r.unread = verr
 		return r
 	}
-	settings, unread := head.rows()
-	r.found = append(found, unread...)
-	r.rows = append(append([]view.Pair{{Key: "status", Value: verdict(r.found)}}, settings...), contents.Pairs...)
+	r.failed = append(unread, head.failed()...)
+	var found view.Verdict
+	found.Unread(r.failed...)
+	r.rows = append(append([]view.Pair{found.Line()}, head.rows()...), contents.Pairs...)
 	return r
 }
 
@@ -293,9 +294,9 @@ func (r bucketRead) troubles() []string {
 	if r.unread != nil {
 		return []string{name}
 	}
-	out := make([]string, len(r.found))
-	for i, f := range r.found {
-		out[i] = name + " " + f.unread
+	out := make([]string, len(r.failed))
+	for i, key := range r.failed {
+		out[i] = name + " " + key
 	}
 	return out
 }
@@ -304,7 +305,7 @@ func (r bucketRead) troubles() []string {
 // buckets that could not be read, and when it read some of an account's buckets
 // and not all, how many. The ok of an account of forty-one buckets is a claim
 // about the thirty that were read, and the verdict is where that is said.
-func listVerdict(reads []bucketRead, scope readScope) string {
+func listVerdict(reads []bucketRead, scope readScope) view.Pair {
 	var items []string
 	troubled := 0
 	for _, r := range reads {
@@ -313,23 +314,19 @@ func listVerdict(reads []bucketRead, scope readScope) string {
 			troubled++
 		}
 	}
-	text := "ok"
+	word, says := "ok", []string(nil)
 	if len(items) > 0 {
-		text = "warn — "
+		word = "warn"
 		if joined := strings.Join(items, ", "); len(items) <= 3 && utf8.RuneCountInString(joined) <= 40 {
-			text += joined + " could not be read"
+			says = append(says, joined+" could not be read")
 		} else {
-			text += format.CountOf(troubled, "bucket") + " could not be read, first " + fitName(items[0], 24)
+			says = append(says, format.CountOf(troubled, "bucket")+" could not be read, first "+fitName(items[0], 24))
 		}
 	}
 	if scope.capped() {
-		sep := " — "
-		if len(items) > 0 {
-			sep = "; "
-		}
-		text += sep + strconv.Itoa(len(scope.targets)) + " of " + strconv.Itoa(scope.total) + " buckets read"
+		says = append(says, strconv.Itoa(len(scope.targets))+" of "+strconv.Itoa(scope.total)+" buckets read")
 	}
-	return text
+	return view.StatusLine(word, strings.Join(says, "; "))
 }
 
 // bucketsRow is how many buckets the page is about: the ones named, or the ones
@@ -374,12 +371,9 @@ func (k keyset) claim(candidates ...string) string {
 // has and on the filter, and a reader should not have to tell a bucket's row
 // from the page's by which of them happened to be there.
 func compactBuckets(req plugin.Request, scope readScope, reads []bucketRead, prefix string) view.KeyValue {
-	pairs := []view.Pair{
-		{Key: "status", Value: listVerdict(reads, scope)},
-		{Key: "buckets", Value: bucketsRow(scope)},
-	}
+	pairs := []view.Pair{listVerdict(reads, scope), {Key: "buckets", Value: bucketsRow(scope)}}
 	if prefix != "" {
-		pairs = append(pairs, view.Pair{Key: "prefix", Value: plugin.ListedName(prefix)})
+		pairs = append(pairs, namedLine("prefix", prefix))
 	}
 	room := rowsInATile - len(pairs) - 1
 	shown, folded := reads, []bucketRead(nil)
@@ -398,7 +392,7 @@ func compactBuckets(req plugin.Request, scope readScope, reads []bucketRead, pre
 	if len(folded) > 0 {
 		pairs = append(pairs, foldedRow(folded))
 	}
-	return view.KeyValue{Pairs: append(pairs, view.Pair{Key: "address", Value: req.Reached(endpoint(req))})}
+	return view.KeyValue{Pairs: append(pairs, addressLine(req))}
 }
 
 // bucketValue is the row of one bucket: what could not be read of it, or how
@@ -431,7 +425,7 @@ func bucketValue(r bucketRead) string {
 // foldedRow is what does not fit a tile, as one row: how many buckets, and that
 // they are all well, or how many are not. What is wrong sorts first, so a row
 // that says some could not be read is only for a tile with more of them than it
-// has rows.
+// has rows, and is graded for them: its text opens with a count.
 func foldedRow(rest []bucketRead) view.Pair {
 	unread := 0
 	for _, r := range rest {
@@ -439,11 +433,12 @@ func foldedRow(rest []bucketRead) view.Pair {
 			unread++
 		}
 	}
-	state := "all ok"
+	line := view.Pair{Key: "more", Value: format.CountOf(len(rest), "bucket") + ", all ok"}
 	if unread > 0 {
-		state = strconv.Itoa(unread) + " could not be read"
+		line.Value = format.CountOf(len(rest), "bucket") + ", " + strconv.Itoa(unread) + " could not be read"
+		line.Status = "warn"
 	}
-	return view.Pair{Key: "more", Value: format.CountOf(len(rest), "bucket") + ", " + state}
+	return line
 }
 
 // fitName cuts a name to the room it has, with an ellipsis, so that the row it is
@@ -497,7 +492,7 @@ func sortByTrouble(reads []bucketRead) {
 		switch {
 		case r.unread != nil:
 			return 0
-		case len(r.found) > 0:
+		case len(r.failed) > 0:
 			return 1
 		}
 		return 2
@@ -519,9 +514,7 @@ func sortByTrouble(reads []bucketRead) {
 func detailedBuckets(ctx context.Context, req plugin.Request, scope readScope, reads []bucketRead) view.View {
 	p := plugin.NewPage(ctx, req)
 	p.Put("status", view.KeyValue{Pairs: []view.Pair{
-		{Key: "status", Value: listVerdict(reads, scope)},
-		{Key: "buckets", Value: bucketsRow(scope)},
-		{Key: "address", Value: req.Reached(endpoint(req))},
+		listVerdict(reads, scope), {Key: "buckets", Value: bucketsRow(scope)}, addressLine(req),
 	}})
 	titles := keyset{"status": true}
 	for _, r := range reads {

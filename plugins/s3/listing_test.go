@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/xml"
 	"net/http"
@@ -36,8 +37,11 @@ type bucketFake struct {
 	// lifecycle is the bucket's lifecycle configuration as the server answers
 	// it: "" for none (S3's NoSuchLifecycleConfiguration), "denied" for a key
 	// that may not read it, "unimplemented" for a service without lifecycle
-	// rules, and otherwise the XML itself. listDenied refuses every listing.
+	// rules, "broken" for one that fails, and otherwise the XML itself. versioning
+	// is the same for how the bucket keeps versions, "" being enabled and any other
+	// word the status it answers. listDenied refuses every listing.
 	lifecycle  string
+	versioning string
 	listDenied bool
 	// accountDenied refuses the account's list of buckets, as a key scoped to
 	// one bucket is.
@@ -90,20 +94,14 @@ func newBucketFake(t *testing.T, bucket string, keys []fakeKey) *bucketFake {
 			}
 			w.WriteHeader(http.StatusNotFound)
 		case q.Has("versioning"):
-			_, _ = w.Write([]byte(`<VersioningConfiguration><Status>Enabled</Status></VersioningConfiguration>`))
+			if !settingRefused(w, f.versioning) {
+				_, _ = w.Write([]byte(`<VersioningConfiguration><Status>` + cmp.Or(f.versioning, "Enabled") + `</Status></VersioningConfiguration>`))
+			}
 		case q.Has("lifecycle"):
-			switch f.lifecycle {
-			case "":
-				w.WriteHeader(http.StatusNotFound)
-				_, _ = w.Write([]byte(`<Error><Code>NoSuchLifecycleConfiguration</Code>` +
-					`<Message>The lifecycle configuration does not exist</Message></Error>`))
-			case "denied":
-				w.WriteHeader(http.StatusForbidden)
-				_, _ = w.Write([]byte(`<Error><Code>AccessDenied</Code><Message>Access Denied.</Message></Error>`))
-			case "unimplemented":
-				w.WriteHeader(http.StatusNotImplemented)
-				_, _ = w.Write([]byte(`<Error><Code>NotImplemented</Code><Message>A header you provided implies functionality that is not implemented</Message></Error>`))
-			default:
+			switch {
+			case f.lifecycle == "":
+				s3Error(w, http.StatusNotFound, "NoSuchLifecycleConfiguration", "The lifecycle configuration does not exist")
+			case !settingRefused(w, f.lifecycle):
 				_, _ = w.Write([]byte(f.lifecycle))
 			}
 		case q.Get("list-type") == "2":
@@ -148,6 +146,22 @@ func newBucketFake(t *testing.T, bucket string, keys []fakeKey) *bucketFake {
 	}))
 	t.Cleanup(f.Close)
 	return f
+}
+
+// settingRefused answers the refusal a fake's setting names, and false for one that
+// is an answer.
+func settingRefused(w http.ResponseWriter, setting string) bool {
+	switch setting {
+	case "denied":
+		s3Error(w, http.StatusForbidden, "AccessDenied", "Access Denied.")
+	case "unimplemented":
+		s3Error(w, http.StatusNotImplemented, "NotImplemented", "A header you provided implies functionality that is not implemented")
+	case "broken":
+		s3Error(w, http.StatusInternalServerError, "InternalError", "We encountered an internal error. Please try again.")
+	default:
+		return false
+	}
+	return true
 }
 
 // requests is every request so far, as the method and the path with its query.

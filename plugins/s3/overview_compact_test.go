@@ -55,14 +55,16 @@ func tileOf(t *testing.T, f *bucketFake, values map[string]any) view.KeyValue {
 	return kv
 }
 
-func rowOf(kv view.KeyValue, key string) string {
+func pairOf(kv view.KeyValue, key string) view.Pair {
 	for _, p := range kv.Pairs {
 		if p.Key == key {
-			return p.Value
+			return p
 		}
 	}
-	return ""
+	return view.Pair{}
 }
+
+func rowOf(kv view.KeyValue, key string) string { return pairOf(kv, key).Value }
 
 const thirtyDays = `<LifecycleConfiguration><Rule><ID>expire</ID><Status>Enabled</Status>` +
 	`<Filter><Prefix></Prefix></Filter><Expiration><Days>30</Days></Expiration></Rule></LifecycleConfiguration>`
@@ -181,31 +183,65 @@ func TestTheRetentionRowSaysWhatTheRulesDo(t *testing.T) {
 	}
 }
 
-// A key that may list a bucket and not read its lifecycle is an ordinary
-// least-privilege key: the row says so, and the verdict is a warning that names
-// it and not an ok that claims the bucket keeps nothing.
-func TestARetentionTheKeyMayNotReadIsARowAndAWarning(t *testing.T) {
-	for name, tc := range map[string]struct{ lifecycle, row string }{
-		"denied": {"denied", "could not be read — access denied"},
-		// A service without lifecycle rules says so in a sentence, cut to one
-		// line of a tile.
-		"unimplemented": {"unimplemented", "could not be read — NotImplemented: A header you provided implies fu…"},
+// A key that may list a bucket and not read its settings is an ordinary
+// least-privilege key, and a service without lifecycle rules answers that it has
+// none: both are said, and neither is a warning, since there is nothing to do about
+// a bucket whose objects are all there. The verdict was amber for good.
+func TestASettingTheKeyMayNotReadIsSaidAndNoWarning(t *testing.T) {
+	for name, tc := range map[string]struct{ versioning, lifecycle, versioningRow, retentionRow string }{
+		"denied":        {"denied", "denied", "could not be read — access denied", "could not be read — access denied"},
+		"unimplemented": {"unimplemented", "unimplemented", "not offered by this service", "not offered by this service"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newBucketFake(t, "backups", numberedKeys(3))
-			f.lifecycle = tc.lifecycle
-			kv := tileOf(t, f, map[string]any{})
-			if got := rowOf(kv, "retention"); got != tc.row {
-				t.Errorf("retention = %q, want %q", got, tc.row)
+			f.versioning, f.lifecycle = tc.versioning, tc.lifecycle
+			detail := detailOfBucket(t, f)
+			for form, kv := range map[string]view.KeyValue{"the tile": tileOf(t, f, map[string]any{}), "the detail": detail.Items[0].View.(view.KeyValue)} {
+				if got := pairOf(kv, "status"); got != view.StatusLine("ok", "") {
+					t.Errorf("%s: status = %+v, want ok", form, got)
+				}
+				for key, want := range map[string]string{"versioning": tc.versioningRow, "retention": tc.retentionRow} {
+					if got := pairOf(kv, key); got != (view.Pair{Key: key, Value: want, Status: view.StatusPlain}) {
+						t.Errorf("%s: %s = %+v, want %q and no grade", form, key, got, want)
+					}
+				}
 			}
-			if got, want := rowOf(kv, "status"), "warn — retention could not be read"; got != want {
-				t.Errorf("status = %q, want %q", got, want)
-			}
-			if got := rowOf(kv, "objects"); got != "3" {
-				t.Errorf("objects = %q, want the rows that could be read to stand", got)
-			}
-			assertFitsATile(t, kv)
+			assertFitsATile(t, tileOf(t, f, map[string]any{}))
 		})
+	}
+}
+
+// A setting that failed is not one that was refused: the service did not answer
+// what the key may ask.
+func TestASettingThatFailedIsAWarning(t *testing.T) {
+	f := newBucketFake(t, "backups", numberedKeys(3))
+	f.lifecycle = "broken"
+	kv := tileOf(t, f, map[string]any{})
+	if got := pairOf(kv, "retention"); !strings.HasPrefix(got.Value, "could not be read — InternalError") || got.Status != "" {
+		t.Errorf("retention = %+v, want it graded by its words", got)
+	}
+	if got, want := pairOf(kv, "status"), view.StatusLine("warn", "retention could not be read"); got != want {
+		t.Errorf("status = %+v, want %+v", got, want)
+	}
+	if got := rowOf(kv, "objects"); got != "3" {
+		t.Errorf("objects = %q, want the rows that could be read to stand", got)
+	}
+}
+
+// The name of a bucket and of a prefix are whoever made them's, and an endpoint is
+// an address: a bucket called `failed-uploads` had a red line.
+func TestTheNameOfABucketIsNotGradedByTheWordItOpensWith(t *testing.T) {
+	f := newBucketFake(t, "failed-uploads", []fakeKey{{Key: "error/a", Size: 1, Modified: time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)}})
+	kv := tileOf(t, f, map[string]any{"prefix": "error/"})
+	for _, key := range []string{"prefix", "bucket"} {
+		if got := pairOf(kv, key); got.Status != view.StatusPlain {
+			t.Errorf("%s = %+v, want no grade", key, got)
+		}
+	}
+	for _, key := range []string{"address", "bucket"} {
+		if got := pairOf(detailOfBucket(t, f).Items[0].View.(view.KeyValue), key); got.Status != view.StatusPlain {
+			t.Errorf("the detail's %s = %+v, want no grade", key, got)
+		}
 	}
 }
 
@@ -228,10 +264,10 @@ func TestAListingTheKeyMayNotReadIsARowAndAWarning(t *testing.T) {
 	assertFitsATile(t, kv)
 }
 
-// Several rows a key cannot read are one verdict that names them all.
-func TestSeveralRowsTheKeyCannotReadAreOneVerdict(t *testing.T) {
+// Several rows that could not be read are one verdict that names them all.
+func TestSeveralRowsThatCouldNotBeReadAreOneVerdict(t *testing.T) {
 	f := newBucketFake(t, "backups", numberedKeys(3))
-	f.listDenied, f.lifecycle = true, "denied"
+	f.listDenied, f.lifecycle = true, "broken"
 	kv := tileOf(t, f, map[string]any{})
 	if got, want := rowOf(kv, "status"), "warn — objects, retention could not be read"; got != want {
 		t.Errorf("status = %q, want %q", got, want)

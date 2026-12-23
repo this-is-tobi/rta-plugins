@@ -10,9 +10,7 @@ import (
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
-// contentsOfBucket runs the detailed overview of a bucket and returns its
-// "contents" section as rows.
-func contentsOfBucket(t *testing.T, f *bucketFake) map[string]string {
+func detailOfBucket(t *testing.T, f *bucketFake) view.Sections {
 	t.Helper()
 	v, err := runOverview(context.Background(), reqFor(t, "s3.overview", endpointOf(t, f.Server),
 		map[string]any{"bucket": f.bucket, "detail": true}))
@@ -23,7 +21,14 @@ func contentsOfBucket(t *testing.T, f *bucketFake) map[string]string {
 	if !ok {
 		t.Fatalf("want Sections, got %s", view.TypeOf(v))
 	}
-	for _, s := range page.Items {
+	return page
+}
+
+// contentsOfBucket is the "contents" section of a bucket's detailed overview, as
+// rows.
+func contentsOfBucket(t *testing.T, f *bucketFake) map[string]string {
+	t.Helper()
+	for _, s := range detailOfBucket(t, f).Items {
 		if s.Title == "contents" {
 			return pairsOf(t, s.View)
 		}
