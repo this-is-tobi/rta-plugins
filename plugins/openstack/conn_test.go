@@ -564,7 +564,7 @@ func TestAProxysCertificateIsNeverTakenForKeystones(t *testing.T) {
 			t.Fatal(told(verr))
 		}
 		s.keystone.Transport.(*http.Transport).Proxy = http.ProxyURL(through)
-		_, verr = s.call(context.Background(), http.MethodPost, s.base.String()+"/auth/tokens", []byte(`{}`), nil, s.classifyAuth)
+		_, verr = s.call(context.Background(), http.MethodPost, s.base.String()+"/auth/tokens", "", []byte(`{}`), nil, s.classifyAuth)
 		if code(verr) != tc.code {
 			t.Errorf("%s: %s, want %q", tc.name, told(verr), tc.code)
 		} else if verr != nil && (!strings.HasPrefix(verr.Message, "the proxy ") || len(verr.Presented) != 0 ||
