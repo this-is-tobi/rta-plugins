@@ -8,7 +8,9 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
+	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -100,6 +102,11 @@ const (
 	kindUnhealthy
 	kindRestarting
 	kindDead
+	// kindRestartedLately is running, and was restarted by its policy within
+	// restartWindow: a loop caught between two exits.
+	kindRestartedLately
+	// kindOOM is running after a process of it was killed for memory.
+	kindOOM
 	// kindCrashed is a container that exited with a code other than 0 within
 	// the last day, which may be a job that failed or a service that went down,
 	// and the code says which of the usual causes (137 is a kill, often the
@@ -146,19 +153,49 @@ func (k kind) rank() int {
 	switch k {
 	case kindUnhealthy, kindRestarting, kindDead:
 		return 0
-	case kindCrashed:
+	case kindRestartedLately, kindOOM, kindCrashed:
 		return 1
 	}
 	return 2
 }
 
+// kindWith is kindOf with what only `inspect` says of a container that is up.
+func kindWith(r containerRow, s runState, now time.Time) kind {
+	k := kindOf(r)
+	if k != kindFine || !strings.EqualFold(r.State, "running") {
+		return k
+	}
+	switch {
+	case s.restartedLately(now):
+		return kindRestartedLately
+	case s.oom:
+		return kindOOM
+	}
+	return k
+}
+
 // word is what is said beside the name of a container that is listed.
-func (k kind) word(r containerRow) string {
+func (k kind) word(r containerRow, s runState, now time.Time) string {
+	up := func() string { return "up " + format.Uptime(now.Sub(s.started)) }
+	oom := ""
+	if s.oom {
+		oom = ", process OOM-killed"
+	}
 	switch k {
 	case kindUnhealthy:
-		return "unhealthy"
+		if s.restartedLately(now) {
+			return "unhealthy, restarted " + times(s.restarts) + oom
+		}
+		return "unhealthy" + oom
 	case kindRestarting:
+		if s.oom {
+			return "restarting, OOM-killed"
+		}
 		return "restarting"
+	case kindRestartedLately:
+		return "restarted " + times(s.restarts) + ", " + up() + oom
+	case kindOOM:
+		return "process OOM-killed, " + up()
 	case kindDead:
 		return "dead"
 	case kindCrashed:

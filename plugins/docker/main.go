@@ -142,12 +142,15 @@ func Plugin() plugin.Plugin {
 				Description: "The first row, `status`, is the verdict: ok, or warn or fail with the worst " +
 					"facts in a few words. Fail is a container failing its healthcheck, restarting or " +
 					"dead; warn is one that exited with a code other than 0 within the last day, one that " +
-					"is paused or was never started, and a disk the daemon would not report. Then how many containers " +
+					"is paused or was never started, one the daemon restarted within the last ten minutes or " +
+					"killed a process of for memory, and a disk the daemon would not report. Then how many containers " +
 					"are running of those that exist, with the one-shots that exited cleanly (code 0) " +
 					"counted and not named; the problems, the unhealthy and the restarting first, then " +
 					"those that exited non-zero within the last day with the exit code and how long ago, " +
 					"read from their status text, then the " +
-					"rest, six at most. An exit older than a day is counted beside the containers and " +
+					"rest, six at most. A crash loop is caught while the container runs, and an OOM kill said, " +
+					"from one `docker inspect` of the containers that are up, which selects the restart " +
+					"count, the OOM flag and the start time and nothing else. An exit older than a day is counted beside the containers and " +
 					"neither named nor graded; and where the disk went, from one `docker system df`: images, " +
 					"volumes and build cache, the largest first, and how much of them is reclaimable. " +
 					"Adding up the size of every volume takes the daemon seconds on a host with many, " +
@@ -159,7 +162,7 @@ func Plugin() plugin.Plugin {
 					"largest images.",
 				Agent: "`status` is the verdict (ok, or warn or fail with the worst facts), then the containers " +
 					"(running of all, the one-shots that exited 0 counted), the problems (unhealthy and " +
-					"restarting first, then exited non-zero in the last day with the code and age, then paused " +
+					"restarting first, then restarted in the last ten minutes or OOM-killed, then exited non-zero in the last day with the code and age, then paused " +
 					"or never started; six at most; older exits are only counted) and the disk (images, volumes and build cache by size, and what " +
 					"is reclaimable, from docker system df, re-run every 2 minutes at most). A daemon " +
 					"that does not answer is the verdict, with why. `detail` adds the unwell containers, " +
