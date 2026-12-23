@@ -35,6 +35,13 @@ type overviewFake struct {
 	cErr     error
 	// databasesErr and processesErr refuse the two lists only the page asks for.
 	databasesErr, processesErr error
+	// trx is the one row of the open transactions (how many, how many wait, the longest
+	// wait and the oldest, in seconds), oldTrx the sessions behind the ones that have been
+	// open for long (the session, its transaction's age, whether it is asleep with locks
+	// held, and how long it has been in its state), and the errors refuse them.
+	trx               []string
+	oldTrx            [][]string
+	trxErr, oldTrxErr error
 	// fixture is the scenario, which a test may change before it is asked.
 	fixture fixtureFile
 
@@ -106,6 +113,16 @@ func (s overviewStmt) Query([]driver.Value) (driver.Rows, error) {
 			return nil, f.databasesErr
 		}
 		return &fixtureRows{a: answerOf([]string{"a", "b", "c"}, []string{"shop", "212", "53687091200"})}, nil
+	case s.q == openTransactionsSQL:
+		if f.trxErr != nil {
+			return nil, f.trxErr
+		}
+		return &fixtureRows{a: answerOf([]string{"open", "waiting", "wait", "oldest"}, f.trx)}, nil
+	case s.q == oldTransactionsSQL:
+		if f.oldTrxErr != nil {
+			return nil, f.oldTrxErr
+		}
+		return &fixtureRows{a: answerOf([]string{"id", "age", "forgotten", "time"}, f.oldTrx...)}, nil
 	case strings.Contains(s.q, "INFORMATION_SCHEMA.PROCESSLIST"):
 		if f.processesErr != nil {
 			return nil, f.processesErr
@@ -206,7 +223,8 @@ func newOverviewFake(t *testing.T, scenario string) *overviewFake {
 	if err != nil {
 		t.Fatalf("scenario %s: %v", scenario, err)
 	}
-	return &overviewFake{scenario: scenario, version: captured().version, maxConns: 151, scheduler: "OFF", counters: quietCounters(), fixture: fixture}
+	return &overviewFake{scenario: scenario, version: captured().version, maxConns: 151, scheduler: "OFF", counters: quietCounters(),
+		trx: []string{"0", "0", "0", "0"}, fixture: fixture}
 }
 
 func (f *overviewFake) open(t *testing.T) *sql.DB {

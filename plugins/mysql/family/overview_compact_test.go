@@ -29,17 +29,17 @@ func TestTheCompactFormOfAHealthyReplicaLeadsWithItsVerdict(t *testing.T) {
 		f.counters["Threads_running"] = "4"
 		f.counters["Slow_queries"] = "12"
 		rows := f.compact(t)
-		if got, want := keysOf(rows), "status,up since,replication,connections,lock waits,running,server"; got != want {
+		if got, want := keysOf(rows), "status,up since,replication,connections,transactions,running,server"; got != want {
 			t.Fatalf("rows = %s, want %s", got, want)
 		}
 		for key, want := range map[string]string{
-			"status":      "ok",
-			"up since":    "2026-10-04 21:55 UTC (14d 2h)",
-			"replication": "replica of " + captured().source + ", 0s behind",
-			"connections": "12 of 151, peak 40",
-			"lock waits":  "none",
-			"running":     "3 threads running, 12 slow queries since start",
-			"server":      "localhost:3306 · " + captured().server,
+			"status":       "ok",
+			"up since":     "2026-10-04 21:55 UTC (14d 2h)",
+			"replication":  "replica of " + captured().source + ", 0s behind",
+			"connections":  "12 of 151, peak 40",
+			"transactions": "none open",
+			"running":      "3 threads running, 12 slow queries since start",
+			"server":       "localhost:3306 · " + captured().server,
 		} {
 			if got := valueOf(rows, key); got != want {
 				t.Errorf("%s = %q, want %q", key, got, want)
@@ -73,9 +73,9 @@ func TestTheCompactFormDoesNotRunTheDatabasesAggregationAndTheDetailDoes(t *test
 	})
 }
 
-// The lock waits and the slow queries are names in the statement that already
-// read the uptime and the threads, not a statement of their own.
-func TestTheLockWaitsAndTheSlowQueriesRideOnTheStatementThatWasThere(t *testing.T) {
+// Every counter is a name in the statement that already read the uptime and the
+// threads, not a statement of its own.
+func TestTheCountersRideOnTheStatementThatWasThere(t *testing.T) {
 	forEachEngine(t, func(t *testing.T) {
 		f := newOverviewFake(t, scenario("standalone"))
 		f.compact(t)
@@ -352,26 +352,6 @@ func TestAFailBeatsAWarnWhicheverCameFirst(t *testing.T) {
 	})
 }
 
-func TestLockWaitsAreCountedAndLeftOutWhereTheServerHasNone(t *testing.T) {
-	forEachEngine(t, func(t *testing.T) {
-		f := newOverviewFake(t, scenario("standalone"))
-		f.counters["Innodb_row_lock_current_waits"] = "1"
-		if got, want := valueOf(f.compact(t), "lock waits"), "1 transaction waiting on a row lock"; got != want {
-			t.Errorf("lock waits = %q, want %q", got, want)
-		}
-		f = newOverviewFake(t, scenario("standalone"))
-		f.counters["Innodb_row_lock_current_waits"] = "7"
-		if got, want := valueOf(f.compact(t), "lock waits"), "7 transactions waiting on a row lock"; got != want {
-			t.Errorf("lock waits = %q, want %q", got, want)
-		}
-		f = newOverviewFake(t, scenario("standalone"))
-		delete(f.counters, "Innodb_row_lock_current_waits")
-		if got := valueOf(f.compact(t), "lock waits"); got != "<no such row>" {
-			t.Errorf("lock waits = %q on a server that does not report them, want no row", got)
-		}
-	})
-}
-
 // Threads_running counts the session that is counting it, so an idle server
 // said 1; the row is for the other threads and the slow queries, and is not
 // there when there are none.
@@ -419,7 +399,7 @@ func TestTheEventSchedulerIsNotAThreadRunningAStatement(t *testing.T) {
 func TestAnIdleStandaloneServerHasTheFewestRows(t *testing.T) {
 	forEachEngine(t, func(t *testing.T) {
 		rows := newOverviewFake(t, scenario("standalone")).compact(t)
-		if got, want := keysOf(rows), "status,up since,replication,connections,lock waits,server"; got != want {
+		if got, want := keysOf(rows), "status,up since,replication,connections,transactions,server"; got != want {
 			t.Errorf("rows = %s, want %s", got, want)
 		}
 		if got := valueOf(rows, "status"); got != "ok" {
@@ -436,7 +416,7 @@ func TestAGroupReplicationMemberHasARowOfItsOwnAndStandaloneIsNotItsReplicationR
 	if got, want := valueOf(rows, "replication"), "not a replica"; got != want {
 		t.Errorf("replication = %q, want %q", got, want)
 	}
-	if got, want := keysOf(rows), "status,up since,replication,connections,lock waits,cluster,server"; got != want {
+	if got, want := keysOf(rows), "status,up since,replication,connections,transactions,cluster,server"; got != want {
 		t.Errorf("rows = %s, want %s", got, want)
 	}
 
@@ -466,7 +446,7 @@ func TestAGaleraNodeHasARowOfItsOwnAndOnlyWhereWsrepIsOn(t *testing.T) {
 	if got, want := valueOf(rows, "replication"), "not a replica"; got != want {
 		t.Errorf("replication = %q, want %q: a node of a cluster is not a standalone server", got, want)
 	}
-	if got, want := keysOf(rows), "status,up since,replication,connections,lock waits,cluster,server"; got != want {
+	if got, want := keysOf(rows), "status,up since,replication,connections,transactions,cluster,server"; got != want {
 		t.Errorf("rows = %s, want %s", got, want)
 	}
 
@@ -497,7 +477,7 @@ func TestARowTheServerRefusesSaysSoAndTheOthersAreStillThere(t *testing.T) {
 		f := newOverviewFake(t, scenario("replica"))
 		f.cErr = denied
 		rows := f.compact(t)
-		if got, want := keysOf(rows), "status,up since,replication,connections,server"; got != want {
+		if got, want := keysOf(rows), "status,up since,replication,connections,transactions,server"; got != want {
 			t.Fatalf("rows = %s, want %s", got, want)
 		}
 		for _, key := range []string{"up since", "connections"} {
@@ -534,7 +514,7 @@ func TestAServerThatAnswersNothingIsAnErrorAndNotAPageOfRefusals(t *testing.T) {
 	forEachEngine(t, func(t *testing.T) {
 		f := newOverviewFake(t, scenario("replica"))
 		gone := errors.New("connection reset by peer")
-		f.idErr, f.cErr, f.databasesErr, f.processesErr = gone, gone, gone, gone
+		f.idErr, f.cErr, f.trxErr, f.databasesErr, f.processesErr = gone, gone, gone, gone, gone
 		f.fixture.Statements = map[string]fixtureAnswer{}
 		fixedClock(t)
 		for name, form := range map[string]func(context.Context, *sql.DB, plugin.Request) (view.View, error){
@@ -563,7 +543,8 @@ func TestEveryCapturedStateFitsATileOfEightLinesAtEightyColumns(t *testing.T) {
 		f.counters["Threads_connected"] = "150"
 		f.counters["Threads_running"] = "9"
 		f.counters["Slow_queries"] = "1234567"
-		f.counters["Innodb_row_lock_current_waits"] = "12"
+		f.trx = []string{"1234", "12", "86400", "864000"}
+		f.oldTrx = [][]string{{"1234567890", "864000", "1", "7200"}, {"1234567891", "864000", "0", "3"}}
 		f.counters["Max_used_connections"], f.counters["Connection_errors_max_connections"] = "151", "1234567"
 		rows := f.compact(t)
 		if len(rows) > 8 {
@@ -573,7 +554,7 @@ func TestEveryCapturedStateFitsATileOfEightLinesAtEightyColumns(t *testing.T) {
 			t.Errorf("%s: first row is %s, want the status", name, rows[0].Key)
 		}
 		for _, r := range rows {
-			if line := r.Key + strings.Repeat(" ", max(13-len(r.Key), 2)) + r.Value; len([]rune(line)) > 80 {
+			if line := r.Key + strings.Repeat(" ", max(14-len(r.Key), 2)) + r.Value; len([]rune(line)) > 80 {
 				t.Errorf("%s: %s is %d columns: %q", name, r.Key, len([]rune(line)), line)
 			}
 		}

@@ -98,13 +98,6 @@ func (i serverInfo) connectionsRow(found *verdict, numbers map[string]float64) v
 	return row
 }
 
-func (i serverInfo) lockWaitsText() string {
-	if i.lockWaits == 0 {
-		return "none"
-	}
-	return format.Count(int(i.lockWaits), "transaction", "transactions") + " waiting on a row lock"
-}
-
 // loadText is the row for what the server is doing now: the threads other than
 // this one that are running a statement, and the statements that took longer
 // than long_query_time. The slow ones are a count since the server started, and
@@ -138,8 +131,8 @@ const (
 )
 
 // valueWidth is how much of a line the value of a row has at 80 columns beside
-// the longest key of the compact form (`replication`, `connections`) and the
-// two spaces after it.
+// the longest key of the compact form (`transactions`) and the two spaces after
+// it.
 const valueWidth = 66
 
 var parenthetical = regexp.MustCompile(` \([^)]*\)`)
