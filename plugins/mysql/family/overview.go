@@ -163,9 +163,9 @@ func overviewCapability() plugin.Capability {
 		Detailed:   true,
 		Description: "The compact form is what a dashboard tile shows and what an agent reads by default, " +
 			"ordered for five seconds: `status` first (ok, or warn or fail and the worst fact in a few " +
-			"words), then `up since`, `replication` (led by ok, warn or fail, with the thread that " +
+			"words), then `up since`, `replication` (the thread that " +
 			"stopped or how far behind a replica is; " + engine.NS + ".replication.status has the rest), " +
-			"`connections` (of max_connections, led by warn past 85% and fail past 95%), `lock waits` " +
+			"`connections` (of max_connections, a warning from 85% and a failure from 95%), `lock waits` " +
 			"(transactions waiting on an InnoDB row lock), `running` (the other threads running a " +
 			"statement and the slow queries since the server started, when there are any), `cluster` " +
 			"(" + engine.Cluster + ") and `server` (the " +
@@ -178,8 +178,8 @@ func overviewCapability() plugin.Capability {
 			engine.NS + ".activity, and it is a write for exactly that reason. The databases are an " +
 			"aggregation over INFORMATION_SCHEMA that the compact form never runs.",
 		Agent: "A status row first (ok, or warn or fail and the worst fact), then up since, replication " +
-			"(led by ok, warn or fail, with the stopped thread or the lag), connections of " +
-			"max_connections (warn past 85%, fail past 95%), InnoDB row lock waits, the other threads " +
+			"(the stopped thread or the lag), connections of " +
+			"max_connections (warn from 85%, fail from 95%), InnoDB row lock waits, the other threads " +
 			"running and the slow queries since start when there are any, " + engine.ClusterAgent + ", " +
 			"and the address and version. A row the account " +
 			"cannot read says so and the status names it. `detail` adds the largest databases and " +
@@ -221,48 +221,44 @@ func compactOverview(ctx context.Context, db *sql.DB, req plugin.Request) (view.
 	}
 
 	var (
-		rows       []view.Pair
-		findings   []finding
-		unreadable []string
+		rows  []view.Pair
+		found view.Verdict
+		named []string
 	)
-	add := func(r row) {
-		rows = append(rows, r.pair)
-		if r.finding.grade != "" {
-			findings = append(findings, r.finding)
-		}
-		if r.unreadable != "" && !slices.Contains(unreadable, r.unreadable) {
-			unreadable = append(unreadable, r.unreadable)
-		}
-	}
-	plain := func(key, value string) { add(row{pair: view.Pair{Key: key, Value: value}}) }
+	add := func(r view.Pair) { rows = append(rows, r) }
+	plain := func(key, value string) { add(view.Pair{Key: key, Value: value}) }
 	// A part that could not be read names itself once in the verdict, however
 	// many rows are made from it.
-	unread := func(name, key string, err error) {
-		r := unreadRow(key, classify(err, req).Message)
-		r.unreadable = name
-		add(r)
+	unread := func(name string) {
+		if !slices.Contains(named, name) {
+			named = append(named, name)
+			found.Unread(name)
+		}
+	}
+	unreadRow := func(name, key string, err error) {
+		unread(name)
+		plain(key, view.CouldNotRead(classify(err, req).Message))
 	}
 
 	if cErr != nil {
-		unread("status variables", "up since", cErr)
+		unreadRow("status variables", "up since", cErr)
 	} else {
 		plain("up since", upSince(info.uptime))
 	}
 
 	if replErr != nil {
-		add(unreadRow("replication", replErr.Message))
+		unreadRow("replication", "replication", replErr)
 	} else {
-		add(replicationRowOf(st))
+		add(replicationRowOf(st, &found))
 	}
 
 	switch {
 	case cErr != nil:
-		unread("status variables", "connections", cErr)
+		unreadRow("status variables", "connections", cErr)
 	case idErr != nil:
-		unread("max_connections", "connections", idErr)
+		unreadRow("max_connections", "connections", idErr)
 	default:
-		r := row{pair: view.Pair{Key: "connections", Value: info.connectionsText()}, finding: info.connectionsFinding()}
-		add(r)
+		add(info.connectionsRow(&found))
 	}
 	if cErr == nil && info.lockWaitsKnown {
 		plain("lock waits", info.lockWaitsText())
@@ -271,20 +267,19 @@ func compactOverview(ctx context.Context, db *sql.DB, req plugin.Request) (view.
 		plain("running", info.loadText())
 	}
 	if replErr == nil {
-		if cluster := clusterRowOf(st); cluster != nil {
+		if cluster := clusterRowOf(st, &found); cluster != nil {
 			add(*cluster)
 		}
 	}
 
+	server := req.Reached(address(req)) + " · version could not be read"
 	if idErr != nil {
-		add(row{pair: view.Pair{Key: "server", Value: req.Reached(address(req)) + " · version could not be read"},
-			unreadable: "version"})
+		unread("version")
 	} else {
-		plain("server", serverText(req.Reached(address(req)), info))
+		server = serverText(req.Reached(address(req)), info)
 	}
-
-	status := view.Pair{Key: "status", Value: statusText(findings, unreadable)}
-	return view.KeyValue{Pairs: append([]view.Pair{status}, rows...)}, nil
+	plain("server", server)
+	return view.KeyValue{Pairs: append([]view.Pair{found.Line()}, rows...)}, nil
 }
 
 // detailedOverview is the full page: the server's status, replication, the
