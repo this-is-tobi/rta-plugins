@@ -5,6 +5,7 @@ import (
 	"encoding/pem"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -233,6 +234,9 @@ func TestRunActionsPostToTheRunAndCarryNothing(t *testing.T) {
 	if got := v.(view.KeyValue).Pairs[0]; got.Key != "retried" || got.Value != "run 42" {
 		t.Errorf("receipt = %v", got)
 	}
+	if got := lineOf(t, v.(view.KeyValue), "repository"); got.Status != view.StatusPlain {
+		t.Errorf("repository = %+v, want a name drawn as one", got)
+	}
 	_, err = run(t, "github.run.cancel", in())
 	if verr, ok := err.(*view.Error); !ok || verr.Code != "github.conflict" || !strings.Contains(verr.Message, "completed") {
 		t.Errorf("err = %v", err)
@@ -450,6 +454,127 @@ func TestEveryListNamesItsRowsRepository(t *testing.T) {
 			if row[at] != "o/r" {
 				t.Errorf("%s: a row names repository %q, want o/r", id, row[at])
 			}
+		}
+	}
+}
+
+// A line is graded by the word it begins with unless it declares one. A title, a
+// name, a label, a branch and a check are other people's to word, and "Failed
+// logins are not counted" is an issue and not a failure.
+func TestNobodysWordingColoursAPage(t *testing.T) {
+	srv := fakeGitHub(t, map[string]string{
+		"/repos/o/r/issues/1": `{"number":1,"title":"failing","state":"open","user":{"login":"failing"},"labels":[{"name":"failing"}],` +
+			`"assignees":[{"login":"failing"}],"milestone":{"title":"failing"},"comments":0}`,
+		"/repos/o/r/pulls/2": `{"number":2,"title":"failing","state":"open","mergeable":true,"mergeable_state":"clean",` +
+			`"user":{"login":"failing"},"head":{"ref":"failing","sha":"abc"},"base":{"ref":"main"}}`,
+		"/repos/o/r/pulls/2/reviews":        `[]`,
+		"/repos/o/r/commits/abc/check-runs": `{"check_runs":[{"name":"failing","status":"completed","conclusion":"failure"}]}`,
+	})
+	morning := newMorningGitHub(t)
+	morning.routes["/repos/o/r"] = `{"full_name":"failing/r","default_branch":"failing","visibility":"public"}`
+	for _, tc := range []struct {
+		id, url string
+		extra   map[string]any
+		want    []string
+	}{
+		{"github.issue.show", srv.URL, map[string]any{"number": 1}, []string{"title", "author", "assignees", "labels", "milestone"}},
+		{"github.pr.show", srv.URL, map[string]any{"number": 2}, []string{"title", "author", "branches", "failed"}},
+		{"github.overview", morning.serve().URL, map[string]any{"detail": true}, []string{"repository", "default branch"}},
+	} {
+		inputs := map[string]any{"url": tc.url, "token": fakeToken, "repo": "o/r"}
+		maps.Copy(inputs, tc.extra)
+		v, err := run(t, tc.id, inputs)
+		if err != nil {
+			t.Errorf("%s: %v", tc.id, err)
+			continue
+		}
+		var said []string
+		for _, p := range pairsOf(v) {
+			if !strings.HasPrefix(p.Value, "failing") {
+				continue
+			}
+			said = append(said, p.Key)
+			if p.Status != view.StatusPlain {
+				t.Errorf("%s: %s is %q and declares %q", tc.id, p.Key, p.Value, p.Status)
+			}
+		}
+		if !slices.Equal(said, tc.want) {
+			t.Errorf("%s: other people's words on %v, want %v", tc.id, said, tc.want)
+		}
+	}
+}
+
+func pairsOf(v view.View) []view.Pair {
+	switch v := v.(type) {
+	case view.KeyValue:
+		return v.Pairs
+	case view.Sections:
+		var out []view.Pair
+		for _, s := range v.Items {
+			out = append(out, pairsOf(s.View)...)
+		}
+		return out
+	}
+	return nil
+}
+
+// "1 success, 1 failure" begins with a number, and "no — conflicts with main"
+// with nothing rta grades: both were drawn like a pull request with nothing
+// wrong. The names of the checks that failed are not graded a second time.
+func TestAPullRequestsPageGradesItsChecksAndItsConflict(t *testing.T) {
+	for name, tc := range map[string]struct {
+		mergeable     string
+		checks        string
+		merge, graded string
+	}{
+		"all passed":  {"true", `{"name":"a","status":"completed","conclusion":"success"}`, "", "ok"},
+		"one failed":  {"true", `{"name":"a","status":"completed","conclusion":"success"},{"name":"b","status":"completed","conclusion":"timed_out"}`, "", "fail"},
+		"one running": {"true", `{"name":"a","status":"completed","conclusion":"success"},{"name":"b","status":"in_progress"}`, "", ""},
+		"one skipped": {"true", `{"name":"a","status":"completed","conclusion":"skipped"},{"name":"b","status":"completed","conclusion":"success"}`, "", "ok"},
+		"none":        {"true", ``, "", ""},
+		"a conflict":  {"false", `{"name":"a","status":"completed","conclusion":"success"}`, "warn", "ok"},
+	} {
+		srv := fakeGitHub(t, map[string]string{
+			"/repos/o/r/pulls/7": `{"number":7,"title":"t","state":"open","mergeable":` + tc.mergeable + `,"user":{"login":"ann"},` +
+				`"head":{"ref":"feat","sha":"abc"},"base":{"ref":"main"}}`,
+			"/repos/o/r/pulls/7/reviews":        `[]`,
+			"/repos/o/r/commits/abc/check-runs": `{"check_runs":[` + tc.checks + `]}`,
+		})
+		v, err := run(t, "github.pr.show", map[string]any{"url": srv.URL, "token": fakeToken, "repo": "o/r", "number": 7})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := lineOf(t, v.(view.KeyValue), "checks").Status; got != tc.graded {
+			t.Errorf("%s: checks is graded %q, want %q", name, got, tc.graded)
+		}
+		if got := lineOf(t, v.(view.KeyValue), "mergeable").Status; got != tc.merge {
+			t.Errorf("%s: mergeable is graded %q, want %q", name, got, tc.merge)
+		}
+	}
+}
+
+// The checks of a private repository are refused to every fine-grained token,
+// and no setting of it changes that: said, and not a warning on every page.
+func TestChecksRefusedToTheTokenAreNotAWarning(t *testing.T) {
+	for status, want := range map[int]string{http.StatusForbidden: view.StatusPlain, http.StatusBadGateway: ""} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch {
+			case strings.HasSuffix(r.URL.Path, "/check-runs"):
+				w.WriteHeader(status)
+				_, _ = w.Write([]byte(`{"message":"Resource not accessible by personal access token"}`))
+			case strings.HasSuffix(r.URL.Path, "/reviews"):
+				_, _ = w.Write([]byte(`[]`))
+			default:
+				_, _ = w.Write([]byte(`{"number":7,"title":"t","state":"open","mergeable":true,"head":{"ref":"f","sha":"abc"},"base":{"ref":"main"}}`))
+			}
+		}))
+		t.Cleanup(srv.Close)
+		v, err := run(t, "github.pr.show", map[string]any{"url": srv.URL, "token": fakeToken, "repo": "o/r", "number": 7})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := lineOf(t, v.(view.KeyValue), "checks"); !strings.HasPrefix(got.Value, "could not be read") || got.Status != want {
+			t.Errorf("%d: checks = %+v, want it declared %q", status, got, want)
 		}
 	}
 }

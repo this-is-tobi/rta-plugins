@@ -173,8 +173,7 @@ func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 			note.Advisory = true
 			page.Warn(note)
 		}
-		page.PutAs("summary", "Summary", m.summary(view.Pair{Key: "account", Status: view.StatusPlain,
-			Value: orElse(yours.login, "anonymous — public repositories only")}))
+		page.PutAs("summary", "Summary", m.summary(named("account", orElse(yours.login, "anonymous — public repositories only"))))
 		for _, l := range m.lists {
 			page.PutAs(l.ID, l.Title, l.View)
 		}
@@ -219,9 +218,9 @@ func (m *morning) readBudget(ctx context.Context) {
 // default branch, open issues and pull requests, and last push.
 func (s *session) repositoryFacts(ctx context.Context, path string, r repoRep) view.KeyValue {
 	rows := []view.Pair{
-		{Key: "repository", Value: r.FullName},
+		named("repository", r.FullName),
 		{Key: "visibility", Value: visibility(r)},
-		{Key: "default branch", Value: r.DefaultBranch},
+		named("default branch", r.DefaultBranch),
 	}
 	if prs, verr := s.openPRs(ctx, path); verr != nil {
 		rows = append(rows, view.Pair{Key: "open", Value: view.CouldNotRead(verr.Message)})
