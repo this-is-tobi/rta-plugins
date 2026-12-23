@@ -12,10 +12,13 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/sdk/sdktest"
@@ -71,6 +74,8 @@ type fakeKeycloak struct {
 	// bodies answers a path with a body of the test's own in place of the
 	// fixture, for the realm that holds a name no fixture does.
 	bodies map[string][]byte
+	// fail answers a status of its own on any admin path ending in one of these.
+	fail map[string]int
 }
 
 const fakeSecret = "fake-client-secret"
@@ -128,6 +133,13 @@ func (f *fakeKeycloak) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	for path, code := range f.fail {
+		if strings.HasSuffix(r.URL.Path, path) {
+			w.WriteHeader(code)
+			_, _ = w.Write([]byte(`{"error":"unknown_error"}`))
+			return
+		}
+	}
 	w.Header().Set("Content-Type", "application/json")
 	if r.URL.Path == "/admin/serverinfo" {
 		if f.admin {
@@ -180,6 +192,8 @@ func (f *fakeKeycloak) route(path string, q map[string][]string) ([]byte, bool) 
 			return filtered(body, "clientId", first("clientId")), true
 		case "/users":
 			return filtered(body, "username", first("username")), true
+		case "/events":
+			return eventsAsked(body, q)
 		}
 		return body, true
 	}
@@ -252,7 +266,7 @@ func (f *fakeKeycloak) route(path string, q map[string][]string) ([]byte, bool) 
 	case "/authentication/required-actions":
 		return fixture("required-actions.json"), true
 	case "/events":
-		return fixture("events.json"), true
+		return eventsAsked(fixture("events.json"), q)
 	case "/admin-events":
 		return fixture("admin-events.json"), true
 	case "/client-session-stats":
@@ -270,6 +284,38 @@ func (f *fakeKeycloak) route(path string, q map[string][]string) ([]byte, bool) 
 		return []byte("[]"), true
 	}
 	return nil, false
+}
+
+// eventsAsked is the events a query selects, as RealmAdminResource.getEvents does:
+// by type, from the start of a day, and no more than max. A date in any other
+// form is refused, which is what the versions before 26.2 do with one.
+func eventsAsked(body []byte, q map[string][]string) ([]byte, bool) {
+	var all, out []map[string]any
+	_ = json.Unmarshal(body, &all)
+	var from time.Time
+	if v := q["dateFrom"]; len(v) > 0 {
+		var err error
+		if from, err = time.Parse(time.DateOnly, v[0]); err != nil {
+			return nil, false
+		}
+	}
+	limit := 100
+	if v := q["max"]; len(v) > 0 {
+		limit, _ = strconv.Atoi(v[0])
+	}
+	for _, e := range all {
+		at, _ := e["time"].(float64)
+		kind, _ := e["type"].(string)
+		if len(out) == limit || int64(at) < from.UnixMilli() || len(q["type"]) > 0 && !slices.Contains(q["type"], kind) {
+			continue
+		}
+		out = append(out, e)
+	}
+	if out == nil {
+		return []byte("[]"), true
+	}
+	answer, _ := json.Marshal(out)
+	return answer, true
 }
 
 func (f *fakeKeycloak) paths() []string {

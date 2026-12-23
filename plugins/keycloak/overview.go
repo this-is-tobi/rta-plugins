@@ -14,8 +14,8 @@ import (
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
-// keycloak.overview is one realm at a glance: its verdict, how many users and
-// sessions it holds, which of the settings that matter most are on, and — with
+// keycloak.overview is one realm at a glance: its verdict, how many logins failed
+// of late, how many users and sessions it holds, which of the settings that matter most are on, and — with
 // --detail — the clients, flows and sessions behind those numbers, composed
 // through the one token its own Run minted rather than through
 // plugin.Page.AddAs, which would mint one per section for what is supposed to be
@@ -34,15 +34,16 @@ import (
 // every confidential client's secret to whoever holds view-clients — and for
 // the whole of /admin/serverinfo to print one version. Those two are what
 // --detail adds, where somebody asked for the clients; the glance is the realm,
-// a count of users and the session counts, none of which carries a secret.
-// Refresh is the declared pace, a floor a configuration can only lengthen.
+// a count of users, the session counts and the login failures of a day, none of
+// which carries a secret. Refresh is the declared pace, a floor a configuration
+// can only lengthen.
 
 func overviewCapability() plugin.Capability {
 	return cap(plugin.Capability{
 		ID:         "keycloak.overview",
 		Title:      "Realm",
-		Summary:    "One realm at a glance: its verdict, users and sessions, protections, event logging",
-		Keywords:   []string{"summary", "status", "dashboard", "sso"},
+		Summary:    "One realm at a glance: its verdict, failed logins, sessions and users, protections, event logging",
+		Keywords:   []string{"summary", "status", "dashboard", "sso", "logins", "failures"},
 		Safety:     plugin.Read,
 		Idempotent: true,
 		Detailed:   true,
@@ -50,17 +51,24 @@ func overviewCapability() plugin.Capability {
 		Description: "The first row, `status`, is the verdict: ok, or fail or warn with the worst facts " +
 			"in a few words. Fail is a disabled realm, which refuses every login; warn is a protection " +
 			"that is off and `keycloak.audit` grades (brute-force detection, TLS required nowhere, login " +
-			"or admin events not recorded) or a row the client's roles cannot read. Then the user count, how many " +
-			"sessions the clients hold, brute-force detection, SSL requirement, self-registration, " +
+			"or admin events not recorded) or a row the client's roles cannot read. Then how many logins " +
+			"failed in the last 24 hours, how many sessions the clients hold, the user count, " +
+			"brute-force detection, SSL requirement, self-registration, " +
 			"whether login and admin events are recorded and, last, the realm. Nothing here reads " +
 			"the client list, which carries every confidential client's secret to its reader. " +
 			"`detail` adds the client tally, the flow each login goes through, the server version " +
 			"when the client is allowed to see it — only a master-realm client is — the client " +
 			"list, the flows and the active sessions per client. " +
-			"For the grade, `keycloak.audit`.",
+			"For the grade, `keycloak.audit`.\n\n" +
+			"The failed logins are a count and nothing else: who failed, and from where, is " +
+			"`keycloak.event.list`, which needs a grant. It stops at 100, and it is not graded, since how " +
+			"many is too many is the realm's own: a dashboard tile draws how it moves. It says `not recorded` " +
+			"where the realm keeps no such event, and names the role where the client lacks `view-events`; " +
+			"neither is a warning of its own.",
 		Agent: "`status` is the verdict (ok; fail for a disabled realm; warn for brute force off, TLS required " +
-			"nowhere, events not recorded or a row the role cannot read, with the facts), then the user " +
-			"count, client sessions, brute force, SSL requirement, self-registration, events and the " +
+			"nowhere, events not recorded or a row the role cannot read, with the facts), then the logins that " +
+			"failed in 24 hours (a count, stopping at 100; who and from where is keycloak.event.list), " +
+			"sessions, users, brute force, SSL requirement, self-registration, events and the " +
 			"realm. The client list, which carries secrets, is not read. `detail` adds the client tally, " +
 			"browser flow, server version (a master-realm client only), clients, flows and sessions per " +
 			"client. The grade is keycloak.audit.",
@@ -115,10 +123,15 @@ func (s *session) glance(ctx context.Context, detail bool) (view.KeyValue, glanc
 		return view.KeyValue{}, reads, verr
 	}
 	var rows []view.Pair
+	numbers := map[string]float64{}
 	add := func(key, value string) {
 		if value != "" {
 			rows = append(rows, view.Pair{Key: key, Value: value})
 		}
+	}
+	count := func(key, value, figure string, n int) {
+		rows = append(rows, view.Pair{Key: key, Value: value, Figure: figure})
+		numbers[figure] = float64(n)
 	}
 	var fails, warns, unread []string
 	unreadRow := func(key, why string) {
@@ -126,10 +139,27 @@ func (s *session) glance(ctx context.Context, detail bool) (view.KeyValue, glanc
 		unread = append(unread, key)
 	}
 
+	switch failed, verr := s.failedLogins(ctx, realm, time.Now()); {
+	case verr != nil:
+		unreadRow("failed logins", verr.Message)
+	case failed.why != "":
+		rows = append(rows, view.Pair{Key: "failed logins", Value: failed.why, Status: view.StatusPlain})
+	default:
+		count("failed logins", failed.text(), "failed_logins", failed.n)
+	}
+	reads.sessions, reads.sessionsErr = s.clientSessionStats(ctx)
+	if reads.sessionsErr != nil {
+		unreadRow("sessions", reads.sessionsErr.Message)
+	} else if active, offline, ok := sessionTally(reads.sessions); ok {
+		count("sessions", sessionLine(active, offline), "active_sessions", active)
+		numbers["offline_sessions"] = float64(offline)
+	} else {
+		unreadRow("sessions", "a session count that is not a number")
+	}
 	if n, verr := s.userCount(ctx); verr != nil {
 		unreadRow("users", verr.Message)
 	} else {
-		add("users", strconv.Itoa(n))
+		count("users", strconv.Itoa(n), "users", n)
 	}
 	if detail {
 		reads.clients, reads.clientsErr = s.clients(ctx)
@@ -138,14 +168,6 @@ func (s *session) glance(ctx context.Context, detail bool) (view.KeyValue, glanc
 		} else {
 			add("clients", clientTally(reads.clients))
 		}
-	}
-	reads.sessions, reads.sessionsErr = s.clientSessionStats(ctx)
-	if reads.sessionsErr != nil {
-		unreadRow("client sessions", reads.sessionsErr.Message)
-	} else if line, ok := sessionTally(reads.sessions); ok {
-		add("client sessions", line)
-	} else {
-		unreadRow("client sessions", "a session count that is not a number")
 	}
 
 	state := ""
@@ -182,7 +204,7 @@ func (s *session) glance(ctx context.Context, detail bool) (view.KeyValue, glanc
 			add("version", v)
 		}
 	}
-	return view.KeyValue{Pairs: append([]view.Pair{{Key: "status", Value: glanceVerdict(fails, warns, unread)}}, rows...)}, reads, nil
+	return view.KeyValue{Pairs: append([]view.Pair{{Key: "status", Value: glanceVerdict(fails, warns, unread)}}, rows...), Numbers: numbers}, reads, nil
 }
 
 // protectionsOff is what the realm leaves open that the audit grades, in the few
@@ -307,26 +329,111 @@ func clientTally(clients []clientRep) string {
 	return out
 }
 
-// sessionTally is "5 active, 1 offline": the client sessions the realm holds
-// open. A user signed in to two applications is two of them, which is what the
-// per-client table below sums to as well. The counts are strings, which is
-// Keycloak's choice, so one that is not a number is the reply being something
-// other than what was asked for, and said so rather than counted as nothing.
-func sessionTally(stats []clientSessionStat) (string, bool) {
-	var active, offline int
+// sessionTally is how many client sessions the realm holds open, and how many it
+// keeps for a client that is away. A user signed in to two applications is two of
+// them, which is what the per-client table below sums to as well. The counts are
+// strings, which is Keycloak's choice, so one that is not a number is the reply
+// being something other than what was asked for, and said so rather than counted as
+// nothing.
+func sessionTally(stats []clientSessionStat) (active, offline int, ok bool) {
 	for _, st := range stats {
 		a, errA := strconv.Atoi(st.Active)
 		o, errO := strconv.Atoi(st.Offline)
 		if errA != nil || errO != nil {
-			return "", false
+			return 0, 0, false
 		}
 		active += a
 		offline += o
 	}
-	if active == 0 && offline == 0 {
-		return "none", true
+	return active, offline, true
+}
+
+func sessionLine(active, offline int) string {
+	switch {
+	case active == 0 && offline == 0:
+		return "none"
+	case offline == 0:
+		return strconv.Itoa(active) + " active"
 	}
-	return strconv.Itoa(active) + " active, " + strconv.Itoa(offline) + " offline", true
+	return strconv.Itoa(active) + " active, " + strconv.Itoa(offline) + " offline"
+}
+
+// failuresCounted is how many failed logins the overview counts. One more is
+// asked for, which is what tells a hundred from the first hundred of more.
+const failuresCounted = 100
+
+// failureWindow is how far back they are counted. A window that moves with the
+// clock and not "since yesterday", which is a day long in the morning and two at
+// night: a tile keeps the count over time, and one that climbs all day and falls
+// at midnight is drawn as an attack that is not there.
+const failureWindow = 24 * time.Hour
+
+// loginFailure is a LOGIN_ERROR event with the one field a count needs. The event
+// carries what was typed as a username and the address it was typed from, which
+// keycloak.event.list needs a grant to show. A shape with no field for either is
+// how neither becomes anything this page could, as clientRep has none for a secret.
+type loginFailure struct {
+	Time int64 `json:"time"`
+}
+
+// failures is how many logins failed in the window, or why that is not known.
+type failures struct {
+	n      int
+	more   bool
+	window time.Duration
+	why    string
+}
+
+func (f failures) text() string {
+	n := strconv.Itoa(f.n)
+	switch {
+	case f.more:
+		n += "+"
+	case f.n == 0:
+		n = "none"
+	}
+	return n + " in " + format.Duration(f.window)
+}
+
+// failedLogins counts the logins that failed, and says why it cannot where that is
+// no trouble of the realm's: one that keeps no such event, and a client without
+// the one role that reads them, which everything else here does without.
+func (s *session) failedLogins(ctx context.Context, realm realmRep, now time.Time) (failures, *view.Error) {
+	switch {
+	case realm.partial():
+		return failures{why: "not known"}, nil
+	// No type named is every type Keycloak saves by default, this one among them.
+	case !realm.EventsEnabled, len(realm.EnabledEventTypes) > 0 && !slices.Contains(realm.EnabledEventTypes, "LOGIN_ERROR"):
+		return failures{why: "not recorded"}, nil
+	}
+	out := failures{window: failureWindow}
+	if kept := time.Duration(realm.EventsExpiration) * time.Second; kept > 0 {
+		out.window = min(out.window, kept)
+	}
+	// A date is the one form of dateFrom every version takes, and the day it starts
+	// is the server's own in the older ones, as much as twelve hours after UTC's. So
+	// it is asked for from a day that covers the window anywhere, and the window is
+	// counted here.
+	from := now.Add(-failureWindow - 12*time.Hour).UTC().Format(time.DateOnly)
+	var events []loginFailure
+	if verr := s.get(ctx, "events", query("type", "LOGIN_ERROR", "dateFrom", from, "max", strconv.Itoa(failuresCounted+1)), &events); verr != nil {
+		if verr.Code == "keycloak.denied" {
+			return failures{why: "needs view-events"}, nil
+		}
+		return failures{}, verr
+	}
+	// Keycloak lists the newest first, so the ones left out are older than all of
+	// these.
+	since := now.Add(-out.window).UnixMilli()
+	for _, e := range events {
+		if e.Time >= since {
+			out.n++
+		}
+	}
+	if out.n > failuresCounted {
+		out.n, out.more = failuresCounted, true
+	}
+	return out, nil
 }
 
 func onOff(b bool) string {
