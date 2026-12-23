@@ -1,0 +1,203 @@
+package main
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/this-is-tobi/rta/pkg/view"
+)
+
+// warningFx is a Warning event as core/v1 has one
+// (https://kubernetes.io/docs/reference/kubernetes-api/cluster-resources/event-v1/).
+func warningFx(t *testing.T, ns, object, reason, message string, seen time.Duration) string {
+	t.Helper()
+	return jsonOf(t, obj{
+		"metadata": obj{"name": object + "." + reason, "namespace": ns}, "type": "Warning", "reason": reason, "message": message,
+		"involvedObject": obj{"kind": "Pod", "name": object, "namespace": ns}, "count": 3,
+		"firstTimestamp": ago(seen + time.Hour), "lastTimestamp": ago(seen),
+	})
+}
+
+func (c *scriptedCluster) warnings(t *testing.T, namespace string, events ...string) {
+	t.Helper()
+	c.rawAt(t, warningsPath(namespace), events...)
+}
+
+func detailOf(t *testing.T, values map[string]any) view.Sections {
+	t.Helper()
+	all := map[string]any{"detail": true}
+	for k, v := range values {
+		all[k] = v
+	}
+	v, err := overviewOf(t, all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return v.(view.Sections)
+}
+
+func pairNamed(t *testing.T, v view.View, key string) view.Pair {
+	t.Helper()
+	for _, p := range v.(view.KeyValue).Pairs {
+		if p.Key == key {
+			return p
+		}
+	}
+	t.Fatalf("no %q in %+v", key, v)
+	return view.Pair{}
+}
+
+func TestTheDetailedPageHasTheLastWarningsNewestFirst(t *testing.T) {
+	c := aHealthyCluster(t)
+	events := []string{}
+	for i := range 14 {
+		events = append(events, warningFx(t, "apps", fmt.Sprintf("web-%02d", i), "FailedScheduling", noNode, time.Duration(20-i)*time.Minute))
+	}
+	c.warnings(t, "", events...)
+	secs := detailOf(t, nil)
+	table := sectionTable(t, secs, "events")
+	if len(table.Rows) != warningsShown || table.Total != 14 {
+		t.Fatalf("%d rows of %d, want the last %d of 14", len(table.Rows), table.Total, warningsShown)
+	}
+	if got := cellOf(t, table, 0, "object"); got != "Pod/web-13" {
+		t.Errorf("the first is %q, want the one last seen", got)
+	}
+	if got := cellOf(t, table, 0, "message"); got != noNode || !table.Columns[columnNamed(table.Columns, "message")].Whole {
+		t.Errorf("message = %q, want it whole, and drawn whole on a narrow screen", got)
+	}
+	if i := columnNamed(table.Columns, "type"); i >= 0 {
+		t.Error("every row of a table of warnings says that it is one, and is drawn amber for it")
+	}
+	if got := pairNamed(t, secs.Items[0].View, "warning events"); got.Value != "14, last 7m ago" {
+		t.Errorf("warning events = %q", got.Value)
+	}
+	if len(table.Warnings) != 0 {
+		t.Errorf("a list read to its end is said to be cut: %v", table.Warnings)
+	}
+}
+
+// A tile asks every minute, and the events of a cluster in trouble are the longest
+// list it has: only the page asks for them, once for the cluster, filtered and cut
+// by the server.
+func TestOnlyTheDetailedPageAsksForTheEventsAndInOneBoundedRead(t *testing.T) {
+	c := aHealthyCluster(t)
+	compactOf(t, map[string]any{})
+	if got := c.rawCalls(t); len(got) != 0 {
+		t.Errorf("the compact page asked for %v", got)
+	}
+	c.warnings(t, "")
+	detailOf(t, nil)
+	got := c.rawCalls(t)
+	if len(got) != 1 || !strings.Contains(got[0], "/api/v1/events?fieldSelector=type%3DWarning&limit=500") {
+		t.Errorf("the detailed page asked for %v, want one read of 500 warnings", got)
+	}
+}
+
+func TestTheEventsOfNamedNamespacesAreReadInEachOfThem(t *testing.T) {
+	c := aHomelab(t)
+	c.forbidClusterWide(t)
+	c.warnings(t, "gitea", warningFx(t, "gitea", "gitea-0", "BackOff", "Back-off restarting failed container", time.Minute))
+	c.warnings(t, "rustfs")
+	secs := detailOf(t, map[string]any{"namespace": []string{"gitea", "rustfs"}})
+	if got := cellOf(t, sectionTable(t, secs, "events"), 0, "object"); got != "Pod/gitea-0" {
+		t.Errorf("the event is about %q, want gitea-0", got)
+	}
+	for _, line := range c.rawCalls(t) {
+		if !strings.Contains(line, "/namespaces/") {
+			t.Errorf("a read across namespaces was asked for: %q", line)
+		}
+	}
+}
+
+// Events are a permission of their own. A credential without it gets the page it
+// got, with what is not on it said, and the refusal is no fault of the cluster's.
+func TestARefusalOfTheEventsIsSaidAndNotGraded(t *testing.T) {
+	c := aHealthyCluster(t)
+	c.write(t, "list---raw.fail", `Error from server (Forbidden): events is forbidden: User "u" cannot list resource "events" in API group "" at the cluster scope`)
+	secs := detailOf(t, nil)
+	row := pairNamed(t, secs.Items[0].View, "warning events")
+	if !strings.HasPrefix(row.Value, "could not be read — ") || !strings.Contains(row.Value, `cannot list resource "events"`) {
+		t.Errorf("warning events = %q, want the refusal in full", row.Value)
+	}
+	if row.Status != view.StatusPlain {
+		t.Errorf("the refusal is graded %q", row.Status)
+	}
+	if got := pairNamed(t, secs.Items[0].View, "status").Value; got != "ok" {
+		t.Errorf("status = %q, want the cluster's own", got)
+	}
+	for _, s := range secs.Items {
+		if s.ID == "events" {
+			t.Error("a table of events that could not be read")
+		}
+	}
+}
+
+// The server gives a list in the order of its names, so what a cut one leaves out
+// may be the newest.
+func TestACutListOfEventsIsNotCalledTheLastOnes(t *testing.T) {
+	c := aHealthyCluster(t)
+	c.write(t, "raw"+strings.ReplaceAll(warningsPath(""), "/", "_")+".json",
+		`{"metadata":{"continue":"abc"},"items":[`+warningFx(t, "apps", "web-0", "BackOff", "x", time.Minute)+`]}`)
+	secs := detailOf(t, nil)
+	table := sectionTable(t, secs, "events")
+	if len(table.Warnings) != 1 || !strings.Contains(table.Warnings[0].Message, "more warning events") {
+		t.Errorf("warnings = %v, want it said that the read was cut", table.Warnings)
+	}
+	if got := pairNamed(t, secs.Items[0].View, "warning events").Value; !strings.HasPrefix(got, "over 1, ") {
+		t.Errorf("warning events = %q, want it said that there are more", got)
+	}
+}
+
+// The server counts what it read and not what it kept, so a page of a filtered list may
+// be empty with more to come
+// (https://kubernetes.io/docs/reference/kubernetes-api/common-parameters/common-parameters/#limit).
+func TestACutListWithNoEventInItIsNotNone(t *testing.T) {
+	c := aHealthyCluster(t)
+	c.write(t, "raw"+strings.ReplaceAll(warningsPath(""), "/", "_")+".json", `{"metadata":{"continue":"abc"},"items":[]}`)
+	secs := detailOf(t, nil)
+	if got := pairNamed(t, secs.Items[0].View, "warning events"); !strings.HasPrefix(got.Value, "none in the part that was read") || got.Status != view.StatusPlain {
+		t.Errorf("warning events = %+v, want it said that the read was cut, and no grade", got)
+	}
+}
+
+// A probe that runs a command and a lifecycle hook put what the program printed in
+// the event. The probes over the network say what the kubelet was answered
+// (https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/).
+func TestAnEventDoesNotCarryWhatAProgramPrinted(t *testing.T) {
+	for name, tc := range map[string]struct{ reason, message, want string }{
+		"a command": {"Unhealthy", "Liveness probe failed: cat: can't open '/tmp/healthy': No such file or directory", "Liveness probe failed"},
+		"an HTTP answer": {"Unhealthy", "Readiness probe failed: HTTP probe failed with statuscode: 503",
+			"Readiness probe failed: HTTP probe failed with statuscode: 503"},
+		"a refused connection": {"Unhealthy", "Readiness probe failed: dial tcp 10.0.0.7:8080: connect: connection refused",
+			"Readiness probe failed: dial tcp 10.0.0.7:8080: connect: connection refused"},
+		"a redirect the probe did not follow": {"ProbeWarning", "Readiness probe warning: Probe terminated redirects, Response body: signed in as admin",
+			"Readiness probe warning"},
+		"a hook":    {"FailedPostStartHook", `PostStartHook failed: command 'x' exited with 1: printed`, "the hook's command failed"},
+		"any other": {"BackOff", "Back-off restarting failed container", "Back-off restarting failed container"},
+	} {
+		if got := withoutOutput(eventItem{Reason: tc.reason, Message: tc.message}); got != tc.want {
+			t.Errorf("%s: %q, want %q", name, got, tc.want)
+		}
+	}
+}
+
+// Two lines of one page had the same key, so a program that read "not ready" had
+// the nodes or the pods, and could not tell which.
+func TestNoTwoLinesOfTheDetailedPageHaveTheSameKey(t *testing.T) {
+	c := anUnwellCluster(t)
+	c.warnings(t, "", warningFx(t, "apps", "web-0", "BackOff", "x", time.Minute))
+	seen := map[string]bool{}
+	for _, p := range detailOf(t, nil).Items[0].View.(view.KeyValue).Pairs {
+		if seen[p.Key] {
+			t.Errorf("two lines are called %q", p.Key)
+		}
+		seen[p.Key] = true
+	}
+	for _, key := range []string{"nodes not ready", "pods not ready"} {
+		if !seen[key] {
+			t.Errorf("no line is called %q", key)
+		}
+	}
+}

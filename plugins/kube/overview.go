@@ -73,13 +73,17 @@ type overviewFetch struct {
 	certs      []tlsCert
 	certErr    *view.Error
 	certMiss   []unreadNS
+	// The detailed page's alone (overviewevents.go).
+	warnings  []warningRead
+	eventErr  *view.Error
+	eventMiss []unreadNS
 }
 
 // errs is every failure of every read the page is made of, the cluster-scoped
 // reads first and then each kind's, namespace by namespace.
 func (f overviewFetch) errs() []*view.Error {
 	out := []*view.Error{f.nsErr, f.nodeErr}
-	for _, miss := range [][]unreadNS{f.podMiss, f.depMiss, f.quotaMiss, f.certMiss} {
+	for _, miss := range [][]unreadNS{f.podMiss, f.depMiss, f.quotaMiss, f.certMiss, f.eventMiss} {
 		for _, m := range miss {
 			out = append(out, m.err)
 		}
@@ -93,8 +97,10 @@ func (f overviewFetch) errs() []*view.Error {
 // (the namespaces, the nodes, and the pods, deployments, quotas and TLS Secrets
 // of that scope); for n namespaces named, 2 + 4n (seven namespaces are thirty),
 // at most readsAtOnce of them running together. The TLS Secrets are a kept read
-// per namespace (certLife), so a refresh that finds them kept makes 2 + 3n.
-func fetchOverview(ctx context.Context, scopes []selection, nsSel selection, cfg *kubeconfig) overviewFetch {
+// per namespace (certLife), so a refresh that finds them kept makes 2 + 3n. The
+// detailed page asks for the warning events as well, one read more for each scope,
+// which no refresh of a tile makes.
+func fetchOverview(ctx context.Context, scopes []selection, nsSel selection, cfg *kubeconfig, detail bool) overviewFetch {
 	ctx = withGate(ctx, readsAtOnce)
 	var f overviewFetch
 	var wg sync.WaitGroup
@@ -125,6 +131,13 @@ func fetchOverview(ctx context.Context, scopes []selection, nsSel selection, cfg
 			return read.certs, verr
 		})
 	}()
+	if detail {
+		wg.Go(func() {
+			f.warnings, f.eventMiss, f.eventErr = readEach(scopes, func(s selection) ([]warningRead, *view.Error) {
+				return fetchWarnings(ctx, s)
+			})
+		})
+	}
 	wg.Wait()
 	return f
 }
@@ -265,6 +278,7 @@ func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 	// context: each of them asking the same file the same question again would be
 	// a `config view` for every namespace on top of the lists, thirty at the cap.
 	known := &cfg
+	detail := req.Bool("detail")
 	var f overviewFetch
 	if cfgErr == nil && len(cfg.Contexts) == 0 {
 		// No kubeconfig at all, which a current kubectl does not say: it tries
@@ -278,10 +292,9 @@ func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 				"this machine's kubeconfig lists no context — `kubectl config get-contexts` is the same question, "+
 					"and KUBECONFIG names the files it reads"))
 	} else {
-		f = fetchOverview(ctx, scopes, nsSel, known)
+		f = fetchOverview(ctx, scopes, nsSel, known, detail)
 	}
 
-	detail := req.Bool("detail")
 	// A cluster that did not accept the credential on any of the reads is the
 	// page's error and not a row of it, which no read's other answers soften: a
 	// dashboard stops asking a tile whose credential was refused twice, and reads
@@ -463,6 +476,9 @@ func (p overviewPage) detail(id identity) view.View {
 		sections = append(sections, view.Section{
 			ID: "certs", Title: "Certificates needing attention", View: certTable(certs, true, p.now)})
 	}
+	if t := p.warningTable(); len(t.Rows) > 0 {
+		sections = append(sections, view.Section{ID: "events", Title: "Last warning events", View: t})
+	}
 	return view.Sections{Items: sections}
 }
 
@@ -515,7 +531,7 @@ func (p overviewPage) clusterRows(id identity) []view.Pair {
 		pairs = append(pairs, view.Pair{Key: "nodes",
 			Value: fmt.Sprintf("%d, %d not ready", len(p.f.nodes.Items), len(notReady))})
 		if len(notReady) > 0 {
-			pairs = append(pairs, view.Pair{Key: plural(len(notReady), "not ready", "not ready"), Value: truncateBy(notReady, 6, "; ")})
+			pairs = append(pairs, view.Pair{Key: "nodes not ready", Value: truncateBy(notReady, 6, "; ")})
 		}
 		if len(cordoned) > 0 {
 			pairs = append(pairs, view.Pair{Key: plural(len(cordoned), "cordoned", "cordoned"), Value: truncate(cordoned, 6)})
@@ -534,7 +550,7 @@ func (p overviewPage) clusterRows(id identity) []view.Pair {
 			for i, pod := range p.notReady {
 				names[i] = pod.Metadata.Namespace + "/" + pod.Metadata.Name
 			}
-			pairs = append(pairs, view.Pair{Key: plural(len(names), "not ready", "not ready"), Value: truncate(names, 6)})
+			pairs = append(pairs, view.Pair{Key: "pods not ready", Value: truncate(names, 6)})
 		}
 		if len(p.failed) > 0 {
 			names := make([]string, len(p.failed))
@@ -602,5 +618,5 @@ func (p overviewPage) clusterRows(id identity) []view.Pair {
 				Value: truncate(p.certNames(row.certs, true), 6)})
 		}
 	}
-	return pairs
+	return append(pairs, p.warningRows()...)
 }

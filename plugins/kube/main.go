@@ -516,11 +516,11 @@ func Plugin() plugin.Plugin {
 				"or that a controller is late to renew, quotas over 80%, pod-slot headroom from the " +
 				"schedulable nodes' max-pods, and the context with the kubelet versions. A finished Job, a " +
 				"cordoned node, a rollout under way and a pod in its first 15 minutes are said and are no " +
-				"fault. `detail` adds the server, the namespaces and the nodes, pods and deployments " +
-				"themselves.\n\n" +
-				"Reads more than it names: every pod, Deployment, ResourceQuota and TLS Secret of each " +
-				"namespace `namespace` lists (none: every namespace; at most 30), with a call of its own " +
-				"for each, so a Role per namespace is enough. Give a list in a tile's `with:`, the call " +
+				"fault. `detail` adds the server, the namespaces, the nodes, pods and deployments " +
+				"themselves, why each pod is down, and the ten last warning events.\n\n" +
+				"Reads every pod, Deployment, ResourceQuota and TLS Secret of each namespace `namespace` " +
+				"lists (none: every namespace; at most 30), and for `detail` its warning events, with a call " +
+				"of its own for each, so a Role per namespace is enough. Give a list in a tile's `with:`, the call " +
 				"or a profile fence, not in `plugins.kube.namespace`, which provision and revoke read " +
 				"as text. The nodes are always the cluster's; with namespaces named the pod slots " +
 				"are not counted, a namespace a list could not be read in is named on that row, and a " +
@@ -532,7 +532,7 @@ func Plugin() plugin.Plugin {
 				"pressure, cordoned, kubelet skew), pods not serving by reason, left in Failed, or over 10 restarts, " +
 				"deployments short or stuck, TLS certificates expired or expiring, quotas over 80%, pod-slot " +
 				"headroom, and the context. A finished Job, a cordoned node, a rollout under way and a pod's first 15 " +
-				"minutes are no fault. `detail` adds the server, the namespaces and the pods. `namespace` is " +
+				"minutes are no fault. `detail` adds the server, namespaces, pods and last warning events. `namespace` is " +
 				"an array: each is read with a call of its own (at most 30), none reads every namespace; " +
 				"named ones have no pod slots, an unreadable or missing one is said. " +
 				"Secrets (keys included) at most every 15 minutes.",
