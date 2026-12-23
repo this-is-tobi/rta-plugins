@@ -117,7 +117,7 @@ func primaryScript(extra ...answer) asking {
 		databaseAnswer("app", "8 MB", 3),
 		typical.answer(),
 		archiverAnswer(archivedAgo(2 * time.Minute)),
-		cacheAnswer(99.5, time.Date(2026, 10, 1, 4, 0, 0, 0, time.UTC)),
+		aged(150_000_000, 30_000_000).answer(),
 		serverAnswer("170006", false), primaryAnswer("0/3000148", "000000010000000000000003"),
 		streamingAnswer(16<<20, 1.2), {match: "r.slot_type"},
 	}, extra...)
@@ -126,16 +126,30 @@ func primaryScript(extra ...answer) asking {
 
 func (s sessionRow) answer() answer { return sessionsAnswer(s) }
 
+// primaryScriptWith is primaryScript with some of its answers given first, so that
+// they are the ones found.
+func primaryScriptWith(front ...answer) asking {
+	q := primaryScript()
+	q.script = append(script(front), q.script...)
+	return q
+}
+
 func glance(t *testing.T, q asking) []view.Pair {
+	t.Helper()
+	return glanceView(t, q).Pairs
+}
+
+func glanceView(t *testing.T, q asking) view.KeyValue {
 	t.Helper()
 	fixedClock(t)
 	v, err := compactOverview(context.Background(), q, reqFor(t, "pg.overview", nil))
-	return glanceRows(t, v, err)
+	glanceRows(t, v, err)
+	return v.(view.KeyValue)
 }
 
 func TestTheCompactFormOfAHealthyPrimaryLeadsWithItsVerdictAndHasEightRows(t *testing.T) {
 	rows := glance(t, primaryScript())
-	if got, want := keysOf(rows), "status,sessions,oldest xact,replication,up since,database,archiver,cache"; got != want {
+	if got, want := keysOf(rows), "status,sessions,oldest xact,replication,archiver,wraparound,up since,database"; got != want {
 		t.Fatalf("rows = %s, want %s", got, want)
 	}
 	for key, want := range map[string]string{
@@ -146,7 +160,7 @@ func TestTheCompactFormOfAHealthyPrimaryLeadsWithItsVerdictAndHasEightRows(t *te
 		"up since":    "2026-10-02 23:58 UTC (14d 2h)",
 		"database":    "app · 8 MB, 3 databases",
 		"archiver":    "archived 000000010000000000000003, 2m ago",
-		"cache":       "99.5% since 2026-10-01 (healthy)",
+		"wraparound":  "xids 6% used (orders), multixacts 1% (app)",
 	} {
 		if got := valueOf(rows, key); got != want {
 			t.Errorf("%s = %q, want %q", key, got, want)
@@ -160,9 +174,8 @@ func TestTheCompactFormOfAHealthyPrimaryLeadsWithItsVerdictAndHasEightRows(t *te
 func TestNoRowOfTheCompactFormIsWiderThanAnEightyColumnLine(t *testing.T) {
 	failing := archiverRow{mode: "on", archived: 40, lastWAL: "000000010000000000000003",
 		lastAt: time.Now().Add(-48 * time.Hour), failed: 120, failedWAL: "000000010000000000000004", failedAt: time.Now().Add(-3 * time.Minute)}
-	q := primaryScript()
-	q.script = append(script{archiverAnswer(failing), cacheAnswer(81.2, time.Date(2026, 10, 1, 4, 0, 0, 0, time.UTC))}, q.script...)
-	rows := glance(t, q)
+	late := aged(2_100_000_000, 2_100_000_000)
+	rows := glance(t, primaryScriptWith(archiverAnswer(failing), late.answer()))
 	if len(rows) > 8 {
 		t.Errorf("%d rows, want at most eight: %s", len(rows), keysOf(rows))
 	}
@@ -191,18 +204,15 @@ func TestTheCompactFormOfAStandbyHasNoArchiverRowAndNoLagInSeconds(t *testing.T)
 		{"streaming", int32(1), "primary", int32(5432), "slot_a", "0/3000148", started, int64(4 << 20)},
 	}}
 	q := askingScript(databaseAnswer("app", "8 MB", 1), typical.answer(),
-		archiverAnswer(archiverRow{mode: "on", recovering: true}), cacheAnswer(-1, nil),
+		archiverAnswer(archiverRow{mode: "on", recovering: true}), aged(9, 0).answer(),
 		serverAnswer("170006", true), standbyAnswer("0/3000148", "0/3000060"), receiver,
 		answer{match: "s.sync_state"}, answer{match: "r.slot_type"})
 	rows := glance(t, q)
-	if got, want := keysOf(rows), "status,sessions,oldest xact,replication,up since,database,cache"; got != want {
+	if got, want := keysOf(rows), "status,sessions,oldest xact,replication,wraparound,up since,database"; got != want {
 		t.Fatalf("rows = %s, want %s", got, want)
 	}
 	if got, want := valueOf(rows, "replication"), "standby, streaming from primary, 4.0 MiB behind its upstream"; got != want {
 		t.Errorf("replication = %q, want %q", got, want)
-	}
-	if got, want := valueOf(rows, "cache"), "no read activity recorded yet"; got != want {
-		t.Errorf("cache = %q, want %q", got, want)
 	}
 	if got := valueOf(rows, "status"); got != "ok" {
 		t.Errorf("status = %q, want ok", got)
@@ -212,7 +222,7 @@ func TestTheCompactFormOfAStandbyHasNoArchiverRowAndNoLagInSeconds(t *testing.T)
 func TestAnEmptyServerIsOkAndSaysSoInEveryRow(t *testing.T) {
 	quiet := sessionRow{max: 100, seesAll: true}
 	q := askingScript(databaseAnswer("postgres", "7 MB", 1), quiet.answer(),
-		archiverAnswer(archiverRow{mode: "on"}), cacheAnswer(-1, nil),
+		archiverAnswer(archiverRow{mode: "on"}), aged(9, 0).answer(),
 		serverAnswer("170006", false), primaryAnswer("0/1000060", "000000010000000000000001"),
 		answer{match: "s.sync_state"}, answer{match: "r.slot_type"})
 	rows := glance(t, q)
@@ -223,6 +233,7 @@ func TestAnEmptyServerIsOkAndSaysSoInEveryRow(t *testing.T) {
 		"replication": "primary, no standby is connected and there are no replication slots",
 		"database":    "postgres · 7 MB, 1 database",
 		"archiver":    "nothing archived yet",
+		"wraparound":  "xids 0% used, multixacts 0%",
 	} {
 		if got := valueOf(rows, key); got != want {
 			t.Errorf("%s = %q, want %q", key, got, want)
@@ -331,11 +342,22 @@ func TestTheRowThatIsTheCauseCarriesTheGradeAndNoOtherDoes(t *testing.T) {
 		{"connections", []answer{crowded.answer()}, "sessions fail"},
 		{"a standby behind", []answer{streamingAnswer(100<<20, 1.0)}, "replication warn"},
 		{"the archiver", []answer{archiverAnswer(failing)}, "archiver fail"},
+		{"the ids", []answer{aged(1_700_000_000, 0).answer()}, "wraparound warn"},
 	} {
 		q := primaryScript()
 		q.script = append(script(tc.front), q.script...)
-		if got := gradedRows(glance(t, q)); got != tc.want {
+		rows := glance(t, q)
+		if got := gradedRows(rows); got != tc.want {
 			t.Errorf("%s: graded rows = %q, want %q", tc.name, got, tc.want)
+		}
+		// Declared, and not left to the word the row happens to begin with.
+		for _, r := range rows[1:] {
+			if (r.Status == gradeWarn || r.Status == gradeFail) != (r.Key+" "+r.Status == tc.want) {
+				t.Errorf("%s: %s is declared %q, want %q", tc.name, r.Key, r.Status, tc.want)
+			}
+			if tc.want != "" && strings.HasPrefix(tc.want, r.Key+" ") && r.Status == "" {
+				t.Errorf("%s: %s declares no grade", tc.name, r.Key)
+			}
 		}
 	}
 }
@@ -410,7 +432,7 @@ func TestAStandbyIsAskedAboutItsArchiverOnlyWhereItArchives(t *testing.T) {
 			{"streaming", int32(1), "primary", int32(5432), "slot_a", "0/3000148", started, int64(0)},
 		}}
 		q := askingScript(databaseAnswer("app", "8 MB", 1), typical.answer(),
-			archiverAnswer(archiverRow{mode: mode, recovering: true}), cacheAnswer(99, nil),
+			archiverAnswer(archiverRow{mode: mode, recovering: true}), aged(9, 0).answer(),
 			serverAnswer("170006", true), standbyAnswer("0/3000148", "0/3000060"), receiver,
 			answer{match: "s.sync_state"}, answer{match: "r.slot_type"})
 		rows := glance(t, q)
@@ -435,9 +457,8 @@ func TestTheCacheRatioSaysSinceWhenItWasLastReset(t *testing.T) {
 		{81.2, time.Date(2026, 10, 1, 4, 0, 0, 0, time.UTC), "81.2% since 2026-10-01 (low — cold cache or small shared_buffers)"},
 		{-1, time.Date(2026, 10, 1, 4, 0, 0, 0, time.UTC), "no read activity recorded yet"},
 	} {
-		q := primaryScript()
-		q.script = append(script{cacheAnswer(tc.ratio, tc.reset)}, q.script...)
-		if got := valueOf(glance(t, q), "cache"); got != tc.want {
+		cache := section(t, page(t, pageScript(cacheAnswer(tc.ratio, tc.reset))), "cache").(view.KeyValue)
+		if got := valueOf(cache.Pairs, "cache hit ratio"); got != tc.want {
 			t.Errorf("cache of %v = %q, want %q", tc.ratio, got, tc.want)
 		}
 	}
@@ -451,7 +472,7 @@ func TestARowTheServerRefusesSaysSoAndTheOthersAreStillThere(t *testing.T) {
 	q := primaryScript()
 	q.refuse, q.err = "pg_stat_archiver", denied
 	rows := glance(t, q)
-	if got, want := keysOf(rows), "status,sessions,oldest xact,replication,up since,database,archiver,cache"; got != want {
+	if got, want := keysOf(rows), "status,sessions,oldest xact,replication,archiver,wraparound,up since,database"; got != want {
 		t.Fatalf("rows = %s, want all of them with the refused one saying so: %s", got, want)
 	}
 	if got := valueOf(rows, "archiver"); !strings.HasPrefix(got, "could not be read — ") {
@@ -470,10 +491,10 @@ func TestSeveralRowsThatCannotBeReadAreAllNamedInTheStatus(t *testing.T) {
 	q := primaryScript()
 	q.refuse, q.err = "pg_stat", boom
 	rows := glance(t, q)
-	if got := valueOf(rows, "status"); got != "warn — sessions, archiver, cache could not be read" {
+	if got := valueOf(rows, "status"); got != "warn — sessions, archiver could not be read" {
 		t.Errorf("status = %q", got)
 	}
-	for _, key := range []string{"sessions", "oldest xact", "archiver", "cache"} {
+	for _, key := range []string{"sessions", "oldest xact", "archiver"} {
 		if got := valueOf(rows, key); !strings.HasPrefix(got, "could not be read — ") {
 			t.Errorf("%s = %q, want it to say it could not be read", key, got)
 		}
@@ -515,7 +536,7 @@ func TestAnUpstreamTheRoleMayNotSeeIsNamedInTheStatus(t *testing.T) {
 		{nil, nil, nil, nil, nil, nil, nil, nil},
 	}}
 	q := askingScript(databaseAnswer("app", "8 MB", 1), typical.answer(),
-		archiverAnswer(archiverRow{mode: "on", recovering: true}), cacheAnswer(99, nil),
+		archiverAnswer(archiverRow{mode: "on", recovering: true}), aged(9, 0).answer(),
 		serverAnswer("170006", true), standbyAnswer("0/3000148", "0/3000060"), receiver,
 		answer{match: "pg_control_checkpoint", rows: [][]any{{int32(1)}}},
 		answer{match: "s.sync_state"}, answer{match: "r.slot_type"})
@@ -548,7 +569,7 @@ func TestWhatTheRoleMayNotSeeNeverHidesTroubleThatWasRead(t *testing.T) {
 
 func TestAServerTooOldForReplicationSaysSoInsteadOfLeavingTheRowOut(t *testing.T) {
 	q := askingScript(databaseAnswer("app", "8 MB", 1), typical.answer(),
-		archiverAnswer(archivedAgo(time.Minute)), cacheAnswer(99, nil), serverAnswer("130023", false))
+		archiverAnswer(archivedAgo(time.Minute)), aged(9, 0).answer(), serverAnswer("130023", false))
 	rows := glance(t, q)
 	if got, want := valueOf(rows, "replication"), "not read, it needs PostgreSQL 14 or newer"; got != want {
 		t.Errorf("replication = %q, want %q", got, want)
@@ -570,6 +591,7 @@ func pageScript(front ...answer) asking {
 	q := primaryScript()
 	q.script = append(append(script(front),
 		statusAnswer(),
+		cacheAnswer(99.5, time.Date(2026, 10, 1, 4, 0, 0, 0, time.UTC)),
 		answer{match: "pg_stat_user_tables", cols: []string{"schemaname", "relname", "n_live_tup", "size"}},
 		answer{match: "extract(epoch from now() - query_start)", cols: []string{"pid", "usename", "application_name", "state", "seconds", "waiting"}},
 	), q.script...)
@@ -649,6 +671,7 @@ func TestASectionThatCannotBeReadIsALineInItsPlace(t *testing.T) {
 	for title, refused := range map[string]string{
 		"status":         "version()",
 		"archiver":       "pg_stat_archiver",
+		"wraparound":     "datminmxid",
 		"cache":          "pg_statio_user_tables",
 		"largest tables": "pg_stat_user_tables",
 		"activity":       "extract(epoch from now() - query_start)",
