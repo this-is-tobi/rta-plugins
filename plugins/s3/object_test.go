@@ -196,6 +196,21 @@ func TestObjectGetDumpsWhatIsNotText(t *testing.T) {
 	}
 }
 
+// What an object is written in is said by its key, as a file's name says it, and the
+// bytes are the ones that were stored.
+func TestAnObjectIsDrawnInTheLanguageItsKeyNames(t *testing.T) {
+	const body = "replicas: 3\n"
+	for key, want := range map[string]view.Text{
+		"charts/values.yaml": {Body: body, Syntax: "yaml"},
+		"docs/README.md":     {Body: body, Markdown: true},
+		"some/key":           {Body: body},
+	} {
+		if got := objectGet(t, key, body); got.Body != want.Body || got.Syntax != want.Syntax || got.Markdown != want.Markdown {
+			t.Errorf("%s = %+v, want %+v", key, got, want)
+		}
+	}
+}
+
 // The dump is the answer an MCP caller gets too, and --out is Local, so a
 // bound that slipped to the inline one would hand an agent four mebibytes of
 // hex for a one-mebibyte image. The description promises the first 256
@@ -266,6 +281,11 @@ func TestAOneByteObjectIsReportedAsOneByte(t *testing.T) {
 // objectGetBody is what s3.object.get prints for an object holding content.
 func objectGetBody(t *testing.T, content string) string {
 	t.Helper()
+	return objectGet(t, "some/key", content).Body
+}
+
+func objectGet(t *testing.T, key, content string) view.Text {
+	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// The two headers minio-go refuses an object without.
 		w.Header().Set("Last-Modified", "Mon, 02 Jan 2006 15:04:05 GMT")
@@ -274,9 +294,9 @@ func objectGetBody(t *testing.T, content string) string {
 	}))
 	defer srv.Close()
 	v, err := runObjectGet(t.Context(), reqFor(t, "s3.object.get", endpointOf(t, srv),
-		map[string]any{"bucket": "test-bucket", "key": "some/key"}))
+		map[string]any{"bucket": "test-bucket", "key": key}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	return v.(view.Text).Body
+	return v.(view.Text)
 }

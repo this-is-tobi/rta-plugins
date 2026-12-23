@@ -33,3 +33,22 @@ func TestABucketWithNoPolicyIsToldWhatThatDoesNotMean(t *testing.T) {
 		t.Errorf("hint = %q, want it to say what an absent policy does not mean", verr.Hint)
 	}
 }
+
+// A store keeps a policy as one line, whatever was sent, and it is read to find the one
+// statement that opens a bucket.
+func TestAPolicyIsShownALineForEachOfItsParts(t *testing.T) {
+	for sent, want := range map[string]string{
+		`{"Statement":[{"Effect":"Allow","Principal":"*"}]}`: "{\n  \"Statement\": [\n    {\n      \"Effect\": \"Allow\",\n      \"Principal\": \"*\"\n    }\n  ]\n}",
+		`{"Statement":`: `{"Statement":`,
+	} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(sent)) }))
+		v, err := runPolicyGet(t.Context(), reqFor(t, "s3.policy.get", endpointOf(t, srv), map[string]any{"bucket": "shop"}))
+		srv.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := v.(view.Text); got.Body != want || got.Syntax != "json" {
+			t.Errorf("policy %s = %+v, want %q", sent, got, want)
+		}
+	}
+}
