@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -429,16 +430,28 @@ func (p overviewPage) detail(id identity) view.View {
 			ID: "restarts", Title: fmt.Sprintf("Pods over %d restarts", restartStorm),
 			View: podTable(p.storm, true)})
 	}
+	if len(p.failed) > 0 {
+		sections = append(sections, view.Section{
+			ID: "failed", Title: "Pods left over from a failure", View: podTable(p.failed, true)})
+	}
+	if waiting := slices.Concat(p.starting, p.gated); len(waiting) > 0 {
+		sections = append(sections, view.Section{
+			ID: "starting", Title: "Pods that are starting", View: podTable(waiting, true)})
+	}
 	if p.f.depErr == nil {
 		if len(p.short) > 0 {
 			sections = append(sections, view.Section{
 				ID: "deployments", Title: "Deployments short of replicas or stuck",
 				View: deploymentTable(p.short, true)})
-		} else {
+		}
+		if len(p.rolling) > 0 {
+			sections = append(sections, view.Section{
+				ID: "rollouts", Title: "Deployments rolling out", View: deploymentTable(p.rolling, true)})
+		}
+		if len(p.short)+len(p.rolling) == 0 {
 			sections = append(sections, view.Section{
 				ID: "deployments", Title: "Deployments",
-				View: view.Text{Body: fmt.Sprintf("all %d %s have every replica they asked for, and no rollout is stuck",
-					len(p.f.deps), plural(len(p.f.deps), "deployment", "deployments"))}})
+				View: view.Text{Body: allServing(len(p.f.deps))}})
 		}
 	}
 	if len(p.pressure) > 0 {
@@ -451,6 +464,17 @@ func (p overviewPage) detail(id identity) view.View {
 			ID: "certs", Title: "Certificates needing attention", View: certTable(certs, true, p.now)})
 	}
 	return view.Sections{Items: sections}
+}
+
+// allServing is what the page says of n deployments of which none is short.
+func allServing(n int) string {
+	switch n {
+	case 0:
+		return "no deployments"
+	case 1:
+		return "the one deployment has every replica it asked for, and no rollout is stuck"
+	}
+	return fmt.Sprintf("all %d deployments have every replica they asked for, and no rollout is stuck", n)
 }
 
 // clusterRows is what the compact page was before it was made to fit eight
@@ -512,6 +536,19 @@ func (p overviewPage) clusterRows(id identity) []view.Pair {
 			}
 			pairs = append(pairs, view.Pair{Key: plural(len(names), "not ready", "not ready"), Value: truncate(names, 6)})
 		}
+		if len(p.failed) > 0 {
+			names := make([]string, len(p.failed))
+			for i, pod := range p.failed {
+				names[i] = joinWords(pod.Metadata.Namespace+"/"+pod.Metadata.Name, endedWords(pod, p.now))
+			}
+			pairs = append(pairs, view.Pair{Key: "pods failed", Value: truncate(names, 6)})
+		}
+		if n := len(p.starting); n > 0 {
+			pairs = append(pairs, view.Pair{Key: "pods starting", Value: strconv.Itoa(n)})
+		}
+		if n := len(p.gated); n > 0 {
+			pairs = append(pairs, view.Pair{Key: "pods gated", Value: strconv.Itoa(n)})
+		}
 	}
 	pairs = append(pairs, unreadRows("pods", p.f.podMiss, p.f.podErr)...)
 	pairs = append(pairs, view.Pair{Key: "pod slots", Value: p.slots.value})
@@ -523,12 +560,13 @@ func (p overviewPage) clusterRows(id identity) []view.Pair {
 	// neither under pressure looks like.
 	if p.f.depErr != nil {
 		pairs = append(pairs, view.Pair{Key: "deployments", Value: view.CouldNotRead(p.f.depErr.Message)})
-	} else if len(p.short) > 0 {
-		names := make([]string, len(p.short))
-		for i, d := range p.short {
-			names[i] = d.Metadata.Namespace + "/" + d.Metadata.Name + " " + shortfall(d)
+	} else {
+		if len(p.short) > 0 {
+			pairs = append(pairs, view.Pair{Key: "deployments short", Value: truncate(shortNames(p.short, true), 6)})
 		}
-		pairs = append(pairs, view.Pair{Key: "deployments short", Value: truncate(names, 6)})
+		if len(p.rolling) > 0 {
+			pairs = append(pairs, view.Pair{Key: "deployments rolling out", Value: truncate(shortNames(p.rolling, true), 6)})
+		}
 	}
 	if len(p.storm) > 0 {
 		names := make([]string, len(p.storm))
