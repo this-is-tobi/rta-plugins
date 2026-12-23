@@ -204,14 +204,71 @@ func TestTheOtherReplicationRolesEachReadAsOneLine(t *testing.T) {
 func TestAccountWithoutTheReplicationGrantIsToldWhatItNeedsAndTheStatusSaysSo(t *testing.T) {
 	forEachEngine(t, func(t *testing.T) {
 		rows := newOverviewFake(t, scenario("denied")).compact(t)
-		if got, want := valueOf(rows, "replication"), "could not be read — needs "+captured().grant; got != want {
+		if got, want := valueOf(rows, "replication"), "hidden from this account (needs "+captured().grant+")"; got != want {
 			t.Errorf("replication = %q, want %q", got, want)
 		}
-		if got, want := valueOf(rows, "status"), "warn — replication could not be read"; got != want {
+		if got, want := valueOf(rows, "status"), "partial — replication hidden from this account"; got != want {
 			t.Errorf("status = %q, want %q", got, want)
+		}
+		if got := gradedRows(rows); got != "" {
+			t.Errorf("graded rows = %q, want none: an ordinary account has nothing to repair", got)
 		}
 		if got := valueOf(rows, "connections"); got != "12 of 151" {
 			t.Errorf("connections = %q, a refused replication read took the other rows with it", got)
+		}
+	})
+}
+
+// The binary log is another privilege than the replica's threads on MariaDB. What was
+// read of the replica is the row, and only a thread that is not doing its work grades it.
+func TestAnAccountShownTheThreadsAndNotTheBinaryLogIsNotWarned(t *testing.T) {
+	forEachEngine(t, func(t *testing.T) {
+		refuseTheBinaryLog := func(state string) *overviewFake {
+			f := newOverviewFake(t, scenario(state))
+			refused := 0
+			for q, a := range f.fixture.Statements {
+				// A server with no binary log is not asked about it.
+				for _, row := range a.Rows {
+					if len(row) == 2 && row[0] != nil && *row[0] == "log_bin" {
+						on := "ON"
+						row[1] = &on
+					}
+				}
+				if strings.Contains(q, "BINARY LOG STATUS") || strings.Contains(q, "BINLOG STATUS") || strings.Contains(q, "MASTER STATUS") {
+					f.fixture.Statements[q] = refusedAnswer(1227, "Access denied; you need (at least one of) the BINLOG MONITOR privilege(s)")
+					refused++
+				}
+			}
+			if refused == 0 {
+				t.Fatalf("scenario %s asks no binary log to refuse", state)
+			}
+			return f
+		}
+		rows := refuseTheBinaryLog("replica").compact(t)
+		if got, want := valueOf(rows, "status"), "partial — binary log status hidden from this account"; got != want {
+			t.Errorf("status = %q, want %q", got, want)
+		}
+		if got := valueOf(rows, "replication"); !strings.HasPrefix(got, "replica of ") || gradedRows(rows) != "" {
+			t.Errorf("replication = %q, graded %q", got, gradedRows(rows))
+		}
+		rows = refuseTheBinaryLog("sql-error").compact(t)
+		if got, want := valueOf(rows, "status"), "fail — replication: SQL thread stopped"; got != want {
+			t.Errorf("status = %q, want the thread before what is hidden: %q", got, want)
+		}
+	})
+}
+
+// A refusal that is not a missing privilege is something to look at.
+func TestAReplicationReadThatFailsIsAWarning(t *testing.T) {
+	forEachEngine(t, func(t *testing.T) {
+		f := newOverviewFake(t, scenario("replica"))
+		f.fixture.Statements[captured().replicaStatus] = refusedAnswer(1105, "Unknown error")
+		rows := f.compact(t)
+		if got, want := valueOf(rows, "status"), "warn — replication could not be read"; got != want {
+			t.Errorf("status = %q, want %q", got, want)
+		}
+		if got := gradedRows(rows); got != "replication could not be read" {
+			t.Errorf("graded rows = %q", got)
 		}
 	})
 }
@@ -334,10 +391,10 @@ func TestAGroupReplicationMemberHasARowOfItsOwnAndStandaloneIsNotItsReplicationR
 	}
 
 	rows = newOverviewFake(t, scenario("group-nogrant")).compact(t)
-	if got, want := valueOf(rows, "cluster"), "could not be read — needs SELECT"; got != want {
+	if got, want := valueOf(rows, "cluster"), "hidden from this account (needs SELECT)"; got != want {
 		t.Errorf("cluster = %q, want %q", got, want)
 	}
-	if got, want := valueOf(rows, "status"), "warn — cluster could not be read"; got != want {
+	if got, want := valueOf(rows, "status"), "partial — cluster hidden from this account"; got != want {
 		t.Errorf("status = %q, want %q", got, want)
 	}
 }

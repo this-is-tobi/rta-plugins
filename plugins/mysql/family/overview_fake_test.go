@@ -111,6 +111,15 @@ func (s overviewStmt) Query([]driver.Value) (driver.Rows, error) {
 	return &fixtureRows{a: a}, nil
 }
 
+func refusedAnswer(number uint16, message string) fixtureAnswer {
+	var a fixtureAnswer
+	a.Error = &struct {
+		Number  uint16 `json:"number"`
+		Message string `json:"message"`
+	}{number, message}
+	return a
+}
+
 func answerOf(columns []string, rows ...[]string) fixtureAnswer {
 	a := fixtureAnswer{Columns: columns}
 	for _, r := range rows {
