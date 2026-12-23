@@ -363,6 +363,30 @@ func TestBucketsThatAreWellAreOrderedByWhenTheNewestWasWrittenLongestAgoFirst(t 
 	}
 }
 
+// A bucket too big for one page is known by its first keys alone, and the newest of
+// those is no date of the bucket's: where keys are dates they are the oldest ones
+// there are. Ordered by it, the busiest bucket of an account stood first as the
+// stalest, and took the row of one that had stopped.
+func TestABucketReadInPartIsNotTheStalest(t *testing.T) {
+	logsSince := func(year int) []fakeKey {
+		logs := make([]fakeKey, 1200)
+		for i := range logs {
+			logs[i] = fakeKey{Key: fmt.Sprintf("day-%04d", i), Size: 1, Modified: time.Date(year, 1, 1+i, 0, 0, 0, 0, time.UTC)}
+		}
+		return logs
+	}
+	at := func(month time.Month) []fakeKey {
+		return []fakeKey{{Key: "k", Size: 1, Modified: time.Date(2026, month, 1, 0, 0, 0, 0, time.UTC)}}
+	}
+	a := newAccount(t, map[string][]fakeKey{
+		"alpha": logsSince(2021), "bravo": at(time.September), "charlie": at(time.February), "yankee": logsSince(2015),
+	})
+	kv := tileOn(t, a, map[string]any{})
+	if got, want := keysOf(kv), "status,buckets,charlie,bravo,alpha,yankee,address"; got != want {
+		t.Errorf("rows = %s, want %s: those read in part by name, after those whose newest write is known", got, want)
+	}
+}
+
 // With no bucket named, every bucket the credentials see: the account's listing,
 // and then one request a bucket.
 func TestNoBucketNamedReadsEveryBucketTheCredentialsSee(t *testing.T) {

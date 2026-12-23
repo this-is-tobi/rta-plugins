@@ -461,13 +461,18 @@ func fitName(name string, room int) string {
 // which it is cut from the bottom: what could not be read, what holds nothing,
 // then the one written longest ago. A backup bucket whose newest object is a
 // week old is a backup that has stopped, and it is the row a glance should find.
-// By name within them, so that the same account is the same page.
+// Last, the ones read in part: the newest of a first page is not the bucket's, and
+// where keys are dates it is among its oldest, so by that date the busiest bucket
+// of an account was its stalest. By name within them, so that the same account is
+// the same page.
 func sortByStaleness(reads []bucketRead) {
 	rank := func(r bucketRead) int {
 		switch {
 		case r.unread != nil:
 			return 0
-		case r.page.objects == 0 && !r.page.partial:
+		case r.page.partial:
+			return 3
+		case r.page.objects == 0:
 			return 1
 		}
 		return 2
@@ -477,7 +482,7 @@ func sortByStaleness(reads []bucketRead) {
 		if ra, rb := rank(a), rank(b); ra != rb {
 			return ra < rb
 		}
-		if !a.page.newest.Equal(b.page.newest) {
+		if !a.page.partial && !a.page.newest.Equal(b.page.newest) {
 			return a.page.newest.Before(b.page.newest)
 		}
 		return a.name < b.name
