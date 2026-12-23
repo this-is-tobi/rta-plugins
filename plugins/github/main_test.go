@@ -607,6 +607,26 @@ func TestAJobsRowOpensItsLog(t *testing.T) {
 	}
 }
 
+// A colour is where to look. A run of twenty jobs where one failed and stopped the rest
+// was twenty rows of red and amber with the one to open somewhere among them.
+func TestAJobIsColouredByWhetherItNeedsAnybody(t *testing.T) {
+	for want, conclusions := range map[string][]string{
+		"ok":   {"success"},
+		"fail": {"failure", "timed_out", "startup_failure"},
+		"off":  {"cancelled", "skipped", "neutral"},
+		"warn": {"action_required", "stale"},
+	} {
+		for _, conclusion := range conclusions {
+			if got := runCell(runRep{Status: "completed", Conclusion: conclusion}); got.Value != want {
+				t.Errorf("%s is graded %q, want %q", conclusion, got.Value, want)
+			}
+		}
+	}
+	if got := runCell(runRep{Status: "in_progress"}); got.Value != "info" {
+		t.Errorf("a run still going is graded %q", got.Value)
+	}
+}
+
 // The description is drawn by rta's renderer and, through -o markdown or a
 // client rendering the JSON, by others: a code block it leaves open, cut or
 // not, is closed by the run that opened it, and a cut falls between
