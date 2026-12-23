@@ -162,7 +162,7 @@ func schemaDDL(ctx context.Context, q querier, req plugin.Request) (view.View, e
 			WithHint("lower " + req.Surface().InputName("limit") + " to describe fewer tables, or use " +
 				"`pg_dump --schema-only` for a schema this large").WithInput("limit")
 	}
-	return view.Text{Body: body}, nil
+	return view.Text{Body: body, Syntax: "sql"}, nil
 }
 
 // schemaNames lists the schemas this role can see, minus PostgreSQL's own.

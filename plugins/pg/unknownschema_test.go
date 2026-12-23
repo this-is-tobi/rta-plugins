@@ -8,6 +8,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
+
+	"github.com/this-is-tobi/rta/pkg/view"
 )
 
 // schemaNameRows yields one text column per name, for the catalogue query that
@@ -63,5 +65,23 @@ func TestAWrongSchemaNameIsRefusedAsItselfWhereverItIsTyped(t *testing.T) {
 	blind := unknownSchema(t.Context(), schemasSeen{}, r, "public")
 	if blind == nil || !strings.Contains(blind.Hint, "no schemas at all") {
 		t.Errorf("a role that sees none: %+v, want the hint that says so", blind)
+	}
+}
+
+func TestADescriptionIsSaidToBeSQL(t *testing.T) {
+	q := script{
+		{match: "select nspname from pg_namespace", cols: []string{"nspname"}, rows: [][]any{{"public"}}},
+		{match: "select c.relname, c.relkind = 'p'", cols: []string{"relname", "partitioned"}, rows: [][]any{{"orders", false}}},
+		{match: "format_type(a.atttypid", rows: [][]any{{"orders", "id", "bigint", true, false}}},
+		{match: "pg_get_constraintdef"},
+		{match: "pg_get_indexdef"},
+		{match: "from pg_proc p", rows: [][]any{{int64(0), int64(0), int64(0), int64(0)}}},
+	}
+	v, err := schemaDDL(context.Background(), q, reqFor(t, "pg.schema", map[string]any{"schema": "public"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := v.(view.Text); got.Syntax != "sql" || !strings.Contains(got.Body, "CREATE TABLE") {
+		t.Errorf("the description is %+v", got)
 	}
 }
