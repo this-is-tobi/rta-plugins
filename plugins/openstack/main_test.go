@@ -306,6 +306,31 @@ func TestAServerIsActedOnByTheIDItsNameResolvesTo(t *testing.T) {
 	}
 }
 
+// A server called "failover" that was started is not a failure, and one that was
+// in ERROR before it was restarted is not said to be in it still.
+func TestWhatAnActDidIsNotGradedByTheNameItWasDoneTo(t *testing.T) {
+	f := newFakeCloud(t, map[string]string{
+		"/compute/v2.1/servers/detail":    `{"servers":[{"id":"s1","name":"failover","status":"ERROR"}]}`,
+		"/compute/v2.1/servers/s1/action": ``,
+		"/volume/v3/p1/volumes/detail":    `{"volumes":[{"id":"v1","name":"errors","status":"available"}]}`,
+		"/volume/v3/p1/snapshots":         `{"snapshot":{"id":"snap1","name":"errors before","status":"creating"}}`,
+	})
+	for id, tc := range map[string]struct{ input, of string }{
+		"openstack.server.restart":  {"server", "failover"},
+		"openstack.volume.snapshot": {"volume", "errors"},
+	} {
+		v, err := run(t, id, with(appCred(f), tc.input, tc.of))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range v.(view.KeyValue).Pairs {
+			if p.Key != "id" && p.Key != view.StatusKey && p.Status != view.StatusPlain {
+				t.Errorf("%s: %s %q is graded by its text", id, p.Key, p.Value)
+			}
+		}
+	}
+}
+
 func TestANameTwoServersShareIsRefused(t *testing.T) {
 	f := newFakeCloud(t, map[string]string{
 		"/compute/v2.1/servers/detail": `{"servers":[{"id":"s1","name":"web"},{"id":"s2","name":"web"}]}`,
