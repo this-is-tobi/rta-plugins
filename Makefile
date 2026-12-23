@@ -189,7 +189,7 @@ TOOLS := $(CURDIR)/.tools
 GOLANGCI ?= $(TOOLS)/golangci-lint-$(GOLANGCI_VERSION)
 
 .PHONY: help setup tidy fmt fmt-check build install trust check lint cross \
-	name-check replace-check version-check docs-check docs docs-drift bump-rta index release index-release \
+	name-check replace-check version-check docs-check docs docs-drift bump-rta index release release-plan index-release \
 	dev dev-off canary ci list clean \
 	$(CHECK_PLUGINS) $(LINT_PLUGINS) $(BUILD_PLUGINS) $(INSTALL_PLUGINS) $(TIDY_PLUGINS) \
 	$(DOWNLOAD_PLUGINS)
@@ -438,6 +438,33 @@ index: build ## Generate an attachable index from the binaries just built, for t
 		"$(INDEXDIR)" "$(words $(PLUGIN_LIST))" "$(HOST_PLATFORM)" "$$(cd $(INDEXDIR) && pwd)"
 
 ##@ Release
+
+# What a release builds, as the matrix CD runs on: each plugin with its
+# version, its tag and the commit that tag names.
+#
+# The version is the manifest's, which release-please committed, and not
+# release-please's own answer: that answer carries the release notes in the
+# same output, and GitHub drops a job output whole when any text in it is
+# shaped like a secret. A changelog line showing an address with a password in
+# it once left every release of a run without an archive.
+#
+# The commit is the tag's, so a release built again later is built from what it
+# was released as and not from what main has become. It has to be on this
+# branch: a tag is easier to move than main, and nothing else in the run would
+# notice one that names code main never held.
+release-plan: name-check ## Print PLUGINS_RELEASED as the releases to build, in JSON
+	@test -n "$(PLUGINS_RELEASED)" || { echo "release-plan needs PLUGINS_RELEASED=\"pg kube\"" >&2; exit 1; }
+	@plan='[]'; for p in $(PLUGINS_RELEASED); do \
+		version=$$(jq -er --arg path "plugins/$$p" '.[$$path]' .release-please-manifest.json) \
+			|| { echo "$$p is not a plugin the release manifest holds" >&2; exit 1; }; \
+		tag="plugins/$$p/v$$version"; \
+		commit=$$(git rev-parse --verify --quiet "refs/tags/$$tag^{commit}") \
+			|| { echo "$$tag is not a tag: $$version of $$p was never released" >&2; exit 1; }; \
+		git merge-base --is-ancestor "$$commit" HEAD \
+			|| { echo "$$tag names $$commit, which is not on this branch" >&2; exit 1; }; \
+		plan=$$(echo "$$plan" | jq -c --arg plugin "$$p" --arg version "$$version" --arg tag "$$tag" --arg commit "$$commit" \
+			'. + [{plugin: $$plugin, path: "plugins/\($$plugin)", version: $$version, tag: $$tag, commit: $$commit}] | unique') || exit 1; \
+	done; echo "$$plan"
 
 # One plugin, one version, one archive per target — what CD runs per released
 # plugin.

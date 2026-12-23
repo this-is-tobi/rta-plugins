@@ -15,7 +15,7 @@ Guidance for AI coding agents (and anyone using one) working in this repository 
 - Never mention AI, an agent, or a specific AI tool in a commit message or PR description.
 - Conventional Commits, enforced in CI. release-please assigns a commit to a plugin by the files it touches, so a commit that touches two plugins releases both — keep commits to one plugin unless the change genuinely spans them.
 - Commit locally as normal. Never `git push`, open a PR, or suggest either without an explicit go-ahead.
-- Changes to `.github/workflows/*`, `release-please-config.json` or the `release` and `index-release` Makefile targets get an explicit review before even a local commit: this pipeline is what would ship a compromised plugin, and it also writes the index every install verifies against.
+- Changes to `.github/workflows/*`, `release-please-config.json` or the `release`, `release-plan` and `index-release` Makefile targets get an explicit review before even a local commit: this pipeline is what would ship a compromised plugin, and it also writes the index every install verifies against.
 - Before any command that could discard uncommitted work, run `git status` first.
 
 ## Code style
