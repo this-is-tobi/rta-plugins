@@ -94,7 +94,7 @@ func TestTheListsOfThePageSayWhichColumnNamesARow(t *testing.T) {
 		"assigned":  {title: "Title", spare: "Labels, Updated"},
 		"incidents": {title: "Title", ids: "#", spare: "Project, Comments, Author, Opened"},
 		"issues":    {title: "Title", ids: "#", spare: "Project, Labels, Updated"},
-		"branch":    {title: "ID", spare: "Project, Source, Started"},
+		"branch":    {title: "ID", spare: "Project, Started, Source, Commit"},
 	} {
 		if got := hintsOf(listOf(t, page, id)); got != want {
 			t.Errorf("%s:\n got %+v\nwant %+v", id, got, want)
