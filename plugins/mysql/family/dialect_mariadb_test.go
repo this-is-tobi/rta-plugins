@@ -1,12 +1,16 @@
 package family
 
 import (
+	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/this-is-tobi/rta/pkg/plugin"
+	"github.com/this-is-tobi/rta/pkg/view"
 )
 
 func TestEachMariaDBVersionAsksForTheStatementItsServerKnows(t *testing.T) {
@@ -169,11 +173,57 @@ func TestMariaDBTLSModesMapByMeaning(t *testing.T) {
 	if slices.Contains(skip, "--ssl-verify-server-cert") {
 		t.Errorf("tls=skip-verify still verifies the server: %v", skip)
 	}
-	preferred := strings.Join(dumpArgs(req(t, "mariadb.dump", map[string]any{
-		"database": "app", "tls": "preferred",
-	})), " ")
-	if strings.Contains(preferred, "ssl") {
-		t.Errorf("tls=preferred passes a flag where the client default is the meaning: %q", preferred)
+	// preferred is TLS wherever the server offers it, and this client has to be
+	// asked: before 10.10 it speaks none unless told to.
+	preferred := dumpArgs(req(t, "mariadb.dump", map[string]any{"database": "app", "tls": "preferred"}))
+	if !slices.Contains(preferred, "--ssl") || slices.Contains(preferred, "--ssl-verify-server-cert") {
+		t.Errorf("tls=preferred: argv = %q, want TLS asked for and nothing verified", preferred)
+	}
+}
+
+// The default tls has the child ask for TLS as the connection before it does. A
+// MariaDB client before 10.10 speaks none unless told to, so a dump whose
+// receipt described a server reached over TLS went out in the clear. The one
+// client left alone is one that has no such flag, MySQL's own answering to the
+// name, whose default is the same meaning.
+func TestTheDefaultTLSIsAskedOfAClientThatHasToBeAsked(t *testing.T) {
+	useEngine(t, MariaDB)
+	fixture := writeFile(t, "app.sql", []byte("select 1;\n"))
+	for client, tc := range map[string]struct {
+		help string
+		asks bool
+	}{
+		"MariaDB's": {"  --ssl-verify-server-cert", true},
+		"MySQL's":   {"  --ssl-mode=name     SSL connection mode.", false},
+	} {
+		dir := t.TempDir()
+		for _, tool := range []string{"mariadb-dump", "mariadb"} {
+			script := "#!/bin/sh\necho '" + tc.help + "'\n"
+			if err := os.WriteFile(filepath.Join(dir, tool), []byte(script), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		t.Setenv("PATH", dir)
+		dry := func(id string, values map[string]any) plugin.Request {
+			values["database"] = "app"
+			return plugin.NewRequest(plugin.Resolve(capabilityByID(t, id), plugin.Inputs{Caller: values}), true, false)
+		}
+		for name, run := range map[string]func() (view.View, error){
+			"dump": func() (view.View, error) {
+				return runDump(context.Background(), dry("mariadb.dump", map[string]any{"out": filepath.Join(dir, "app.sql")}))
+			},
+			"restore": func() (view.View, error) {
+				return runRestore(context.Background(), dry("mariadb.restore", map[string]any{"file": fixture}))
+			},
+		} {
+			v, err := run()
+			if err != nil {
+				t.Fatalf("%s client, %s: %v", client, name, err)
+			}
+			if body := v.(view.Text).Body; strings.Contains(body, " --ssl ") != tc.asks {
+				t.Errorf("%s client, %s dry run: %q, want --ssl on it: %v", client, name, body, tc.asks)
+			}
+		}
 	}
 }
 
