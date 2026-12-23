@@ -176,6 +176,19 @@ func TestTheChildGetsSSLRootCert(t *testing.T) {
 	}
 }
 
+// libpq asks a server for Kerberos encryption before it asks for TLS, whatever
+// the mode says, wherever a ticket is at hand: a dump at verify-full then ran
+// over a connection whose certificate nothing had looked at, under another
+// protection than the one the operator named and the pre-flight had. The driver
+// has no such thing to ask for, so neither has the child.
+func TestTheChildAsksForTheTLSTheModeNamesAndNotForKerberosEncryption(t *testing.T) {
+	for _, mode := range []string{"disable", "prefer", "require", "verify-full"} {
+		if env := childEnv(reqFor(t, "pg.dump", map[string]any{"sslmode": mode})); !slices.Contains(env, "PGGSSENCMODE=disable") {
+			t.Errorf("%s: the child may encrypt with a Kerberos ticket in place of TLS: %v", mode, env)
+		}
+	}
+}
+
 // pgx connecting first proves the server was there a moment ago, and nothing
 // about the child's own connection a moment later. With no bound of its own,
 // a server gone in between left pg_dump, psql or pg_restore waiting on the
