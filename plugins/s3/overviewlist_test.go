@@ -29,7 +29,7 @@ import (
 // is read.
 type acctBucket struct {
 	keys       []fakeKey
-	lifecycle  string // as bucketFake's: "" none, "denied", or the XML
+	lifecycle  string // as bucketFake's: "" none, "denied", "broken", or the XML
 	listDenied bool   // every listing is refused with AccessDenied
 	listFails  bool   // every listing is a 500
 	stalls     bool   // every request to the bucket is held until the caller gives up
@@ -132,12 +132,10 @@ func (a *accountFake) serve(w http.ResponseWriter, r *http.Request) {
 	case q.Has("versioning"):
 		_, _ = w.Write([]byte(`<VersioningConfiguration><Status>Enabled</Status></VersioningConfiguration>`))
 	case q.Has("lifecycle"):
-		switch b.lifecycle {
-		case "":
+		switch {
+		case b.lifecycle == "":
 			s3Error(w, http.StatusNotFound, "NoSuchLifecycleConfiguration", "The lifecycle configuration does not exist")
-		case "denied":
-			s3Error(w, http.StatusForbidden, "AccessDenied", "Access Denied.")
-		default:
+		case !settingRefused(w, b.lifecycle):
 			_, _ = w.Write([]byte(b.lifecycle))
 		}
 	case q.Get("list-type") == "2":
@@ -669,6 +667,9 @@ func TestAnAccountOfMoreThanThirtyBucketsReadsTheFirstThirtyAndSaysSo(t *testing
 	if got, want := rowOf(kv, "status"), "ok — 30 of 41 buckets read"; got != want {
 		t.Errorf("status = %q, want %q", got, want)
 	}
+	if got := pairOf(kv, "status"); got.Status != "ok" {
+		t.Errorf("status = %+v, want the word it is graded by declared", got)
+	}
 	if got := rowOf(kv, "buckets"); got != "41" {
 		t.Errorf("buckets = %q, want the 41 the credentials see", got)
 	}
@@ -729,8 +730,8 @@ func TestAThirtyBucketTileIsEightRowsWithTheWellOnesFolded(t *testing.T) {
 	if got, want := keysOf(kv), "status,buckets,b17,b00,b01,b02,more,address"; got != want {
 		t.Errorf("rows = %s, want %s", got, want)
 	}
-	if got, want := rowOf(kv, "more"), "26 buckets, all ok"; got != want {
-		t.Errorf("more = %q, want %q", got, want)
+	if got, want := pairOf(kv, "more"), (view.Pair{Key: "more", Value: "26 buckets, all ok"}); got != want {
+		t.Errorf("more = %+v, want %+v", got, want)
 	}
 	if got, want := rowOf(kv, "status"), "warn — b17 could not be read"; got != want {
 		t.Errorf("status = %q, want %q", got, want)
@@ -770,8 +771,8 @@ func TestAFoldedRowSaysHowManyOfTheBucketsItHidesCouldNotBeRead(t *testing.T) {
 		a.buckets[name].listDenied = true
 	}
 	kv := tileOn(t, a, map[string]any{})
-	if got, want := rowOf(kv, "more"), "8 buckets, 6 could not be read"; got != want {
-		t.Errorf("more = %q, want %q", got, want)
+	if got, want := pairOf(kv, "more"), (view.Pair{Key: "more", Value: "8 buckets, 6 could not be read", Status: "warn"}); got != want {
+		t.Errorf("more = %+v, want %+v", got, want)
 	}
 	if got, want := rowOf(kv, "status"), "warn — 10 buckets could not be read, first b00"; got != want {
 		t.Errorf("status = %q, want %q", got, want)
@@ -970,7 +971,7 @@ func TestADetailBucketNamedStatusIsNotTheStatusSection(t *testing.T) {
 func TestTheDetailOfSeveralBucketsIsTheDetailOfEachOne(t *testing.T) {
 	a := newAccount(t, map[string][]fakeKey{"backups": numberedKeys(3), "media": numberedKeys(2500), "logs": numberedKeys(1)})
 	a.buckets["media"].lifecycle = thirtyDays
-	a.buckets["logs"].lifecycle = "denied"
+	a.buckets["logs"].lifecycle = "broken"
 	v, err := overviewOn(t, a, map[string]any{"bucket": []string{"media", "backups", "logs"}, "detail": true})
 	if err != nil {
 		t.Fatal(err)
