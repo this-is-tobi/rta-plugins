@@ -362,11 +362,11 @@ func overviewCapability() plugin.Capability {
 		Keywords:   []string{"summary", "status"},
 		Safety:     plugin.Read,
 		Idempotent: true,
-		Description: "The first row, `status`, is the verdict: ok, or warn naming what could not be read, or saying the " +
-			"workspace has no state: nothing was applied here, or this is not the directory or the workspace that was meant. " +
+		Description: "The first row, `status`, is the verdict: ok, or warn naming what could not be read, asking for the " +
+			"`init` the directory needs, or saying the workspace has no state: nothing was applied here, or this is not the directory or the workspace that was meant. " +
 			"Then the tool and its version, and whether a newer release is out, the workspace, how many resources the state tracks and how many " +
 			"outputs it has, the sensitive ones counted. Drift is `terraform.plan.show`'s question, behind a grant.",
-		Agent: "`status` (ok, or warn for a part that could not be read or a workspace with no state), tool version and whether a newer one is out, workspace, resource and output counts. Drift is terraform.plan.show.",
+		Agent: "`status` (ok, or warn for a part that could not be read, a directory that needs `init`, or a workspace with no state), tool version and whether a newer one is out, workspace, resource and output counts. Drift is terraform.plan.show.",
 		// Four runs of the tool, two of which read the state from wherever its
 		// backend keeps it, to say what an apply changes.
 		Refresh: 5 * time.Minute,
@@ -390,19 +390,22 @@ func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 		tool += ", and a newer release is out"
 	}
 	rows := []view.Pair{{Key: "tool", Value: tool}}
-	var unread []string
+	var verdict view.Verdict
 	missed := func(key string, verr *view.Error) {
 		rows = append(rows, view.Pair{Key: key, Value: view.CouldNotRead(verr.Message)})
-		unread = append(unread, key)
+		if verr.Code == initCode {
+			verdict.Warn("run " + req.String("binary") + " init")
+			return
+		}
+		verdict.Unread(key)
 	}
 	if ws, verr := tf(ctx, req, readTimeout, "workspace", "show"); verr != nil {
 		missed("workspace", verr)
 	} else {
-		rows = append(rows, view.Pair{Key: "workspace", Value: strings.TrimSpace(string(ws))})
+		rows = append(rows, view.Pair{Key: "workspace", Value: plugin.ListedName(strings.TrimSpace(string(ws))), Status: view.StatusPlain})
 	}
-	noState := false
 	if list, verr := tf(ctx, req, readTimeout, "state", "list"); verr != nil && verr.Code == noStateCode {
-		noState = true
+		verdict.Warn("no state here")
 		rows = append(rows, view.Pair{Key: "resources", Value: "none — nothing was applied in this workspace"})
 	} else if verr != nil {
 		missed("resources", verr)
@@ -426,11 +429,5 @@ func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 		}
 		rows = append(rows, view.Pair{Key: "outputs", Value: strconv.Itoa(len(outs)) + ", " + strconv.Itoa(sensitive) + " sensitive"})
 	}
-	status := "ok"
-	if noState {
-		status = "warn — no state here"
-	} else if len(unread) > 0 {
-		status = "warn — " + strings.Join(unread, ", ") + " could not be read"
-	}
-	return view.KeyValue{Pairs: append([]view.Pair{{Key: "status", Value: status}}, rows...)}, nil
+	return view.KeyValue{Pairs: append([]view.Pair{verdict.Line()}, rows...)}, nil
 }

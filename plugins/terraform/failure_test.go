@@ -24,9 +24,9 @@ const (
 	plainStore = "Failed to load state: AccessDenied: Access Denied\n\tstatus code: 403,\x07 request id: 7F1\n"
 )
 
-// fakeTerraformFailing is fakeTerraform whose subcommand fails: with coloured on standard
-// error, and with plain once it is told not to colour.
-func fakeTerraformFailing(t *testing.T, subcommand, coloured, plain string) string {
+// fakeTerraformFailing is fakeTerraform where subcommands, one or several with | between
+// them, fail: with coloured on standard error, and with plain once told not to colour.
+func fakeTerraformFailing(t *testing.T, subcommands, coloured, plain string) string {
 	t.Helper()
 	calls := fakeTerraform(t)
 	dir := filepath.Dir(calls)
@@ -37,10 +37,10 @@ func fakeTerraformFailing(t *testing.T, subcommand, coloured, plain string) stri
 	}
 	script := `#!/bin/sh
 here="$(dirname "$0")"
-if [ "$1" = ` + subcommand + ` ]; then
+case "$1" in ` + subcommands + `)
   case " $* " in *" -no-color "*) cat "$here/plain" >&2 ;; *) cat "$here/coloured" >&2 ;; esac
-  exit 1
-fi
+  exit 1 ;;
+esac
 exec "$here/terraform-that-works" "$@"
 `
 	if err := os.Rename(filepath.Join(dir, "terraform"), filepath.Join(dir, "terraform-that-works")); err != nil {

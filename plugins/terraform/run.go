@@ -87,10 +87,15 @@ func preview(req plugin.Request, what string) (view.View, error) {
 	return view.Text{Body: "would run " + bin + " " + what + " in " + dir}, nil
 }
 
-// noStateCode is the refusal of a workspace that holds no state, which the tool
-// exits on as it does on a state it could not read. It is another fact: there is
-// nothing to read, because nothing was applied, or not here.
-const noStateCode = "terraform.state.none"
+// The two refusals the overview names rather than count among what it could not
+// read. initCode is a directory whose backend or providers were never set up, or
+// have changed since. noStateCode is a workspace that holds no state, which the
+// tool exits on as it does on a state it could not read. It is another fact:
+// there is nothing to read, because nothing was applied, or not here.
+const (
+	initCode    = "terraform.init.required"
+	noStateCode = "terraform.state.none"
+)
 
 func classify(ctx context.Context, req plugin.Request, bin string, err error, stderr string) *view.Error {
 	sf := req.Surface()
@@ -111,7 +116,7 @@ func classify(ctx context.Context, req plugin.Request, bin string, err error, st
 				sf.SettingName("dir") + " names the working directory")
 	case strings.Contains(stderr, "terraform init") || strings.Contains(stderr, "tofu init") ||
 		strings.Contains(stderr, "Backend initialization required"):
-		return view.Errorf("terraform.init.required", "%s", msg).
+		return view.Errorf(initCode, "%s", msg).
 			WithHint("the directory has not been initialised: run `" + bin + " init` in it, which downloads " +
 				"providers and modules — a step this plugin does not take for you")
 	case strings.Contains(stderr, "No configuration files"):

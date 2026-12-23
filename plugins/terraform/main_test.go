@@ -157,26 +157,6 @@ func TestTheSelectedWorkspaceIsMarked(t *testing.T) {
 	}
 }
 
-// fakeTerraformWithout is fakeTerraform with one subcommand that fails.
-func fakeTerraformWithout(t *testing.T, subcommand string) {
-	t.Helper()
-	fakeTerraform(t)
-	if subcommand == "" {
-		return
-	}
-	dir, _, _ := strings.Cut(os.Getenv("PATH"), string(os.PathListSeparator))
-	script := `#!/bin/sh
-if [ "$1" = ` + subcommand + ` ]; then echo "Error: Backend initialization required" >&2; exit 1; fi
-exec "$(dirname "$0")/terraform-that-works" "$@"
-`
-	if err := os.Rename(filepath.Join(dir, "terraform"), filepath.Join(dir, "terraform-that-works")); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "terraform"), []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
-}
-
 // A directory whose state could not be read is not a directory that is well. A tool
 // with a newer release out is, and its row says so.
 func TestTheOverviewIsOKOnlyWhenEverythingWasRead(t *testing.T) {
@@ -187,7 +167,11 @@ func TestTheOverviewIsOKOnlyWhenEverythingWasRead(t *testing.T) {
 		{"output", "warn — outputs could not be read", "outputs"},
 	} {
 		t.Run("without "+tc.fails, func(t *testing.T) {
-			fakeTerraformWithout(t, tc.fails)
+			if tc.fails == "" {
+				fakeTerraform(t)
+			} else {
+				fakeTerraformFailing(t, tc.fails, plainStore, plainStore)
+			}
 			v, err := run(t, "terraform.overview", map[string]any{})
 			if err != nil {
 				t.Fatal(err)
