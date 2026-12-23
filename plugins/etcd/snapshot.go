@@ -162,6 +162,11 @@ func runSnapshot(ctx context.Context, req plugin.Request) (view.View, error) {
 	}
 
 	if req.DryRun {
+		// The preview names the cluster, so an address holding a password is
+		// refused here as it is before a connection.
+		if verr := credentialInAddress(req); verr != nil {
+			return nil, verr
+		}
 		return view.Text{Body: "would write a snapshot of " +
 			req.Reached(endpointOf(req)) + " to " + path}, nil
 	}

@@ -144,9 +144,34 @@ func plaintextEndpoint(req plugin.Request) *view.Error {
 			"to call a plain server, clear " + sf.SettingName(setting))
 }
 
+// credentialInAddress is the refusal of a user or a password typed into the
+// address.
+//
+// **The address is the one setting every refusal, hint and dry run repeats.**
+// etcd's client ignores the user info of an http:// or https:// endpoint, so a
+// call connected and then printed the password with each answer that named the
+// cluster, and a bare user:password@host:port failed to dial in words that
+// quoted it. The credential has inputs of its own, which nothing prints. A unix
+// socket is a path, and a path may hold an @.
+func credentialInAddress(req plugin.Request) *view.Error {
+	address := req.String("address")
+	if strings.HasPrefix(address, "unix:") || strings.HasPrefix(address, "unixs:") || !strings.Contains(address, "@") {
+		return nil
+	}
+	sf := req.Surface()
+	return view.Errorf("etcd.address.invalid", "%s holds a user or a password, and every refusal and record "+
+		"repeats the address", sf.SettingName("address")).
+		WithHint("the credential is a setting of its own: " + sf.SettingName("username") + ", and $" +
+			plugin.LocalEnvVar("etcd.overview", "password") + " or " + sf.SettingName("password")).
+		WithInput("address")
+}
+
 // connectWithin is connect with the bound given, so a test can reach the end
 // of the wait without sitting out the real one.
 func connectWithin(ctx context.Context, req plugin.Request, within time.Duration) (*clientv3.Client, *view.Error) {
+	if verr := credentialInAddress(req); verr != nil {
+		return nil, verr
+	}
 	if verr := plaintextEndpoint(req); verr != nil {
 		return nil, verr
 	}
