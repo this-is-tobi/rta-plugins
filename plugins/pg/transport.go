@@ -238,13 +238,24 @@ func pasteEnv(req plugin.Request) []string {
 		return env
 	}
 	for _, file := range []struct{ name, path string }{
-		{"PGSSLROOTCERT", t.rootCert}, {"PGSSLCERT", t.clientCert}, {"PGSSLKEY", t.clientKey},
+		{"PGSSLROOTCERT", t.childRoot()}, {"PGSSLCERT", t.clientCert}, {"PGSSLKEY", t.clientKey},
 	} {
 		if file.path != "" {
 			env = append(env, file.name+"="+plugin.ShellWord(file.path))
 		}
 	}
 	return env
+}
+
+// childRoot is the root certificate as libpq is told it: the CA the call names,
+// or, for verify-full with none named, system, which is what the driver does
+// there: it checks this machine's own store, and libpq 16 and later takes the
+// word for the same thing.
+func (t transport) childRoot() string {
+	if t.rootCert == "" && t.mode == "verify-full" {
+		return "system"
+	}
+	return t.rootCert
 }
 
 // orUnreadable is the path a child is handed for one of its TLS files: the

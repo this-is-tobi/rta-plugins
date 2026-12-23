@@ -549,15 +549,10 @@ func childEnv(req plugin.Request) []string {
 	// pre-flight had made.
 	//
 	// Left out under disable, for dsn()'s reason and libpq's own: it refuses
-	// system beside disable outright. And system for verify-full with no CA
-	// named, which is what the driver does there: it checks this machine's
-	// own store, and libpq 16 and later takes the word for the same thing.
-	root, cert, key := t.rootCert, t.clientCert, t.clientKey
+	// system beside disable outright.
+	root, cert, key := t.childRoot(), t.clientCert, t.clientKey
 	if t.mode == "disable" {
 		root, cert, key = "", "", ""
-	}
-	if root == "" && t.mode == "verify-full" {
-		root = "system"
 	}
 	env = append(env, "PGSSLROOTCERT="+orUnreadable(root), "PGSSLCERT="+orUnreadable(cert),
 		"PGSSLKEY="+orUnreadable(key), "PGSSLCRL="+unreadable)
