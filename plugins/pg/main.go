@@ -902,6 +902,10 @@ func Plugin() plugin.Plugin {
 					"ids, and new multixacts, is gone, and in which database), `up since` and `database` (its " +
 					"size and how many the server holds). A row that could not be read says so and the status " +
 					"names it. " +
+					"A session idle in a transaction for ten minutes, one that has waited a minute for a lock " +
+					"(an advisory lock apart) and a transaction open for eight hours are each a warning, with " +
+					"the process id and for how long; a report or a dump that runs for less, a standby's " +
+					"walsender and autovacuum are not. " +
 					"What PostgreSQL hides from an ordinary role is said and not graded: without " +
 					"pg_read_all_stats the sessions and the oldest transaction are not countable, and a " +
 					"standby's state is hidden.\n\n" +
@@ -915,12 +919,12 @@ func Plugin() plugin.Plugin {
 					"one a profile fences with `only: schema:`, only its tables are listed.",
 				Agent: "A status row first: ok, warn or fail with the worst fact, or partial where nothing read is " +
 					"wrong and some of it is hidden from this role. Then sessions of max_connections (active, " +
-					"idle in transaction, waiting on a lock) and the oldest open transaction, both of which need " +
-					"pg_read_all_stats, replication (role, standbys, lag; PostgreSQL 14 or newer), the last WAL " +
-					"archived or that archiving fails, how near transaction ID wraparound is, up since, database " +
-					"count and size. A row that could not be read says so. `detail` adds the server banner, the " +
-					"whole replication page, the cache hit ratio, the largest tables (`schema` narrows them) and " +
-					"current activity without query text. States and counts only, never stored values.",
+					"idle in transaction, waiting on a lock and how long) and the oldest open transaction, with " +
+					"the pid of one left idle or open too long; both need pg_read_all_stats. Then replication " +
+					"(role, standbys, lag; PostgreSQL 14 or newer), the last WAL archived or that archiving " +
+					"fails, how near transaction ID wraparound is, up since, database count and size. `detail` " +
+					"adds the server banner, the whole replication page, the cache hit ratio, the largest tables " +
+					"(`schema` narrows them) and current activity without query text. Never stored values.",
 				Run: func(ctx context.Context, req plugin.Request) (view.View, error) {
 					return withConn(ctx, req, func(ctx context.Context, conn *pgx.Conn) (view.View, error) {
 						if req.Bool("detail") {

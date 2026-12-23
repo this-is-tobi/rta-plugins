@@ -63,7 +63,7 @@ func readOverview(ctx context.Context, conn querier) overviewFacts {
 	var o overviewFacts
 	o.database, o.databaseErr = readDatabase(ctx, conn)
 	o.repl, o.replErr = readReplication(ctx, conn)
-	o.sessions, o.sessionsErr = readSessions(ctx, conn)
+	o.sessions, o.sessionsErr = readSessions(ctx, conn, o.repl.server.versionNum)
 	o.archiver, o.archiverErr = readArchiver(ctx, conn)
 	o.ids, o.idsErr = readWraparound(ctx, conn)
 	return o
@@ -126,7 +126,7 @@ func (o overviewFacts) summary(req plugin.Request) view.KeyValue {
 			short.hidden = append(short.hidden, "sessions")
 		}
 		o.sessions.note(&found)
-		rows = append(rows, sessionPairs(o.sessions)...)
+		rows = append(rows, o.sessions.pairs(numbers)...)
 	}
 
 	switch {

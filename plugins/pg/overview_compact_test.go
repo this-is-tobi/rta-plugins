@@ -64,14 +64,21 @@ func databaseAnswer(db, size string, databases int64) answer {
 type sessionRow struct {
 	total, active, idleInTx, waiting, max int64
 	seesAll                               bool
-	oldest                                any
-	oldestState                           any
+	oldest, idle                          xactRow
+	longestWait                           any
 }
 
+// xactRow is a session with a transaction open: its pid, for how many seconds, its
+// state, and whether it holds back vacuum. The zero value is no such session, which
+// the server answers with four NULLs.
+type xactRow struct{ pid, seconds, state, holds any }
+
 func sessionsAnswer(s sessionRow) answer {
-	return answer{match: "pg_stat_activity", rows: [][]any{
-		{s.total, s.active, s.idleInTx, s.waiting, s.max, s.seesAll, s.oldest, s.oldestState},
-	}}
+	return answer{match: "from pg_stat_activity", rows: [][]any{{
+		s.total, s.active, s.idleInTx, s.waiting, s.max, s.seesAll,
+		s.oldest.pid, s.oldest.seconds, s.oldest.state, s.oldest.holds,
+		s.idle.pid, s.idle.seconds, s.idle.state, s.idle.holds, s.longestWait,
+	}}}
 }
 
 type archiverRow struct {
@@ -109,7 +116,8 @@ func streamingAnswer(behind int64, replayLag any) answer {
 }
 
 var typical = sessionRow{total: 12, active: 3, idleInTx: 2, waiting: 1, max: 40, seesAll: true,
-	oldest: int64(250), oldestState: "idle in transaction"}
+	oldest: xactRow{int32(4121), int64(250), "idle in transaction", true},
+	idle:   xactRow{int32(4121), int64(3), "idle in transaction", true}, longestWait: int64(0)}
 
 // primaryScript is a primary that is fine, with each figure the glance reads.
 func primaryScript(extra ...answer) asking {
@@ -266,10 +274,11 @@ func TestTheOldestTransactionIsItsAgeAndWhatItsSessionIsDoing(t *testing.T) {
 		{int64(4), "active", "4s, active"},
 		{int64(250), "idle in transaction", "4m10s, idle in transaction"},
 		{int64(7260), "idle in transaction (aborted)", "2h1m, idle in transaction (aborted)"},
+		{int64(7*3600 + 59*60 + 59), "active", "7h59m, active"},
 		{nil, nil, "none"},
 	} {
 		s := typical
-		s.oldest, s.oldestState = tc.oldest, tc.state
+		s.oldest = xactRow{int32(4121), tc.oldest, tc.state, true}
 		q := primaryScript()
 		q.script = append(script{s.answer()}, q.script...)
 		if got := valueOf(glance(t, q), "oldest xact"); got != tc.want {
