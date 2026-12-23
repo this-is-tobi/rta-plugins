@@ -100,8 +100,8 @@ func overviewCapability() plugin.Capability {
 			" at a time: a longer list is refused, an account of more reads the first " + strconv.Itoa(maxBuckets) +
 			" by name and says so.\n\n" +
 			"`detail` reads on, to " + strconv.Itoa(walkKeys) + " keys a bucket, and says where it stopped: " +
-			"objects, size and newest write; for several, that for each in a section, with versioning and " +
-			"lifecycle. A service silent for ten seconds is a timeout, and a bucket of several that has not " +
+			"objects, size and newest write; for several, a table of that for each, with versioning and " +
+			"lifecycle, where enter opens a bucket's tree. A service silent for ten seconds is a timeout, and a bucket of several that has not " +
 			"answered by then a row that says so; the detail has ten seconds more for each " +
 			strconv.Itoa(readsAtOnce) + " buckets.",
 		Agent: "`bucket` is an array; none reads every bucket the credentials see (at most " +
@@ -110,7 +110,13 @@ func overviewCapability() plugin.Capability {
 			"page)` when more), versioning, retention (`none`: no rule), name and creation date. Several or " +
 			"none: `status`, `buckets`, a row a bucket worst first (`could not be read — why`, `not found`), " +
 			"the endpoint; past eight rows the well ones fold into one. `prefix` holds it to the keys under " +
-			"it. `detail` reads up to " + strconv.Itoa(walkKeys) + " keys of each: count, size, newest write.",
+			"it. `detail` reads up to " + strconv.Itoa(walkKeys) + " keys of each: count, size, newest write; of " +
+			"several, a table.",
+		// A bucket of the table opens as its tree, which takes one bucket and is
+		// handed the row's. Not this page for that bucket: its own `bucket` is a list,
+		// which a row does not fill.
+		Actions: []plugin.Action{{Key: "enter", Label: "open", Target: "s3.object.tree", Source: plugin.ActionRow,
+			Bare: true, Seed: map[string]string{"bucket": "Bucket"}, Section: "buckets"}},
 		Run: runOverview,
 	}, optionalBucketField("only these buckets — every bucket the credentials can see when omitted"),
 		plugin.Field{Name: "prefix", Short: "p", Type: plugin.String, Config: "prefix",
@@ -199,8 +205,8 @@ func createdText(created time.Time) string {
 	return created.Format("2006-01-02") + " (" + format.Ago(created) + ")"
 }
 
-// readSettings is readHead without the date, for the page of several buckets,
-// which asks the account for all of them at once.
+// readSettings is readHead without the date, for the page of several buckets, which
+// has the dates of none: s3.bucket.list is that table.
 func readSettings(ctx context.Context, req plugin.Request, client *minio.Client, bucket string) bucketHead {
 	var h bucketHead
 	v, err := client.GetBucketVersioning(ctx, bucket)
