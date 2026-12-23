@@ -137,6 +137,14 @@ func (s *session) glance(ctx context.Context, detail bool) (view.KeyValue, glanc
 			rows = append(rows, view.Pair{Key: key, Value: value})
 		}
 	}
+	// setting is a line that is graded where the verdict names it.
+	setting := func(key, value string, off bool) {
+		row := view.Pair{Key: key, Value: value}
+		if off {
+			row.Status = "warn"
+		}
+		rows = append(rows, row)
+	}
 	count := func(key, value, figure string, n int) {
 		rows = append(rows, view.Pair{Key: key, Value: value, Figure: figure})
 		numbers[figure] = float64(n)
@@ -178,19 +186,24 @@ func (s *session) glance(ctx context.Context, detail bool) (view.KeyValue, glanc
 		}
 	}
 
-	state := ""
+	// The name is whoever's made the realm, and grades nothing by the word it
+	// begins with.
+	identity := view.Pair{Key: "realm", Value: listed(realm.Realm), Status: view.StatusPlain}
 	if realm.partial() {
 		unreadRow("settings", s.settingsDenied().Message)
 	} else {
 		if detail {
-			add("brute force", onOff(realm.BruteForceProtected))
-			add("ssl required", realm.SSLRequired)
+			setting("brute force", onOff(realm.BruteForceProtected), !realm.BruteForceProtected)
+			setting("ssl required", realm.SSLRequired, realm.SSLRequired == "none")
 			add("self-registration", yesNo(realm.RegistrationAllowed)+" · verify email: "+yesNo(realm.VerifyEmail))
-			add("events", "login "+onOff(realm.EventsEnabled)+" · admin "+onOff(realm.AdminEventsEnabled))
+			setting("events", "login "+onOff(realm.EventsEnabled)+" · admin "+onOff(realm.AdminEventsEnabled),
+				!realm.EventsEnabled || !realm.AdminEventsEnabled)
 		}
-		state = " · enabled"
-		if !realm.Enabled {
-			state = " · disabled"
+		if realm.Enabled {
+			identity.Value += " · enabled"
+		} else {
+			identity.Value += " · disabled"
+			identity.Status = "fail"
 			fails = append(fails, "realm disabled")
 		}
 		warns = append(warns, realm.protectionsOff()...)
@@ -198,9 +211,11 @@ func (s *session) glance(ctx context.Context, detail bool) (view.KeyValue, glanc
 
 	// The realm is who this is, the one row of identity, and it comes last: it
 	// is the part of the page that never changes between two refreshes.
-	add("realm", listed(realm.Realm)+state)
+	rows = append(rows, identity)
 	if detail {
-		add("browser flow", listed(realm.BrowserFlow))
+		if realm.BrowserFlow != "" {
+			rows = append(rows, view.Pair{Key: "browser flow", Value: listed(realm.BrowserFlow), Status: view.StatusPlain})
+		}
 		// The version is on /admin/serverinfo, which Keycloak answers in full
 		// to a master-realm admin and as a stripped-down document — themes,
 		// providers, no systemInfo — to anyone else. Silent rather than an
@@ -213,7 +228,7 @@ func (s *session) glance(ctx context.Context, detail bool) (view.KeyValue, glanc
 			add("version", v)
 		}
 	}
-	return view.KeyValue{Pairs: append([]view.Pair{{Key: "status", Value: glanceVerdict(fails, warns, unread)}}, rows...), Numbers: numbers}, reads, nil
+	return view.KeyValue{Pairs: append([]view.Pair{glanceVerdict(fails, warns, unread)}, rows...), Numbers: numbers}, reads, nil
 }
 
 // protectionsOff is what the realm leaves open that the audit grades, in the few
@@ -243,30 +258,33 @@ func (r realmRep) protectionsOff() []string {
 // from working fails the tile; a protection left off is a posture, amber and not
 // red, because a tile that is red on every realm left at its defaults is a tile
 // nobody reads (keycloak.audit is where each of them is graded in full).
-func glanceVerdict(fails, warns, unread []string) string {
+//
+// Several facts and not the first alone, as view.Verdict has it: a tile has no
+// other line for a setting, so one left out here is one nobody is told of.
+func glanceVerdict(fails, warns, unread []string) view.Pair {
 	texts := slices.Clone(fails)
 	texts = append(texts, warns...)
 	if len(unread) > 0 {
 		texts = append(texts, strings.Join(unread, ", ")+" could not be read")
 	}
 	if len(texts) == 0 {
-		return "ok"
+		return view.StatusLine("ok", "")
 	}
-	lead := "warn — "
+	word := "warn"
 	if len(fails) > 0 {
-		lead = "fail — "
+		word = "fail"
 	}
-	room := valueRoom - utf8.RuneCountInString(lead)
+	room := valueRoom - utf8.RuneCountInString(word+" — ")
 	for k := len(texts); k >= 1; k-- {
 		s := strings.Join(texts[:k], ", ")
 		if k < len(texts) {
 			s += " +" + strconv.Itoa(len(texts)-k)
 		}
 		if utf8.RuneCountInString(s) <= room {
-			return lead + s
+			return view.StatusLine(word, s)
 		}
 	}
-	return lead + texts[0] + " +" + strconv.Itoa(len(texts)-1)
+	return view.StatusLine(word, texts[0]+" +"+strconv.Itoa(len(texts)-1))
 }
 
 func detailedOverview(ctx context.Context, req plugin.Request, s *session, glance view.KeyValue, reads glanceReads) (view.View, error) {

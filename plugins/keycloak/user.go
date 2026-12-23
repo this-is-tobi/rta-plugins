@@ -201,26 +201,25 @@ func (s *session) user(ctx context.Context, name string) (userRep, *view.Error) 
 
 func userProfile(u userRep) view.View {
 	kv := view.KeyValue{}
+	theirs := func(key, value string) { kv.Pairs = appendTheirs(kv.Pairs, key, value) }
 	add := func(key, value string) {
 		if value != "" {
 			kv.Pairs = append(kv.Pairs, view.Pair{Key: key, Value: value})
 		}
 	}
-	add("username", listed(u.Username))
+	theirs("username", listed(u.Username))
 	add("id", u.ID)
-	add("email", listed(u.Email))
-	add("name", listed(strings.TrimSpace(u.FirstName+" "+u.LastName)))
+	theirs("email", listed(u.Email))
+	theirs("name", listed(strings.TrimSpace(u.FirstName+" "+u.LastName)))
 	state := "enabled"
 	if !u.Enabled {
 		state = "disabled"
 	}
 	add("state", state+" · email verified: "+yesNo(u.EmailVerified))
 	add("created", stamp(u.CreatedTimestamp))
-	add("required actions", strings.Join(u.RequiredActions, ", "))
-	add("federated from", u.FederationLink)
-	if u.ServiceAccountClientID != "" {
-		add("service account of", listed(u.ServiceAccountClientID))
-	}
+	theirs("required actions", strings.Join(u.RequiredActions, ", "))
+	theirs("federated from", u.FederationLink)
+	theirs("service account of", listed(u.ServiceAccountClientID))
 	return kv
 }
 
