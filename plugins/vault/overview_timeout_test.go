@@ -62,7 +62,7 @@ func TestAVaultThatNeverAnswersIsGivenUpOnAtTheOverviewsBound(t *testing.T) {
 
 // The bound is the overview's. A call that reads or writes a secret is not held
 // to the overview's ten seconds, and a snapshot, which moves the whole of the
-// storage, is not held to any.
+// storage, is held to none once it has begun to come.
 func TestTheOverviewsBoundIsNotTheBoundOfAnyOtherCall(t *testing.T) {
 	boundOverviewAt(t, 20*time.Millisecond)
 	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

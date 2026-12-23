@@ -16,9 +16,7 @@ import (
 // A tunnelled Vault's certificate is commonly signed by a CA nothing on this
 // machine already trusts — an operator-generated root, a cluster-internal
 // issuer — so this exercises the whole real path: connFields resolution,
-// connect's TLS setup, and a real HTTP round trip through classify. Not a
-// unit test of ConfigureTLS's own behaviour, which belongs to the vault
-// module rather than to this plugin.
+// the client connect builds, and a real HTTP round trip through classify.
 func TestCAFileTrustsATunneledServersOwnCertificate(t *testing.T) {
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

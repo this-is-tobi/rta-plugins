@@ -111,12 +111,11 @@ func runSnapshot(ctx context.Context, req plugin.Request) (view.View, error) {
 		return nil, snapshotExists(path)
 	}
 
-	if req.DryRun {
-		return view.Text{Body: "would write a raft snapshot of " +
-			reached(req) + " to " + path}, nil
-	}
-
 	return withClient(req, func(client *vaultapi.Client) (view.View, error) {
+		if req.DryRun {
+			return view.Text{Body: "would write a raft snapshot of " +
+				reached(req) + " to " + path}, nil
+		}
 		// O_EXCL is the no-overwrite guarantee in one syscall, and 0600 is set
 		// at creation rather than chmod'd after, so there is no instant where
 		// the file is both complete and readable by everyone. Sealed or not,

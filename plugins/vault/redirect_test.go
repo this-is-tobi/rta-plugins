@@ -15,11 +15,11 @@ import (
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
-// Vault's client follows a redirect itself and refuses one that would take the
-// token from https:// to http://. Pinned against a server that counts what
-// reaches it, because the guarantee that a CA named for an https:// address is
-// never stood behind by a plain hop is the plugin's to keep, not the library's:
-// a library that began to follow would send the token in the clear.
+// Vault's client follows a redirect itself, once, and refuses one that would
+// take the token from https:// to http://. Pinned against a server that counts
+// what reaches it, because the guarantee that a CA named for an https:// address
+// is never stood behind by a plain hop is the plugin's to keep, not the
+// library's: a library that began to follow would send the token in the clear.
 func TestARedirectToPlainHTTPIsNeverFollowedWithTheTokenOnIt(t *testing.T) {
 	var sent atomic.Int32
 	plain := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -49,11 +49,11 @@ func TestARedirectToPlainHTTPIsNeverFollowedWithTheTokenOnIt(t *testing.T) {
 	}
 }
 
-// The environment-reading default config fills an agent address from
-// VAULT_AGENT_ADDR, which the client dials in place of the address a call
-// named. The address the plaintext guard judged was the call's, so the variable
-// was a way to a plain server with the token on it behind a CA that was
-// accepted. Measured as the address the client says it dials.
+// The library's own configuration fills an agent address from VAULT_AGENT_ADDR,
+// which its client dials in place of the address a call named. The address a CA
+// is refused beside when it is http:// is the call's, so the variable was a way to
+// a plain server with the token on it behind a CA that was accepted. Measured as
+// the address the client says it dials.
 func TestTheEnvironmentCannotChooseTheAddressTheGuardJudged(t *testing.T) {
 	plain := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
 	defer plain.Close()
@@ -105,8 +105,8 @@ func TestARedirectIsRefusedNamingWhereItPointedAndNeverFollowed(t *testing.T) {
 		t.Run(http.StatusText(code), func(t *testing.T) {
 			from, hits := redirectingVault(t, code)
 			verr := seal(t, map[string]any{"url": from.URL, "token": "s.secret"}, plugin.TunnelNone)
-			if verr == nil || verr.Code != "vault.redirected" {
-				t.Fatalf("err = %+v, want vault.redirected", verr)
+			if verr == nil || verr.Code != "vault.redirect.refused" {
+				t.Fatalf("err = %+v, want vault.redirect.refused", verr)
 			}
 			if n := hits(); n != 0 {
 				t.Errorf("%d requests reached the node the redirect pointed at, the token on them", n)
@@ -127,23 +127,23 @@ func TestNoCapabilityFollowsARedirect(t *testing.T) {
 	from, hits := redirectingVault(t, http.StatusTemporaryRedirect)
 
 	_, err := runKVList(context.Background(), mountReq(t, "vault.kv.list", from.URL, map[string]any{}))
-	if verr := view.AsError(err, ""); verr == nil || verr.Code != "vault.redirected" {
-		t.Errorf("kv list: err = %+v, want vault.redirected", err)
+	if verr := view.AsError(err, ""); verr == nil || verr.Code != "vault.redirect.refused" {
+		t.Errorf("kv list: err = %+v, want vault.redirect.refused", err)
 	}
 	_, err = overviewOf(t, from, false)
-	if verr := view.AsError(err, ""); verr == nil || verr.Code != "vault.redirected" {
-		t.Errorf("overview: err = %+v, want vault.redirected", err)
+	if verr := view.AsError(err, ""); verr == nil || verr.Code != "vault.redirect.refused" {
+		t.Errorf("overview: err = %+v, want vault.redirect.refused", err)
 	}
 	if n := hits(); n != 0 {
 		t.Errorf("%d requests reached the node the redirects pointed at", n)
 	}
 }
 
-// The library's own switch is set too, so that a redirect is not followed even
-// if the refusal above is ever taken off the HTTP client: with the client put
-// back to returning the redirect as a response, the library still does not
-// chase it. (CloneConfig does not carry the switch, so it is measured by what
-// the client does.)
+// The library's own switch is set too. It follows a redirect it is handed as an
+// answer with a request of its own, which the policy on the HTTP client is not
+// asked about: with the client put back to returning the redirect as a response,
+// the library still does not chase it. (CloneConfig does not carry the switch, so
+// it is measured by what the client does.)
 func TestTheLibraryItselfIsToldNotToFollow(t *testing.T) {
 	from, hits := redirectingVault(t, http.StatusTemporaryRedirect)
 	client, verr := connect(req(t, "vault.seal.status", map[string]any{"url": from.URL, "token": "t"}))
@@ -170,12 +170,15 @@ func TestARestoreAVaultSendsElsewhereIsRefusedAndNotSaidToBeDone(t *testing.T) {
 	t.Cleanup(nowhere.Close)
 	kept, hits := redirectingVault(t, http.StatusTemporaryRedirect)
 	permanent, permanentHits := redirectingVault(t, http.StatusPermanentRedirect)
-	for name, at := range map[string]string{"307": kept.URL, "308": permanent.URL, "307 to no address": nowhere.URL} {
+	for _, tc := range []struct{ name, at, says string }{
+		{"307", kept.URL, "another address"}, {"308", permanent.URL, "another address"},
+		{"307 to no address", nowhere.URL, "named no address to go to"},
+	} {
 		v, err := runRestoreSnapshot(context.Background(), req(t, "vault.restore",
-			map[string]any{"url": at, "token": "s.secret", "file": archiveOnDisk(t, "archive")}))
+			map[string]any{"url": tc.at, "token": "s.secret", "file": archiveOnDisk(t, "archive")}))
 		verr := view.AsError(err, "")
-		if verr == nil || verr.Code != "vault.redirected" || verr.Hint == "" {
-			t.Errorf("%s: answered %v, err = %+v, want vault.redirected and what to do about it", name, v, err)
+		if verr == nil || verr.Code != "vault.redirect.refused" || !strings.Contains(verr.Message, tc.says) || verr.Hint == "" {
+			t.Errorf("%s: answered %v, err = %+v, want vault.redirect.refused saying %q and what to do about it", tc.name, v, err, tc.says)
 		}
 	}
 	if n := hits() + permanentHits(); n != 0 {
