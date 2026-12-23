@@ -73,6 +73,7 @@ type serverRep struct {
 	// field that says why, set on exactly the rows that need it.
 	Fault *struct {
 		Message string `json:"message"`
+		Created stamp  `json:"created"`
 	} `json:"fault"`
 }
 
@@ -121,7 +122,7 @@ func runServerList(ctx context.Context, req plugin.Request) (view.View, error) {
 				flavor = sv.Flavor.ID
 			}
 			t.Add(view.Plain(sv.Name), serverCell(sv.Status), view.Plain(flavor), view.Plain(addresses(sv)),
-				view.Plain(sv.Zone), stampCell(time.Time(sv.Created)), view.Plain(fault(sv)), view.Plain(sv.ID))
+				view.Plain(sv.Zone), stampCell(time.Time(sv.Created)), view.Plain(format.Clip(sv.reason(), 100)), view.Plain(sv.ID))
 		}
 		if hasNext(answer.Links) {
 			t = partial(t, limit, "server", req.Surface())
@@ -130,11 +131,12 @@ func runServerList(ctx context.Context, req plugin.Request) (view.View, error) {
 	})
 }
 
-func fault(sv serverRep) string {
+// reason is why the server is in ERROR, as Nova recorded it and on one line.
+func (sv serverRep) reason() string {
 	if sv.Fault == nil {
 		return ""
 	}
-	return format.Clip(sv.Fault.Message, 100)
+	return oneLine(sv.Fault.Message)
 }
 
 func addresses(sv serverRep) string {
@@ -259,6 +261,7 @@ type volumeRep struct {
 		Device   string `json:"device"`
 	} `json:"attachments"`
 	Created stamp `json:"created_at"`
+	Updated stamp `json:"updated_at"`
 }
 
 func volumeListCapability() plugin.Capability {
@@ -300,7 +303,7 @@ func runVolumeList(ctx context.Context, req plugin.Request) (view.View, error) {
 			for _, a := range v.Attachments {
 				attached = append(attached, a.ServerID+" "+a.Device)
 			}
-			t.Add(view.Plain(v.Name), volumeCell(v.Status), view.Size(strconv.Itoa(v.Size)+" GiB", int64(v.Size)<<30),
+			t.Add(view.Plain(v.Name), volumeCell(v.Status), sizeCell(v),
 				view.Plain(v.VolumeType), view.Plain(v.Bootable), view.Plain(strings.Join(attached, ", ")),
 				stampCell(time.Time(v.Created)), view.Plain(v.ID))
 		}
@@ -311,115 +314,19 @@ func runVolumeList(ctx context.Context, req plugin.Request) (view.View, error) {
 	})
 }
 
+func sizeCell(v volumeRep) view.Cell {
+	return view.Size(strconv.Itoa(v.Size)+" GiB", int64(v.Size)<<30)
+}
+
+// stateWords is a volume's state as a reader says it: "error deleting".
+func stateWords(status string) string { return oneLine(strings.ReplaceAll(status, "_", " ")) }
+
 func volumeCell(status string) view.Cell {
 	switch {
 	case status == "in-use" || status == "available":
 		return view.Status(status, "ok")
 	case strings.HasPrefix(status, "error"):
-		return view.Status(strings.ReplaceAll(status, "_", " "), "fail")
+		return view.Status(stateWords(status), "fail")
 	}
-	return view.Status(strings.ReplaceAll(status, "_", " "), "info")
-}
-
-// --- overview --------------------------------------------------------------
-
-func overviewCapability() plugin.Capability {
-	return cap(plugin.Capability{
-		ID:       "openstack.overview",
-		Title:    "Cloud project",
-		Summary:  "One project at a glance: servers in error, and how much of each quota is spent",
-		Keywords: []string{"summary", "status", "limits"},
-		Refresh:  5 * time.Minute,
-		Description: "The first row, `status`, is the verdict: ok, or warn with the reason — a server in ERROR, " +
-			"a quota nine-tenths spent, or a part that could not be read. Then the project and region, and the instances, cores, RAM and " +
-			"volume storage used against their quotas. A service the cloud does not offer is left out.",
-		Agent: "`status` (ok, or warn for a server in ERROR, a quota at 90% or a part that could not be read), project, region, then instances, cores, RAM and volume gigabytes used against quota.",
-		Run:   runOverview,
-	})
-}
-
-// erroredCounted is how many servers in ERROR the overview counts. One more is
-// asked for, which is what tells a full count from the first part of a longer one.
-const erroredCounted = 20
-
-func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
-	return withSession(ctx, req, func(ctx context.Context, s *session) (view.View, error) {
-		var warns, unread []string
-		rows := []view.Pair{{Key: "project", Value: s.project}}
-		if s.region != "" {
-			rows = append(rows, view.Pair{Key: "region", Value: s.region})
-		}
-		add := func(k, v string) { rows = append(rows, view.Pair{Key: k, Value: v}) }
-		missed := func(k, what string, verr *view.Error) {
-			add(k, view.CouldNotRead(verr.Message))
-			unread = append(unread, what)
-		}
-		usage := func(key, unit string, used, max int) {
-			if max < 0 {
-				add(key, strconv.Itoa(used)+unit+" of no limit")
-				return
-			}
-			add(key, strconv.Itoa(used)+unit+" of "+strconv.Itoa(max)+unit)
-			if max > 0 && used*10 >= max*9 {
-				warns = append(warns, key+" quota "+strconv.Itoa(used*100/max)+"% spent")
-			}
-		}
-
-		var compute struct {
-			Limits struct {
-				Absolute map[string]int `json:"absolute"`
-			} `json:"limits"`
-		}
-		if _, missing := s.endpoint(computeTypes...); missing == nil {
-			if verr := s.get(ctx, computeTypes, "limits", nil, &compute); verr != nil {
-				missed("compute", "compute", verr)
-			} else {
-				a := compute.Limits.Absolute
-				usage("instances", "", a["totalInstancesUsed"], a["maxTotalInstances"])
-				usage("cores", "", a["totalCoresUsed"], a["maxTotalCores"])
-				usage("ram", " MiB", a["totalRAMUsed"], a["maxTotalRAMSize"])
-			}
-			var errored struct {
-				Servers []struct{ Name string } `json:"servers"`
-			}
-			q := url.Values{"status": {"ERROR"}, "limit": {strconv.Itoa(erroredCounted + 1)}}
-			if verr := s.get(ctx, computeTypes, "servers", q, &errored); verr != nil {
-				missed("in error", "servers in error", verr)
-			} else if len(errored.Servers) > 0 {
-				names := make([]string, 0, len(errored.Servers))
-				for _, sv := range errored.Servers {
-					names = append(names, sv.Name)
-				}
-				add("in error", format.Clip(strings.Join(names, ", "), 120))
-				count := format.CountOf(len(errored.Servers), "server")
-				if len(errored.Servers) > erroredCounted {
-					count = "more than " + format.CountOf(erroredCounted, "server")
-				}
-				warns = append(warns, count+" in ERROR")
-			}
-		}
-		var volume struct {
-			Limits struct {
-				Absolute map[string]int `json:"absolute"`
-			} `json:"limits"`
-		}
-		if _, missing := s.endpoint(volumeTypes...); missing == nil {
-			if verr := s.get(ctx, volumeTypes, "limits", nil, &volume); verr != nil {
-				missed("volumes", "volumes", verr)
-			} else {
-				a := volume.Limits.Absolute
-				usage("volumes", "", a["totalVolumesUsed"], a["maxTotalVolumes"])
-				usage("volume storage", " GiB", a["totalGigabytesUsed"], a["maxTotalVolumeGigabytes"])
-			}
-		}
-
-		status := "ok"
-		switch {
-		case len(warns) > 0:
-			status = "warn — " + strings.Join(warns, "; ")
-		case len(unread) > 0:
-			status = "warn — " + strings.Join(unread, ", ") + " could not be read"
-		}
-		return view.KeyValue{Pairs: append([]view.Pair{{Key: "status", Value: status}}, rows...)}, nil
-	})
+	return view.Status(stateWords(status), "info")
 }
