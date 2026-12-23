@@ -598,7 +598,7 @@ func TestNobodysWordingColoursAPage(t *testing.T) {
 	}{
 		{"gitlab.issue.show", srv.URL, map[string]any{"number": 1}, []string{"title", "author", "assignees", "labels", "milestone"}},
 		{"gitlab.mr.show", srv.URL, map[string]any{"number": 2}, []string{"title", "author", "branches", "failed"}},
-		{"gitlab.overview", morning.serve().URL + "/api/v4", nil, []string{"account", "project", "default branch"}},
+		{"gitlab.overview", morning.serve().URL + "/api/v4", map[string]any{"detail": true}, []string{"account", "project", "default branch"}},
 	} {
 		inputs := map[string]any{"url": tc.url, "token": fakeToken, "project": "g/p"}
 		maps.Copy(inputs, tc.extra)
