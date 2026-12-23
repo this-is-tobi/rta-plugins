@@ -3,15 +3,14 @@ package main
 import (
 	"cmp"
 	"context"
-	"crypto/tls"
 	"crypto/x509"
 	"errors"
 	"iter"
-	stdnet "net"
 	"net/http"
 	"net/url"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
@@ -21,14 +20,33 @@ import (
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
-// connFields are the inputs every capability here shares.
+// service is the connection to the object store: its settings, how the server
+// is checked, the transport a call goes through and the words for a call that
+// never got an answer are the SDK's. What is left here is S3's own: the
+// credential pair and region, what minio-go's transport did that the SDK's
+// does not, and what an S3 server's answers mean.
 //
-// address/region/tls default to a local MinIO's own defaults (127.0.0.1:9000,
-// plain HTTP) rather than a real AWS endpoint, the same reason plugins/vault
-// defaults address to a local `vault server -dev` — zero config should reach
-// something a person can actually stand up and try this against, not a SaaS
-// endpoint that needs an account first. Real S3 (or R2, or Ceph) is an
-// operator's own config: address: s3.amazonaws.com, tls: true.
+// The url's scheme is the TLS switch, and nothing follows a redirect:
+// minio-go follows none, and a signed request is bound to the address it was
+// signed for. The minute is how long minio-go waited for a response to start,
+// which a server-side copy of a large object uses.
+//
+// The url defaults to a local MinIO's own, plain HTTP on 127.0.0.1:9000, the
+// same reason plugins/vault defaults to a local `vault server -dev` — zero
+// config should reach something a person can actually stand up and try this
+// against, not a SaaS endpoint that needs an account first. Real S3 (or R2,
+// or Ceph) is an operator's own config: url: https://s3.amazonaws.com.
+var service = plugin.Service{
+	Namespace:       "s3",
+	Product:         "S3",
+	Reach:           plugin.EndpointURL,
+	Switch:          plugin.TLSByScheme,
+	Default:         "http://127.0.0.1:9000",
+	Redirects:       plugin.RedirectNever,
+	ResponseTimeout: time.Minute,
+}
+
+// connFields are the inputs every capability here shares.
 //
 // access-key mirrors pg's `user`: identifying, not secret, Config-settable.
 // secret-key mirrors pg's `password` and vault's `token`: Secret, Local, and
@@ -38,81 +56,107 @@ import (
 // detail — the same reasoning plugins/pg's own connFields documents at
 // length. Together they name which endpoint this call
 // reaches and as whom, and an MCP caller may not choose that: an agent that
-// could set `address` could point rta at a bucket it controls and have the
+// could set `url` could point rta at a bucket it controls and have the
 // host supply $RTA_S3_SECRET_KEY beside it. They remain Config-backed and
 // remain ordinary flags for a person at a terminal.
 func connFields() []plugin.Field {
-	return []plugin.Field{
-		// One input holding host[:port], which is the address role. This is
-		// the shape that made a two-role Host/Port scheme unworkable and the
-		// reason the roles are what they are.
-		{Name: "address", Type: plugin.String, Default: "127.0.0.1:9000", Config: "address",
-			Local: true, Endpoint: plugin.EndpointAddress, Help: "S3-compatible service address, host[:port]"},
-		{Name: "region", Type: plugin.String, Default: "us-east-1", Config: "region",
+	fields := service.Fields()
+	// The first of them is url, and S3 has no path below it (serverURL).
+	fields[0].Help += "; the host and port alone, since S3 has no path below them"
+	return append(fields,
+		plugin.Field{Name: "region", Type: plugin.String, Default: "us-east-1", Config: "region",
 			Local: true, Help: "bucket region"},
-		// Local for the downgrade reason rather than the redirect one: an
-		// agent that could set this could ask for plaintext against an
-		// endpoint the operator configured as HTTPS.
-		{Name: "tls", Type: plugin.Bool, Default: false, Config: "tls",
-			Local: true, Endpoint: plugin.EndpointTLS,
-			Help: "use HTTPS (a local MinIO ordinarily does not)"},
-		{Name: "access-key", Type: plugin.String, Config: "access-key",
+		plugin.Field{Name: "access-key", Type: plugin.String, Config: "access-key",
 			Local: true, Help: "access key ID"},
-		{Name: "secret-key", Type: plugin.Secret, Local: true, EnvFallback: true,
-			Help: "secret access key"},
-		// Local for the same reason plugins/etcd's own ca-file is: it is read
-		// off this machine's disk, not held as a value rta's own store could
-		// manage. Not a plugin.Secret, and deliberately: a CA certificate is
-		// the public half of a key pair — it is what a CA hands out for
-		// wide distribution so anyone can verify what it signed, the same
-		// reason a browser or an OS trust store ships thousands of them in
-		// the clear. Nothing about it needs secrecy; ca-file only needs Local
-		// for the same file-read-primitive reason address does, not because
-		// its contents are sensitive.
-		{Name: "ca-file", Type: plugin.String, Default: "", Config: "ca-file",
-			Local: true, Help: "PEM bundle of the CA to verify the server against, in place of this machine's own trust store"},
-		// The name the certificate is checked for when it is not the host
-		// dialled — above all through a kube: or ssh: forward, whose end is
-		// 127.0.0.1 whatever the server is called, and which a service's
-		// certificate names only by luck. Checked as strictly as the host would
-		// have been: it moves the check, never loosens it. Local for the reason
-		// tls is: what a certificate has to prove is the operator's to say.
-		{Name: "tls-server-name", Type: plugin.String, Default: "", Config: "tls-server-name",
-			Local: true, Help: "name to check the server's certificate for, in place of the address's host"},
+		plugin.Field{Name: "secret-key", Type: plugin.Secret, Local: true, EnvFallback: true,
+			Help: "secret access key"})
+}
+
+// endpoint is the server as its url names it, for a sentence. Only for after
+// serverURL has accepted it, which is what keeps a password typed into it out of
+// what is said.
+func endpoint(req plugin.Request) string { return strings.TrimSpace(req.String("url")) }
+
+// serverURL is where the call goes. The SDK's reading of the url, and S3's own
+// limit on it: a request is signed for and addressed by its host, so a server
+// published below a path cannot be reached, and a path dropped in silence
+// would send every call to whatever answers at the host.
+func serverURL(req plugin.Request) (*url.URL, *view.Error) {
+	u, verr := service.Target(req)
+	if verr != nil {
+		return nil, verr
 	}
+	if u.Path != "" {
+		setting := req.Surface().SettingName("url")
+		return nil, view.Errorf("s3.url.invalid", "%s holds a path below the host, which S3 clients do not support", setting).
+			WithHint(setting + " is http:// or https://, a host and its port: a server published below a path " +
+				"needs a host name of its own").WithInput("url")
+	}
+	return u, nil
+}
+
+// transportFor is the SDK's transport for the call with what minio-go's own had
+// that a transfer relies on.
+func transportFor(req plugin.Request) (*http.Transport, *view.Error) {
+	client, verr := service.HTTPClient(req)
+	if verr != nil {
+		return nil, verr
+	}
+	// The SDK builds a transport of its own for the call, never a shared one.
+	transport := client.Transport.(*http.Transport)
+	// Left on, Go asks for gzip and unpacks what comes back, so an object
+	// stored compressed arrived as something other than what was stored.
+	transport.DisableCompression = true
+	transport.MaxIdleConns, transport.MaxIdleConnsPerHost = 256, 16
+	transport.IdleConnTimeout = time.Minute
+	transport.ExpectContinueTimeout = 10 * time.Second
+	addCertFile(transport)
+	return transport, nil
+}
+
+// addCertFile adds $SSL_CERT_FILE to what a server's certificate is checked
+// against, as minio-go's own transport did. An operator who reaches their
+// server that way is not to lose it: on macOS Go itself does not read the
+// variable here (go.mod). Never in place of a CA the operator named.
+func addCertFile(transport *http.Transport) {
+	file, cfg := os.Getenv("SSL_CERT_FILE"), transport.TLSClientConfig
+	if file == "" || cfg == nil || cfg.RootCAs != nil {
+		return
+	}
+	pem, err := os.ReadFile(file) //nolint:gosec // the operator's own variable, naming a file of theirs
+	if err != nil {
+		return
+	}
+	roots, err := x509.SystemCertPool()
+	if err != nil {
+		roots = x509.NewCertPool()
+	}
+	roots.AppendCertsFromPEM(pem)
+	cfg.RootCAs = roots
 }
 
 // connect opens a client. minio-go's New never itself dials the network — it
-// only parses the endpoint and builds the signer — so a bad endpoint or a
-// dead server surfaces on the first real call, classified the same way any
-// other request failure is.
+// only parses the endpoint and builds the signer — so a dead server surfaces on
+// the first real call, classified the same way any other request failure is.
 func connect(req plugin.Request) (*minio.Client, *view.Error) {
 	return connectWith(req, 1)
 }
 
 // connectWith is connect with a say in how many times a request may be tried.
 func connectWith(req plugin.Request, attempts int) (*minio.Client, *view.Error) {
-	endpoint := req.String("address")
-	// Before anything else reads it, and in words that hold none of it: every
-	// refusal that names the server prints the address, so a password typed
-	// into it was repeated to the caller and to whatever records the answer.
-	if strings.Contains(endpoint, "@") {
-		setting := req.Surface().SettingName("address")
-		return nil, view.Errorf("s3.conn.invalid", "%s holds a user or a password", setting).
-			WithHint(setting + " is host[:port] alone: the credential is the access-key and secret-key settings").
-			WithInput("address")
+	server, verr := serverURL(req)
+	if verr != nil {
+		return nil, verr
 	}
-	access := req.String("access-key")
-	secret := req.String("secret-key")
-	opts := &minio.Options{
-		Creds: credentials.NewStaticV4(access, secret, ""),
-		// ca-file only means anything over TLS, so setting it turns TLS on
-		// the same way etcd's own ca-file does — the alternative is a value
-		// that silently does nothing until --tls is also typed. tls-server-name,
-		// for the same reason: through a forward the host turns tls off, and a
-		// name given in the profile beside it was a plain-HTTP call to a TLS port.
-		Secure: req.Bool("tls") || req.String("ca-file") != "" || serverName(req) != "",
-		Region: req.String("region"),
+	transport, verr := transportFor(req)
+	if verr != nil {
+		return nil, verr
+	}
+	client, err := minio.New(server.Host, &minio.Options{
+		Creds:     credentials.NewStaticV4(req.String("access-key"), req.String("secret-key"), ""),
+		Secure:    server.Scheme == "https",
+		Region:    req.String("region"),
+		Transport: transport,
 		// One attempt for a call. minio-go asks ten times, with a backoff
 		// between, before it gives up on anything it reads as transient — a
 		// refused connection among it — so a call to an endpoint that was down
@@ -122,92 +166,14 @@ func connectWith(req plugin.Request, attempts int) (*minio.Client, *view.Error) 
 		// exception, which asks for the library's own ten (see
 		// withTransferClient).
 		MaxRetries: attempts,
-	}
-	// The path with a leading ~ resolved, as every other path a plugin reads
-	// is. Opened as typed, ~/ca.pem was a path under a directory named ~, and
-	// a CA sitting in the operator's home was answered as no such file.
-	if ca := plugin.ExpandHome(req.String("ca-file")); ca != "" || serverName(req) != "" {
-		transport, verr := tlsTransport(req.Surface(), ca, serverName(req))
-		if verr != nil {
-			return nil, verr
-		}
-		opts.Transport = transport
-	}
-	client, err := minio.New(endpoint, opts)
+	})
 	if err != nil {
-		return nil, view.Errorf("s3.conn.invalid", "%s: %v", endpoint, err).
-			WithHint(req.Surface().SettingName("address") + " is host[:port] with no scheme — set " +
-				req.Surface().SettingName("tls") + " separately").WithInput("address")
+		setting := req.Surface().SettingName("url")
+		return nil, view.Errorf("s3.url.invalid", "%s names a host an S3 client will not take: %v", setting, err).
+			WithHint(setting + " is http:// or https://, a host and its port; at AWS it is the service's own " +
+				"endpoint, never a bucket's").WithInput("url")
 	}
 	return client, nil
-}
-
-// tlsTransport is minio-go's own default HTTPS transport (proxying, idle
-// connection pooling, timeouts — the same one Secure:true would have built
-// anyway) with its trust replaced by ca-file's bundle rather than the host's
-// system trust store, the same full-replacement etcd's and vault's own
-// ca-file already give: an operator naming a private CA means exactly that
-// CA, not that CA in addition to the public web PKI. And with name, when
-// tls-server-name gives one, as what the certificate is checked for and the
-// SNI sent, in place of the endpoint's host.
-func tlsTransport(sf plugin.Surface, ca, name string) (*http.Transport, *view.Error) {
-	transport, err := minio.DefaultTransport(true)
-	if err != nil {
-		return nil, view.Errorf("s3.tls.transport", "%v", err)
-	}
-	transport.TLSClientConfig.ServerName = name
-	if ca == "" {
-		return transport, nil
-	}
-	pem, err := os.ReadFile(ca)
-	if err != nil {
-		return nil, view.Errorf("s3.tls.ca.unreadable", "%v", err).
-			WithHint(sf.SettingName("ca-file") + " is a path on this machine, read by rta rather than by the server").
-			WithInput(plugin.PathInput("ca-file", err))
-	}
-	pool := x509.NewCertPool()
-	// What the file has to hold, rather than a guess at what it held instead.
-	// The hint once said "not the server's own certificate", and a local
-	// MinIO's self-signed public.crt is exactly what belongs here — the
-	// untrusted-certificate hint in classify sends the reader to put it here —
-	// while one in PEM never reaches this line at all: only a file with no PEM
-	// certificate in it does, a private key or a DER-encoded certificate.
-	if !pool.AppendCertsFromPEM(pem) {
-		return nil, view.Errorf("s3.tls.ca.invalid", "%s holds no PEM certificate", ca).
-			WithHint(sf.SettingName("ca-file") + " wants a PEM certificate — the CA's, or a self-signed " +
-				"server's own such as a local MinIO's public.crt — and a private key or a DER-encoded " +
-				"certificate is not one").WithInput("ca-file")
-	}
-	transport.TLSClientConfig.RootCAs = pool
-	return transport, nil
-}
-
-// serverName is the name the certificate is checked for in place of the
-// endpoint's host, or "" for the host.
-func serverName(req plugin.Request) string { return strings.TrimSpace(req.String("tls-server-name")) }
-
-// tlsExpected is the refusal for a plain-HTTP call to a port that speaks only
-// TLS. Through a forward that is the host's doing — it turns tls off, since
-// the forward's own end is plain — so the way out is named on the profile's
-// connection, where the endpoint the forward filled names nothing the
-// operator could change.
-//
-// **Not tunnel-tls, which this plugin never sees.** The host reads it for a
-// setting that is a URL and turns tls off whatever it says, and this one is
-// an address beside a switch: the hint that named it sent the operator to set
-// a key that changed nothing, and the call refused again. tls-server-name is
-// what turns HTTPS on through a forward (connectWith's Secure), and the one a
-// forward needs in any case, since the address it reaches is 127.0.0.1 and the
-// certificate is for the server's own name.
-func tlsExpected(req plugin.Request) *view.Error {
-	refusal := view.Errorf("s3.tls.expected", "this call spoke plain HTTP to %s, which speaks only HTTPS",
-		req.Reached(req.String("address")))
-	if req.Tunnel() != plugin.TunnelNone {
-		return refusal.WithHint("a forward carries plain HTTP: tls-server-name on that connection, the name the " +
-			"server's certificate is for, turns HTTPS on through it — with ca-file when this machine does not " +
-			"trust its issuer")
-	}
-	return refusal.WithHint(req.Surface().SettingName("tls") + " turns HTTPS on")
 }
 
 // classify turns a client error into something an operator can act on.
@@ -221,28 +187,22 @@ func tlsExpected(req plugin.Request) *view.Error {
 // the standard http.Client produced, the same net.OpError/net.DNSError/
 // *url.Error family plugins/pg and plugins/vault already classify.
 func classify(err error, req plugin.Request) *view.Error {
-	where, sf := req.String("address"), req.Surface()
+	where, sf := endpoint(req), req.Surface()
 	// The server as its reader reaches it again, for a refusal the server
 	// itself gave: through a forward the endpoint is 127.0.0.1 and a port
 	// that closed with the call, and the credentials it rejected were the
 	// profile's, which is the one thing the reader can change.
 	answered := req.Reached(where)
 
-	// Checked ahead of the network-error family below because a context
-	// error can arrive bare — the listing iterator hands back ctx.Err()
-	// directly, with no transport in between to wrap it in a *url.Error —
-	// and errors.Is still finds it wrapped, where a caller's own cancel
-	// reaches classify through a *url.Error that has already unwound the
-	// in-flight request.
+	// Checked first because a context error can arrive bare — the listing
+	// iterator hands back ctx.Err() directly, with no transport in between to
+	// wrap it in a *url.Error — and errors.Is still finds it wrapped, where a
+	// caller's own cancel reaches classify through a *url.Error that has already
+	// unwound the in-flight request.
 	if errors.Is(err, context.Canceled) {
 		return view.Errorf("s3.cancelled", "the call to %s was abandoned before it answered", where).
 			WithHint("whoever made this call stopped waiting for it — nothing here to fix")
 	}
-	if errors.Is(err, context.DeadlineExceeded) {
-		return view.Errorf("s3.timeout", "%s did not answer in time", where).
-			WithHint("a firewall that drops rather than refuses looks exactly like this")
-	}
-
 	// A bucket name minio-go refuses is refused before anything is dialled, and
 	// in a plain error that is no ErrorResponse, so it fell through every check
 	// below to "could not reach 127.0.0.1:9000: Bucket name cannot be shorter
@@ -301,14 +261,10 @@ func classify(err error, req plugin.Request) *view.Error {
 			return view.Errorf("s3.bucket.exists", "%s already exists", quoted(bucket)).
 				WithHint(nextCall(req, "s3.bucket.list") + " shows who owns what this plugin can see")
 		}
-		// Go's own answer, from the listener rather than from the S3 API behind
-		// it, to a plain-HTTP request on a port that speaks only TLS — MinIO's
-		// listener is Go's. A forward carries plain HTTP unless the profile's
-		// connection says its far end speaks TLS, and quoted as the server's
-		// refusal, with the page of every input for a hint, it named nothing
-		// the operator could change.
-		if errResp.StatusCode == http.StatusBadRequest && plugin.TLSExpected(errResp) {
-			return tlsExpected(req)
+		// A TLS port's answer to a call in the clear, and a proxy's to one it did
+		// not carry: neither is the S3 API's.
+		if refusal := service.AnswerRefusal(req, errResp.StatusCode, []byte(errResp.Error())); refusal != nil {
+			return refusal
 		}
 		// A 5xx is the service failing, which no setting here changes: the hint that
 		// sent its reader to the page of every input sent them to look for a fault
@@ -321,113 +277,51 @@ func classify(err error, req plugin.Request) *view.Error {
 			WithHint(sf.SettingsHint("s3.overview"))
 	}
 
-	// The name first: a dial that could not resolve its host fails with a
-	// *net.OpError wrapping the *net.DNSError, and read the other way round
-	// every name nothing resolves was reported as a port nothing listens on.
-	var dnsErr *stdnet.DNSError
-	if errors.As(err, &dnsErr) {
-		return view.Errorf("s3.host.unknown", "no address for %q", plugin.HostOf(where)).
-			WithHint(sf.DNSHint(where))
-	}
-	// The certificate before the dial. A verdict on one is typed, so read
-	// first it answers for nothing else; the dial's questions
-	// (plugin.DialUnroutable, plugin.DialRefused) read an error's words when
-	// it carries no errno, as no verdict does, and a verdict's words hold the
-	// certificate's own names, which are the server's to choose. Read after
-	// them, a certificate valid for "connection refused", or on macOS a
-	// revoked one named so, was nothing listening, on a port that had
-	// answered with a certificate.
-	//
-	// The CA, and never TLS off. A server that got as far as presenting a
-	// certificate speaks only TLS on that port — a MinIO given a certs
-	// directory serves HTTPS alone — so turning tls off reaches nothing, and
-	// with ca-file set it does not even turn TLS off, since ca-file alone
-	// turns it on. The hint once offered it anyway, as the quick way round.
-	//
-	// Asked of plugin.CertUntrusted rather than of the type Go's verifier
-	// alone gives: with no ca-file, macOS answers a private CA's chain
-	// untyped, and it was "could not reach". And only for a verdict that
-	// means an issuer nothing here vouches for — a revoked certificate is
-	// answered untyped too, and the CA file is no cure for it but a way
-	// around the check that caught it.
-	if plugin.CertUntrusted(err) {
-		return view.Errorf("s3.tls.untrusted", "%s presented a certificate nothing here trusts", answered).
-			WithHint(sf.CAHint("ca-file") + "; for a local MinIO that is its public.crt, and " +
-				"turning TLS off is no way round it, as the server refuses plain HTTP")
-	}
-	// Every other verdict is its own reason, quoted in the verifier's words —
-	// the system's, for one macOS gives untyped — and never "could not reach":
-	// the server was reached, and answered with a certificate.
-	//
-	// A certificate that is not for the end of a forward the host opened is
-	// no fault of the server's, and not one the endpoint can fix: through a
-	// forward the host fills the endpoint with 127.0.0.1 and a port of its
-	// own, which a service's certificate names only by luck. So the refusal
-	// names the forward and the name the certificate is for, and sends the
-	// reader to tls-server-name, which checks that name in 127.0.0.1's place
-	// — never to anything that checks less. Only when tls-server-name is not
-	// set: a name given and not matched is the certificate's to explain.
-	var hostErr x509.HostnameError
-	if errors.As(err, &hostErr) && req.Tunnel() != plugin.TunnelNone && serverName(req) == "" {
-		return plugin.ForwardNameRefusal(req, "s3.tls.forward", where, "server", hostErr)
-	}
-	var verifyErr *tls.CertificateVerificationError
-	if errors.As(err, &verifyErr) {
-		checked := "the host in " + sf.SettingName("address")
-		if serverName(req) != "" {
-			checked = "the name in " + sf.SettingName("tls-server-name")
-		}
-		rejected := view.Errorf("s3.tls.rejected", "%s presented a certificate that does not verify: %v", answered, verifyErr.Err)
-		// A rule of macOS's own, which the verdict's words do not name: a
-		// ten-year certificate, the usual one for a MinIO of one's own, is
-		// "not standards compliant" there, and the hint below would have
-		// sent its reader to check dates that were fine.
-		if hint := plugin.CertPolicyHint(err); hint != "" {
-			return rejected.WithHint(hint)
-		}
-		return rejected.WithHint("a certificate is checked for " + checked +
-			", its dates and the use it was issued for, as well as for who issued it")
-	}
-	// Short of the host, before the port: a dial that found no way there
-	// reached nothing that could refuse it, and read as refused, an endpoint
-	// behind a VPN that is down, or at an address of another network's, was
-	// "nothing is listening" about a port no packet reached.
-	//
-	// Each read by the operating system's own error (plugin.DialUnroutable,
-	// plugin.DialRefused), never by the *net.OpError around it, which every
-	// failed dial is: read that way, a dial that was reset was "nothing is
-	// listening" too, and one that timed out never reached the timeout below.
-	if plugin.DialUnroutable(err) {
+	return unreached(req, err)
+}
+
+// unreached is the refusal of a call no S3 answer came back from: the SDK's
+// words, with what this plugin knows of MinIO added, and for what the SDK does
+// not name, the reason alone — Go puts the address it asked in front of it.
+func unreached(req plugin.Request, err error) *view.Error {
+	sf := req.Surface()
+	verr := service.Refusal(req, err)
+	if verr == nil {
 		reason := err
-		var netErr *stdnet.OpError
-		if errors.As(err, &netErr) {
-			reason = netErr.Err
+		var urlErr *url.Error
+		if errors.As(err, &urlErr) {
+			reason = urlErr.Err
 		}
-		return view.Errorf("s3.conn.unreachable", "%s cannot be reached from this machine: %v", where, reason).
-			WithHint("no route leads there from here — a VPN or tunnel the server sits behind that is " +
-				"down looks exactly like this, and so does " + sf.SettingName("address") + " naming " +
-				"an address on a network this machine is not on")
+		return view.Errorf("s3.conn.failed", "could not reach %s: %v", endpoint(req), reason).
+			WithHint(sf.SettingsHint("s3.overview"))
 	}
-	if plugin.DialRefused(err) {
-		refused := view.Errorf("s3.conn.refused", "nothing is listening on %s", where)
+	// A proxy that did not take the call is the proxy's to fix, not MinIO's.
+	if plugin.AtProxy(err) {
+		return verr
+	}
+	switch verr.Code {
+	case "s3.conn.refused":
 		// Through a forward the endpoint is the host's own, a local port that
 		// closed with the call, and the setting question asks about an address
 		// nobody typed: the forward is what to ask about.
 		if req.Tunnel() != plugin.TunnelNone {
-			return refused.WithHint("the forward the host opened for this call ended before the call reached it, or " +
+			return verr.WithHint("the forward the host opened for this call ended before the call reached it, or " +
 				"points at a port the server does not answer on: is the server up, and does the profile forward the " +
 				"port it serves S3 on? MinIO serves it on 9000 by default")
 		}
-		return refused.WithHint("is the server up, and is " + sf.SettingName("address") + " right? " +
+		return verr.WithHint("is the server up, and is " + sf.SettingName("url") + " right? " +
 			"MinIO serves S3 on 9000 by default")
+	case "s3.tls.untrusted":
+		// Not beside a CA the operator named, which the SDK words for itself.
+		// The CA, and never TLS off: a server that got as far as presenting a
+		// certificate speaks only TLS on that port, as a MinIO given a certs
+		// directory does.
+		if req.String("ca-file") == "" {
+			return verr.WithHint(verr.Hint + "; for a local MinIO that is its public.crt, and an http:// url is " +
+				"no way round it, as the server refuses plain HTTP")
+		}
 	}
-	var urlErr *url.Error
-	if errors.As(err, &urlErr) && urlErr.Timeout() {
-		return view.Errorf("s3.timeout", "%s did not answer in time", where).
-			WithHint("a firewall that drops rather than refuses looks exactly like this")
-	}
-	return view.Errorf("s3.conn.failed", "could not reach %s: %v", where, err).
-		WithHint(sf.SettingsHint("s3.overview"))
+	return verr
 }
 
 // inputHolding is the first of names whose value in req is value: the input a
@@ -501,38 +395,15 @@ func rmCall(req plugin.Request, bucket, key string) string {
 	return sf.Call("s3.object.rm", append(args, reachArgs(req)...)...)
 }
 
-// reachArgs points a call this one hands its reader at the server it reached:
-// the profile it came through whenever there was one, since the credentials
-// it used may be the profile's and no other layer holds them, and the
-// endpoint only when the host opened no forward (Request.Tunnel) — through
-// one, the endpoint was 127.0.0.1 and a port that closed with the call, and
-// the profile is what reaches the same server again. Reached directly, the
-// endpoint stays, since it may be one typed over the profile's, and with it
-// how it was reached when that was protected: tls when on, ca-file and
-// tls-server-name when named, as qdrant's restore line carries them.
+// reachArgs points a call this one hands its reader at the server it reached
+// (Service.ReachArgs).
 //
 // **Without them, the removal reached another server.** A copy made through
-// --profile, or with --address typed, was handed a removal naming neither,
+// --profile, or with --url typed, was handed a removal naming neither,
 // and pasted it ran against whatever endpoint the configuration named — a
 // delete on a server the copy never touched, of an object that may well be
-// there under the same name. Over MCP the call gives the profile alone: the
-// rest are Local, and the bridge drops one an agent sends.
-func reachArgs(req plugin.Request) []plugin.Arg {
-	if req.Surface() == plugin.SurfaceMCP {
-		return req.ReachArgs()
-	}
-	args := req.ReachArgs(plugin.Arg{Name: "address", Value: req.String("address")})
-	if req.Bool("tls") {
-		args = append(args, plugin.Arg{Name: "tls", Value: true})
-	}
-	if ca := req.String("ca-file"); ca != "" {
-		args = append(args, plugin.Arg{Name: "ca-file", Value: ca})
-	}
-	if name := serverName(req); name != "" {
-		args = append(args, plugin.Arg{Name: "tls-server-name", Value: name})
-	}
-	return args
-}
+// there under the same name.
+func reachArgs(req plugin.Request) []plugin.Arg { return service.ReachArgs(req) }
 
 // nextCall names capability id called with args and reachArgs, for a hint
 // that sends its reader to it next, quoted for the sentence around it — or by
@@ -540,7 +411,7 @@ func reachArgs(req plugin.Request) []plugin.Arg {
 // agent than a tool beside an empty object.
 //
 // **Without reachArgs, the listing a refusal offers reads another server.**
-// "No such bucket" through --profile or a typed --address was answered with
+// "No such bucket" through --profile or a typed --url was answered with
 // a listing naming neither, and pasted it listed whatever the configuration
 // there named.
 func nextCall(req plugin.Request, id string, args ...plugin.Arg) string {

@@ -14,10 +14,10 @@ func TestTheOverviewNamesTheProfileNotTheEndOfItsForward(t *testing.T) {
 		r    plugin.Request
 		want string
 	}{
-		"direct": {req(t, "s3.overview", map[string]any{"address": "s3.internal:9000"}), "s3.internal:9000"},
-		"a profile": {req(t, "s3.overview", map[string]any{"address": "s3.internal:9000"}).
-			WithProfile("prod", plugin.TunnelNone), "s3.internal:9000 (profile prod)"},
-		"a forward": {req(t, "s3.overview", map[string]any{"address": "127.0.0.1:41233"}).
+		"direct": {req(t, "s3.overview", map[string]any{"url": "http://s3.internal:9000"}), "http://s3.internal:9000"},
+		"a profile": {req(t, "s3.overview", map[string]any{"url": "http://s3.internal:9000"}).
+			WithProfile("prod", plugin.TunnelNone), "http://s3.internal:9000 (profile prod)"},
+		"a forward": {req(t, "s3.overview", map[string]any{"url": "http://127.0.0.1:41233"}).
 			WithProfile("prod", plugin.TunnelKube), "profile prod (through its kube: forward)"},
 	} {
 		t.Run(name, func(t *testing.T) {

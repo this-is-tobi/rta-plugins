@@ -339,7 +339,7 @@ func readFirstPage(ctx context.Context, req plugin.Request, client *minio.Client
 // missingBucket is the finding of a named bucket that is not there.
 func missingBucket(req plugin.Request, bucket string) *view.Error {
 	return view.Errorf("s3.bucket.notfound", "%s has no bucket %s",
-		req.Reached(req.String("address")), quoted(bucket)).
+		req.Reached(endpoint(req)), quoted(bucket)).
 		WithHint("the name comes from the connection's `bucket` setting or its `only: bucket:` fence — " +
 			"check it against the bucket's real name; the key may also not reach it").WithInput("bucket")
 }
@@ -435,7 +435,7 @@ func detailedBucket(ctx context.Context, req plugin.Request, client *minio.Clien
 	settings, unread := head.rows()
 	pairs := append([]view.Pair{
 		{Key: "status", Value: verdict(append(found, unread...))},
-		{Key: "address", Value: req.Reached(req.String("address"))},
+		{Key: "address", Value: req.Reached(endpoint(req))},
 		{Key: "bucket", Value: plugin.ListedName(bucket)},
 	}, settings...)
 	p := plugin.NewPage(ctx, req)

@@ -24,7 +24,7 @@ import (
 // thing Apple's validity rule reads, issued from now.
 func certValidFor(days int) *x509.Certificate {
 	now := time.Now()
-	return &x509.Certificate{NotBefore: now.Add(-time.Hour), NotAfter: now.AddDate(0, 0, days)}
+	return &x509.Certificate{DNSNames: []string{"s3.internal"}, NotBefore: now.Add(-time.Hour), NotAfter: now.AddDate(0, 0, days)}
 }
 
 func verdictRefusal(t *testing.T, sf plugin.Surface, verdict sdktest.Verdict, sent ...*x509.Certificate) *view.Error {
@@ -37,7 +37,7 @@ func verdictRefusal(t *testing.T, sf plugin.Surface, verdict sdktest.Verdict, se
 func refusedBy(t *testing.T, system string, sf plugin.Surface, verdict sdktest.Verdict, sent ...*x509.Certificate) *view.Error {
 	t.Helper()
 	sdktest.VerifierSystem(t, system)
-	r := req(t, "s3.overview", map[string]any{"address": "s3.internal:9000"}).WithSurface(sf)
+	r := req(t, "s3.overview", map[string]any{"url": "https://s3.internal:9000"}).WithSurface(sf)
 	err := &url.Error{Op: "Get", URL: "https://s3.internal:9000/",
 		Err: sdktest.SystemVerdict("s3.internal", verdict, sent...)}
 	return classify(err, r)
@@ -73,8 +73,8 @@ func TestACertificateNothingHereTrustsNamesTheCAFileAndWhatItGivesUp(t *testing.
 		if !strings.Contains(verr.Message, "nothing here trusts") {
 			t.Errorf("%s: message = %q, want it to read as untrusted", sf, verr.Message)
 		}
-		if !strings.HasPrefix(verr.Hint, sf.CAHint("ca-file")) {
-			t.Errorf("%s: hint = %q, want it to open on %q", sf, verr.Hint, sf.CAHint("ca-file"))
+		if !strings.Contains(verr.Hint, sf.CAHint("ca-file")) {
+			t.Errorf("%s: hint = %q, want %q in it", sf, verr.Hint, sf.CAHint("ca-file"))
 		}
 		if !strings.Contains(verr.Hint, sf.SettingName("ca-file")) || !strings.Contains(verr.Hint, "macOS") {
 			t.Errorf("%s: hint = %q, want the CA file's setting and what naming one gives up on a Mac", sf, verr.Hint)

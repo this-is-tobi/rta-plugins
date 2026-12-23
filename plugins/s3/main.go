@@ -13,9 +13,8 @@
 //
 //	plugins:
 //	  s3@<digest>:
-//	    address: s3.amazonaws.com
+//	    url: https://s3.amazonaws.com
 //	    region: us-west-2
-//	    tls: true
 //	    access-key: AKIA...
 //
 // and export RTA_S3_SECRET_KEY. Every capability here reaches off the box,
@@ -56,7 +55,7 @@ func Plugin() plugin.Plugin {
 		Name:    "s3",
 		Summary: "S3-compatible object storage: buckets, objects, presigned URLs and policy",
 		Version: version,
-		Renamed: map[string]string{"presign.ttl": "object.presign.ttl"},
+		Renamed: map[string]string{"presign.ttl": "object.presign.ttl", "address": "url"},
 		Capabilities: []plugin.Capability{
 			overviewCapability(),
 			bucketListCapability(),
