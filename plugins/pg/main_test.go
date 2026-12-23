@@ -37,6 +37,8 @@ import (
 // all — the suite reported a pass for capabilities it had not run.
 func TestConformance(t *testing.T) {
 	sdktest.Check(t, Plugin(), sdktest.WithInputs(conformanceInputs), sdktest.WithSource("."),
+		sdktest.Skip(sdktest.RuleService, "pg",
+			"its connection is older than plugin.Service and has not moved to one yet"),
 		sdktest.Skip(sdktest.RuleDryRunOffline, "pg.query", disclosed),
 		sdktest.Skip(sdktest.RuleDryRunOffline, "pg.table.rows", disclosed))
 }

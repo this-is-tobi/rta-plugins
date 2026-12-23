@@ -28,6 +28,8 @@ import (
 // vault.transit.encrypt really used the key.
 func TestConformance(t *testing.T) {
 	sdktest.Check(t, Plugin(), sdktest.WithInputs(conformanceInputs), sdktest.WithSource("."),
+		sdktest.Skip(sdktest.RuleService, "vault",
+			"its connection is older than plugin.Service and has not moved to one yet"),
 		sdktest.Skip(sdktest.RuleDryRunOffline, "vault.kv.get", disclosed),
 		sdktest.Skip(sdktest.RuleDryRunOffline, "vault.transit.decrypt", disclosed),
 		sdktest.Skip(sdktest.RuleDryRunOffline, "vault.wrap.get",

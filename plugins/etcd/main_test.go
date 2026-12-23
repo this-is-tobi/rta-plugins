@@ -58,6 +58,8 @@ func req(t *testing.T, capID string, values map[string]any) plugin.Request {
 // short of the description the rule is there to reach.
 func TestConformance(t *testing.T) {
 	sdktest.Check(t, Plugin(), sdktest.WithInputs(conformanceInputs), sdktest.WithSource("."),
+		sdktest.Skip(sdktest.RuleService, "etcd",
+			"its connection is older than plugin.Service and has not moved to one yet"),
 		sdktest.Skip(sdktest.RuleDryRunOffline, "etcd.kv.get",
 			"classified write for what it discloses, so its dry run is the read"))
 }

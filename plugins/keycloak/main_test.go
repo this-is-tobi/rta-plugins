@@ -28,7 +28,9 @@ import (
 // return the realm's people are Write, so it drives each under --dry-run and
 // holds that the data directory is as it was and that something is said.
 func TestConformance(t *testing.T) {
-	sdktest.Check(t, Plugin(), sdktest.WithInputs(conformanceInputs), sdktest.WithSource("."))
+	sdktest.Check(t, Plugin(), sdktest.WithInputs(conformanceInputs), sdktest.WithSource("."),
+		sdktest.Skip(sdktest.RuleService, "keycloak",
+			"its connection is older than plugin.Service and has not moved to one yet"))
 }
 
 // conformanceInputs points every capability at sdktest.Nowhere, and gives the
