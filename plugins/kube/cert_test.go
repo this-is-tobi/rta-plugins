@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/this-is-tobi/rta/pkg/plugin"
+	"github.com/this-is-tobi/rta/pkg/view"
 )
 
 // selfSignedPEM builds a base64'd PEM the way a `kubernetes.io/tls` Secret's
@@ -26,6 +27,13 @@ import (
 // this file that pins what actually happens to it).
 func selfSignedPEM(t *testing.T, cn string, notAfter time.Time) string {
 	t.Helper()
+	return certPEM(t, cn, notAfter.Add(-24*time.Hour), notAfter)
+}
+
+// certPEM is selfSignedPEM for a certificate whose whole life matters, which is
+// what says how much of it is left.
+func certPEM(t *testing.T, cn string, notBefore, notAfter time.Time) string {
+	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
@@ -33,7 +41,7 @@ func selfSignedPEM(t *testing.T, cn string, notAfter time.Time) string {
 	tmpl := &x509.Certificate{
 		SerialNumber: big.NewInt(1),
 		Subject:      pkix.Name{CommonName: cn},
-		NotBefore:    notAfter.Add(-24 * time.Hour),
+		NotBefore:    notBefore,
 		NotAfter:     notAfter,
 	}
 	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
@@ -47,8 +55,8 @@ func selfSignedPEM(t *testing.T, cn string, notAfter time.Time) string {
 // certRowOf is what a listing prints of a Secret's tls.crt: the subject and the
 // status at the moment of asking.
 func certRowOf(b64PEM string) (subject, status string) {
-	subject, notAfter, problem := parseCert(b64PEM)
-	return subject, tlsCert{NotAfter: notAfter, Problem: problem}.status(time.Now())
+	c := parseCert(b64PEM)
+	return c.Subject, c.status(time.Now())
 }
 
 func TestCertRow(t *testing.T) {
@@ -105,15 +113,115 @@ func TestCertPressure(t *testing.T) {
 		{Namespace: "prod", Name: "bad-tls", Problem: "tls.crt is not valid base64"},
 	}
 
-	expired, invalid, soon := certPressure(certs, time.Now())
-	if len(expired) != 1 || expired[0] != "prod/web-tls" {
-		t.Errorf("expired = %v, want [prod/web-tls]", expired)
+	trouble := certPressure(certs, time.Now())
+	for name, got := range map[string][]tlsCert{
+		"web-tls": trouble.expired, "bad-tls": trouble.invalid, "api-tls": trouble.soon,
+	} {
+		if len(got) != 1 || got[0].Name != name {
+			t.Errorf("%v, want %s alone", got, name)
+		}
 	}
-	if len(invalid) != 1 || invalid[0] != "prod/bad-tls" {
-		t.Errorf("invalid = %v, want [prod/bad-tls]", invalid)
+}
+
+// What names a certificate first is what is wanted first: of the ones about to
+// lapse the one with least left, and of the lapsed the one that lapsed last, which
+// is the outage of today and not a Secret nobody has used for a year.
+func TestTheCertificateNamedFirstIsTheMostPressing(t *testing.T) {
+	now := time.Now()
+	cert := func(name string, left time.Duration) tlsCert {
+		return tlsCert{Namespace: "prod", Name: name, NotAfter: now.Add(left)}
 	}
-	if len(soon) != 1 || soon[0] != "prod/api-tls" {
-		t.Errorf("expiringSoon = %v, want [prod/api-tls]", soon)
+	trouble := certPressure([]tlsCert{cert("a", 20*day), cert("b", 3*day), cert("c", -300*day), cert("d", -time.Hour)}, now)
+	if len(trouble.soon) != 2 || trouble.soon[0].Name != "b" {
+		t.Errorf("about to lapse: %v, want b first", trouble.soon)
+	}
+	if len(trouble.expired) != 2 || trouble.expired[0].Name != "d" {
+		t.Errorf("lapsed: %v, want d first", trouble.expired)
+	}
+}
+
+// managedSecret is a TLS Secret as the controller that keeps it leaves it. For
+// cert-manager that is the annotations it writes with the certificate, of which
+// certificate-name is the Certificate that renews it (cert-manager,
+// pkg/apis/certmanager/v1/types.go, CertificateNameKey; the example of
+// https://cert-manager.io/docs/usage/certificate/), and for CloudNativePG the
+// Cluster that owns the Secret (cloudnative-pg,
+// internal/controller/cluster_pki.go, SetAsOwnedBy).
+func managedSecret(t *testing.T, by renewer, name, crt string) string {
+	t.Helper()
+	metadata := obj{"name": name, "namespace": "prod"}
+	switch by {
+	case certManager:
+		metadata["annotations"] = obj{
+			"cert-manager.io/certificate-name": name, "cert-manager.io/issuer-kind": "ClusterIssuer",
+			"cert-manager.io/issuer-name": "letsencrypt", "cert-manager.io/common-name": "www.example.com",
+		}
+	case cloudNativePG:
+		metadata["ownerReferences"] = []obj{{"apiVersion": "postgresql.cnpg.io/v1", "kind": "Cluster",
+			"name": "pg", "controller": true}}
+	}
+	return jsonOf(t, obj{"metadata": metadata, "data": obj{"tls.crt": crt}})
+}
+
+// A certificate a controller renews is nobody's work until the controller is late:
+// cert-manager renews with a third of the life left, or as late as the Certificate's
+// renewBefore says (its documentation's own example is fifteen days of ninety), and
+// CloudNativePG a ninety-day one with seven days left. Read on a person's thirty
+// days, each of them was amber for days of every renewal cycle of a healthy cluster.
+func TestACertificateAControllerRenewsWarnsOnceItsRenewalIsOverdue(t *testing.T) {
+	for name, tc := range map[string]struct {
+		by         renewer
+		life, left time.Duration
+		want       string
+	}{
+		"nobody known, just inside thirty days": {"", 90 * day, 30*day - time.Hour, "expiring soon"},
+		"nobody known, just outside":            {"", 90 * day, 30*day + time.Hour, "ok"},
+
+		"cert-manager, renewing at a third":             {certManager, 90 * day, 29 * day, "ok"},
+		"cert-manager, its documentation's renewBefore": {certManager, 90 * day, 15*day - time.Hour, "ok"},
+		"cert-manager, an eighth left and an hour":      {certManager, 90 * day, 90*day/8 + time.Hour, "ok"},
+		"cert-manager, an eighth left less an hour":     {certManager, 90 * day, 90*day/8 - time.Hour, "expiring — cert-manager has not renewed it"},
+		"cert-manager, a year with a month's notice":    {certManager, 365 * day, 29 * day, "ok"},
+		"cert-manager, a year and three weeks left":     {certManager, 365 * day, 21*day - time.Hour, "expiring — cert-manager has not renewed it"},
+		"cert-manager, a day-long one with four hours":  {certManager, day, 4 * time.Hour, "ok"},
+		"cert-manager, a day-long one with two hours":   {certManager, day, 2 * time.Hour, "expiring — cert-manager has not renewed it"},
+
+		"CloudNativePG, eight days left":               {cloudNativePG, 90 * day, 8 * day, "ok"},
+		"CloudNativePG, renewed at its next reconcile": {cloudNativePG, 90 * day, 7*day - time.Hour, "ok"},
+		"CloudNativePG, a day past its renewal":        {cloudNativePG, 90 * day, 6*day - time.Hour, "expiring — CloudNativePG has not renewed it"},
+
+		"expired whoever renews it": {certManager, 90 * day, -time.Hour, "expired"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := newScriptedCluster(t)
+			notAfter := time.Now().Add(tc.left)
+			c.secrets([]string{managedSecret(t, tc.by, "web-tls", certPEM(t, "web", notAfter.Add(-tc.life), notAfter))})
+			table := certListRun(t, map[string]any{"namespace": "prod"}).(view.Table)
+			row := table.Rows[0]
+			if got := row[columnNamed(table.Columns, "status")]; got != tc.want {
+				t.Errorf("status = %q, want %q", got, tc.want)
+			}
+			if got := row[columnNamed(table.Columns, "renewed by")]; got != string(tc.by) {
+				t.Errorf("renewed by = %q, want %q", got, tc.by)
+			}
+		})
+	}
+}
+
+// Only the Cluster of CloudNativePG renews the Secret it owns: another operator's
+// kind of the same name says nothing of a renewal, and neither does a Secret with no
+// owner at all.
+func TestAnOwnerThatRenewsNothingLeavesAPersonsThirtyDays(t *testing.T) {
+	c := newScriptedCluster(t)
+	notAfter := time.Now().Add(20 * 24 * time.Hour)
+	c.secrets([]string{jsonOf(t, obj{
+		"metadata": obj{"name": "web-tls", "namespace": "prod",
+			"ownerReferences": []obj{{"apiVersion": "cluster.x-k8s.io/v1beta1", "kind": "Cluster", "name": "eu"}}},
+		"data": obj{"tls.crt": certPEM(t, "web", notAfter.Add(-90*24*time.Hour), notAfter)},
+	})})
+	table := certListRun(t, map[string]any{"namespace": "prod"}).(view.Table)
+	if got := table.Rows[0][columnNamed(table.Columns, "status")]; got != "expiring soon" {
+		t.Errorf("status = %q, want expiring soon", got)
 	}
 }
 

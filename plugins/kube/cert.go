@@ -6,7 +6,9 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
+	"slices"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -66,25 +68,67 @@ import (
 // boundary, full stop, regardless of directory nesting. warnDays below is
 // x509check.DefaultWarnDays's value, restated rather than shared — if that
 // constant ever changes, this should change with it, and there is no
-// compiler to enforce that today.
+// compiler to enforce that today. It is the window of a certificate a person
+// renews. What x509check is asked about is a certificate on a server or in a
+// file, of which nobody can say who renews it; a Secret often says, and one that
+// a controller renews is judged on that (window).
 
 type tlsSecretItem struct {
-	Metadata meta `json:"metadata"`
-	Data     struct {
+	Metadata struct {
+		meta
+		// The one annotation, so that what else is written on a Secret (its whole
+		// last applied manifest, for one) is dropped at the unmarshal.
+		Annotations struct {
+			Certificate string `json:"cert-manager.io/certificate-name"`
+		} `json:"annotations"`
+		OwnerReferences []struct {
+			APIVersion string `json:"apiVersion"`
+			Kind       string `json:"kind"`
+		} `json:"ownerReferences"`
+	} `json:"metadata"`
+	Data struct {
 		Cert string `json:"tls.crt"`
 	} `json:"data"`
 }
 
-// tlsCert is what is kept of one TLS Secret: where it lives and what the pages
-// print of its leaf certificate. Not the Secret, not tls.crt's bytes and not
-// the key, so what the cache holds for a quarter of an hour is a name and a
-// date. Problem is set instead of Subject and NotAfter when tls.crt could not be
-// read.
+// renewer is who replaces a certificate before it lapses, as far as its Secret
+// says: a controller known to, or nobody this can name, which is taken for a
+// person.
+type renewer string
+
+const (
+	certManager   renewer = "cert-manager"
+	cloudNativePG renewer = "CloudNativePG"
+)
+
+// renewer reads who keeps the Secret. cert-manager writes the name of the
+// Certificate it issues for beside the certificate, and CloudNativePG owns the
+// Secrets it generates and leaves alone the ones it was given, which no Cluster
+// owns.
+func (s tlsSecretItem) renewer() renewer {
+	if s.Metadata.Annotations.Certificate != "" {
+		return certManager
+	}
+	for _, o := range s.Metadata.OwnerReferences {
+		if o.Kind == "Cluster" && strings.HasPrefix(o.APIVersion, "postgresql.cnpg.io/") {
+			return cloudNativePG
+		}
+	}
+	return ""
+}
+
+// tlsCert is what is kept of one TLS Secret: where it lives, who renews it and
+// what the pages print of its leaf certificate. Not the Secret, not tls.crt's
+// bytes and not the key, so what the cache holds for a quarter of an hour is a
+// name and two dates. Problem is set instead of Subject and the dates when
+// tls.crt could not be read.
 type tlsCert struct {
 	Namespace string
 	Name      string
 	Subject   string
+	NotBefore time.Time
 	NotAfter  time.Time
+	Renewer   renewer
 	Problem   string
 }
 
@@ -244,8 +288,8 @@ func readTLSCerts(ctx context.Context, s selection) ([]tlsCert, *view.Error) {
 	}
 	certs := make([]tlsCert, 0, len(secrets.Items))
 	for _, sec := range secrets.Items {
-		c := tlsCert{Namespace: sec.Metadata.Namespace, Name: sec.Metadata.Name}
-		c.Subject, c.NotAfter, c.Problem = parseCert(sec.Data.Cert)
+		c := parseCert(sec.Data.Cert)
+		c.Namespace, c.Name, c.Renewer = sec.Metadata.Namespace, sec.Metadata.Name, sec.renewer()
 		certs = append(certs, c)
 	}
 	sort.Slice(certs, func(i, j int) bool {
@@ -297,27 +341,7 @@ func runCertList(ctx context.Context, req plugin.Request) (view.View, error) {
 	}
 	read := mergeCertReads(reads)
 
-	cols := []view.Column{}
-	if l.wide() {
-		cols = append(cols, view.Column{Name: "namespace"})
-	}
-	cols = append(cols,
-		view.Column{Name: "secret", Role: view.RoleTitle},
-		view.Column{Name: "subject", Priority: 1},
-		view.Column{Name: "not-after", Kind: view.KindTimestamp},
-		view.Column{Name: "status", Kind: view.KindStatus},
-	)
-	now := time.Now()
-	certs := view.Table{Columns: cols}
-	for _, c := range read.certs {
-		var row []view.Cell
-		if l.wide() {
-			row = append(row, view.Plain(c.Namespace))
-		}
-		certs.Add(append(row, view.Plain(c.Name), view.Plain(c.Subject), view.Time(c.expiry(), c.NotAfter), view.Plain(c.status(now)))...)
-	}
-	certs.Total = len(certs.Rows)
-	t := withUnread(withEmpty(certs,
+	t := withUnread(withEmpty(certTable(read.certs, l.wide(), time.Now()),
 		"no TLS Secrets in "+l.scopeWords()), unread, 1)
 	// Said once the read is old enough to matter: the overview's own tile
 	// reads a moment before a listing of the same Secrets, and "read 0s ago"
@@ -333,10 +357,75 @@ func runCertList(ctx context.Context, req plugin.Request) (view.View, error) {
 	return t, nil
 }
 
+// certTable is the certificates as rows, for the listing and for the ones the
+// overview names.
+func certTable(certs []tlsCert, withNS bool, now time.Time) view.Table {
+	cols := []view.Column{}
+	if withNS {
+		cols = append(cols, view.Column{Name: "namespace"})
+	}
+	cols = append(cols,
+		view.Column{Name: "secret", Role: view.RoleTitle},
+		view.Column{Name: "subject", Priority: 1},
+		view.Column{Name: "not-after", Kind: view.KindTimestamp},
+		view.Column{Name: "status", Kind: view.KindStatus},
+		// What the status of two certificates with the same date turns on.
+		view.Column{Name: "renewed by", Priority: 2},
+	)
+	t := view.Table{Columns: cols}
+	for _, c := range certs {
+		var row []view.Cell
+		if withNS {
+			row = append(row, view.Plain(c.Namespace))
+		}
+		t.Add(append(row, view.Plain(c.Name), view.Plain(c.Subject), view.Time(c.expiry(), c.NotAfter),
+			view.Plain(c.status(now)), view.Plain(string(c.Renewer)))...)
+	}
+	t.Total = len(t.Rows)
+	return t
+}
+
 // warnDays mirrors builtin/internal/x509check.DefaultWarnDays — see the
 // package comment above for why this plugin cannot import that constant
 // instead of restating it.
 const warnDays = 30
+
+const day = 24 * time.Hour
+
+// window is how much of its life a certificate may have left before somebody has
+// to look at it.
+//
+// One that a person renews is theirs thirty days ahead. One that a controller
+// renews is nobody's until the controller is late, and a fixed thirty days called
+// every one of them late, for days of each renewal cycle of a cluster with nothing
+// wrong: cert-manager replaces a certificate with a third of its life left, which
+// for ninety days is that very day, and CloudNativePG one of ninety days with seven
+// to go.
+//
+// cert-manager's is an eighth of the life, and three weeks at most. When it renews
+// is the Certificate's to say (renewBefore) and the Secret does not repeat it, so
+// this has to lie past what a Certificate may ordinarily ask for: below the third
+// that is the default, and below the sixth of its documentation's own example, a
+// ninety-day certificate renewed fifteen days ahead. The three weeks are for the
+// long ones, whose renewBefore is written as a month whatever they live. What is
+// left between is the time an issuance that fails is tried again, an hour later and
+// then twice as long each time, and an eighth of ninety days still leaves a person
+// eleven. A Certificate told to renew later than this is warned of before its
+// turn, which is the side to be wrong on; one that was deleted leaves its Secret
+// behind, annotation and all, and nobody renewing it, which is what being late says.
+//
+// CloudNativePG's is a day less than its seven, because it looks when it next
+// reconciles the cluster and not on the hour. An operator told to renew later
+// (EXPIRING_CHECK_THRESHOLD) says so nowhere this can read.
+func (c tlsCert) window() time.Duration {
+	switch c.Renewer {
+	case certManager:
+		return min(c.NotAfter.Sub(c.NotBefore)/8, 21*day)
+	case cloudNativePG:
+		return 6 * day
+	}
+	return warnDays * day
+}
 
 // parseCert decodes one Secret's tls.crt and keeps what is printed of it. A
 // Secret that fails to decode or parse reports that as its problem rather than
@@ -345,20 +434,20 @@ const warnDays = 30
 // PEM block, the order Kubernetes and every TLS peer both use) is judged; a
 // bundle's intermediates typically outlive it by years and are not the
 // question being asked.
-func parseCert(b64PEM string) (subject string, notAfter time.Time, problem string) {
+func parseCert(b64PEM string) tlsCert {
 	raw, err := base64.StdEncoding.DecodeString(b64PEM)
 	if err != nil {
-		return "", time.Time{}, "tls.crt is not valid base64"
+		return tlsCert{Problem: "tls.crt is not valid base64"}
 	}
 	block, _ := pem.Decode(raw)
 	if block == nil || block.Type != "CERTIFICATE" {
-		return "", time.Time{}, "tls.crt has no parseable certificate"
+		return tlsCert{Problem: "tls.crt has no parseable certificate"}
 	}
 	leaf, err := x509.ParseCertificate(block.Bytes)
 	if err != nil {
-		return "", time.Time{}, "tls.crt does not parse: " + err.Error()
+		return tlsCert{Problem: "tls.crt does not parse: " + err.Error()}
 	}
-	return leaf.Subject.CommonName, leaf.NotAfter, ""
+	return tlsCert{Subject: leaf.Subject.CommonName, NotBefore: leaf.NotBefore, NotAfter: leaf.NotAfter}
 }
 
 // status is the word a page prints for the certificate at the moment it is
@@ -372,10 +461,14 @@ func (c tlsCert) status(now time.Time) string {
 		return "invalid — " + c.Problem
 	case c.NotAfter.Before(now):
 		return "expired"
-	case c.NotAfter.Sub(now) < warnDays*24*time.Hour:
-		return "expiring soon"
+	case c.NotAfter.Sub(now) >= c.window():
+		return "ok"
+	case c.Renewer != "":
+		// Not the same work: the certificate of a person is renewed, and the one of
+		// a controller is found out about there.
+		return "expiring — " + string(c.Renewer) + " has not renewed it"
 	}
-	return "ok"
+	return "expiring soon"
 }
 
 // expiry is the date a listing prints, empty for a certificate that did not
@@ -387,31 +480,36 @@ func (c tlsCert) expiry() string {
 	return c.NotAfter.Format("2006-01-02")
 }
 
+// certTrouble is the certificates kube.overview names, the most pressing of each
+// first: of the ones about to lapse the one with least left, and of the lapsed the
+// one that lapsed last, which is today's outage where another is a Secret nobody
+// has used for a year.
+type certTrouble struct{ expired, invalid, soon []tlsCert }
+
+func (t certTrouble) all() []tlsCert { return slices.Concat(t.expired, t.invalid, t.soon) }
+
 // certPressure is kube.overview's own summary: which secrets are already
 // past their certificate's expiry, which hold no certificate that parses, and
-// which are inside the warning window but not yet there. "secret/namespace"
-// rather than the certificate's subject, because the subject is what the
-// object is *for* and the secret name is what an operator runs `kubectl
-// describe secret` against next.
+// which are inside their window but not yet there.
 //
 // An invalid one is as broken as an expired one, and was in neither count: a
 // TLS secret whose tls.crt is not a certificate is red in kube.cert.list and
 // was nowhere in the overview whose job is to say a certificate needs looking
 // at.
-func certPressure(certs []tlsCert, now time.Time) (expired, invalid, expiringSoon []string) {
+func certPressure(certs []tlsCert, now time.Time) certTrouble {
+	var t certTrouble
 	for _, c := range certs {
-		label := c.Namespace + "/" + c.Name
-		switch {
+		switch left := c.NotAfter.Sub(now); {
 		case c.Problem != "":
-			invalid = append(invalid, label)
-		case c.status(now) == "expired":
-			expired = append(expired, label)
-		case c.status(now) == "expiring soon":
-			expiringSoon = append(expiringSoon, label)
+			t.invalid = append(t.invalid, c)
+		case left < 0:
+			t.expired = append(t.expired, c)
+		case left < c.window():
+			t.soon = append(t.soon, c)
 		}
 	}
-	sort.Strings(expired)
-	sort.Strings(invalid)
-	sort.Strings(expiringSoon)
-	return expired, invalid, expiringSoon
+	// Stable over a read that is sorted by namespace and name.
+	slices.SortStableFunc(t.expired, func(a, b tlsCert) int { return b.NotAfter.Compare(a.NotAfter) })
+	slices.SortStableFunc(t.soon, func(a, b tlsCert) int { return a.NotAfter.Compare(b.NotAfter) })
+	return t
 }
