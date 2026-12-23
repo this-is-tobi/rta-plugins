@@ -171,6 +171,25 @@ func TestPipelineJobsReadInStageOrderWithTheirReason(t *testing.T) {
 	}
 }
 
+// A colour is where to look. The statuses are those of the pipelines API
+// (docs.gitlab.com/api/pipelines); a job that deploys on demand is manual in every
+// pipeline, for as long as nobody wants it.
+func TestAJobIsColouredByWhetherItNeedsAnybody(t *testing.T) {
+	for want, statuses := range map[string][]string{
+		"ok":   {"success"},
+		"fail": {"failed"},
+		"off":  {"skipped", "canceled", "canceling"},
+		"info": {"created", "waiting_for_resource", "waiting_for_callback", "preparing", "pending", "running", "scheduled", "manual"},
+		"warn": {"a_status_of_tomorrow"},
+	} {
+		for _, status := range statuses {
+			if got := pipelineCell(status); got.Value != want {
+				t.Errorf("%s is graded %q, want %q", status, got.Value, want)
+			}
+		}
+	}
+}
+
 func TestApprovalsSayWhoAndHowManyMore(t *testing.T) {
 	a := approvalsRep{ApprovalsLeft: 1}
 	a.ApprovedBy = append(a.ApprovedBy, struct {
