@@ -45,10 +45,6 @@ func connFields() []plugin.Field {
 			fields[i].Help = "PEM bundle of the CA that the certificates of GitHub, and of the storage a job's log is " +
 				"served from, are checked against, in place of this machine's own trust store — read for whichever " +
 				"of the two answers over https"
-			// The rta this module pins writes the plugin's reference page as a
-			// built-in's, and refuses there a setting declared as a file a
-			// profile reads for each call. The path is read all the same.
-			fields[i].File = plugin.FileNone
 		}
 	}
 	return append(fields, plugin.Field{Name: "token", Type: plugin.Secret, Local: true, EnvFallback: true,
