@@ -292,6 +292,14 @@ func TestTheCreatedbLineConnectsTheWayTheRestoreDid(t *testing.T) {
 	if plain := createdbHint(reqFor(t, "pg.restore", map[string]any{"database": "prod", "host": "10.0.0.5", "user": "app"})); strings.Contains(plain, "PG") {
 		t.Errorf("createdb line = %q sets what the restore did not use", plain)
 	}
+	// With no CA named, verify-full checks this machine's own, which the
+	// restore's tool is told by libpq's word for them. Left out of the line,
+	// createdb looked for a root certificate under ~/.postgresql instead.
+	system := createdbHint(reqFor(t, "pg.restore", map[string]any{"database": "prod", "host": "db.internal", "user": "app",
+		"sslmode": "verify-full"}))
+	if !strings.Contains(system, "PGSSLMODE=verify-full PGSSLROOTCERT=system createdb") {
+		t.Errorf("createdb line = %q, want this machine's CAs named as the restore's tool has them", system)
+	}
 }
 
 // A server that wants a client certificate answers a connection without a good
