@@ -61,6 +61,11 @@ type fixture struct {
 	df         string
 	// dfFails and imagesFail are the stderr the call fails with; empty answers.
 	dfFails, imagesFail string
+	// inspect is the lines `inspect --format` answers for the containers that
+	// are running or restarting, and inspectFails the stderr it fails with
+	// after printing them.
+	inspect      []string
+	inspectFails string
 }
 
 // served puts a docker on the PATH of the plugin that answers `ps`, `system df`
@@ -81,9 +86,14 @@ func served(t *testing.T, fx fixture) func() []string {
 	images := write("images.jsonl", imagesJSON)
 	dfErr := write("df.err", fx.dfFails)
 	imagesErr := write("images.err", fx.imagesFail)
+	inspect := write("inspect.out", strings.Join(fx.inspect, "\n")+"\n")
+	inspectErr := write("inspect.err", fx.inspectFails)
 	log := filepath.Join(dir, "calls.log")
 	scriptedDocker(t, `echo "$*" >> `+log+`
 case " $* " in
+  *" inspect "*)
+    cat `+inspect+`
+    if [ -s `+inspectErr+` ]; then cat `+inspectErr+` >&2; exit 1; fi ;;
   *" system df "*)
     if [ -s `+dfErr+` ]; then cat `+dfErr+` >&2; exit 1; fi
     cat `+df+` ;;
@@ -376,9 +386,9 @@ func TestTheCompactPageNeverListsTheImagesAndTheDetailedPageDoes(t *testing.T) {
 				got = append(got, strings.Join(strings.Fields(c)[:2], " "))
 			}
 			slices.Sort(got)
-			want := []string{"ps --format", "system df"}
+			want := []string{"inspect --type=container", "ps --format", "system df"}
 			if detail {
-				want = []string{"image ls", "ps --format", "system df"}
+				want = []string{"image ls", "inspect --type=container", "ps --format", "system df"}
 			}
 			if !slices.Equal(got, want) {
 				t.Errorf("calls = %v, want %v", got, want)

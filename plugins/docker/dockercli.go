@@ -256,7 +256,9 @@ func run(ctx context.Context, c connection, args ...string) ([]byte, *view.Error
 	if err == nil {
 		return out, nil
 	}
-	return nil, classify(ctx, err, errBuf.String(), args, c)
+	// What was printed before the failure comes back beside it: `inspect` of
+	// several containers answers for the ones it finds and fails for the rest.
+	return out, classify(ctx, err, errBuf.String(), args, c)
 }
 
 // classify turns a docker failure into something an operator can act on.

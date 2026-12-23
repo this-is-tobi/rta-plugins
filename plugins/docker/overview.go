@@ -23,9 +23,10 @@ import (
 // of its own: a daemon that does not is the whole of the page, and one that does
 // is the "ok".
 //
-// Two calls make the compact page, `ps` and `system df`, one after the other: a
-// daemon that does not answer the first has no second to wait for. The image
-// list, which only the detailed page reads, is a third that it makes and the
+// Three calls make the compact page, one after the other: `ps`, one `inspect`
+// of the containers that are up for what `ps` leaves out (restarts.go), and
+// `system df`. A daemon that does not answer the first has no other to wait for. The image
+// list, which only the detailed page reads, is a fourth that it makes and the
 // compact page does not. It used to be the second call, summed into a figure
 // that counted every layer shared between images once for each of them and left
 // out the volumes and the build cache, which are where the disk usually went.
@@ -72,8 +73,13 @@ func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 	if verr != nil {
 		return unanswered(verr, c), nil
 	}
+	states, statesErr := fetchRunStates(ctx, c, rows)
 	usage, usageErr := fetchDiskUsage(ctx, c)
-	p := readOverview(rows, usage, usageErr)
+	p := readOverview(rows, states, usage, usageErr)
+	p.statesErr = statesErr
+	if statesErr != nil {
+		p.clauses = append(p.clauses, clause{rankUnread, "restarts could not be read"})
+	}
 	if !req.Bool("detail") {
 		return view.KeyValue{Pairs: p.compact(), Numbers: p.numbers()}, nil
 	}
@@ -105,7 +111,14 @@ type overviewPage struct {
 	clauses  []clause
 	usage    []diskRow
 	usageErr *view.Error
+	// states is what `inspect` said of the containers that are up, statesErr
+	// why it said nothing, and now the moment their starts are measured from.
+	states    map[string]runState
+	statesErr *view.Error
+	now       time.Time
 }
+
+func (p overviewPage) kindOf(r containerRow) kind { return kindWith(r, p.states[r.ID], p.now) }
 
 // problem is a container the page names.
 type problem struct {
@@ -113,14 +126,14 @@ type problem struct {
 	kind kind
 }
 
-func readOverview(rows []containerRow, usage []diskRow, usageErr *view.Error) overviewPage {
-	p := overviewPage{rows: rows, usage: usage, usageErr: usageErr}
+func readOverview(rows []containerRow, states map[string]runState, usage []diskRow, usageErr *view.Error) overviewPage {
+	p := overviewPage{rows: rows, states: states, now: time.Now(), usage: usage, usageErr: usageErr}
 	counts := map[kind]int{}
 	for _, r := range rows {
 		if strings.EqualFold(r.State, "running") {
 			p.running++
 		}
-		k := kindOf(r)
+		k := p.kindOf(r)
 		switch k {
 		case kindFine:
 		case kindExitedCleanly:
@@ -144,6 +157,8 @@ func readOverview(rows []containerRow, usage []diskRow, usageErr *view.Error) ov
 		{kindUnhealthy, rankFail, "unhealthy"},
 		{kindRestarting, rankFail, "restarting"},
 		{kindDead, rankFail, "dead"},
+		{kindRestartedLately, rankWarn, "restarted lately"},
+		{kindOOM, rankWarn, "with a process OOM-killed"},
 		{kindCrashed, rankWarn, "exited non-zero"},
 		{kindStopped, rankWarn, "not running"},
 	} {
@@ -234,7 +249,7 @@ func (p overviewPage) problemsRow() string {
 	}
 	names := make([]string, len(p.problems))
 	for i, pr := range p.problems {
-		names[i] = pr.row.Names + " (" + pr.kind.word(pr.row) + ")"
+		names[i] = pr.row.Names + " (" + pr.kind.word(pr.row, p.states[pr.row.ID], p.now) + ")"
 	}
 	return fitList(names, rowRoom, worstContainers, moreWords)
 }
@@ -246,14 +261,23 @@ func (p overviewPage) diskRow() string {
 	return diskValue(p.usage)
 }
 
+// restartsLine is the row of an `inspect` that did not answer, and nothing
+// when it did: its figures are said on the problems row.
+func (p overviewPage) restartsLine() []view.Pair {
+	if p.statesErr == nil {
+		return nil
+	}
+	return []view.Pair{{Key: "restarts", Value: unreadable(p.statesErr), Status: view.StatusPlain}}
+}
+
 // compact is the page a tile and an agent read.
 func (p overviewPage) compact() []view.Pair {
-	return []view.Pair{
+	return append([]view.Pair{
 		p.statusLine(),
 		p.containersLine(),
 		p.problemsLine(),
 		{Key: "disk", Value: p.diskRow()},
-	}
+	}, p.restartsLine()...)
 }
 
 // unreadable is how a row says the daemon would not tell it what it is made of.
@@ -271,21 +295,21 @@ func unreadable(e *view.Error) string {
 // detail is the whole page: the rows of the compact one beside the daemon's own
 // word that it answers and the images, then the tables of what they are made of.
 func (p overviewPage) detail(images []imageRow, imgErr *view.Error) view.View {
-	pairs := []view.Pair{
+	pairs := append([]view.Pair{
 		p.statusLine(),
 		{Key: "daemon", Value: "answering"},
 		p.containersLine(),
 		p.problemsLine(),
 		{Key: "disk", Value: p.diskRow()},
 		{Key: "images", Value: imagesRow(images, imgErr)},
-	}
+	}, p.restartsLine()...)
 	sections := []view.Section{{ID: "daemon", Title: "Daemon", View: view.KeyValue{Pairs: pairs, Numbers: p.numbers()}}}
 
 	// Everything that is not running and well, the one-shots that finished
 	// included: the compact page counts them, and this is where they are named.
 	var unwell []containerRow
 	for _, r := range p.rows {
-		if kindOf(r) != kindFine {
+		if p.kindOf(r) != kindFine {
 			unwell = append(unwell, r)
 		}
 	}
@@ -318,6 +342,9 @@ func (p overviewPage) detail(images []imageRow, imgErr *view.Error) view.View {
 	}
 	if imgErr != nil {
 		page.Warnings = append(page.Warnings, *imgErr)
+	}
+	if p.statesErr != nil {
+		page.Warnings = append(page.Warnings, *p.statesErr)
 	}
 	return page
 }
