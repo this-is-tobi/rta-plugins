@@ -3,16 +3,12 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/tls"
-	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	stdnet "net"
 	"net/http"
 	"net/url"
-	"os"
 	"regexp"
 	"strings"
 	"time"
@@ -22,49 +18,49 @@ import (
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
+// service is the connection to Qdrant's REST API: its settings, the client a
+// call goes through and the words for a call that never got an answer are the
+// SDK's. What is left here is Qdrant's own: what an answer it did give means,
+// what only somebody who knows the product adds to a failure (classify), and
+// how long a snapshot may take.
+var service = plugin.Service{
+	Namespace: "qdrant",
+	Product:   "Qdrant",
+	Reach:     plugin.EndpointURL,
+	Switch:    plugin.TLSByScheme,
+	Default:   "http://127.0.0.1:6333",
+	Port:      6333,
+	// A server asked to write a snapshot, or to recover a collection from one,
+	// answers once that is done, which takes as long as the collection is large.
+	// Every other request is given up on by its own context (call).
+	ResponseTimeout: plugin.NoTimeout,
+}
+
 // connFields are the inputs every capability here shares.
 //
 // Every one is Local, and that is the security property rather than a detail.
 // Together they name which instance this call reaches and as whom, and an MCP
 // caller may not choose that: caller values resolve above config and above the
-// host's own environment, so an agent that could set `address` would point
-// rta at an instance of its own and have the host supply $RTA_QDRANT_API_KEY
-// beside it. Config still fills these and a person at a terminal still passes
-// them as ordinary flags.
+// host's own environment, so an agent that could set `url` would point rta at
+// an instance of its own and have the host supply $RTA_QDRANT_API_KEY beside
+// it. Config still fills these and a person at a terminal still passes them as
+// ordinary flags.
 func connFields() []plugin.Field {
-	return []plugin.Field{
-		// Qdrant serves REST on 6333 and gRPC on 6334. This speaks REST, so
-		// 6334 will not answer it — which classify says out loud, because the
-		// failure otherwise names neither port nor protocol.
-		{Name: "address", Type: plugin.String, Default: "127.0.0.1:6333", Config: "address",
-			Local: true, Endpoint: plugin.EndpointAddress, Help: "Qdrant REST address, host[:port]"},
-		// Local for the downgrade reason rather than the redirect one: an
-		// agent that could set this could ask for plaintext against an
-		// instance the operator configured as HTTPS.
-		{Name: "tls", Type: plugin.Bool, Default: false, Config: "tls",
-			Local: true, Endpoint: plugin.EndpointTLS,
-			Help: "use HTTPS (a local Qdrant ordinarily does not)"},
-		{Name: "api-key", Type: plugin.Secret, Local: true, EnvFallback: true,
-			Help: "API key, for an instance that requires one"},
-		// Local for the same reason plugins/etcd's own ca-file is: it is read
-		// off this machine's disk, not held as a value rta's own store could
-		// manage. Not a plugin.Secret: a CA certificate is the public half
-		// of a key pair, the half a CA hands out for wide distribution so
-		// anyone can verify what it signed — the same reason an OS trust
-		// store ships thousands of them in the clear. ca-file only needs
-		// Local for the file-read-primitive reason address does, not
-		// because its contents are sensitive.
-		{Name: "ca-file", Type: plugin.String, Default: "", Config: "ca-file",
-			Local: true, Help: "PEM bundle of the CA to verify the server against, in place of this machine's own trust store"},
-		// The name the certificate is checked for when it is not the host
-		// dialled — above all through a kube: or ssh: forward, whose end is
-		// 127.0.0.1 whatever the instance is called, and which a service's
-		// certificate names only by luck. Checked as strictly as the host would
-		// have been: it moves the check, never loosens it. Local for the reason
-		// tls is: what a certificate has to prove is the operator's to say.
-		{Name: "tls-server-name", Type: plugin.String, Default: "", Config: "tls-server-name",
-			Local: true, Help: "name to check the server's certificate for, in place of the address's host"},
+	fields := service.Fields()
+	for i := range fields {
+		switch fields[i].Name {
+		case "url":
+			// The whole of it by example, since this is also what a configuration
+			// that still says `address` and `tls` is told to write (Plugin.Renamed).
+			// And the port, because Qdrant serves REST on 6333 and gRPC on 6334, one
+			// character away, and the failure of the one names neither port nor
+			// protocol.
+			fields[i].Help += " — the REST API's, port included, such as https://qdrant.internal:6333; the gRPC " +
+				"port, 6334, does not answer it"
+		}
 	}
+	return append(fields, plugin.Field{Name: "api-key", Type: plugin.Secret, Local: true, EnvFallback: true,
+		Help: "API key, for an instance that requires one"})
 }
 
 // requestTimeout bounds every call. Qdrant answers most of these instantly,
@@ -155,7 +151,7 @@ func slowCall(ctx context.Context, req plugin.Request, method, path string, body
 		httpReq.Header.Set("Content-Type", "application/json")
 	}
 
-	client, verr := httpClient(req)
+	client, verr := httpClient(ctx, req)
 	if verr != nil {
 		return verr
 	}
@@ -200,23 +196,20 @@ func slowCall(ctx context.Context, req plugin.Request, method, path string, body
 }
 
 // newRequest builds one authenticated request against the configured
-// endpoint — the scheme decision, the Accept header and the api-key in one
-// place, so the JSON path above and the snapshot transfers in dump.go cannot
-// drift on any of them.
+// endpoint — the address, the Accept header and the api-key in one place, so
+// the JSON path above and the snapshot transfers in dump.go and restore.go
+// cannot drift on any of them. path is joined to url as it is written, a path
+// of url's own before it, which is where a proxy serves an instance beside
+// other things.
 func newRequest(ctx context.Context, req plugin.Request, method, path string,
 	body io.Reader) (*http.Request, *view.Error) {
-	base := "http://"
-	if tlsOn(req) {
-		base = "https://"
+	target, verr := service.Target(req)
+	if verr != nil {
+		return nil, verr
 	}
-	base += req.String("address")
-
-	httpReq, err := http.NewRequestWithContext(ctx, method, base+path, body)
+	httpReq, err := http.NewRequestWithContext(ctx, method, target.String()+path, body)
 	if err != nil {
-		return nil, view.Errorf("qdrant.endpoint.invalid", "%v", err).
-			WithHint(req.Surface().SettingName("address") + " is host[:port] with no scheme — set " +
-				req.Surface().SettingName("tls") + " separately").
-			WithInput("address")
+		return nil, view.Errorf("qdrant.request.invalid", "the address of this request does not parse")
 	}
 	httpReq.Header.Set("Accept", "application/json")
 	if key := req.String("api-key"); key != "" {
@@ -225,126 +218,67 @@ func newRequest(ctx context.Context, req plugin.Request, method, path string,
 	return httpReq, nil
 }
 
-// refuseRedirect is this plugin's answer to a redirect: none is followed.
+// clientKey carries, on a context, the client the requests made under it go
+// through (withClient). On the context for the reason requestTimeoutKey is: the
+// requests are made by helpers the capabilities share.
+type clientKey struct{}
+
+// callClient is that client, or why the settings make none.
+type callClient struct {
+	http *http.Client
+	verr *view.Error
+}
+
+// withClient is ctx for one run of a capability, whose requests all go through
+// one client, and what lets go of its connections when the run is over.
 //
-// **A redirect carries the credential wherever it points.** The api-key travels in a header of its own, which Go does not strip from
-// a request it sends on to another domain, whatever the scheme.
-// Go strips only Authorization and Cookie from a request it sends on to another
-// domain, and compares the domain alone, so a hop to another scheme or port of
-// the same host keeps even those. A Qdrant the API is reached on has no
-// redirect to give; one is a proxy rewriting the scheme or the host, and it is
-// refused as that — said, not followed and not dropped silently — so a ca-file
-// named for an https:// URL never stands behind a second hop it was not asked
-// about. The same rule rta's own operator channel keeps.
-func refuseRedirect(req *http.Request, _ []*http.Request) error {
-	return redirectRefused{to: req.URL.Redacted()}
-}
-
-// redirectRefused is the error refuseRedirect returns, typed so that the
-// failure it becomes is its own and not "could not reach" a server that
-// answered.
-type redirectRefused struct{ to string }
-
-func (e redirectRefused) Error() string {
-	return "Qdrant does not follow redirects (got one to " + e.to + ")"
-}
-
-// httpClient is the default transport unless ca-file names a CA to trust beyond
-// this machine's own store, in which case it is a client built for exactly
-// that — read and parsed fresh on every call, the same as every other input
-// here, because this plugin keeps no client or connection across calls to
-// begin with (call is the only entry point, per-request end to end).
+// **One for the run and not one for each request.** The overview makes a
+// request for every collection, and a client built for each would open a
+// connection, and shake hands over TLS, a hundred times over for one page.
 //
-// The path with a leading ~ resolved, as every other path a plugin reads
-// is. Opened as typed, ~/ca.pem was a path under a directory named ~, and a
-// CA sitting in the operator's home was answered as no such file.
+// **And none for longer than the run.** One process serves every profile and
+// every caller, and a connection kept from one would carry another's request.
 //
-// And unless tls-server-name names what the certificate is checked for in
-// place of the endpoint's host: the handshake's ServerName, and the SNI it
-// sends.
-func httpClient(req plugin.Request) (*http.Client, *view.Error) {
-	ca := plugin.ExpandHome(req.String("ca-file"))
-	if ca == "" && serverName(req) == "" {
-		return &http.Client{CheckRedirect: refuseRedirect}, nil
+// What is wrong with the settings is kept for the first request to answer, so
+// a run that refuses for a reason of its own, before it has asked anything,
+// still answers with that.
+func withClient(ctx context.Context, req plugin.Request) (context.Context, func()) {
+	client, verr := service.HTTPClient(req)
+	done := func() {}
+	if verr == nil {
+		done = client.CloseIdleConnections
 	}
-	// MinVersion is Go's own client default already; stated so the config
-	// says what it accepts, as plugins/keycloak's does.
-	cfg := &tls.Config{MinVersion: tls.VersionTLS12, ServerName: serverName(req)}
-	if ca == "" {
-		return &http.Client{Transport: transport(cfg), CheckRedirect: refuseRedirect}, nil
-	}
-	sf := req.Surface()
-	pem, err := os.ReadFile(ca)
-	if err != nil {
-		return nil, view.Errorf("qdrant.tls.ca.unreadable", "%v", err).
-			WithHint(sf.SettingName("ca-file") + " is a path on this machine, read by rta rather than by the server").
-			WithInput(plugin.PathInput("ca-file", err))
-	}
-	pool := x509.NewCertPool()
-	// What the file has to hold, rather than a guess at what it held instead.
-	// The hint once said "not the server's own certificate", and a
-	// self-signed server's own certificate is exactly what belongs here — the
-	// untrusted-certificate hint in classify sends the reader to put it here —
-	// while one in PEM never reaches this line at all: only a file with no PEM
-	// certificate in it does, a private key or a DER-encoded certificate.
-	if !pool.AppendCertsFromPEM(pem) {
-		return nil, view.Errorf("qdrant.tls.ca.invalid", "%s holds no PEM certificate", ca).
-			WithHint(sf.SettingName("ca-file") + " wants a PEM certificate — the CA's, or a self-signed " +
-				"server's own — and a private key or a DER-encoded certificate is not one").
-			WithInput("ca-file")
-	}
-	cfg.RootCAs = pool
-	return &http.Client{Transport: transport(cfg), CheckRedirect: refuseRedirect}, nil
+	return context.WithValue(ctx, clientKey{}, callClient{client, verr}), done
 }
 
-// transport is http.DefaultTransport's with cfg as its TLS settings, never a
-// bare http.Transport: a bare one has no proxy, no HTTP/2 and no dial or
-// handshake timeout, and naming a CA or a server name used to take all three
-// away. The proxy is the one the host hands every plugin (HTTP(S)_PROXY), set
-// again after the clone so nothing a dependency did to the default's decides
-// it: a CA is no longer a way around it, and a host the proxy should not see
-// belongs in NO_PROXY, as it does when no CA is named. A loopback address,
-// which every forward is, is never proxied.
-func transport(cfg *tls.Config) *http.Transport {
-	t := http.DefaultTransport.(*http.Transport).Clone()
-	t.Proxy = http.ProxyFromEnvironment
-	t.TLSClientConfig = cfg
-	return t
+// httpClient is the client of the run ctx is of, or one of its own for a
+// request made outside any.
+func httpClient(ctx context.Context, req plugin.Request) (*http.Client, *view.Error) {
+	if c, ok := ctx.Value(clientKey{}).(callClient); ok {
+		return c.http, c.verr
+	}
+	return service.HTTPClient(req)
 }
 
-// serverName is the name the certificate is checked for in place of the
-// endpoint's host, or "" for the host.
-func serverName(req plugin.Request) string { return strings.TrimSpace(req.String("tls-server-name")) }
+// endpoint is the address this call goes to, for a sentence and a receipt. A
+// url that cannot be used is refused before anything is asked and never
+// repeated, so here it is only named: what makes it unusable may be a password
+// typed into it.
+func endpoint(req plugin.Request) string {
+	target, verr := service.Target(req)
+	if verr != nil {
+		return "the address in " + req.Surface().SettingName("url")
+	}
+	return target.String()
+}
 
 // reachArgs points a call this one hands its reader at the instance it reached
-// (Request.ReachArgs): the profile whenever there was one, and the endpoint
-// only when the host opened no forward — through one it was 127.0.0.1 and a
-// port that closed with the call, and the profile reaches the instance again.
-// Reached directly the endpoint stays, with how it was reached when that was
-// protected: tls when on, the CA when named, and the name the certificate was
-// checked for, each of which turns TLS on by itself. Never the api-key. To an
-// agent the profile alone: the rest is Local, and the bridge drops what an
-// agent sends.
+// (Service.ReachArgs), and never holds the api-key.
 //
 // **Without them, the call named reached another instance.** Pasted, it ran
 // against whatever endpoint the configuration there names, and a collection
 // "not found" was looked for again somewhere it was never going to be.
-func reachArgs(req plugin.Request) []plugin.Arg {
-	if req.Surface() == plugin.SurfaceMCP {
-		return req.ReachArgs()
-	}
-	args := req.ReachArgs(plugin.Arg{Name: "address", Value: req.String("address")})
-	if req.Bool("tls") {
-		args = append(args, plugin.Arg{Name: "tls", Value: true})
-	}
-	if ca := req.String("ca-file"); ca != "" {
-		args = append(args, plugin.Arg{Name: "ca-file", Value: ca})
-	}
-	if name := serverName(req); name != "" {
-		args = append(args, plugin.Arg{Name: "tls-server-name", Value: name})
-	}
-	return args
-}
+func reachArgs(req plugin.Request) []plugin.Arg { return service.ReachArgs(req) }
 
 // nextCall names capability id called with args and reachArgs, for a hint
 // that sends its reader to it next, quoted for the sentence around it — or by
@@ -359,40 +293,6 @@ func nextCall(req plugin.Request, id string, args ...plugin.Arg) string {
 	return "`" + sf.Call(id, args...) + "`"
 }
 
-// tlsOn reports whether a call speaks TLS: tls, or anything that only means
-// something over it. ca-file turns it on the same way etcd's own ca-file
-// does — the alternative is a value that silently does nothing until --tls is
-// also typed. tls-server-name, for the same reason: through a forward the
-// host turns tls off, and a name given in the profile beside it was a
-// plain-HTTP call to a TLS port.
-func tlsOn(req plugin.Request) bool {
-	return req.Bool("tls") || req.String("ca-file") != "" || serverName(req) != ""
-}
-
-// tlsExpected is the refusal for a plain-HTTP call to a port that speaks only
-// TLS. Through a forward that is the host's doing — it turns tls off, since
-// the forward's own end is plain — so the way out is named on the profile's
-// connection, where an endpoint or a tls typed over the forward's would have
-// named nothing the operator could change.
-//
-// **Not tunnel-tls, which this plugin never sees.** The host reads it for a
-// setting that is a URL and turns tls off whatever it says, and this one is
-// an address beside a switch: the hint that named it sent the operator to set
-// a key that changed nothing, and the call refused again. tls-server-name is
-// what turns TLS on through a forward (tlsOn), and the one a forward needs in
-// any case, since the address it reaches is 127.0.0.1 and the certificate is
-// for the server's own name.
-func tlsExpected(req plugin.Request) *view.Error {
-	refusal := view.Errorf("qdrant.tls.expected", "this call spoke plain HTTP to %s, which speaks only TLS",
-		req.Reached(req.String("address")))
-	if req.Tunnel() != plugin.TunnelNone {
-		return refusal.WithHint("a forward carries plain HTTP: tls-server-name on that connection, the name the " +
-			"server's certificate is for, turns TLS on through it — with ca-file when this machine does not trust " +
-			"its issuer")
-	}
-	return refusal.WithHint(req.Surface().SettingName("tls") + " turns TLS on")
-}
-
 // maxResponseBytes bounds one response. Points carry payloads and vectors, and
 // a scroll over a collection of documents is genuinely large — this is a
 // backstop against a wrong endpoint, not a working limit.
@@ -405,7 +305,12 @@ var maxResponseBytes int64 = 32 << 20
 // classifyStatus turns an HTTP failure into something an operator can act on.
 // Qdrant puts a reason in the body, and it is usually the useful half.
 func classifyStatus(code int, body []byte, req plugin.Request) *view.Error {
-	where := req.Reached(req.String("address"))
+	// A TLS port's answer to a call in the clear, and a proxy's to one it did not
+	// carry, are no answer of the API's.
+	if verr := service.AnswerRefusal(req, code, body); verr != nil {
+		return verr
+	}
+	where := req.Reached(endpoint(req))
 	detail := qdrantErrorText(body)
 
 	switch code {
@@ -499,136 +404,36 @@ func qdrantErrorText(body []byte) string {
 	return format.Clip(text, 300)
 }
 
-// classify turns a transport failure into something an operator can act on.
+// classify words a call that ended before an answer came back, as service does,
+// and adds what only somebody who knows Qdrant can.
 func classify(err error, req plugin.Request) *view.Error {
-	var already *view.Error
-	if errors.As(err, &already) {
-		return already
+	verr := service.Refusal(req, err)
+	if verr == nil {
+		return unanswered(err, req)
 	}
-	var redirect redirectRefused
-	if errors.As(err, &redirect) {
-		return view.Errorf("qdrant.redirect.refused", "%s answered with a redirect to %s, which this call does not follow",
-			req.Reached(req.String("address")), redirect.to).
-			WithHint("a redirect would carry the API key to wherever it points, so none is followed: " +
-				req.Surface().SettingName("address") + " is the address the Qdrant itself answers on, and a proxy " +
-				"that rewrites the scheme or the host is what usually sends one")
+	var moved *plugin.RedirectRefusal
+	switch {
+	case errors.As(err, &moved) && moved.Reason == plugin.RedirectElsewhere:
+		return verr.WithHint(verr.Hint + "; Qdrant's API sends no redirect of its own, so a proxy in front of it sent this one")
+	case verr.Code == "qdrant.timeout":
+		return verr.WithHint(verr.Hint + "; a count or a scroll over a large collection with no index is one such " +
+			"request: narrow it, or check the collection is indexed")
+	case verr.Code == "qdrant.conn.refused" && !plugin.AtProxy(err):
+		return verr.WithHint(verr.Hint + "; 6334 is its gRPC port, which will not answer this")
 	}
-	where := req.String("address")
+	return verr
+}
 
-	if errors.Is(err, context.DeadlineExceeded) {
-		return view.Errorf("qdrant.timeout", "%s did not answer in time", where).
-			WithHint("a firewall that drops rather than refuses looks exactly like this, and so does " +
-				"a count or scroll over a large collection with no index — narrow it, or check the " +
-				"collection is indexed")
-	}
-	// The name first: a dial that could not resolve its host fails with a
-	// *net.OpError wrapping the *net.DNSError, and read the other way round
-	// every name nothing resolves was reported as a port nothing listens on.
-	var dnsErr *stdnet.DNSError
-	if errors.As(err, &dnsErr) {
-		return view.Errorf("qdrant.host.unknown", "no address for %q", plugin.HostOf(where)).
-			WithHint(req.Surface().DNSHint(where))
-	}
-	sf := req.Surface()
-	// The certificate before the dial. A verdict on one is typed, so read
-	// first it answers for nothing else; the dial's questions
-	// (plugin.DialUnroutable, plugin.DialRefused) read an error's words when
-	// it carries no errno, as no verdict does, and a verdict's words hold the
-	// certificate's own names, which are the server's to choose. Read after
-	// them, a certificate valid for "connection refused", or on macOS a
-	// revoked one named so, was nothing listening, on a port that had
-	// answered with a certificate.
-	//
-	// The CA, and never TLS off. A server that got as far as presenting a
-	// certificate speaks only TLS on that port and refuses a plain-HTTP
-	// request, so turning tls off reaches nothing — and with ca-file set it
-	// does not even turn TLS off, since ca-file alone turns it on. The hint
-	// once offered it anyway, as the quick way round.
-	//
-	// Asked of plugin.CertUntrusted rather than of the type Go's verifier
-	// alone gives: with no ca-file, macOS answers a private CA's chain
-	// untyped, and it was "could not reach". And only for a verdict that
-	// means an issuer nothing here vouches for — a revoked certificate is
-	// answered untyped too, and the CA file is no cure for it but a way
-	// around the check that caught it.
-	if plugin.CertUntrusted(err) {
-		return view.Errorf("qdrant.tls.untrusted", "%s presented a certificate nothing here trusts", req.Reached(where)).
-			WithHint(sf.CAHint("ca-file") + "; turning TLS off is no way round it, as the server refuses plain HTTP")
-	}
-	// Every other verdict is its own reason, quoted in the verifier's words —
-	// the system's, for one macOS gives untyped — and never "could not reach":
-	// the server was reached, and answered with a certificate.
-	//
-	// A certificate that is not for the end of a forward the host opened is
-	// no fault of the instance's, and not one the endpoint can fix: through a
-	// forward the host fills the endpoint with 127.0.0.1 and a port of its
-	// own, which a service's certificate names only by luck. So the refusal
-	// names the forward and the name the certificate is for, and sends the
-	// reader to tls-server-name, which checks that name in 127.0.0.1's place
-	// — never to anything that checks less. Only when tls-server-name is not
-	// set: a name given and not matched is the certificate's to explain.
-	var hostErr x509.HostnameError
-	if errors.As(err, &hostErr) && req.Tunnel() != plugin.TunnelNone && serverName(req) == "" {
-		return plugin.ForwardNameRefusal(req, "qdrant.tls.forward", req.String("address"), "instance", hostErr)
-	}
-	var verifyErr *tls.CertificateVerificationError
-	if errors.As(err, &verifyErr) {
-		checked := "the host in " + sf.SettingName("address")
-		if serverName(req) != "" {
-			checked = "the name in " + sf.SettingName("tls-server-name")
-		}
-		rejected := view.Errorf("qdrant.tls.rejected", "%s presented a certificate that does not verify: %v", req.Reached(where), verifyErr.Err)
-		// A rule of macOS's own, which the verdict's words do not name: a
-		// ten-year certificate, the usual one for an instance of one's own,
-		// is "not standards compliant" there, and the hint below would have
-		// sent its reader to check dates that were fine.
-		if hint := plugin.CertPolicyHint(err); hint != "" {
-			return rejected.WithHint(hint)
-		}
-		return rejected.WithHint("a certificate is checked for " + checked +
-			", its dates and the use it was issued for, as well as for who issued it")
-	}
-	// Short of the host, before the port: a dial that found no way there
-	// reached nothing that could refuse it, and read as refused, an instance
-	// behind a VPN that is down, or at an address of another network's, was
-	// "nothing is listening" about a port no packet reached.
-	//
-	// Each read by the operating system's own error (plugin.DialUnroutable,
-	// plugin.DialRefused), never by the *net.OpError around it, which every
-	// failed dial is: read that way, a dial that was reset was "nothing is
-	// listening" too, and one that timed out never reached the timeout below.
-	if plugin.DialUnroutable(err) {
-		reason := err
-		var netErr *stdnet.OpError
-		if errors.As(err, &netErr) {
-			reason = netErr.Err
-		}
-		return view.Errorf("qdrant.conn.unreachable", "%s cannot be reached from this machine: %v", where, reason).
-			WithHint("no route leads there from here — a VPN or tunnel the instance sits behind that is " +
-				"down looks exactly like this, and so does " + sf.SettingName("address") + " naming " +
-				"an address on a network this machine is not on")
-	}
-	if plugin.DialRefused(err) {
-		return view.Errorf("qdrant.conn.refused", "nothing is listening on %s", where).
-			WithHint("is the server up, and is " + sf.SettingName("address") + " right? Qdrant serves REST on 6333 " +
-				"and gRPC on 6334, and the gRPC port will not answer this")
-	}
+// unanswered is the failure service has no name for: by its reason alone, since
+// Go puts the address it last asked before it, which a redirect within the
+// server may have signed.
+func unanswered(err error, req plugin.Request) *view.Error {
 	var urlErr *url.Error
-	if errors.As(err, &urlErr) && urlErr.Timeout() {
-		return view.Errorf("qdrant.timeout", "%s did not answer in time", where).
-			WithHint("a firewall that drops rather than refuses looks exactly like this")
+	if errors.As(err, &urlErr) {
+		err = urlErr.Err
 	}
-	// A TLS alert where a response line belongs: plain HTTP to a Qdrant that
-	// speaks only TLS, which a forward carries unless the profile says its far
-	// end does. Read as the failure it quoted, it was "could not reach" a
-	// server that had answered, in bytes, with the page of every input for a
-	// hint. Only for a call that spoke plain HTTP: over TLS no alert reaches
-	// the client as a response line.
-	if !tlsOn(req) && plugin.TLSExpected(err) {
-		return tlsExpected(req)
-	}
-	return view.Errorf("qdrant.conn.failed", "could not reach %s: %v", where, err).
-		WithHint(sf.SettingsHint("qdrant.overview"))
+	return view.Errorf("qdrant.conn.failed", "could not reach %s: %v", req.Reached(endpoint(req)), err).
+		WithHint(req.Surface().SettingsHint("qdrant.overview"))
 }
 
 // ofCollection is verr naming the collection input when it is the instance's
@@ -655,6 +460,6 @@ func pathFor(format string, name string) string {
 // is the gRPC port, it is one character away from 6333, and it accepts the
 // connection before failing to answer.
 func malformed(req plugin.Request) *view.Error {
-	return view.Errorf("qdrant.response.malformed", "%s did not answer with JSON", req.Reached(req.String("address"))).
+	return view.Errorf("qdrant.response.malformed", "%s did not answer with JSON", req.Reached(endpoint(req))).
 		WithHint("Qdrant serves REST on 6333 and gRPC on 6334 — the gRPC port will not answer this")
 }

@@ -73,8 +73,6 @@ func newFakeQdrant(t *testing.T, routes map[string]string) *fakeQdrant {
 	return f
 }
 
-func (f *fakeQdrant) endpoint() string { return strings.TrimPrefix(f.URL, "http://") }
-
 func (f *fakeQdrant) lastBody(t *testing.T) map[string]any {
 	t.Helper()
 	if len(f.bodies) == 0 {
@@ -96,7 +94,7 @@ func req(t *testing.T, capID string, values map[string]any) plugin.Request {
 
 func reqAt(t *testing.T, f *fakeQdrant, capID string, values map[string]any) plugin.Request {
 	t.Helper()
-	values["address"] = f.endpoint()
+	values["url"] = f.URL
 	return req(t, capID, values)
 }
 
@@ -110,8 +108,6 @@ func reqAt(t *testing.T, f *fakeQdrant, capID string, values map[string]any) plu
 // pass for a capability it never ran.
 func TestConformance(t *testing.T) {
 	sdktest.Check(t, Plugin(), sdktest.WithInputs(conformanceInputs), sdktest.WithSource("."),
-		sdktest.Skip(sdktest.RuleService, "qdrant",
-			"its connection is older than plugin.Service and has not moved to one yet"),
 		sdktest.Skip(sdktest.RuleDryRunOffline, "qdrant.points.scroll",
 			"classified write for what it discloses, so its dry run is the read"))
 }
@@ -131,7 +127,7 @@ func TestConformance(t *testing.T) {
 // one that is not there or is empty.
 func conformanceInputs(dir string) map[string]map[string]any {
 	conn := func(m map[string]any) map[string]any {
-		m["address"] = sdktest.Nowhere(dir)
+		m["url"] = "http://" + sdktest.Nowhere(dir)
 		m["collection"] = "conformance"
 		return m
 	}
@@ -164,17 +160,17 @@ func TestEveryConnectionInputIsLocal(t *testing.T) {
 func TestTheDestinationInputIsNamedForItsRole(t *testing.T) {
 	found := false
 	for _, f := range connFields() {
-		if f.Endpoint != plugin.EndpointAddress {
+		if f.Endpoint == plugin.EndpointNone {
 			continue
 		}
 		found = true
-		if f.Name != "address" || f.Config != "address" {
-			t.Errorf("the %s input is %q (config %q), want %q: it takes host[:port], and that is the word the plugins share",
-				f.Endpoint, f.Name, f.Config, "address")
+		if f.Endpoint != plugin.EndpointURL || f.Name != "url" || f.Config != "url" {
+			t.Errorf("the %s input is %q (config %q), want %q: it takes a URL, and that is the word the plugins share",
+				f.Endpoint, f.Name, f.Config, "url")
 		}
 	}
 	if !found {
-		t.Error("no connection input declares the address role")
+		t.Error("no connection input declares where the instance is")
 	}
 }
 
@@ -493,7 +489,7 @@ func TestVectorsRenderAsASummaryRatherThanThousandsOfFloats(t *testing.T) {
 // connection before failing to answer. Nothing about the resulting error says
 // so, which is why the hint has to.
 func TestTheGRPCPortMixupIsNamedInTheHint(t *testing.T) {
-	r := req(t, "qdrant.overview", map[string]any{"address": "qdrant.internal:6334"})
+	r := req(t, "qdrant.overview", map[string]any{"url": "http://qdrant.internal:6334"})
 	got := malformed(r)
 	if !strings.Contains(got.Hint, "6334") {
 		t.Errorf("the hint does not mention the gRPC port: %q", got.Hint)
@@ -509,7 +505,7 @@ func TestANameDNSCannotResolveIsNotReadAsNothingListening(t *testing.T) {
 	err := &url.Error{Op: "Get", URL: "http://qdrant.internal:6333/",
 		Err: &stdnet.OpError{Op: "dial", Net: "tcp",
 			Err: &stdnet.DNSError{Err: "no such host", Name: "qdrant.internal", IsNotFound: true}}}
-	verr := classify(err, req(t, "qdrant.overview", map[string]any{"address": "qdrant.internal:6333"}))
+	verr := classify(err, req(t, "qdrant.overview", map[string]any{"url": "http://qdrant.internal:6333"}))
 	if verr.Code != "qdrant.host.unknown" {
 		t.Errorf("code = %s, want qdrant.host.unknown: %s", verr.Code, verr.Message)
 	}
@@ -520,7 +516,7 @@ func TestANameDNSCannotResolveIsNotReadAsNothingListening(t *testing.T) {
 // nobody is on, a reset reached no port that refused it, and a dial that
 // timed out is a timeout. Text that lost its errno is read by its words.
 func TestADialIsReadByTheErrorItCarries(t *testing.T) {
-	r := req(t, "qdrant.overview", map[string]any{"address": "10.0.0.9:6333"})
+	r := req(t, "qdrant.overview", map[string]any{"url": "http://10.0.0.9:6333"})
 	wrap := func(err error) error { return &url.Error{Op: "Get", URL: "http://10.0.0.9:6333/", Err: err} }
 	dial := func(errno syscall.Errno) error {
 		return wrap(&stdnet.OpError{Op: "dial", Net: "tcp", Err: os.NewSyscallError("connect", errno)})
@@ -562,7 +558,7 @@ func (timeoutError) Temporary() bool { return true }
 // reason, quoted in the verifier's words. The verdicts only a Mac's system
 // verifier gives, untyped, are verdicts_test.go's.
 func TestACertificateThatFailsVerificationIsNamedForWhy(t *testing.T) {
-	r := req(t, "qdrant.overview", map[string]any{"address": "qdrant.internal:6333"})
+	r := req(t, "qdrant.overview", map[string]any{"url": "http://qdrant.internal:6333"})
 	for _, tc := range []struct {
 		name string
 		err  error
@@ -570,7 +566,7 @@ func TestACertificateThatFailsVerificationIsNamedForWhy(t *testing.T) {
 	}{
 		{"Go's own verifier", x509.UnknownAuthorityError{}, "qdrant.tls.untrusted"},
 		{"a name it is not for", x509.HostnameError{Certificate: &x509.Certificate{}, Host: "qdrant.internal"},
-			"qdrant.tls.rejected"},
+			"qdrant.tls.name"},
 		{"a date it is not valid on", x509.CertificateInvalidError{Cert: &x509.Certificate{}, Reason: x509.Expired},
 			"qdrant.tls.rejected"},
 	} {
@@ -588,9 +584,9 @@ func TestACertificateThatFailsVerificationIsNamedForWhy(t *testing.T) {
 
 // A Qdrant that speaks only TLS answers a plain-HTTP request with the alert
 // that refuses it, which Go's client quotes as a malformed response: the
-// answer names the scheme, and where it is chosen — tls at the endpoint, and
-// through a forward tls-server-name on the profile's connection, since the
-// host turns tls off there and tunnel-tls never reaches an address.
+// answer names the scheme, and where it is chosen — in the url, and through a
+// forward with tunnel-tls on the profile's connection, since the host writes
+// the url there.
 func TestPlainHTTPToAPortThatSpeaksOnlyTLSNamesTheScheme(t *testing.T) {
 	// What Go's client makes of the alert a TLS-only Qdrant answers a
 	// plain-HTTP request with: the record's bytes, quoted as a response line.
@@ -604,12 +600,13 @@ func TestPlainHTTPToAPortThatSpeaksOnlyTLSNamesTheScheme(t *testing.T) {
 		sf      plugin.Surface
 		hint    string
 	}{
-		{"reached directly", "", plugin.TunnelNone, plugin.SurfaceCLI, "--tls turns TLS on"},
+		{"reached directly", "", plugin.TunnelNone, plugin.SurfaceCLI,
+			"an https:// URL is what makes the call TLS: --url names the scheme"},
 		{"reached directly, by an agent", "", plugin.TunnelNone, plugin.SurfaceMCP,
-			"the operator's `tls` setting turns TLS on"},
-		{"through a forward", "lab", plugin.TunnelKube, plugin.SurfaceCLI, "tls-server-name on that connection"},
+			"the operator's `url` setting names the scheme"},
+		{"through a forward", "lab", plugin.TunnelKube, plugin.SurfaceCLI, "`tunnel-tls: true` on that connection"},
 	} {
-		r := req(t, "qdrant.overview", map[string]any{"address": "127.0.0.1:54321"}).
+		r := req(t, "qdrant.overview", map[string]any{"url": "http://127.0.0.1:54321"}).
 			WithProfile(tc.profile, tc.tunnel).WithSurface(tc.sf)
 		got := classify(err, r)
 		if got.Code != "qdrant.tls.expected" || !strings.Contains(got.Hint, tc.hint) {
@@ -618,16 +615,16 @@ func TestPlainHTTPToAPortThatSpeaksOnlyTLSNamesTheScheme(t *testing.T) {
 		}
 		// Where the call went, said once: the endpoint or the profile and its
 		// forward, never one wrapped in the parentheses of the other.
-		want := "this call spoke plain HTTP to 127.0.0.1:54321, which speaks only TLS"
+		want := "this call reached http://127.0.0.1:54321 in the clear, and it speaks only TLS"
 		if tc.profile != "" {
-			want = "this call spoke plain HTTP to profile lab (through its kube: forward), which speaks only TLS"
+			want = "this call reached profile lab (through its kube: forward) in the clear, and it speaks only TLS"
 		}
 		if got.Message != want {
 			t.Errorf("%s: message = %q, want %q", tc.name, got.Message, want)
 		}
 	}
 	// With TLS on the answer was never plain HTTP's, whatever it quotes.
-	r := req(t, "qdrant.overview", map[string]any{"address": "127.0.0.1:54321", "tls": true})
+	r := req(t, "qdrant.overview", map[string]any{"url": "https://127.0.0.1:54321"})
 	if got := classify(err, r); got.Code == "qdrant.tls.expected" {
 		t.Errorf("a call over TLS was told it spoke plain HTTP: %q", got.Message)
 	}
@@ -654,7 +651,7 @@ func TestAnAlertForAPlainHTTPRequestIsReadAsTheScheme(t *testing.T) {
 		}
 	}()
 	_, verr := collectionTable(context.Background(), req(t, "qdrant.collection.list",
-		map[string]any{"address": l.Addr().String()}))
+		map[string]any{"url": "http://" + l.Addr().String()}))
 	if verr == nil || verr.Code != "qdrant.tls.expected" {
 		t.Fatalf("got %+v, want qdrant.tls.expected", verr)
 	}
@@ -667,19 +664,22 @@ func TestAnAlertForAPlainHTTPRequestIsReadAsTheScheme(t *testing.T) {
 // the dial's words, read first, would have had it.
 func TestACertificatesOwnNamesAreNeverReadAsTheDialsFailure(t *testing.T) {
 	sdktest.VerifierSystem(t, "darwin")
-	r := req(t, "qdrant.overview", map[string]any{"address": "qdrant.internal:6333"})
+	r := req(t, "qdrant.overview", map[string]any{"url": "http://qdrant.internal:6333"})
 	named := func(dnsName string) error {
 		return &tls.CertificateVerificationError{Err: x509.HostnameError{
 			Certificate: &x509.Certificate{DNSNames: []string{dnsName}}, Host: "qdrant.internal"}}
 	}
-	for _, verdict := range []error{
-		named(syscall.ECONNREFUSED.Error()),
-		named(syscall.EHOSTUNREACH.Error()),
-		sdktest.SystemVerdict(syscall.ECONNREFUSED.Error(), sdktest.VerdictRevoked),
+	for _, tc := range []struct {
+		verdict error
+		want    string
+	}{
+		{named(syscall.ECONNREFUSED.Error()), "qdrant.tls.name"},
+		{named(syscall.EHOSTUNREACH.Error()), "qdrant.tls.name"},
+		{sdktest.SystemVerdict(syscall.ECONNREFUSED.Error(), sdktest.VerdictRevoked), "qdrant.tls.rejected"},
 	} {
-		err := &url.Error{Op: "Get", URL: "https://qdrant.internal:6333/", Err: verdict}
-		if got := classify(err, r); got.Code != "qdrant.tls.rejected" {
-			t.Errorf("%v: classified %s %q, want qdrant.tls.rejected", verdict, got.Code, got.Message)
+		err := &url.Error{Op: "Get", URL: "https://qdrant.internal:6333/", Err: tc.verdict}
+		if got := classify(err, r); got.Code != tc.want {
+			t.Errorf("%v: classified %s %q, want %s", tc.verdict, got.Code, got.Message, tc.want)
 		}
 	}
 }
@@ -688,8 +688,8 @@ func TestACertificatesOwnNamesAreNeverReadAsTheDialsFailure(t *testing.T) {
 // step. A 401 against an instance with no key configured is the one people
 // actually hit, and it fails the same way as a wrong key.
 func TestHTTPFailuresAreClassified(t *testing.T) {
-	r := req(t, "qdrant.overview", map[string]any{"address": "qdrant.internal:6333"})
-	forwarded := req(t, "qdrant.overview", map[string]any{"address": "127.0.0.1:41233"}).
+	r := req(t, "qdrant.overview", map[string]any{"url": "http://qdrant.internal:6333"})
+	forwarded := req(t, "qdrant.overview", map[string]any{"url": "http://127.0.0.1:41233"}).
 		WithProfile("prod", plugin.TunnelKube)
 	for _, code := range []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound,
 		http.StatusTooManyRequests, http.StatusServiceUnavailable, http.StatusInternalServerError} {
@@ -729,7 +729,7 @@ func TestHTTPFailuresAreClassified(t *testing.T) {
 // cluster's own state: the credential is known, so telling its holder to set
 // the key again sends them round a loop.
 func TestAForbiddenTokenIsNotToldToSetItsKeyAgain(t *testing.T) {
-	r := req(t, "qdrant.overview", map[string]any{"address": "qdrant.internal:6333"})
+	r := req(t, "qdrant.overview", map[string]any{"url": "http://qdrant.internal:6333"})
 	got := classifyStatus(http.StatusForbidden, []byte(`{"status":{"error":"Forbidden: Global access is required"},"time":0.000027625}`), r)
 	if got.Code != "qdrant.denied" || !strings.Contains(got.Message, "Global access is required") {
 		t.Errorf("403 = %s %q", got.Code, got.Message)
@@ -754,7 +754,7 @@ func TestARejectedKeyNamesWhereItIsReadFromForEverySurface(t *testing.T) {
 		{plugin.SurfaceCLI, "the API key is read from $RTA_QDRANT_API_KEY or --api-key —"},
 		{plugin.SurfaceMCP, "the API key is read from $RTA_QDRANT_API_KEY or the operator's `api-key` setting —"},
 	} {
-		r := req(t, "qdrant.overview", map[string]any{"address": "qdrant.internal:6333"}).WithSurface(tc.surface)
+		r := req(t, "qdrant.overview", map[string]any{"url": "http://qdrant.internal:6333"}).WithSurface(tc.surface)
 		got := classifyStatus(http.StatusUnauthorized, []byte(`Invalid API key or JWT`), r)
 		if !strings.Contains(got.Hint, tc.want) {
 			t.Errorf("%s: hint = %q, want %q in it", tc.surface, got.Hint, tc.want)

@@ -21,7 +21,8 @@ import (
 func TestWhatItSaysNamesWhatItsSurfaceGives(t *testing.T) {
 	refusal := func(verr *view.Error) string { return verr.Message + "\n" + verr.Hint }
 	caRefusal := func(sf plugin.Surface, ca string) string {
-		_, verr := httpClient(req(t, "qdrant.overview", map[string]any{"ca-file": ca}).WithSurface(sf))
+		_, verr := httpClient(t.Context(), req(t, "qdrant.overview",
+			map[string]any{"url": "https://qdrant.internal:6333", "ca-file": ca}).WithSurface(sf))
 		if verr == nil {
 			t.Fatalf("a ca-file of %s was accepted", ca)
 		}
@@ -34,7 +35,7 @@ func TestWhatItSaysNamesWhatItsSurfaceGives(t *testing.T) {
 	}{
 		{
 			name:    "a collection that is not there",
-			cli:     "`rta qdrant collection list --address 127.0.0.1:6333` shows what is there",
+			cli:     "`rta qdrant collection list --url http://127.0.0.1:6333` shows what is there",
 			other:   "the `qdrant_collection_list` tool shows what is there",
 			surface: plugin.SurfaceMCP,
 			say: func(sf plugin.Surface) string {
@@ -43,16 +44,16 @@ func TestWhatItSaysNamesWhatItsSurfaceGives(t *testing.T) {
 			},
 		},
 		{
-			name:    "an endpoint written as a URL",
-			cli:     "--address is host[:port] with no scheme — set --tls separately",
-			other:   "the operator's `address` setting is host[:port] with no scheme — set the operator's `tls` setting separately",
+			name:    "a url that does not parse",
+			cli:     "--url is http:// or https://, a host, and its port",
+			other:   "the operator's `url` setting is http:// or https://, a host, and its port",
 			surface: plugin.SurfaceMCP,
 			say: func(sf plugin.Surface) string {
 				_, verr := newRequest(t.Context(), req(t, "qdrant.overview", map[string]any{
-					"address": "http://qdrant.internal:6333" + string(rune(0x7f)),
+					"url": "http://qdrant.internal:6333" + string(rune(0x7f)),
 				}).WithSurface(sf), http.MethodGet, "/", nil)
 				if verr == nil {
-					t.Fatal("an endpoint holding a control character was accepted")
+					t.Fatal("a url holding a control character was accepted")
 				}
 				return refusal(verr)
 			},
@@ -98,8 +99,8 @@ func TestWhatItSaysNamesWhatItsSurfaceGives(t *testing.T) {
 			// server's own certificate the wrong file: it is the file the
 			// untrusted-certificate hint above sends the reader to name.
 			name:    "a CA file with no PEM certificate in it",
-			cli:     "--ca-file wants a PEM certificate — the CA's, or a self-signed server's own",
-			other:   "the operator's `ca-file` setting wants a PEM certificate — the CA's, or a self-signed server's own",
+			cli:     "--ca-file wants a PEM certificate, the CA's or a self-signed server's own",
+			other:   "the operator's `ca-file` setting wants a PEM certificate, the CA's or a self-signed server's own",
 			surface: plugin.SurfaceMCP,
 			say: func(sf plugin.Surface) string {
 				der := filepath.Join(t.TempDir(), "server.der")
@@ -129,11 +130,11 @@ func TestWhatItSaysNamesWhatItsSurfaceGives(t *testing.T) {
 		},
 		{
 			name:    "the restore a dump names",
-			cli:     "rta qdrant restore '/backups/my docs.snapshot' --collection docs --address qdrant.internal:6333",
-			other:   `qdrant.restore file="/backups/my docs.snapshot" collection=docs address=qdrant.internal:6333`,
+			cli:     "rta qdrant restore '/backups/my docs.snapshot' --collection docs --url http://qdrant.internal:6333",
+			other:   `qdrant.restore file="/backups/my docs.snapshot" collection=docs url=http://qdrant.internal:6333`,
 			surface: plugin.SurfaceTUI,
 			say: func(sf plugin.Surface) string {
-				return restoreCommand(req(t, "qdrant.dump", map[string]any{"address": "qdrant.internal:6333"}).WithSurface(sf),
+				return restoreCommand(req(t, "qdrant.dump", map[string]any{"url": "http://qdrant.internal:6333"}).WithSurface(sf),
 					"docs", "/backups/my docs.snapshot")
 			},
 		},

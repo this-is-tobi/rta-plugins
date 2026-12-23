@@ -17,8 +17,8 @@ func TestTheOverviewNamesTheProfileNotTheEndOfItsForward(t *testing.T) {
 		tunnel  plugin.Tunnel
 		want    string
 	}{
-		"direct":    {"", plugin.TunnelNone, f.endpoint()},
-		"a profile": {"prod", plugin.TunnelNone, f.endpoint() + " (profile prod)"},
+		"direct":    {"", plugin.TunnelNone, f.URL},
+		"a profile": {"prod", plugin.TunnelNone, f.URL + " (profile prod)"},
 		"a forward": {"prod", plugin.TunnelKube, "profile prod (through its kube: forward)"},
 	} {
 		t.Run(name, func(t *testing.T) {

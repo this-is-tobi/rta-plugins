@@ -311,7 +311,7 @@ func TestTheWholeFenceHandedAsTheListIsTheFencedPage(t *testing.T) {
 		c := capabilityOf(t, id)
 		for _, list := range spelt {
 			f := newFakeQdrant(t, instanceRoutes())
-			in := plugin.Inputs{Fence: fence, Caller: map[string]any{"collection": list, "address": f.endpoint()}}
+			in := plugin.Inputs{Fence: fence, Caller: map[string]any{"collection": list, "url": f.URL}}
 			if breach := plugin.CheckFence(c, in); breach != nil {
 				t.Fatalf("%s: the whole fence was refused by the fence: %+v", id, breach)
 			}

@@ -55,7 +55,7 @@ func aSnapshottingInstance(t *testing.T) string {
 			_, _ = w.Write([]byte(envelope(`true`)))
 		},
 	})
-	return strings.TrimPrefix(srv.URL, "http://")
+	return srv.URL
 }
 
 // A refusal of the one input a call got wrong names it (view.Error.Input), by
@@ -70,7 +70,10 @@ func aSnapshottingInstance(t *testing.T) string {
 // replace given or go round under another name, and the refusal of an agent.
 // No one box of the call holds the fix to those.
 func TestARefusalOfOneInputNamesIt(t *testing.T) {
-	instance := func(t *testing.T) string { return newFakeQdrant(t, instanceRoutes()).endpoint() }
+	instance := func(t *testing.T) string { return newFakeQdrant(t, instanceRoutes()).URL }
+	// A CA is refused beside an http:// URL before it is read, and what is
+	// wrong with this one is found before anything is dialled.
+	overTLS := func(t *testing.T) string { return strings.Replace(instance(t), "http://", "https://", 1) }
 	for _, tc := range []struct {
 		name    string
 		cap     string
@@ -82,113 +85,124 @@ func TestARefusalOfOneInputNamesIt(t *testing.T) {
 		{name: "a collection the instance does not hold", cap: "qdrant.collection.show",
 			code: "qdrant.notfound", input: "collection",
 			given: func(t *testing.T) map[string]any {
-				return map[string]any{"address": instance(t), "collection": "ghost"}
+				return map[string]any{"url": instance(t), "collection": "ghost"}
 			}},
 		{name: "a collection the instance does not hold", cap: "qdrant.points.count",
 			code: "qdrant.notfound", input: "collection",
 			given: func(t *testing.T) map[string]any {
-				return map[string]any{"address": instance(t), "collection": "ghost"}
+				return map[string]any{"url": instance(t), "collection": "ghost"}
 			}},
 		{name: "a collection the instance does not hold", cap: "qdrant.points.scroll",
 			code: "qdrant.notfound", input: "collection",
 			given: func(t *testing.T) map[string]any {
-				return map[string]any{"address": instance(t), "collection": "ghost"}
+				return map[string]any{"url": instance(t), "collection": "ghost"}
 			}},
 		{name: "an offset that is no point id", cap: "qdrant.points.scroll",
 			code: "qdrant.points.offset", input: "offset",
 			given: func(t *testing.T) map[string]any {
-				return map[string]any{"address": instance(t), "collection": "docs", "offset": "page-2"}
+				return map[string]any{"url": instance(t), "collection": "docs", "offset": "page-2"}
 			}},
 		{name: "a collection the instance does not hold, to an agent", cap: "qdrant.points.scroll",
 			surface: plugin.SurfaceMCP, code: "qdrant.notfound", input: "collection",
 			given: func(t *testing.T) map[string]any {
-				return map[string]any{"address": instance(t), "collection": "ghost"}
+				return map[string]any{"url": instance(t), "collection": "ghost"}
 			}},
 		{name: "the one collection named, which the instance does not hold", cap: "qdrant.overview",
 			code: "qdrant.notfound", input: "collection",
 			given: func(t *testing.T) map[string]any {
-				return map[string]any{"address": instance(t), "collection": []string{"ghost"}}
+				return map[string]any{"url": instance(t), "collection": []string{"ghost"}}
 			}},
 		{name: "the one collection named, which the instance does not hold", cap: "qdrant.collection.list",
 			code: "qdrant.notfound", input: "collection",
 			given: func(t *testing.T) map[string]any {
-				return map[string]any{"address": instance(t), "collection": []string{"ghost"}}
+				return map[string]any{"url": instance(t), "collection": []string{"ghost"}}
 			}},
 		{name: "a collection to dump the instance does not hold", cap: "qdrant.dump",
 			code: "qdrant.notfound", input: "collection",
 			given: func(t *testing.T) map[string]any {
-				return map[string]any{"address": instance(t), "collection": "ghost",
+				return map[string]any{"url": instance(t), "collection": "ghost",
 					"out": filepath.Join(t.TempDir(), "ghost.snapshot")}
 			}},
 		{name: "more collections than a listing reads", cap: "qdrant.overview",
 			code: "qdrant.collection.toomany", input: "collection",
 			given: func(t *testing.T) map[string]any {
-				return map[string]any{"address": instance(t), "collection": namesFrom(0, maxNamedCollections+1)}
+				return map[string]any{"url": instance(t), "collection": namesFrom(0, maxNamedCollections+1)}
 			}},
 		{name: "more collections than a listing reads", cap: "qdrant.collection.list",
 			code: "qdrant.collection.toomany", input: "collection",
 			given: func(t *testing.T) map[string]any {
-				return map[string]any{"address": instance(t), "collection": namesFrom(0, maxNamedCollections+1)}
+				return map[string]any{"url": instance(t), "collection": namesFrom(0, maxNamedCollections+1)}
 			}},
-		{name: "an address that is no host and port", cap: "qdrant.collection.show",
-			code: "qdrant.endpoint.invalid", input: "address",
+		{name: "a url that is no URL", cap: "qdrant.collection.show",
+			code: "qdrant.url.invalid", input: "url",
 			given: func(*testing.T) map[string]any {
-				return map[string]any{"address": "bad host:6333", "collection": "docs"}
+				return map[string]any{"url": "qdrant.internal:6333", "collection": "docs"}
+			}},
+		{name: "a CA beside a url in the clear", cap: "qdrant.collection.show",
+			code: "qdrant.tls.ca.unused", input: "ca-file",
+			given: func(t *testing.T) map[string]any {
+				return map[string]any{"url": instance(t), "collection": "docs", "ca-file": "/etc/qdrant/ca.pem"}
+			}},
+		{name: "a server name beside a url in the clear", cap: "qdrant.dump",
+			code: "qdrant.tls.name.unused", input: "tls-server-name",
+			given: func(t *testing.T) map[string]any {
+				return map[string]any{"url": instance(t), "collection": "docs", "tls-server-name": "qdrant.svc",
+					"out": filepath.Join(t.TempDir(), "docs.snapshot")}
 			}},
 		{name: "a CA file that is not there", cap: "qdrant.collection.show",
 			code: "qdrant.tls.ca.unreadable", input: "ca-file",
 			given: func(t *testing.T) map[string]any {
-				return map[string]any{"address": instance(t), "collection": "docs",
+				return map[string]any{"url": overTLS(t), "collection": "docs",
 					"ca-file": filepath.Join(t.TempDir(), "absent.pem")}
 			}},
 		{name: "a CA file that is a directory", cap: "qdrant.points.count",
 			code: "qdrant.tls.ca.unreadable", input: "ca-file",
 			given: func(t *testing.T) map[string]any {
-				return map[string]any{"address": instance(t), "collection": "docs", "ca-file": t.TempDir()}
+				return map[string]any{"url": overTLS(t), "collection": "docs", "ca-file": t.TempDir()}
 			}},
 		{name: "a CA file that holds no certificate", cap: "qdrant.overview",
 			code: "qdrant.tls.ca.invalid", input: "ca-file",
 			given: func(t *testing.T) map[string]any {
-				return map[string]any{"address": instance(t), "ca-file": fileHolding(t, "ca.pem", "not a certificate\n")}
+				return map[string]any{"url": overTLS(t), "ca-file": fileHolding(t, "ca.pem", "not a certificate\n")}
 			}},
 		{name: "no file to write the snapshot to", cap: "qdrant.dump",
 			code: "qdrant.dump.nooutput", input: "out",
 			given: func(t *testing.T) map[string]any {
-				return map[string]any{"address": instance(t), "collection": "docs"}
+				return map[string]any{"url": instance(t), "collection": "docs"}
 			}},
 		{name: "a file to write the snapshot to that is there already", cap: "qdrant.dump",
 			code: "qdrant.dump.exists", input: "out",
 			given: func(t *testing.T) map[string]any {
-				return map[string]any{"address": instance(t), "collection": "docs",
+				return map[string]any{"url": instance(t), "collection": "docs",
 					"out": fileHolding(t, "docs.snapshot", "an older dump\n")}
 			}},
 		{name: "a file to write the snapshot to in a directory that is not there", cap: "qdrant.dump",
 			code: "qdrant.dump.create", input: "out",
 			given: func(t *testing.T) map[string]any {
-				return map[string]any{"address": aSnapshottingInstance(t), "collection": "docs",
+				return map[string]any{"url": aSnapshottingInstance(t), "collection": "docs",
 					"out": filepath.Join(t.TempDir(), "absent", "docs.snapshot")}
 			}},
 		{name: "a snapshot that is not there", cap: "qdrant.restore",
 			code: "qdrant.restore.missing", input: "file",
 			given: func(t *testing.T) map[string]any {
-				return map[string]any{"address": instance(t), "collection": "docs",
+				return map[string]any{"url": instance(t), "collection": "docs",
 					"file": filepath.Join(t.TempDir(), "absent.snapshot")}
 			}},
 		{name: "a snapshot under a file, which is no directory", cap: "qdrant.restore",
 			code: "qdrant.restore.missing", input: "file",
 			given: func(t *testing.T) map[string]any {
-				return map[string]any{"address": instance(t), "collection": "docs",
+				return map[string]any{"url": instance(t), "collection": "docs",
 					"file": filepath.Join(fileHolding(t, "blocker", "x"), "docs.snapshot")}
 			}},
 		{name: "a snapshot that is a directory", cap: "qdrant.restore",
 			code: "qdrant.restore.notafile", input: "file",
 			given: func(t *testing.T) map[string]any {
-				return map[string]any{"address": instance(t), "collection": "docs", "file": t.TempDir()}
+				return map[string]any{"url": instance(t), "collection": "docs", "file": t.TempDir()}
 			}},
 		{name: "a snapshot that is empty", cap: "qdrant.restore",
 			code: "qdrant.restore.empty", input: "file",
 			given: func(t *testing.T) map[string]any {
-				return map[string]any{"address": instance(t), "collection": "docs",
+				return map[string]any{"url": instance(t), "collection": "docs",
 					"file": fileHolding(t, "docs.snapshot", "")}
 			}},
 
@@ -196,29 +210,29 @@ func TestARefusalOfOneInputNamesIt(t *testing.T) {
 			code: "qdrant.conn.refused",
 			given: func(t *testing.T) map[string]any {
 				addr, _ := refusedDial(t)
-				return map[string]any{"address": addr, "collection": "docs"}
+				return map[string]any{"url": "http://" + addr, "collection": "docs"}
 			}},
 		{name: "a key the instance rejects", cap: "qdrant.collection.show",
 			code: "qdrant.auth.failed",
 			given: func(t *testing.T) map[string]any {
 				f := answering(t, instanceRoutes(), map[string]int{"/collections/docs": http.StatusUnauthorized})
-				return map[string]any{"address": f.endpoint(), "collection": "docs"}
+				return map[string]any{"url": f.URL, "collection": "docs"}
 			}},
 		{name: "a 404 of the instance's root, which is no collection's", cap: "qdrant.overview",
 			code: "qdrant.notfound",
 			given: func(t *testing.T) map[string]any {
-				return map[string]any{"address": newFakeQdrant(t, map[string]string{}).endpoint()}
+				return map[string]any{"url": newFakeQdrant(t, map[string]string{}).URL}
 			}},
 		{name: "a collection a restore would replace, with replace not given", cap: "qdrant.restore",
 			code: "qdrant.restore.notempty",
 			given: func(t *testing.T) map[string]any {
-				return map[string]any{"address": instance(t), "collection": "docs",
+				return map[string]any{"url": instance(t), "collection": "docs",
 					"file": fileHolding(t, "docs.snapshot", "bytes")}
 			}},
 		{name: "a dump asked for by an agent", cap: "qdrant.dump", surface: plugin.SurfaceMCP,
 			code: "qdrant.human",
 			given: func(t *testing.T) map[string]any {
-				return map[string]any{"address": instance(t), "collection": "docs",
+				return map[string]any{"url": instance(t), "collection": "docs",
 					"out": filepath.Join(t.TempDir(), "docs.snapshot")}
 			}},
 	} {
@@ -253,13 +267,13 @@ func TestAFileThatCannotBeReadNamesNoInput(t *testing.T) {
 		values map[string]any
 		code   string
 	}{
-		{"qdrant.collection.show", map[string]any{"collection": "docs", "ca-file": shut(t)},
-			"qdrant.tls.ca.unreadable"},
-		{"qdrant.restore", map[string]any{"collection": "docs", "file": shut(t)},
+		{"qdrant.collection.show", map[string]any{"url": strings.Replace(f.URL, "http://", "https://", 1),
+			"collection": "docs", "ca-file": shut(t)}, "qdrant.tls.ca.unreadable"},
+		{"qdrant.restore", map[string]any{"url": f.URL, "collection": "docs", "file": shut(t)},
 			"qdrant.restore.unreadable"},
 	} {
 		c := capabilityOf(t, tc.cap)
-		_, err := c.Run(t.Context(), reqAt(t, f, tc.cap, tc.values).WithSurface(plugin.SurfaceCLI))
+		_, err := c.Run(t.Context(), req(t, tc.cap, tc.values).WithSurface(plugin.SurfaceCLI))
 		if verr := view.AsError(err, "qdrant.test.none"); verr == nil || verr.Code != tc.code || verr.Input != "" {
 			t.Errorf("%s: %+v, want %s naming none", tc.cap, verr, tc.code)
 		}

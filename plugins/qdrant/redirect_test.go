@@ -17,7 +17,7 @@ import (
 // sends on, so the api-key went with it, in the clear, behind a CA that was
 // never consulted for the second hop. Measured against a server that counts
 // what reaches it: nothing does, and the call says why.
-func TestARedirectIsNeverFollowedWithTheAPIKeyInHand(t *testing.T) {
+func TestARedirectNeverTakesTheAPIKeyToAnotherServer(t *testing.T) {
 	var sent atomic.Int32
 	plain := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		sent.Add(1)
@@ -36,7 +36,7 @@ func TestARedirectIsNeverFollowedWithTheAPIKeyInHand(t *testing.T) {
 			t.Fatal(err)
 		}
 		rq := req(t, "qdrant.overview", map[string]any{
-			"address": strings.TrimPrefix(secure.URL, "https://"), "ca-file": ca, "api-key": "qd-secret-key"})
+			"url": secure.URL, "ca-file": ca, "api-key": "qd-secret-key"})
 		verr := get(context.Background(), rq, "/collections", &struct{}{})
 		secure.Close()
 		if verr == nil || verr.Code != "qdrant.redirect.refused" || !strings.Contains(verr.Message, plain.URL) {
@@ -44,16 +44,15 @@ func TestARedirectIsNeverFollowedWithTheAPIKeyInHand(t *testing.T) {
 		}
 	}
 
-	// No CA at all is the other client this plugin builds, and followed redirects
-	// just as freely.
+	// And with no CA, from one plain server to another.
 	hop := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, plain.URL+r.URL.Path, http.StatusTemporaryRedirect)
 	}))
 	defer hop.Close()
 	verr := get(context.Background(), req(t, "qdrant.overview", map[string]any{
-		"address": strings.TrimPrefix(hop.URL, "http://"), "api-key": "qd-secret-key"}), "/collections", &struct{}{})
-	if verr == nil || verr.Code != "qdrant.redirect.refused" {
-		t.Errorf("with no CA: %+v, want qdrant.redirect.refused", verr)
+		"url": hop.URL, "api-key": "qd-secret-key"}), "/collections", &struct{}{})
+	if verr == nil || verr.Code != "qdrant.redirect.refused" || !strings.Contains(verr.Hint, "a proxy in front of it") {
+		t.Errorf("with no CA: %+v, want qdrant.redirect.refused saying who sends one", verr)
 	}
 	if n := sent.Load(); n != 0 {
 		t.Errorf("%d requests reached the server a redirect pointed at, the API key on them", n)

@@ -99,9 +99,14 @@ func runRestore(ctx context.Context, req plugin.Request) (view.View, error) {
 	}
 
 	if req.DryRun {
+		// As the dump's dry run does: the settings are read and checked, so what it
+		// says would be sent there is what would be.
+		if _, verr := httpClient(ctx, req); verr != nil {
+			return nil, verr
+		}
 		return view.Text{Body: fmt.Sprintf(
 			"would upload %s to %s, recovering collection %q from it (priority=snapshot)",
-			path, req.Reached(req.String("address")), collection)}, nil
+			path, req.Reached(endpoint(req)), collection)}, nil
 	}
 
 	// Ask the server what is there before writing into it — the dump's
@@ -118,7 +123,7 @@ func runRestore(ctx context.Context, req plugin.Request) (view.View, error) {
 
 	return view.KeyValue{Pairs: []view.Pair{
 		{Key: "restored", Value: path},
-		{Key: "into", Value: fmt.Sprintf("collection %q on %s", collection, req.Reached(req.String("address")))},
+		{Key: "into", Value: fmt.Sprintf("collection %q on %s", collection, req.Reached(endpoint(req)))},
 		{Key: "took", Value: time.Since(started).Round(time.Millisecond).String()},
 		// Read back rather than assumed: the count is the server's own answer
 		// about what the collection now holds, which is the closest thing a
@@ -206,39 +211,31 @@ func checkTarget(ctx context.Context, req plugin.Request, collection string) *vi
 // multipart form data — through a pipe, so a multi-gigabyte snapshot never
 // sits in this process's memory, and without the requestTimeout bound, for
 // slowCall's reason: the transfer takes as long as the file is large.
+//
+// The body is one that can be sent again (GetBody), from the file: a proxy that
+// answers 307 or 308 with another path of the same address is followed, as it
+// is for every read before this one, and Go hands a redirect it cannot follow
+// back as the answer, which was a 307 with nothing said of where it pointed.
 func uploadSnapshot(ctx context.Context, req plugin.Request, collection, path string) *view.Error {
-	f, err := os.Open(path)
+	client, verr := httpClient(ctx, req)
+	if verr != nil {
+		return verr
+	}
+	boundary := multipart.NewWriter(io.Discard).Boundary()
+	form := func() (io.ReadCloser, error) { return snapshotForm(path, boundary) }
+	body, err := form()
 	if err != nil {
 		return view.Errorf("qdrant.restore.unreadable", "opening %s: %v", path, err).WithInput(plugin.PathInput("file", err))
 	}
-	defer func() { _ = f.Close() }()
-
-	pr, pw := io.Pipe()
-	mw := multipart.NewWriter(pw)
-	go func() {
-		part, err := mw.CreateFormFile("snapshot", filepath.Base(path))
-		if err != nil {
-			pw.CloseWithError(err)
-			return
-		}
-		if _, err := io.Copy(part, f); err != nil {
-			pw.CloseWithError(err)
-			return
-		}
-		pw.CloseWithError(mw.Close())
-	}()
-
 	httpReq, verr := newRequest(ctx, req, http.MethodPost,
-		pathFor("/collections/%s/snapshots/upload", collection)+"?priority=snapshot&wait=true", pr)
+		pathFor("/collections/%s/snapshots/upload", collection)+"?priority=snapshot&wait=true", body)
 	if verr != nil {
+		_ = body.Close()
 		return verr
 	}
-	httpReq.Header.Set("Content-Type", mw.FormDataContentType())
+	httpReq.GetBody = form
+	httpReq.Header.Set("Content-Type", "multipart/form-data; boundary="+boundary)
 
-	client, verr := httpClient(req)
-	if verr != nil {
-		return verr
-	}
 	resp, err := client.Do(httpReq)
 	if err != nil {
 		return classify(err, req)
@@ -252,6 +249,33 @@ func uploadSnapshot(ctx context.Context, req plugin.Request, collection, path st
 		return classifyStatus(resp.StatusCode, payload, req)
 	}
 	return nil
+}
+
+// snapshotForm is the file at path as the form the recovery endpoint takes, its
+// parts apart by boundary, written as it is read. Closing it ends the writing.
+func snapshotForm(path, boundary string) (io.ReadCloser, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	pr, pw := io.Pipe()
+	mw := multipart.NewWriter(pw)
+	if err := mw.SetBoundary(boundary); err != nil {
+		_ = f.Close()
+		return nil, err
+	}
+	go func() {
+		defer func() { _ = f.Close() }()
+		part, err := mw.CreateFormFile("snapshot", filepath.Base(path))
+		if err == nil {
+			_, err = io.Copy(part, f)
+		}
+		if err == nil {
+			err = mw.Close()
+		}
+		pw.CloseWithError(err)
+	}()
+	return pr, nil
 }
 
 // countAfterRestore reads what the collection reports now — best effort, for

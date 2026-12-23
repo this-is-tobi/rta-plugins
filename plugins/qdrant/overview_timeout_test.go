@@ -30,7 +30,7 @@ func TestAnInstanceThatNeverAnswersIsGivenUpOnAtTheOverviewsBound(t *testing.T) 
 
 	started := time.Now()
 	_, err := runOverview(t.Context(), req(t, "qdrant.overview", map[string]any{
-		"address": strings.TrimPrefix(srv.URL, "http://")}))
+		"url": srv.URL}))
 	verr, ok := err.(*view.Error)
 	if !ok || verr.Code != "qdrant.timeout" {
 		t.Fatalf("err = %#v, want qdrant.timeout", err)
@@ -66,7 +66,7 @@ func TestTheBoundIsOfEachRequestAndNotOfTheWholePage(t *testing.T) {
 
 	started := time.Now()
 	v, err := runOverview(t.Context(), req(t, "qdrant.overview", map[string]any{"detail": true,
-		"address": strings.TrimPrefix(srv.URL, "http://")}))
+		"url": srv.URL}))
 	if err != nil {
 		t.Fatalf("a slow instance that answers every request was given up on: %v", err)
 	}
@@ -91,7 +91,7 @@ func TestTheOverviewsBoundIsNotTheBoundOfAnyOtherCall(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 	if _, verr := collectionTable(t.Context(), req(t, "qdrant.collection.list", map[string]any{
-		"address": strings.TrimPrefix(srv.URL, "http://")})); verr != nil {
+		"url": srv.URL})); verr != nil {
 		t.Errorf("qdrant.collection.list was cut short by the overview's bound: %v", verr)
 	}
 }
@@ -99,7 +99,7 @@ func TestTheOverviewsBoundIsNotTheBoundOfAnyOtherCall(t *testing.T) {
 // A 5xx is the instance failing, not a setting wrong; the hint was the page of
 // every input. A 503 and a peer that does not answer already say what they are.
 func TestAServerErrorIsToldToBeRetried(t *testing.T) {
-	r := req(t, "qdrant.overview", map[string]any{"address": "127.0.0.1:1"})
+	r := req(t, "qdrant.overview", map[string]any{"url": "http://127.0.0.1:1"})
 	for _, code := range []int{500, 502, 504} {
 		verr := classifyStatus(code, []byte(`{"status":{"error":"upstream trouble"}}`), r)
 		if verr.Code != "qdrant.request.failed" || !strings.Contains(verr.Hint, "the service is overloaded or restarting; retry") {

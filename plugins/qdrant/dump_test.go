@@ -106,7 +106,7 @@ func TestDumpRefusesAnExistingFileBeforeTouchingTheServer(t *testing.T) {
 	}
 	_, err := runDump(t.Context(), req(t, "qdrant.dump", map[string]any{
 		"collection": "docs", "out": path,
-		"address": strings.TrimPrefix(srv.URL, "http://"),
+		"url": srv.URL,
 	}))
 	verr, ok := err.(*view.Error)
 	if !ok || verr.Code != "qdrant.dump.exists" {
@@ -122,7 +122,7 @@ func TestDumpDryRunTouchesNothing(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "d.snapshot")
 	v, err := runDump(t.Context(), dryReq(t, "qdrant.dump", map[string]any{
 		"collection": "docs", "out": path,
-		"address": strings.TrimPrefix(srv.URL, "http://"),
+		"url": srv.URL,
 	}))
 	if err != nil {
 		t.Fatal(err)
@@ -142,7 +142,7 @@ func TestDumpDryRunTouchesNothing(t *testing.T) {
 // through a forward is the profile and not the forward's end.
 func TestADryRunNamesTheProfileAndItsForward(t *testing.T) {
 	values := func(extra map[string]any) map[string]any {
-		extra["address"], extra["collection"] = "127.0.0.1:54321", "docs"
+		extra["url"], extra["collection"] = "http://127.0.0.1:54321", "docs"
 		return extra
 	}
 	dump, err := runDump(t.Context(), dryReq(t, "qdrant.dump",
@@ -189,7 +189,7 @@ func TestDumpCreatesDownloadsAndDeletes(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "docs.snapshot")
 	v, err := runDump(t.Context(), req(t, "qdrant.dump", map[string]any{
 		"collection": "docs", "out": path,
-		"address": strings.TrimPrefix(srv.URL, "http://"),
+		"url": srv.URL,
 	}))
 	if err != nil {
 		t.Fatal(err)
@@ -221,11 +221,10 @@ func TestDumpCreatesDownloadsAndDeletes(t *testing.T) {
 	}
 
 	// A call qdrant.restore takes: the snapshot by its place, the collection
-	// and the address as flags. It once gave the collection by place too,
-	// which the CLI refuses as an unexpected argument.
-	endpoint := strings.TrimPrefix(srv.URL, "http://")
+	// and the url as flags. It once gave the collection by place too, which the
+	// CLI refuses as an unexpected argument.
 	if restore := pairValue(t, v, "restore with"); restore != "rta qdrant restore "+path+
-		" --collection docs --address "+endpoint {
+		" --collection docs --url "+srv.URL {
 		t.Errorf("the receipt does not name a restore the CLI takes: %q", restore)
 	}
 	if at := pairValue(t, v, "at rest"); !strings.Contains(at, "unencrypted") {
@@ -237,10 +236,9 @@ func TestDumpCreatesDownloadsAndDeletes(t *testing.T) {
 }
 
 // The restore connects as protected as the dump did. A dump over HTTPS
-// printed a line with neither tls nor ca-file, which ran over plain HTTP on a
-// machine whose config said nothing: the api-key went in the clear. TLS off
-// stays off the line, since that is what a tunnel forces for the forward
-// alone — and the api-key never goes on it.
+// printed a line that said nothing of it, which ran over plain HTTP on a
+// machine whose config said nothing: the api-key went in the clear. The url
+// says it now, and the CA goes beside it — and the api-key never does.
 func TestTheRestoreConnectsAsProtectedAsTheDump(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
@@ -248,17 +246,21 @@ func TestTheRestoreConnectsAsProtectedAsTheDump(t *testing.T) {
 		want    []string
 		without []string
 	}{
-		{name: "over HTTPS", values: map[string]any{"tls": true}, want: []string{" --tls"}},
+		{name: "over HTTPS", values: map[string]any{"url": "https://qdrant.internal:6333"},
+			want: []string{" --url https://qdrant.internal:6333"}},
 		{
-			name:    "trusting a CA",
-			values:  map[string]any{"ca-file": "/etc/qdrant/ca.pem"},
-			want:    []string{"--ca-file /etc/qdrant/ca.pem"},
-			without: []string{"--tls"},
+			name:   "trusting a CA",
+			values: map[string]any{"url": "https://qdrant.internal:6333", "ca-file": "/etc/qdrant/ca.pem"},
+			want:   []string{" --url https://qdrant.internal:6333", " --ca-file /etc/qdrant/ca.pem"},
 		},
-		{name: "plain HTTP, as a tunnel forces it", values: map[string]any{"tls": false}, without: []string{"--tls"}},
+		{
+			name:    "in the clear, at a path of a proxy",
+			values:  map[string]any{"url": "http://proxy.internal/vectors/"},
+			want:    []string{" --url http://proxy.internal/vectors"},
+			without: []string{"https://", "--ca-file"},
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			tc.values["address"] = "qdrant.internal:6333"
 			tc.values["api-key"] = "hunter2"
 			got := restoreCommand(req(t, "qdrant.dump", tc.values), "docs", "/backups/docs.snapshot")
 			for _, w := range tc.want {
@@ -289,18 +291,18 @@ func TestTheRestoreLineReachesTheSameInstanceAgain(t *testing.T) {
 		want    string
 	}{
 		{"no profile", "", plugin.TunnelNone,
-			"rta qdrant restore /backups/docs.snapshot --collection docs --address qdrant.internal:6333"},
+			"rta qdrant restore /backups/docs.snapshot --collection docs --url http://qdrant.internal:6333"},
 		{"a profile reached directly", "prod", plugin.TunnelNone,
-			"rta qdrant restore /backups/docs.snapshot --collection docs --profile prod --address qdrant.internal:6333"},
+			"rta qdrant restore /backups/docs.snapshot --collection docs --profile prod --url http://qdrant.internal:6333"},
 		{"a profile through a forward", "prod", plugin.TunnelKube,
 			"rta qdrant restore /backups/docs.snapshot --collection docs --profile prod"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			endpoint := "qdrant.internal:6333"
+			at := "http://qdrant.internal:6333"
 			if tc.tunnel != plugin.TunnelNone {
-				endpoint = "127.0.0.1:54321"
+				at = "http://127.0.0.1:54321"
 			}
-			r := req(t, "qdrant.dump", map[string]any{"address": endpoint}).WithProfile(tc.profile, tc.tunnel)
+			r := req(t, "qdrant.dump", map[string]any{"url": at}).WithProfile(tc.profile, tc.tunnel)
 			if got := restoreCommand(r, "docs", "/backups/docs.snapshot"); got != tc.want {
 				t.Errorf("restore = %q, want %q", got, tc.want)
 			}
@@ -312,17 +314,17 @@ func TestTheRestoreLineReachesTheSameInstanceAgain(t *testing.T) {
 // never the forward's end, which closed with the call.
 func TestAReceiptNamesTheProfileRatherThanAForwardsEnd(t *testing.T) {
 	for _, tc := range []struct {
-		name, profile, endpoint, want string
-		tunnel                        plugin.Tunnel
+		name, profile, url, want string
+		tunnel                   plugin.Tunnel
 	}{
-		{"no profile", "", "qdrant.internal:6333", "qdrant.internal:6333", plugin.TunnelNone},
-		{"a profile reached directly", "prod", "qdrant.internal:6333", "qdrant.internal:6333 (profile prod)",
-			plugin.TunnelNone},
-		{"a profile through a forward", "prod", "127.0.0.1:54321", "profile prod (through its kube: forward)",
+		{"no profile", "", "http://qdrant.internal:6333", "http://qdrant.internal:6333", plugin.TunnelNone},
+		{"a profile reached directly", "prod", "http://qdrant.internal:6333",
+			"http://qdrant.internal:6333 (profile prod)", plugin.TunnelNone},
+		{"a profile through a forward", "prod", "http://127.0.0.1:54321", "profile prod (through its kube: forward)",
 			plugin.TunnelKube},
 	} {
-		r := req(t, "qdrant.dump", map[string]any{"address": tc.endpoint}).WithProfile(tc.profile, tc.tunnel)
-		if got := r.Reached(r.String("address")); got != tc.want {
+		r := req(t, "qdrant.dump", map[string]any{"url": tc.url}).WithProfile(tc.profile, tc.tunnel)
+		if got := r.Reached(endpoint(r)); got != tc.want {
 			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
 		}
 	}
@@ -354,7 +356,7 @@ func TestDumpFailedDownloadCleansUpBothSides(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "docs.snapshot")
 	_, err := runDump(t.Context(), req(t, "qdrant.dump", map[string]any{
 		"collection": "docs", "out": path,
-		"address": strings.TrimPrefix(srv.URL, "http://"),
+		"url": srv.URL,
 	}))
 	if err == nil {
 		t.Fatal("a failed download reported success")
@@ -399,7 +401,7 @@ func TestDumpReportsAnUndeletableServerCopy(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "docs.snapshot")
 	v, err := runDump(t.Context(), req(t, "qdrant.dump", map[string]any{
 		"collection": "docs", "out": path,
-		"address": strings.TrimPrefix(srv.URL, "http://"),
+		"url": srv.URL,
 	}))
 	if err != nil {
 		t.Fatalf("an undeletable server copy failed the dump: %v", err)
