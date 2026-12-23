@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -88,7 +89,7 @@ type session struct {
 	base               *url.URL
 	keystone, services *http.Client
 	token              string
-	project            string
+	project, projectID string
 	region             string
 	catalog            []catalogEntry
 }
@@ -170,6 +171,7 @@ func connect(ctx context.Context, req plugin.Request) (*session, *view.Error) {
 	var issued struct {
 		Token struct {
 			Project struct {
+				ID   string `json:"id"`
 				Name string `json:"name"`
 			} `json:"project"`
 			Catalog []catalogEntry `json:"catalog"`
@@ -184,7 +186,7 @@ func connect(ctx context.Context, req plugin.Request) (*session, *view.Error) {
 		return nil, view.Errorf("openstack.token.empty", "%s issued no token", s.reached(s.base)).
 			WithHint("the answer had the shape of a token response without X-Subject-Token")
 	}
-	s.project, s.catalog = issued.Token.Project.Name, issued.Token.Catalog
+	s.project, s.projectID, s.catalog = issued.Token.Project.Name, issued.Token.Project.ID, issued.Token.Catalog
 	if len(s.catalog) == 0 {
 		return nil, view.Errorf("openstack.catalog.empty", "the token is not scoped to a project, so it lists no service").
 			WithHint("an application credential is scoped to the project it was made in; with a password, " +
@@ -494,7 +496,7 @@ func (s *session) reached(u *url.URL) string {
 
 // apiMessage is the message an OpenStack service puts in an error's body —
 // every service wraps it differently, so the first "message" found at the top
-// level or one object down — or the body itself, clipped.
+// level or one object down — or the body itself, on one line and clipped.
 func apiMessage(body []byte) string {
 	var envelope map[string]json.RawMessage
 	if err := json.Unmarshal(body, &envelope); err == nil {
@@ -502,19 +504,25 @@ func apiMessage(body []byte) string {
 			Message string `json:"message"`
 		}
 		if json.Unmarshal(body, &direct) == nil && direct.Message != "" {
-			return format.Clip(direct.Message, 300)
+			return format.Clip(oneLine(direct.Message), 300)
 		}
 		for _, raw := range envelope {
 			var inner struct {
 				Message string `json:"message"`
 			}
 			if json.Unmarshal(raw, &inner) == nil && inner.Message != "" {
-				return format.Clip(inner.Message, 300)
+				return format.Clip(oneLine(inner.Message), 300)
 			}
 		}
 	}
-	if text := strings.TrimSpace(string(body)); text != "" {
+	if text := oneLine(string(body)); text != "" {
 		return format.Clip(text, 300)
 	}
 	return "no detail given"
+}
+
+// oneLine is what a service wrote as one line of text: a break in it would give
+// a cell a second row, and a control character is no part of what it says.
+func oneLine(s string) string {
+	return strings.Join(strings.FieldsFunc(s, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }), " ")
 }
