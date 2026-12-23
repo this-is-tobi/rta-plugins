@@ -79,10 +79,10 @@ func refusedInput(t *testing.T, id string, sf plugin.Surface, values map[string]
 // certificate or key that is not there, a key that is not stored, and a
 // snapshot's file left out, there already, or in a directory that is not.
 //
-// Beside them, the refusals that name none on purpose: half of a client pair,
-// two files read that make no pair, a TLS setting beside a plain HTTP endpoint
-// (two inputs at odds), a port nothing listens on, and a snapshot asked for by
-// an agent.
+// Half of a client pair names the half that is missing, and two files that
+// make no pair name the certificate. Beside them, the refusals that name none on
+// purpose: a TLS setting beside a plain HTTP endpoint (two inputs at odds), a
+// port nothing listens on, and a snapshot asked for by an agent.
 func TestARefusalOfOneInputNamesIt(t *testing.T) {
 	for _, c := range []struct {
 		why    string
@@ -104,28 +104,28 @@ func TestARefusalOfOneInputNamesIt(t *testing.T) {
 			values: func(t *testing.T) map[string]any {
 				return map[string]any{"address": closedPort(t), "ca-file": fileHolding(t, "ca.pem", "hello\n")}
 			}},
-		{why: "a client certificate that is not there", id: "etcd.overview", code: "etcd.tls.pair.invalid", input: "cert-file",
+		{why: "a client certificate that is not there", id: "etcd.overview", code: "etcd.tls.cert.unreadable", input: "cert-file",
 			values: func(t *testing.T) map[string]any {
 				return map[string]any{"address": closedPort(t), "cert-file": filepath.Join(t.TempDir(), "absent.crt"),
 					"key-file": fileHolding(t, "client.key", "not a key\n")}
 			}},
-		{why: "a client key that is not there", id: "etcd.member.list", code: "etcd.tls.pair.invalid", input: "key-file",
+		{why: "a client key that is not there", id: "etcd.member.list", code: "etcd.tls.key.unreadable", input: "key-file",
 			values: func(t *testing.T) map[string]any {
 				return map[string]any{"address": closedPort(t), "cert-file": fileHolding(t, "client.crt", "not a certificate\n"),
 					"key-file": filepath.Join(t.TempDir(), "absent.key")}
 			}},
-		{why: "a certificate and a key that make no pair", id: "etcd.overview", code: "etcd.tls.pair.invalid", input: "",
+		{why: "a certificate and a key that make no pair", id: "etcd.overview", code: "etcd.tls.pair.invalid", input: "cert-file",
 			values: func(t *testing.T) map[string]any {
 				return map[string]any{"address": closedPort(t), "cert-file": fileHolding(t, "client.crt", "not a certificate\n"),
 					"key-file": fileHolding(t, "client.key", "not a key\n")}
 			}},
-		{why: "a client certificate without its key", id: "etcd.overview", code: "etcd.tls.key.missing", input: "",
+		{why: "a client certificate without its key", id: "etcd.overview", code: "etcd.tls.key.missing", input: "key-file",
 			values: func(t *testing.T) map[string]any {
 				return map[string]any{"address": closedPort(t), "cert-file": fileHolding(t, "client.crt", "not a certificate\n")}
 			}},
-		// A key-file alone asks for TLS as a cert-file does (tlsRequested): it
+		// A key-file alone asks for TLS as a cert-file does: it
 		// went out in the clear, and this refusal was never reached.
-		{why: "a client key without its certificate", id: "etcd.overview", code: "etcd.tls.cert.missing", input: "",
+		{why: "a client key without its certificate", id: "etcd.overview", code: "etcd.tls.cert.missing", input: "cert-file",
 			values: func(t *testing.T) map[string]any {
 				return map[string]any{"address": closedPort(t), "key-file": fileHolding(t, "client.key", "not a key\n")}
 			}},

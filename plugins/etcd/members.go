@@ -161,19 +161,26 @@ func whyNotAsked(req plugin.Request) string {
 }
 
 // overTLS is whether the connection is TLS: a setting asks for it
-// (tlsRequested), or the endpoint is https://, which requires it with no
+// (plugin.Service.TLS), or the endpoint is https://, which requires it with no
 // setting at all. Read by the setting alone, a username over an https://
 // endpoint, the usual secured cluster, was refused the other members as if its
 // token travelled in the clear.
 func overTLS(req plugin.Request) bool {
-	endpoint := strings.ToLower(req.String("address"))
+	endpoint := strings.ToLower(endpointOf(req))
 	switch {
 	case strings.HasPrefix(endpoint, "https://"):
 		return true
 	case strings.HasPrefix(endpoint, "http://"):
 		return false
 	}
-	return tlsRequested(req)
+	seen, verr := read(req)
+	if verr != nil {
+		return false
+	}
+	// A plan that cannot be read is no TLS: the answer this decides is whether a
+	// token leaves, and no is the one that keeps it.
+	plan, verr := service.TLS(seen)
+	return verr == nil && plan.Config != nil
 }
 
 // tokenSafeAt is whether a member advertised at url may be handed this call's

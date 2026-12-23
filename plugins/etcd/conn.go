@@ -3,11 +3,8 @@ package main
 import (
 	"context"
 	"crypto/tls"
-	"crypto/x509"
 	"errors"
 	stdnet "net"
-	"net/url"
-	"os"
 	"slices"
 	"strings"
 	"time"
@@ -22,6 +19,24 @@ import (
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
+
+// service is the connection to a cluster: its settings, where a call goes, how
+// the member is checked and the words for a connection that failed are the
+// SDK's. What is left here is etcd's own: the forms an address may take (read),
+// the client's gRPC connection and what a member that answered said.
+var service = plugin.Service{
+	Namespace: "etcd",
+	Product:   "etcd",
+	Reach:     plugin.EndpointAddress,
+	Default:   "127.0.0.1:" + clientPort,
+	Port:      2379,
+	// Off by default because that is what a local `etcd` started for a try
+	// answers on. Every production cluster is the other way, and says so in its
+	// config rather than being guessed at here.
+	Switch: plugin.TLSOnOff,
+	// etcd clusters are commonly mTLS with no password at all.
+	ClientCert: true,
+}
 
 // connFields are the inputs every capability here shares.
 //
@@ -38,37 +53,17 @@ import (
 // then opens is a file-read primitive if a caller can choose the path, and the
 // path gate is not the right place to defend that — not offering the choice is.
 func connFields() []plugin.Field {
-	return []plugin.Field{
-		{Name: "address", Type: plugin.String, Default: "127.0.0.1:2379", Config: "address",
-			Local: true, Endpoint: plugin.EndpointAddress, Help: "etcd address, host[:port]"},
-		// Defaults to plaintext because that is what a local `etcd` started
-		// for a try answers on. Every production cluster is the other way, and
-		// says so in its config rather than being guessed at here.
-		{Name: "tls", Type: plugin.Bool, Default: false, Config: "tls",
-			Local: true, Endpoint: plugin.EndpointTLS, Help: "connect over TLS"},
-		{Name: "ca-file", Type: plugin.String, Default: "", Config: "ca-file",
-			Local: true, Help: "PEM bundle of the CA to verify the server against, in place of this machine's own trust store"},
-		// The name the certificate is checked for when it is not the host
-		// dialled — above all through a kube: or ssh: forward, whose end is
-		// 127.0.0.1 whatever the member is called, and which a cluster's
-		// certificate names only by luck. Checked as strictly as the host would
-		// have been: it moves the check, never loosens it. Local for the reason
-		// tls is: what a certificate has to prove is the operator's to say.
-		{Name: "tls-server-name", Type: plugin.String, Default: "", Config: "tls-server-name",
-			Local: true, Help: "name to check the server's certificate for, in place of the address's host"},
-		// etcd clusters are commonly mTLS with no password at all, so the
-		// client certificate is a credential here in the same sense a password
-		// is elsewhere — but it is a path, not a secret value, so it stays a
-		// String and does not take EnvFallback.
-		{Name: "cert-file", Type: plugin.String, Default: "", Config: "cert-file",
-			Local: true, Help: "client certificate, for a cluster using mTLS"},
-		{Name: "key-file", Type: plugin.String, Default: "", Config: "key-file",
-			Local: true, Help: "private key for `cert-file`"},
-		{Name: "username", Type: plugin.String, Default: "", Config: "username",
-			Local: true, Help: "user to authenticate as, if the cluster has auth enabled"},
-		{Name: "password", Type: plugin.Secret, Local: true, EnvFallback: true,
-			Help: "password for the user"},
+	fields := service.Fields()
+	for i := range fields {
+		if fields[i].Name == "address" {
+			fields[i].Help += "; http:// or https:// before it, or unix:<socket>, as etcd's own tools take one"
+		}
 	}
+	return append(fields,
+		plugin.Field{Name: "username", Type: plugin.String, Default: "", Config: "username",
+			Local: true, Help: "user to authenticate as, if the cluster has auth enabled"},
+		plugin.Field{Name: "password", Type: plugin.Secret, Local: true, EnvFallback: true,
+			Help: "password for the user"})
 }
 
 // dialTimeout bounds the wait for the client's connection to come up, and
@@ -86,17 +81,6 @@ func connFields() []plugin.Field {
 // connection is up.
 const dialTimeout = 10 * time.Second
 
-// tlsRequested is whether any setting asks for TLS: the switch itself, or a
-// file or a name that only means something over it.
-//
-// A key-file is one of them, as a cert-file is: left out, a key given alone
-// asked for nothing, the call went out in the clear, and the refusal of a key
-// without its certificate was never reached.
-func tlsRequested(req plugin.Request) bool {
-	return req.Bool("tls") || req.String("ca-file") != "" || req.String("cert-file") != "" ||
-		req.String("key-file") != "" || serverName(req) != ""
-}
-
 func connect(ctx context.Context, req plugin.Request) (*clientv3.Client, *view.Error) {
 	return connectWithin(ctx, req, dialTimeout)
 }
@@ -104,16 +88,16 @@ func connect(ctx context.Context, req plugin.Request) (*clientv3.Client, *view.E
 // plaintextEndpoint is the refusal for a setting that asks for TLS, given
 // beside an endpoint behind http://.
 //
-// **etcd's client drops TLS for that scheme, whatever it was given** (dialTarget
-// reads it the same way), so the call would go in the clear — the password in
-// its first request — while a setting the operator wrote to have it checked sat
-// there unread. It is the setting an operator writes once, for the https://
-// endpoint it was written for, and it is still there the day the endpoint is
-// pointed at an http:// one. Refused before anything is dialled, as vault and
-// keycloak refuse a CA beside an address that is not https://, the CA under the
-// code pg, mysql and mariadb give one nothing verifies against. A bare
-// host:port is not this: the client takes TLS for it from the settings, which
-// is why a forward's address, which the host fills bare, still turns it on.
+// **etcd's client drops TLS for that scheme, whatever it was given**, so the
+// call would go in the clear — the password in its first request — while a
+// setting the operator wrote to have it checked sat there unread. It is the
+// setting an operator writes once, for the https:// endpoint it was written
+// for, and it is still there the day the endpoint is pointed at an http://
+// one. Refused before anything is dialled, as vault and keycloak refuse a CA
+// beside an address that is not https://, the CA under the code pg, mysql and
+// mariadb give one nothing verifies against. A bare host:port is not this:
+// the client takes TLS for it from the settings, which is why a forward's
+// address, which the host fills bare, still turns it on.
 func plaintextEndpoint(req plugin.Request) *view.Error {
 	endpoint := endpointOf(req)
 	if scheme, _, ok := strings.Cut(endpoint, "://"); !ok || !strings.EqualFold(scheme, "http") {
@@ -144,35 +128,104 @@ func plaintextEndpoint(req plugin.Request) *view.Error {
 			"to call a plain server, clear " + sf.SettingName(setting))
 }
 
-// credentialInAddress is the refusal of a user or a password typed into the
-// address.
+// link is one call's connection: what the settings ask for, read and checked
+// before anything is dialled. It lives as long as the call does.
+type link struct {
+	// plan is nil of a Config for a plaintext connection.
+	plan *plugin.TLSPlan
+	to   target
+}
+
+// isSocket is whether the address is a unix socket, which etcd's client takes
+// behind unix: and unixs:, with or without the slashes.
+func isSocket(address string) bool {
+	return strings.HasPrefix(address, "unix:") || strings.HasPrefix(address, "unixs:")
+}
+
+// read is the call's settings as service reads them, or the refusal of an
+// address this plugin cannot dial.
 //
-// **The address is the one setting every refusal, hint and dry run repeats.**
-// etcd's client ignores the user info of an http:// or https:// endpoint, so a
-// call connected and then printed the password with each answer that named the
-// cluster, and a bare user:password@host:port failed to dial in words that
-// quoted it. The credential has inputs of its own, which nothing prints. A unix
-// socket is a path, and a path may hold an @.
-func credentialInAddress(req plugin.Request) *view.Error {
-	address := req.String("address")
-	if strings.HasPrefix(address, "unix:") || strings.HasPrefix(address, "unixs:") || !strings.Contains(address, "@") {
-		return nil
+// **The Service takes host[:port]; etcd's client also takes a URL and a unix
+// socket, and operators write both.** So the scheme comes off here: https://
+// turns TLS on, as the client requires it, and http:// leaves it off, the
+// settings beside it having been refused already (plaintextEndpoint). A path
+// after the host is dropped, as the client drops it. A socket has no host, and
+// the name given in its place only matters to a certificate the operator
+// trusted for it, which is matched by its bytes.
+func read(req plugin.Request) (plugin.Request, *view.Error) {
+	address := strings.TrimSpace(req.String("address"))
+	setting := req.Surface().SettingName("address")
+	invalid := func(why string) *view.Error {
+		return view.Errorf("etcd.address.invalid", "%s is not an address for etcd: %s", setting, why).
+			WithHint(setting + " is one member's host[:port], port " + clientPort + " when it names none, alone " +
+				"or behind http:// or https://, or a unix: socket").WithInput("address")
 	}
-	sf := req.Surface()
-	return view.Errorf("etcd.address.invalid", "%s holds a user or a password, and every refusal and record "+
-		"repeats the address", sf.SettingName("address")).
-		WithHint("the credential is a setting of its own: " + sf.SettingName("username") + ", and $" +
-			plugin.LocalEnvVar("etcd.overview", "password") + " or " + sf.SettingName("password")).
-		WithInput("address")
+	if isSocket(address) {
+		return req.With(map[string]any{"address": "localhost"}), nil
+	}
+	values := map[string]any{}
+	if scheme, rest, ok := strings.Cut(address, "://"); ok {
+		switch {
+		case strings.EqualFold(scheme, "https"):
+			values["tls"] = true
+		case !strings.EqualFold(scheme, "http"):
+			return req, invalid("its scheme is not one etcd's client dials")
+		}
+		// Cut at the path only where nothing in it could be a credential or a
+		// query, which every message naming the cluster would repeat: left in,
+		// the Service refuses the whole.
+		if !strings.ContainsAny(rest, "@?#") {
+			rest, _, _ = strings.Cut(rest, "/")
+		}
+		address = rest
+	}
+	// Words of its own for the two the Service has none for: a list, which
+	// etcd's own tools take, and a credential, whose place here has a name.
+	switch {
+	case strings.Contains(address, "@"):
+		return req, invalid("it holds a user or a password, which every refusal and record would repeat; " +
+			"the credential is in " + req.Surface().SettingName("username", "password"))
+	case strings.Contains(address, ","):
+		return req, invalid("it names several members, and a call is made to one")
+	}
+	values["address"] = address
+	seen := req.With(values)
+	if _, verr := service.Target(seen); verr != nil {
+		verr.Hint = invalid("").Hint
+		return req, verr
+	}
+	return seen, nil
+}
+
+// connection is the link req's settings describe.
+func connection(req plugin.Request) (link, *view.Error) {
+	seen, verr := read(req)
+	if verr != nil {
+		return link{}, verr
+	}
+	if verr := plaintextEndpoint(req); verr != nil {
+		return link{}, verr
+	}
+	plan, verr := service.TLS(seen)
+	if verr != nil {
+		return link{}, verr
+	}
+	l := link{plan: plan}
+	if !isSocket(endpointOf(req)) {
+		where, verr := service.Target(seen)
+		if verr != nil {
+			return link{}, verr
+		}
+		l.to = target{addr: where.Host, tls: plan.Config, reachable: true}
+	}
+	return l, nil
 }
 
 // connectWithin is connect with the bound given, so a test can reach the end
 // of the wait without sitting out the real one.
 func connectWithin(ctx context.Context, req plugin.Request, within time.Duration) (*clientv3.Client, *view.Error) {
-	if verr := credentialInAddress(req); verr != nil {
-		return nil, verr
-	}
-	if verr := plaintextEndpoint(req); verr != nil {
+	l, verr := connection(req)
+	if verr != nil {
 		return nil, verr
 	}
 	cfg := clientv3.Config{
@@ -183,23 +236,18 @@ func connectWithin(ctx context.Context, req plugin.Request, within time.Duration
 		Context:     ctx,
 	}
 
-	var tlsCfg *tls.Config
-	if tlsRequested(req) {
-		var verr *view.Error
-		if tlsCfg, verr = tlsConfig(req); verr != nil {
-			return nil, verr
-		}
-		cfg.TLS = tlsCfg
+	if l.plan.Config != nil {
+		cfg.TLS = l.plan.Config
 		// And as the connection's authority, since gRPC's TLS handshake sets
 		// the config's ServerName to the authority's host on every
 		// connection, whatever the config held: given only there, the name
 		// reached the diagnostic dial and never the client's own handshake,
 		// which went on checking the certificate for 127.0.0.1.
-		if name := serverName(req); name != "" {
+		if name := l.plan.ServerName; name != "" {
 			cfg.DialOptions = append(cfg.DialOptions, grpc.WithAuthority(name))
 		}
 	}
-	to := dialTarget(endpointOf(req), tlsCfg)
+	to := l.to
 
 	client, err := clientv3.New(cfg)
 	if err != nil {
@@ -340,32 +388,6 @@ type target struct {
 	reachable bool
 }
 
-// dialTarget reads endpoint as etcd's client reads it: a bare host:port,
-// using TLS when the client was given it, or one behind http://, which drops
-// it, or https://, which requires it.
-func dialTarget(endpoint string, tlsCfg *tls.Config) target {
-	if strings.HasPrefix(endpoint, "unix:") || strings.HasPrefix(endpoint, "unixs:") {
-		return target{}
-	}
-	scheme, _, ok := strings.Cut(endpoint, "://")
-	if !ok {
-		return target{addr: endpoint, tls: tlsCfg, reachable: true}
-	}
-	u, err := url.Parse(endpoint)
-	switch {
-	case err != nil:
-		return target{}
-	case scheme == "http":
-		return target{addr: u.Host, reachable: true}
-	case scheme == "https":
-		if tlsCfg == nil {
-			tlsCfg = &tls.Config{MinVersion: tls.VersionTLS12}
-		}
-		return target{addr: u.Host, tls: tlsCfg, reachable: true}
-	}
-	return target{}
-}
-
 // dial reaches the target as etcd's client does — TCP, then TLS when the
 // client would use it — and returns what stopped it, or nil when nothing did,
 // or when the target is not one it reaches. It is the diagnosis
@@ -401,82 +423,6 @@ type handshakeError struct{ err error }
 
 func (e handshakeError) Error() string { return e.err.Error() }
 func (e handshakeError) Unwrap() error { return e.err }
-
-// tlsConfig is the TLS the three certificate paths describe, each with a
-// leading ~ resolved as every other path a plugin reads is. Opened as typed,
-// ~/ca.pem was a path under a directory named ~, and a CA sitting in the
-// operator's home was answered as no such file.
-func tlsConfig(req plugin.Request) (*tls.Config, *view.Error) {
-	sf := req.Surface()
-	// ServerName is what the certificate is checked for, by the client's own
-	// handshake and by the diagnostic dial alike (target.dial), and what is
-	// sent as SNI; empty, each takes the host it dials.
-	cfg := &tls.Config{MinVersion: tls.VersionTLS12, ServerName: serverName(req)}
-
-	if ca := plugin.ExpandHome(req.String("ca-file")); ca != "" {
-		pem, err := os.ReadFile(ca)
-		if err != nil {
-			return nil, view.Errorf("etcd.tls.ca.unreadable", "%v", err).
-				WithHint(sf.SettingName("ca-file") + " is a path on this machine, read by rta rather than by the cluster").
-				WithInput(plugin.PathInput("ca-file", err))
-		}
-		pool := x509.NewCertPool()
-		// What the file has to hold, rather than a guess at what it held
-		// instead. The hint once said "not the client certificate", and a
-		// client certificate in PEM never reaches this line: only a file with
-		// no PEM certificate in it does, the client's private key among them,
-		// or a DER-encoded certificate. And a self-signed cluster's own
-		// certificate is exactly what belongs here, the file the
-		// untrusted-certificate hint in classify sends the reader to name.
-		if !pool.AppendCertsFromPEM(pem) {
-			return nil, view.Errorf("etcd.tls.ca.invalid", "%s holds no PEM certificate", ca).
-				WithHint(sf.SettingName("ca-file") + " wants a PEM certificate — the CA's, or a self-signed " +
-					"server's own — and a private key, which belongs in " + sf.SettingName("key-file") +
-					", or a DER-encoded certificate is not one").WithInput("ca-file")
-		}
-		cfg.RootCAs = pool
-	}
-
-	cert, key := plugin.ExpandHome(req.String("cert-file")), plugin.ExpandHome(req.String("key-file"))
-	// Half of an mTLS pair is not a working configuration and not a partial
-	// one — it is a connection that fails at handshake with an error naming
-	// neither file. Refusing here says which half is missing.
-	switch {
-	case cert != "" && key == "":
-		return nil, view.Errorf("etcd.tls.key.missing", "%s given without %s", sf.SettingName("cert-file"), sf.SettingName("key-file")).
-			WithHint("a client certificate is unusable without its private key")
-	case key != "" && cert == "":
-		return nil, view.Errorf("etcd.tls.cert.missing", "%s given without %s", sf.SettingName("key-file"), sf.SettingName("cert-file")).
-			WithHint("a private key is unusable without the certificate it belongs to")
-	case cert != "":
-		pair, err := tls.LoadX509KeyPair(cert, key)
-		if err != nil {
-			return nil, view.Errorf("etcd.tls.pair.invalid", "%v", err).
-				WithHint("both paths are read on this machine — check they are PEM and belong together").
-				WithInput(pairInput(err, cert, key))
-		}
-		cfg.Certificates = []tls.Certificate{pair}
-	}
-	return cfg, nil
-}
-
-// pairInput is plugin.PathInput for the client certificate and its key, which are
-// read in one call: the input of whichever file the failure names, and none for
-// two files that were read and make no pair — not PEM, or a key that is not the
-// certificate's — where both paths are the suspects.
-func pairInput(err error, cert, key string) string {
-	var pathErr *os.PathError
-	if !errors.As(err, &pathErr) {
-		return ""
-	}
-	switch pathErr.Path {
-	case cert:
-		return plugin.PathInput("cert-file", err)
-	case key:
-		return plugin.PathInput("key-file", err)
-	}
-	return ""
-}
 
 // serverCode is the gRPC code a failure carries and the server's words for
 // it, however the client delivered it.
@@ -557,70 +503,20 @@ func classify(err error, req plugin.Request) *view.Error {
 		}
 	}
 
-	// The name first, and the name alone: a dial that could not resolve its
-	// host fails with a *net.OpError wrapping the *net.DNSError, and read the
-	// other way round every name nothing resolves was reported as a port
-	// nothing listens on. What DNS was asked is the host, never host:port —
-	// quoting the port beside it names something no lookup was ever made for.
-	var dnsErr *stdnet.DNSError
-	if errors.As(err, &dnsErr) {
-		unknown := view.Errorf("etcd.host.unknown", "no address for %q", plugin.HostOf(where)).
-			WithHint(sf.DNSHint(where))
-		// The address is the box that holds the fix only when the resolver
-		// answered that the name does not exist (view.Error.Input). One that
-		// could not be asked, or failed, said nothing of the name, which may
-		// well be right.
-		if dnsErr.IsNotFound {
-			return unknown.WithInput("address")
-		}
-		return unknown
+	// The dial's and the handshake's own failures, which the Service words for
+	// every plugin. It reads the settings as read gives them, and as they were
+	// typed for a socket or an address it would refuse, whose refusals then name
+	// the setting and not its value.
+	seen, verr := read(req)
+	if verr != nil || isSocket(where) {
+		seen = req
 	}
-	// The handshake before the port: a connection that was made and then
-	// failed its handshake is something listening, and a reset or a hang-up
-	// inside the handshake arrives as the same *net.OpError a refused dial
-	// does. The certificate is the most specific of the three.
-	//
-	// The CA is named as where it belongs, not as something to pass: over MCP
-	// ca-file is the operator's setting, and an agent told to pass it has no
-	// such argument to give. Only for a verdict that means an issuer nothing
-	// here vouches for (plugin.CertUntrusted): macOS answers a revoked
-	// certificate untyped too, and read as untrusted it was answered with the
-	// CA file to name — which runs Go's verifier in the system's place, with
-	// no revocation check, and connects. Every other verdict is quoted below
-	// in the system's own words.
-	if plugin.CertUntrusted(err) {
-		return view.Errorf("etcd.tls.untrusted", "%s presented a certificate nothing here trusts", req.Reached(where)).
-			WithHint("etcd clusters usually have their own CA: " + sf.CAHint("ca-file"))
-	}
-	// A certificate that is not for the end of a forward the host opened is
-	// no fault of the member's, and not one the endpoint can fix: through a
-	// forward the host fills the endpoint with 127.0.0.1 and a port of its
-	// own, which a member's certificate names only by luck (kubeadm's does;
-	// cert-manager's, for a service's name, does not). So the refusal names
-	// the forward and the name the certificate is for, and sends the reader
-	// to tls-server-name, which checks that name in 127.0.0.1's place — never
-	// to anything that checks less. Only when tls-server-name is not set: a
-	// name given and not matched is the certificate's to explain, below.
-	var hostErr x509.HostnameError
-	if errors.As(err, &hostErr) && req.Tunnel() != plugin.TunnelNone && serverName(req) == "" {
-		return plugin.ForwardNameRefusal(req, "etcd.tls.forward", endpointOf(req), "member", hostErr)
-	}
-	var verifyErr *tls.CertificateVerificationError
-	if errors.As(err, &verifyErr) {
-		checked := "the host in " + sf.SettingName("address")
-		if serverName(req) != "" {
-			checked = "the name in " + sf.SettingName("tls-server-name")
+	if refusal := service.Refusal(seen, err); refusal != nil {
+		if refusal.Code == "etcd.conn.refused" {
+			refusal.Hint = "is the cluster up, and is " + sf.SettingName("address") + " right? etcd listens on " +
+				"2379 for clients and 2380 for peers, and the peer port will not answer this"
 		}
-		rejected := view.Errorf("etcd.tls.rejected", "%s presented a certificate that does not verify: %v", req.Reached(where), verifyErr.Err)
-		// A rule of macOS's own, which the verdict's words do not name: a
-		// ten-year certificate, the usual one for a cluster of one's own, is
-		// "not standards compliant" there, and the hint below would have
-		// sent its reader to check dates that were fine.
-		if hint := plugin.CertPolicyHint(err); hint != "" {
-			return rejected.WithHint(hint)
-		}
-		return rejected.WithHint("a certificate is checked for " + checked +
-			", its dates and the use it was issued for, as well as for who issued it")
+		return refusal
 	}
 	var hsErr handshakeError
 	if errors.As(err, &hsErr) {
@@ -628,32 +524,6 @@ func classify(err error, req plugin.Request) *view.Error {
 			WithHint("a client port serving plaintext hangs up on TLS: TLS is for a cluster whose client " +
 				"URLs are https://, and an https:// endpoint turns it on, as do " +
 				sf.SettingName("tls", "ca-file", "cert-file", "tls-server-name"))
-	}
-	// Short of the host, before the port: a dial that found no way there
-	// reached nothing that could refuse it, and read as refused, a cluster on
-	// a network this machine is not on — behind a VPN that is down, at an
-	// address of another network's — was "nothing is listening" about a port
-	// no packet reached.
-	//
-	// Each read by the operating system's own error (plugin.DialUnroutable,
-	// plugin.DialRefused), never by the *net.OpError around it, which every
-	// failed dial is: read that way, a dial that timed out or was reset was
-	// "nothing is listening" too.
-	if plugin.DialUnroutable(err) {
-		reason := err
-		var netErr *stdnet.OpError
-		if errors.As(err, &netErr) {
-			reason = netErr.Err
-		}
-		return view.Errorf("etcd.unreachable", "%s cannot be reached from this machine: %v", where, reason).
-			WithHint("no route leads there from here — a VPN or tunnel the cluster sits behind that is down " +
-				"looks exactly like this, and so does " + sf.SettingName("address") + " naming an address on " +
-				"a network this machine is not on")
-	}
-	if plugin.DialRefused(err) {
-		return view.Errorf("etcd.conn.refused", "nothing is listening on %s", where).
-			WithHint("is the cluster up, and is " + sf.SettingName("address") + " right? etcd listens on 2379 for " +
-				"clients and 2380 for peers, and the peer port will not answer this")
 	}
 	return view.Errorf("etcd.conn.failed", "could not reach %s: %v", where, err).
 		WithHint(sf.SettingsHint("etcd.overview"))
@@ -677,7 +547,7 @@ const clientPort = "2379"
 // cannot name a port for — an IPv6 address with a zone, a bracket left open —
 // pass as given, for the dial to refuse.
 func endpointOf(req plugin.Request) string {
-	endpoint := req.String("address")
+	endpoint := strings.TrimSpace(req.String("address"))
 	if strings.HasPrefix(endpoint, "unix:") || strings.HasPrefix(endpoint, "unixs:") {
 		return endpoint
 	}
@@ -706,26 +576,22 @@ func withPort(hostport string) string {
 }
 
 // reachArgs points a call this one hands its reader at the cluster it read
-// (Request.ReachArgs), with what else decided how it was reached: the
-// settings that turned TLS on and what the certificate was checked against,
-// and the user it authenticated as, whose roles decide which keys it may see.
-// Over MCP the call gives the profile alone, since the rest are Local and the
-// bridge drops one an agent sends.
+// (Service.ReachArgs), and as whom: the user it authenticated as, whose roles
+// decide which keys it may see.
 //
 // **Without them, the call named reached another cluster.** Pasted, it read
 // whatever endpoint the configuration there named, and a key "not found" was
 // looked for again somewhere it was never going to be.
 func reachArgs(req plugin.Request) []plugin.Arg {
-	if req.Surface() == plugin.SurfaceMCP {
-		return req.ReachArgs()
+	args := service.ReachArgs(req, "username")
+	if req.Surface() == plugin.SurfaceMCP || req.Tunnel() != plugin.TunnelNone {
+		return args
 	}
-	args := req.ReachArgs(plugin.Arg{Name: "address", Value: req.String("address")})
-	if req.Bool("tls") {
-		args = append(args, plugin.Arg{Name: "tls", Value: true})
-	}
-	for _, name := range []string{"ca-file", "tls-server-name", "cert-file", "key-file", "username"} {
-		if v := strings.TrimSpace(req.String(name)); v != "" {
-			args = append(args, plugin.Arg{Name: name, Value: v})
+	// A URL and a socket are addresses here and not the Service's, which leaves
+	// out what it would refuse. What read refuses stays out: it may hold a password.
+	if _, verr := service.Target(req); verr != nil {
+		if _, verr := read(req); verr == nil {
+			args = append(args, plugin.Arg{Name: "address", Value: strings.TrimSpace(req.String("address"))})
 		}
 	}
 	return args

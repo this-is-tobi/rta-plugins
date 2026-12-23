@@ -134,13 +134,13 @@ func TestThroughAForwardTheCertificateIsCheckedForTheNameGiven(t *testing.T) {
 
 	_, verr = connectWithin(context.Background(),
 		through(map[string]any{"tls-server-name": "other.example.internal"}, plugin.TunnelKube), 5*time.Second)
-	if verr == nil || verr.Code != "etcd.tls.rejected" || !strings.Contains(verr.Hint, "the name in --tls-server-name") {
-		t.Errorf("a name the certificate is not for: %+v, want etcd.tls.rejected naming the setting", verr)
+	if verr == nil || verr.Code != "etcd.tls.name" || !strings.Contains(verr.Hint, "the name in --tls-server-name") {
+		t.Errorf("a name the certificate is not for: %+v, want etcd.tls.name naming the setting", verr)
 	}
 
 	_, verr = connectWithin(context.Background(), through(map[string]any{}, plugin.TunnelNone), 5*time.Second)
-	if verr == nil || verr.Code != "etcd.tls.rejected" || !strings.Contains(verr.Hint, "the host in --address") {
-		t.Errorf("reached directly: %+v, want etcd.tls.rejected naming the endpoint", verr)
+	if verr == nil || verr.Code != "etcd.tls.name" || !strings.Contains(verr.Hint, "in place of 127.0.0.1") {
+		t.Errorf("reached directly: %+v, want etcd.tls.name naming the host checked", verr)
 	}
 }
 
@@ -157,11 +157,6 @@ func TestAForwardRefusalNamesTheSettingForItsSurface(t *testing.T) {
 		verr := classify(handshakeError{&tls.CertificateVerificationError{Err: hostErr}}, r)
 		if verr.Code != "etcd.tls.forward" || !strings.Contains(verr.Hint, want) {
 			t.Errorf("%s: %s %q, want %q in the hint", sf, verr.Code, verr.Hint, want)
-		}
-		// What answers is etcd's member, which is the one word this plugin gives
-		// the SDK's refusal besides its code and where the call reached.
-		if !strings.Contains(verr.Hint, "the name the member answers as") {
-			t.Errorf("%s: hint %q does not say it is the member's name", sf, verr.Hint)
 		}
 		if !strings.Contains(verr.Message, "(through its ssh: forward) is for a, b, c and 1 more") {
 			t.Errorf("%s: %q does not list the certificate's names", sf, verr.Message)
