@@ -210,12 +210,18 @@ func activityView(ctx context.Context, db *sql.DB, req plugin.Request, withState
 	if limit == 0 {
 		limit = 50
 	}
+	// The statement is asked for or not in SQL, and not read and left out of the
+	// table: a text the overview may not show never crosses its connection.
+	info := "''"
+	if withStatements {
+		info = "COALESCE(INFO,'')"
+	}
 	// INFORMATION_SCHEMA.PROCESSLIST rather than SHOW PROCESSLIST, because it
 	// can be filtered and ordered in SQL. Sleeping sessions are excluded: on
 	// any real server they are most of the list and none of the answer.
 	rows, err := db.QueryContext(ctx, `
 		SELECT ID, COALESCE(USER,''), COALESCE(HOST,''), COALESCE(DB,''),
-		       COALESCE(COMMAND,''), TIME, COALESCE(STATE,''), COALESCE(INFO,'')
+		       COALESCE(COMMAND,''), TIME, COALESCE(STATE,''), `+info+`
 		  FROM INFORMATION_SCHEMA.PROCESSLIST
 		 WHERE COMMAND <> 'Sleep'
 		 ORDER BY TIME DESC

@@ -31,6 +31,8 @@ type overviewFake struct {
 	// asked for, and cErr refuses it.
 	counters map[string]string
 	cErr     error
+	// databasesErr and processesErr refuse the two lists only the page asks for.
+	databasesErr, processesErr error
 	// fixture is the scenario, which a test may change before it is asked.
 	fixture fixtureFile
 
@@ -97,8 +99,14 @@ func (s overviewStmt) Query([]driver.Value) (driver.Rows, error) {
 		}
 		return &fixtureRows{a: answerOf([]string{"Variable_name", "Value"}, rows...)}, nil
 	case strings.Contains(s.q, "INFORMATION_SCHEMA.SCHEMATA"):
+		if f.databasesErr != nil {
+			return nil, f.databasesErr
+		}
 		return &fixtureRows{a: answerOf([]string{"a", "b", "c"}, []string{"shop", "212", "53687091200"})}, nil
 	case strings.Contains(s.q, "INFORMATION_SCHEMA.PROCESSLIST"):
+		if f.processesErr != nil {
+			return nil, f.processesErr
+		}
 		return &fixtureRows{a: answerOf(processlistColumns)}, nil
 	}
 	a, ok := f.fixture.Statements[s.q]
