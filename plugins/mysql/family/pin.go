@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -39,17 +40,31 @@ import (
 // from its pre-flight connection, which a dry run never makes.
 const pinPending = "<the certificate the pre-flight verifies against ca-file>"
 
-// takesPin reports whether the client at tool takes --ssl-fp, read off its
-// own --help rather than off a version string: the client answers to two
-// names, and to MySQL's tools' names on some hosts, and what it lists is what
-// it takes.
-func takesPin(ctx context.Context, tool string) bool {
+// takesPin reports whether the client at tool takes --ssl-fp.
+func takesPin(ctx context.Context, tool string) bool { return lists(ctx, tool, "--ssl-fp") }
+
+// spokenTo is args as the client at tool can be given them. MySQL's client
+// answers to mysqldump and mysql too, and has no --ssl: refused as an unknown
+// option at the default tls, which its own default means already, it took down
+// a dump it could make.
+func spokenTo(ctx context.Context, tool string, req plugin.Request, args []string) []string {
+	if !engine.pinsTLS || req.String("tls") != "preferred" || lists(ctx, tool, "--ssl-verify-server-cert") {
+		return args
+	}
+	return slices.DeleteFunc(args, func(arg string) bool { return arg == "--ssl" })
+}
+
+// lists reports whether the client at tool takes flag, read off its own
+// --help rather than off a version string: the client answers to two names,
+// and to MySQL's tools' names on some hosts, and what it lists is what it
+// takes.
+func lists(ctx context.Context, tool, flag string) bool {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, tool, "--no-defaults", "--help")
 	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "LC_ALL=C"}
 	out, err := cmd.Output()
-	return err == nil && bytes.Contains(out, []byte("--ssl-fp"))
+	return err == nil && bytes.Contains(out, []byte(flag))
 }
 
 // pinned is args with verify-ca's chain-check spelling replaced by the pin:

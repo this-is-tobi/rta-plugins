@@ -154,7 +154,7 @@ func runDump(ctx context.Context, req plugin.Request) (view.View, error) {
 		return nil, alreadyThere(path)
 	}
 
-	args := dumpArgs(req)
+	args := spokenTo(ctx, tool, req, dumpArgs(req))
 	pinning := engine.pinsTLS && req.String("tls") == "verify-ca" && takesPin(ctx, tool)
 	if req.DryRun {
 		if pinning {

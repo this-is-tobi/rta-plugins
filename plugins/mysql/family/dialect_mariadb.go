@@ -184,8 +184,14 @@ func parsePositions(s string) (map[int64]int64, bool) {
 //
 // The mapping is by *meaning*, matching MySQL's: "true" both encrypts and
 // verifies the server is who it claims (the driver's own behaviour for true),
-// "verify-ca" its chain alone, "skip-verify" encrypts without verifying,
-// "preferred" is the client's default and passes nothing.
+// "verify-ca" its chain alone, "skip-verify" encrypts without verifying.
+//
+// **preferred asks for TLS, which MySQL's client does unasked.** This one
+// speaks none by default before 10.10, so passing nothing sent a whole
+// database in the clear to a server the connection before it had reached over
+// TLS. Asked, it speaks TLS wherever the server offers it and falls back where
+// it does not, as preferred does. A client without the flag is left to its own
+// default (spokenTo).
 //
 // ca-file goes with true and verify-ca as --ssl-ca, the CA the child verifies
 // against, so the dump verifies the server the pre-flight connection did. It
@@ -205,10 +211,8 @@ func (mariadbDialect) tlsArgs(req plugin.Request) []string {
 		return []string{"--ssl", "--ssl-verify-server-cert"}
 	case "verify-ca":
 		return []string{"--ssl", "--ssl-ca=" + caFile(req), "--skip-ssl-verify-server-cert"}
-	case "skip-verify":
-		return []string{"--ssl"}
 	}
-	return nil
+	return []string{"--ssl"}
 }
 
 // sourceNote is the Galera question MySQL's dump has no reason to ask. A node

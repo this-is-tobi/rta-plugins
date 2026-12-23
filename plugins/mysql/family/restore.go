@@ -112,7 +112,7 @@ func runRestore(ctx context.Context, req plugin.Request) (view.View, error) {
 				"Install " + engine.clientInstall)
 	}
 
-	args := restoreArgs(req)
+	args := spokenTo(ctx, tool, req, restoreArgs(req))
 	pinning := engine.pinsTLS && req.String("tls") == "verify-ca" && takesPin(ctx, tool)
 	if req.DryRun {
 		if pinning {
