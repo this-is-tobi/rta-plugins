@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -36,4 +37,22 @@ func TestTheRefusalOfTheTokenLookupDoesNotSendTheReaderBackToIt(t *testing.T) {
 		return
 	}
 	t.Fatal("vault.token.status is not declared")
+}
+
+// A token read from a file or a command most often ends in a line break, which
+// no request header can hold. The library refuses it before it dials, and in its
+// words it came out as a Vault that could not be reached.
+func TestATokenThatCannotBeSentIsNamedAndNotTheAddress(t *testing.T) {
+	var asked atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { asked.Add(1) }))
+	t.Cleanup(srv.Close)
+	r := req(t, "vault.seal.status", map[string]any{"url": srv.URL, "token": "s.hunter2\n"})
+	_, err := runSealStatus(t.Context(), r)
+	verr := view.AsError(err, "")
+	if verr == nil || verr.Code != "vault.token.invalid" || verr.Input != "token" || asked.Load() != 0 {
+		t.Fatalf("err = %+v after %d requests, want vault.token.invalid on token before any", verr, asked.Load())
+	}
+	if strings.Contains(verr.Message+verr.Hint, "hunter2") || !strings.Contains(verr.Hint, "line break") {
+		t.Errorf("%q, %q: want the line break named and the token not repeated", verr.Message, verr.Hint)
+	}
 }
