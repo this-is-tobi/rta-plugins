@@ -330,22 +330,30 @@ func overviewCapability() plugin.Capability {
 		Summary:  "One project at a glance: servers in error, and how much of each quota is spent",
 		Keywords: []string{"summary", "status", "limits"},
 		Refresh:  5 * time.Minute,
-		Description: "The first row, `status`, is the verdict: ok, or warn with the reason — a server in ERROR, or " +
-			"a quota nine-tenths spent. Then the project and region, and the instances, cores, RAM and " +
+		Description: "The first row, `status`, is the verdict: ok, or warn with the reason — a server in ERROR, " +
+			"a quota nine-tenths spent, or a part that could not be read. Then the project and region, and the instances, cores, RAM and " +
 			"volume storage used against their quotas. A service the cloud does not offer is left out.",
-		Agent: "`status` (ok, or warn for a server in ERROR or a quota at 90%), project, region, then instances, cores, RAM and volume gigabytes used against quota.",
+		Agent: "`status` (ok, or warn for a server in ERROR, a quota at 90% or a part that could not be read), project, region, then instances, cores, RAM and volume gigabytes used against quota.",
 		Run:   runOverview,
 	})
 }
 
+// erroredCounted is how many servers in ERROR the overview counts. One more is
+// asked for, which is what tells a full count from the first part of a longer one.
+const erroredCounted = 20
+
 func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 	return withSession(ctx, req, func(ctx context.Context, s *session) (view.View, error) {
-		var warns []string
+		var warns, unread []string
 		rows := []view.Pair{{Key: "project", Value: s.project}}
 		if s.region != "" {
 			rows = append(rows, view.Pair{Key: "region", Value: s.region})
 		}
 		add := func(k, v string) { rows = append(rows, view.Pair{Key: k, Value: v}) }
+		missed := func(k, what string, verr *view.Error) {
+			add(k, view.CouldNotRead(verr.Message))
+			unread = append(unread, what)
+		}
 		usage := func(key, unit string, used, max int) {
 			if max < 0 {
 				add(key, strconv.Itoa(used)+unit+" of no limit")
@@ -364,7 +372,7 @@ func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 		}
 		if _, missing := s.endpoint(computeTypes...); missing == nil {
 			if verr := s.get(ctx, computeTypes, "limits", nil, &compute); verr != nil {
-				add("compute", view.CouldNotRead(verr.Message))
+				missed("compute", "compute", verr)
 			} else {
 				a := compute.Limits.Absolute
 				usage("instances", "", a["totalInstancesUsed"], a["maxTotalInstances"])
@@ -374,14 +382,20 @@ func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 			var errored struct {
 				Servers []struct{ Name string } `json:"servers"`
 			}
-			q := url.Values{"status": {"ERROR"}, "limit": {"20"}}
-			if verr := s.get(ctx, computeTypes, "servers", q, &errored); verr == nil && len(errored.Servers) > 0 {
+			q := url.Values{"status": {"ERROR"}, "limit": {strconv.Itoa(erroredCounted + 1)}}
+			if verr := s.get(ctx, computeTypes, "servers", q, &errored); verr != nil {
+				missed("in error", "servers in error", verr)
+			} else if len(errored.Servers) > 0 {
 				names := make([]string, 0, len(errored.Servers))
 				for _, sv := range errored.Servers {
 					names = append(names, sv.Name)
 				}
 				add("in error", format.Clip(strings.Join(names, ", "), 120))
-				warns = append(warns, format.CountOf(len(errored.Servers), "server")+" in ERROR")
+				count := format.CountOf(len(errored.Servers), "server")
+				if len(errored.Servers) > erroredCounted {
+					count = "more than " + format.CountOf(erroredCounted, "server")
+				}
+				warns = append(warns, count+" in ERROR")
 			}
 		}
 		var volume struct {
@@ -391,7 +405,7 @@ func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 		}
 		if _, missing := s.endpoint(volumeTypes...); missing == nil {
 			if verr := s.get(ctx, volumeTypes, "limits", nil, &volume); verr != nil {
-				add("volumes", view.CouldNotRead(verr.Message))
+				missed("volumes", "volumes", verr)
 			} else {
 				a := volume.Limits.Absolute
 				usage("volumes", "", a["totalVolumesUsed"], a["maxTotalVolumes"])
@@ -400,8 +414,11 @@ func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 		}
 
 		status := "ok"
-		if len(warns) > 0 {
+		switch {
+		case len(warns) > 0:
 			status = "warn — " + strings.Join(warns, "; ")
+		case len(unread) > 0:
+			status = "warn — " + strings.Join(unread, ", ") + " could not be read"
 		}
 		return view.KeyValue{Pairs: append([]view.Pair{{Key: "status", Value: status}}, rows...)}, nil
 	})
