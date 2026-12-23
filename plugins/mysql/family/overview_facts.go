@@ -38,9 +38,16 @@ const (
 )
 
 // **Threads_running counts the session that is counting**, so an idle server
-// said 1. The overview leaves its own thread out, as pg.overview leaves out its
-// own session, and says nothing when no other thread is running.
-func (i serverInfo) othersRunning() int64 { return max(i.running-1, 0) }
+// said 1, and 2 with the event scheduler on, which is MySQL's default: its thread
+// is running for as long as it waits. The overview leaves both out, as pg.overview
+// leaves out its own session, and says nothing when no other thread is running.
+func (i serverInfo) othersRunning() int64 {
+	own := int64(1)
+	if i.scheduler {
+		own++
+	}
+	return max(i.running-own, 0)
+}
 
 // share is how much of max_connections is taken, floored so that a server at
 // 94.9% never reads as the 95% that fails.

@@ -396,6 +396,26 @@ func TestTheRunningRowLeavesOutTheCountingThreadAndIsThereOnlyWhenThereIsSomethi
 	})
 }
 
+// Read from MySQL 8.0.46, 8.4.13 and 9.7.4 and from MariaDB 10.6.28 and 11.8.10 with
+// nothing connected but the reader: Threads_running is 2 with the event scheduler on
+// and 1 with it off.
+func TestTheEventSchedulerIsNotAThreadRunningAStatement(t *testing.T) {
+	forEachEngine(t, func(t *testing.T) {
+		for _, tc := range []struct{ scheduler, running, want string }{
+			{"ON", "2", "<no such row>"},
+			{"ON", "3", "1 thread running"},
+			{"OFF", "1", "<no such row>"},
+			{"DISABLED", "2", "1 thread running"},
+		} {
+			f := newOverviewFake(t, scenario("standalone"))
+			f.scheduler, f.counters["Threads_running"] = tc.scheduler, tc.running
+			if got := valueOf(f.compact(t), "running"); got != tc.want {
+				t.Errorf("scheduler %s, %s running: row = %q, want %q", tc.scheduler, tc.running, got, tc.want)
+			}
+		}
+	})
+}
+
 func TestAnIdleStandaloneServerHasTheFewestRows(t *testing.T) {
 	forEachEngine(t, func(t *testing.T) {
 		rows := newOverviewFake(t, scenario("standalone")).compact(t)

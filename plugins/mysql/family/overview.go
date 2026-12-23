@@ -44,6 +44,9 @@ type serverInfo struct {
 	threads  int64
 	running  int64
 	maxConns int64
+	// scheduler is whether the event scheduler is on, whose thread the server counts
+	// among the running ones for as long as it waits for its next event.
+	scheduler bool
 	// peak is the most connections there were at once since the server started, and
 	// refused how many were turned away because max_connections was reached, which the
 	// server counts and never says when.
@@ -72,10 +75,12 @@ func readServerInfo(ctx context.Context, db *sql.DB) (serverInfo, error) {
 // readIdentity is what answered and how many connections it will take.
 func readIdentity(ctx context.Context, db *sql.DB) (serverInfo, error) {
 	var info serverInfo
-	row := db.QueryRowContext(ctx, `SELECT VERSION(), @@max_connections`)
-	if err := row.Scan(&info.version, &info.maxConns); err != nil {
+	var scheduler string
+	row := db.QueryRowContext(ctx, `SELECT VERSION(), @@max_connections, @@event_scheduler`)
+	if err := row.Scan(&info.version, &info.maxConns, &scheduler); err != nil {
 		return info, err
 	}
+	info.scheduler = isOn(scheduler)
 	info.flavour = flavourOf(info.version)
 	return info, nil
 }
