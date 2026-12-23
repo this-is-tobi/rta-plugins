@@ -34,7 +34,8 @@ func overviewCapability() plugin.Capability {
 			"evictions and the slow log's length when either is not zero, and last the role, the " +
 			"version and the uptime. It is the default sections of INFO, the length of the slow " +
 			"log and, where INFO says the server is in a cluster, CLUSTER INFO: a user without " +
-			"`+slowlog|len` or `+cluster|info` gets that row saying so, ungraded, and the rest.\n\n" +
+			"`+slowlog|len` or `+cluster|info` gets that row saying so, ungraded, and the rest. A server " +
+			"loading its dataset says how far it is.\n\n" +
 			"Memory is the row to watch. A server at maxmemory with `noeviction` refuses every " +
 			"write while answering reads, which looks like a working cache from anywhere except " +
 			"here; one with an eviction policy quietly loses keys instead, and the evicted count is " +
@@ -377,7 +378,8 @@ func compactOverview(in info, now time.Time, slow slowLog, cs clusterState) view
 	// them in: what keeps the server from serving, then capacity, then
 	// durability, then replication.
 	var found view.Verdict
-	if in.get("loading") == "1" {
+	loading := loadingRow(in)
+	if loading != "" {
 		found.Warn("loading its dataset")
 	}
 	for _, fs := range [][]finding{clusterFound, memoryFound, clientsFound, persistenceFound, replicationFound} {
@@ -396,6 +398,9 @@ func compactOverview(in info, now time.Time, slow slowLog, cs clusterState) view
 			return
 		}
 		rows = append(rows, view.Pair{Key: key, Value: value, Status: gradeOf(fs), Figure: figure})
+	}
+	if loading != "" {
+		rows = append(rows, view.Pair{Key: "loading", Value: loading, Status: "warn"})
 	}
 	// A cluster that is down goes ahead of everything; a healthy one is a fact
 	// about the server like the replication beside it.
@@ -430,6 +435,23 @@ func compactOverview(in info, now time.Time, slow slowLog, cs clusterState) view
 	add("state", stateRow(in), "", nil)
 
 	return view.KeyValue{Pairs: append([]view.Pair{found.Line()}, rows...), Numbers: numbers}
+}
+
+// loadingRow is how far a server that is reading its dataset back from the disk has
+// come, and "" for one that serves: until it is done it answers INFO and refuses the
+// commands that read or write a key.
+func loadingRow(in info) string {
+	if in.get("loading") != "1" {
+		return ""
+	}
+	text := "its dataset"
+	if share, total := in.get("loading_loaded_perc"), in.int("loading_total_bytes"); share != "" && total > 0 {
+		text = share + " of " + format.Bytes(total)
+	}
+	if left, ok := parseInt(in.get("loading_eta_seconds")); ok && left >= 0 {
+		text += ", about " + span(secondsOf(left)) + " left"
+	}
+	return text
 }
 
 func memoryRow(in info) (string, []finding) {

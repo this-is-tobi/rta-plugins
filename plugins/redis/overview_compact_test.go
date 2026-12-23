@@ -157,6 +157,36 @@ func TestTheStatusRowNamesTheWorstFactAndLeadsWithAGradedWord(t *testing.T) {
 	}
 }
 
+// The tile leaves the status line out where a row carries its grade, so what is loading
+// has a row of its own to be on.
+func TestAServerThatIsLoadingSaysHowFarItIs(t *testing.T) {
+	for name, tc := range map[string]struct {
+		extra []string
+		want  string
+	}{
+		"with a size": {[]string{"loading_total_bytes:1288490189", "loading_loaded_bytes:556799810",
+			"loading_loaded_perc:43.21%", "loading_eta_seconds:72"}, "43.21% of 1.2 GiB, about 1m 12s left"},
+		"without an estimate": {[]string{"loading_total_bytes:1288490189", "loading_loaded_perc:0.00%",
+			"loading_eta_seconds:-1"}, "0.00% of 1.2 GiB"},
+		"said only": {nil, "its dataset"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			kv, _ := compactOf(t, healthyInfo(map[string]string{"loading": "1"}, tc.extra...), ":0\r\n")
+			if got := pairValue(kv, "loading"); got != tc.want {
+				t.Errorf("loading = %q, want %q", got, tc.want)
+			}
+			if got := gradeOfRow(kv, "loading"); got != "warn" {
+				t.Errorf("loading is graded %q", got)
+			}
+			assertFitsATile(t, kv)
+		})
+	}
+	kv, _ := compactOf(t, healthyInfo(nil), ":0\r\n")
+	if got := pairValue(kv, "loading"); got != "" {
+		t.Errorf("a server that serves has a loading row: %q", got)
+	}
+}
+
 // The worst fact wins, and among equals the one capacity and safety put first.
 func TestTheWorstOfSeveralFactsIsTheVerdict(t *testing.T) {
 	kv, _ := compactOf(t, healthyInfo(map[string]string{
