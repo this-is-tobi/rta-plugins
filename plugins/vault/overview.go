@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -257,56 +258,6 @@ func usesLeft(token *vaultapi.Secret) *view.Error {
 	return nil
 }
 
-// grade is how bad a fact is, in the words the status row leads with and the
-// theme colours: nothing, warn, fail.
-type grade int
-
-const (
-	_ grade = iota
-	gradeWarn
-	gradeFail
-)
-
-// finding is one thing wrong, in a few words, for the status row. unread names
-// the row when what is wrong is that its figure could not be read, so that
-// several of them are one sentence.
-type finding struct {
-	grade  grade
-	text   string
-	unread string
-}
-
-// verdict is the status row: ok, or the worst finding with its grade. Of several
-// equally bad, the first stands, and the rows are built in the order that puts
-// the node before the cluster before the token. When the worst thing is that some
-// rows could not be read, it names them all: a least-privilege token cannot read
-// three, and a verdict that named one would read as the whole of it.
-func verdict(found []finding) string {
-	var worst *finding
-	for i := range found {
-		if worst == nil || found[i].grade > worst.grade {
-			worst = &found[i]
-		}
-	}
-	if worst == nil {
-		return "ok"
-	}
-	word := "warn"
-	if worst.grade == gradeFail {
-		word = "fail"
-	}
-	if worst.unread == "" {
-		return word + " — " + worst.text
-	}
-	var rows []string
-	for _, f := range found {
-		if f.grade == worst.grade && f.unread != "" {
-			rows = append(rows, f.unread)
-		}
-	}
-	return word + " — " + strings.Join(rows, ", ") + " could not be read"
-}
-
 // unreadWhy is why a read failed, short enough for a row. A refusal by the
 // token's policy and a Vault that does not answer say the same in every place
 // they happen, and the rest is the classified message, which is one line.
@@ -332,40 +283,31 @@ func unreadWhy(verr *view.Error) string {
 // and ended with a token's lifetime in seconds.
 func (r vaultRead) rows(now time.Time) view.KeyValue {
 	if r.stopped {
-		return view.KeyValue{Pairs: []view.Pair{{Key: "status", Value: r.stateText()}}}
+		return view.KeyValue{Pairs: []view.Pair{{Key: view.StatusKey, Value: r.stateText()}}}
 	}
-	var found []finding
+	var found view.Verdict
 	var rows []view.Pair
-	add := func(key, value string, fs ...finding) {
-		if value != "" {
-			rows = append(rows, view.Pair{Key: key, Value: value})
-		}
-		found = append(found, fs...)
-	}
-	unread := func(key string, verr *view.Error) (string, []finding) {
-		return view.CouldNotRead(unreadWhy(verr)), []finding{{gradeWarn, key + " could not be read", key}}
+	add := func(p view.Pair) { rows = append(rows, p) }
+	unread := func(key string, verr *view.Error) {
+		add(view.Pair{Key: key, Value: view.CouldNotRead(unreadWhy(verr))})
+		found.Unread(key)
 	}
 
 	if r.leaderErr != nil {
-		text, fs := unread("node", r.leaderErr)
-		add("node", text, fs...)
+		unread("node", r.leaderErr)
 	} else if r.leader != nil {
-		text, fs := nodeRow(r.leader, now)
-		add("node", text, fs...)
+		add(nodeLine(r.leader, now, &found))
 	}
 	switch {
 	case r.raftErr != nil:
-		text, fs := unread("raft", r.raftErr)
-		add("raft", text, fs...)
+		unread("raft", r.raftErr)
 	case r.seal != nil && r.seal.StorageType == "raft":
-		text, fs := raftRow(r.raft)
-		add("raft", text, fs...)
+		add(raftLine(r.raft, &found))
 	}
 	if r.tokenErr != nil {
-		text, fs := unread("token", r.tokenErr)
-		add("token", text, fs...)
+		unread("token", r.tokenErr)
 	} else if r.token != nil {
-		add("token", tokenText(r.token))
+		add(view.Pair{Key: "token", Value: tokenText(r.token)})
 		if policies, ok := r.token.Data["policies"]; ok {
 			// A token made without the default policy carries none, and the
 			// row's absence would read as a page that did not look.
@@ -373,24 +315,23 @@ func (r vaultRead) rows(now time.Time) view.KeyValue {
 			if list == "" {
 				list = "none"
 			}
-			add("token policies", list)
+			// Names whoever wrote a policy chose: one called `failover` is not a
+			// failure.
+			add(view.Pair{Key: "token policies", Value: list, Status: view.StatusPlain})
 		}
 	}
-	mounts, fs := r.mountsRow()
-	add("mounts", mounts, fs...)
+	add(r.mountsLine(&found))
 	if r.policiesErr != nil {
-		text, fs := unread("policies", r.policiesErr)
-		add("policies", text, fs...)
+		unread("policies", r.policiesErr)
 	} else {
-		add("policies", fmt.Sprintf("%d defined", len(r.policies)))
+		add(view.Pair{Key: "policies", Value: fmt.Sprintf("%d defined", len(r.policies))})
 	}
 	if r.sealErr != nil {
-		text, fs := unread("state", r.sealErr)
-		add("state", text, fs...)
+		unread("state", r.sealErr)
 	} else {
-		add("state", r.stateText())
+		add(view.Pair{Key: "state", Value: r.stateText()})
 	}
-	return view.KeyValue{Pairs: append([]view.Pair{{Key: "status", Value: verdict(found)}}, rows...)}
+	return view.KeyValue{Pairs: append([]view.Pair{found.Line()}, rows...)}
 }
 
 // stateText is the seal state, the version and the storage: what the Vault is.
@@ -414,53 +355,68 @@ func (r vaultRead) stateText() string {
 	return text
 }
 
-// nodeRow is whether the node asked is the one serving, and who is when it is
+// nodeLine is whether the node asked is the one serving, and who is when it is
 // not. A standby asked directly is not a fault, it is a standby; a cluster with
 // no active node at all takes no request, and is.
-func nodeRow(l *vaultapi.LeaderResponse, now time.Time) (string, []finding) {
+func nodeLine(l *vaultapi.LeaderResponse, now time.Time, found *view.Verdict) view.Pair {
+	line := view.Pair{Key: "node"}
 	switch {
 	case !l.HAEnabled:
-		return "single node, HA is off", nil
+		line.Value = "single node, HA is off"
 	case l.IsSelf:
-		if l.ActiveTime.IsZero() || l.ActiveTime.After(now) {
-			return "active", nil
+		line.Value = "active"
+		if !l.ActiveTime.IsZero() && !l.ActiveTime.After(now) {
+			line.Value += " for " + format.Uptime(now.Sub(l.ActiveTime))
 		}
-		return "active for " + format.Uptime(now.Sub(l.ActiveTime)), nil
 	case l.LeaderAddress == "":
-		return "standby, no active node", []finding{{grade: gradeFail, text: "no active node"}}
+		line.Value, line.Status = "standby, no active node", "fail"
+		found.Fail("no active node")
+	default:
+		line.Value = "standby (leader " + plugin.ListedName(l.LeaderAddress) + ")"
 	}
-	return "standby (leader " + plugin.ListedName(l.LeaderAddress) + ")", nil
+	return line
 }
 
-// raftRow is the raft cluster as autopilot sees it: whether it is healthy and
+// raftLine is the raft cluster as autopilot sees it: whether it is healthy and
 // how many more servers it can lose and still elect a leader. A Vault too old
 // for autopilot says so; it is no fault of the cluster's.
-func raftRow(s *vaultapi.AutopilotState) (string, []finding) {
+//
+// A cluster that is not healthy names the servers first, since a tile cuts the line
+// from its end and which one it is decides what anybody does next.
+func raftLine(s *vaultapi.AutopilotState, found *view.Verdict) view.Pair {
+	line := view.Pair{Key: "raft", Value: "autopilot is not available on this Vault"}
 	if s == nil {
-		return "autopilot is not available on this Vault", nil
+		return line
 	}
-	tolerates := "tolerates " + format.CountOf(s.FailureTolerance, "failure")
+	tolerates := ", tolerates " + format.CountOf(s.FailureTolerance, "failure")
 	if s.Healthy {
-		return "healthy, " + tolerates, nil
+		line.Value = "healthy" + tolerates
+		return line
 	}
+	what := "not healthy"
+	if down := unhealthyServers(s); len(down) > 0 {
+		what = strings.Join(down, ", ") + " " + what
+	}
+	found.Warn("raft: " + what)
+	line.Value, line.Status = what+tolerates, "warn"
+	return line
+}
+
+// unhealthyServers are the names of the servers autopilot calls unhealthy, sorted.
+func unhealthyServers(s *vaultapi.AutopilotState) []string {
 	var down []string
 	for id, server := range s.Servers {
 		if server == nil || server.Healthy {
 			continue
 		}
-		name := server.Name
-		if name == "" {
-			name = id
-		}
-		down = append(down, plugin.ListedName(name))
+		down = append(down, serverName(id, server))
 	}
 	sort.Strings(down)
-	text, why := "not healthy", "raft is not healthy"
-	if len(down) > 0 {
-		list := strings.Join(down, ", ")
-		text, why = text+" ("+list+")", why+": "+list
-	}
-	return text + ", " + tolerates, []finding{{grade: gradeWarn, text: why}}
+	return down
+}
+
+func serverName(id string, server *vaultapi.AutopilotServer) string {
+	return plugin.ListedName(cmp.Or(server.Name, id))
 }
 
 // tokenText is when the token the page reads with stops working, and what the page
@@ -489,23 +445,28 @@ func tokenExpiry(v any) string {
 	return "expires in " + format.Duration(time.Duration(n)*time.Second)
 }
 
-// mountsRow counts the secret engines and the auth methods the Vault has, which
+// mountsLine counts the secret engines and the auth methods the Vault has, which
 // is what the token can read of them: a count, never a path or a name. Each is
 // its own request, and the one that was refused is said beside the one that
 // answered.
-func (r vaultRead) mountsRow() (string, []finding) {
+func (r vaultRead) mountsLine(found *view.Verdict) view.Pair {
+	line := view.Pair{Key: "mounts"}
 	engines := format.CountOf(r.engines, "secret engine")
 	auths := format.CountOf(r.auths, "auth method")
-	unread := []finding{{gradeWarn, "mounts could not be read", "mounts"}}
 	switch {
 	case r.enginesErr != nil && r.authsErr != nil:
-		return view.CouldNotRead(unreadWhy(r.enginesErr)), unread
+		line.Value = view.CouldNotRead(unreadWhy(r.enginesErr))
 	case r.enginesErr != nil:
-		return auths + "; secret engines " + view.CouldNotRead(unreadWhy(r.enginesErr)), unread
+		line.Value = auths + "; secret engines " + view.CouldNotRead(unreadWhy(r.enginesErr))
 	case r.authsErr != nil:
-		return engines + "; auth methods " + view.CouldNotRead(unreadWhy(r.authsErr)), unread
+		line.Value = engines + "; auth methods " + view.CouldNotRead(unreadWhy(r.authsErr))
+	default:
+		line.Value = engines + ", " + auths
+		return line
 	}
-	return engines + ", " + auths, nil
+	line.Status = "warn"
+	found.Unread(line.Key)
+	return line
 }
 
 // wholeNumber reads the integer Vault's JSON decoded into whichever type the
