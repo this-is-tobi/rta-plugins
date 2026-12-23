@@ -176,7 +176,7 @@ The bucket is the operator's `bucket` setting: an agent cannot name one, and the
 
 ## s3.object.get
 
-An object that is text comes back as it is, up to 1 MiB — a larger one is refused rather than cut short — and one that is not comes back as a hex dump of its first 256 bytes.
+An object that is text comes back as it is, up to 1 MiB — a larger one is refused rather than cut short. A PNG, a JPEG or a GIF is a picture, up to 32 MiB, whatever its key ends in: drawn where a screen can, and the file itself in a pipe. Anything else comes back as a hex dump of its first 256 bytes.
 
 The bucket is the operator's `bucket` setting: an agent cannot name one, and the "bucket" argument of s3.object.list does not carry over to this call.
 
