@@ -5,8 +5,10 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -28,6 +30,11 @@ const (
 // would hang until the timeout. Nothing else of the environment is added:
 // what the plugin process has is what rta handed it, and a TF_VAR_ the
 // operator exported does not cross into it.
+//
+// -no-color goes to every run because the tool colours a pipe as it colours a
+// terminal, and does not look at which it has: a failure came back as the box
+// it is drawn in, with the line that says why behind the colour of its first
+// word, where nothing here found it.
 func tf(ctx context.Context, req plugin.Request, timeout time.Duration, args ...string) ([]byte, *view.Error) {
 	bin, dir, verr := workdir(req)
 	if verr != nil {
@@ -35,7 +42,7 @@ func tf(ctx context.Context, req plugin.Request, timeout time.Duration, args ...
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, bin, args...) //nolint:gosec // bin is one of two names, checked above
+	cmd := exec.CommandContext(ctx, bin, append(slices.Clone(args), "-no-color")...) //nolint:gosec // bin is one of two names, checked above
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "TF_IN_AUTOMATION=1", "TF_INPUT=0")
 	var stderr strings.Builder
@@ -109,17 +116,26 @@ func classify(ctx context.Context, req plugin.Request, bin string, err error, st
 }
 
 // firstError is the line a person would read first from terraform's stderr:
-// the one after "Error:", which is the summary, with its box drawing gone.
+// the one after "Error:", which is the summary, with its box drawing gone. A
+// backend's own answer has no such line and is all there is, so it is said
+// whole, on one line.
 func firstError(stderr string) string {
 	for _, line := range strings.Split(stderr, "\n") {
 		line = strings.TrimSpace(strings.TrimLeft(line, "│╷╵ "))
 		if rest, ok := strings.CutPrefix(line, "Error: "); ok {
-			return format.Clip(rest, 300)
+			return format.Clip(oneLine(rest), 300)
 		}
 	}
-	text := strings.TrimSpace(stderr)
+	text := oneLine(stderr)
 	if text == "" {
 		return "it exited without saying why"
 	}
 	return format.Clip(text, 300)
+}
+
+// oneLine is what a provider or a state's store wrote as one line of text: a
+// break in it would give a line of a page a second row, and a control
+// character is no part of what it says.
+func oneLine(s string) string {
+	return strings.Join(strings.FieldsFunc(s, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }), " ")
 }
