@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.16.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/qdrant/v0.15.0...plugins/qdrant/v0.16.0) (2026-12-23)
+
+
+### Features
+
+* **qdrant:** enter on a collection opens it ([f56e56c](https://github.com/this-is-tobi/rta-plugins/commit/f56e56c5ff3a334f9ca5cbfa5234111a426d6311))
+
+
+### Bug Fixes
+
+* **qdrant:** a key limited to collections is not a warning ([4a7121d](https://github.com/this-is-tobi/rta-plugins/commit/4a7121da90f84933b28fb17fec7d81ca7588bbda))
+* **qdrant:** a red collection says why, and yellow is no longer called incomplete ([9e6add5](https://github.com/this-is-tobi/rta-plugins/commit/9e6add52d497153627f1b1a523f6efca867e7cf6))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.80.0 ([848ddc2](https://github.com/this-is-tobi/rta-plugins/commit/848ddc2c6a72bffb50c48560f971b7567ac75ca8))
+* every plugin builds against rta v0.81.0 ([d905a68](https://github.com/this-is-tobi/rta-plugins/commit/d905a683527373c46cbd338a5e5a19f0144ddda5))
+
 ## [0.15.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/qdrant/v0.14.1...plugins/qdrant/v0.15.0) (2026-12-23)
 
 

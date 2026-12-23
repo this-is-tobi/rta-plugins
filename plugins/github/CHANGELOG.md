@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.7.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/github/v0.6.0...plugins/github/v0.7.0) (2026-12-23)
+
+
+### Features
+
+* **github:** a job's log is drawn by how bad its lines are ([d18bfaf](https://github.com/this-is-tobi/rta-plugins/commit/d18bfafb07f180dae1d3d4f2c24082a92f5d6151))
+* **github:** a listing says how long ago ([7616127](https://github.com/this-is-tobi/rta-plugins/commit/76161274bdf285c9de27f7d9249c700a76e693e1))
+* **github:** a red workflow says since when and which commit broke it ([e1c2cff](https://github.com/this-is-tobi/rta-plugins/commit/e1c2cff0b92e2c6593d59d67eb256e1047a1882d))
+* **github:** the L key on a job opens its log ([25d33df](https://github.com/this-is-tobi/rta-plugins/commit/25d33df9ee44fcb25ba8f241f451732d8b5b19f3))
+* **github:** the overview is a short tile, its lists behind detail ([ae2b078](https://github.com/this-is-tobi/rta-plugins/commit/ae2b078f262ae5fcd7bb28d5680f698188de0b10))
+* **github:** the overview lists the pull requests you opened ([765b612](https://github.com/this-is-tobi/rta-plugins/commit/765b612479536b5fa0795896ad455d455d6cb309))
+
+
+### Bug Fixes
+
+* **github:** a job that was skipped or cancelled is not a warning ([59001ea](https://github.com/this-is-tobi/rta-plugins/commit/59001eab818ace2f9df9b5f93fba60ddd5bae755))
+* **github:** a page is coloured by what is wrong, not by how a title begins ([ad96736](https://github.com/this-is-tobi/rta-plugins/commit/ad967368c30a4cf70d54e858f894b468ca0eb760))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.80.0 ([848ddc2](https://github.com/this-is-tobi/rta-plugins/commit/848ddc2c6a72bffb50c48560f971b7567ac75ca8))
+* every plugin builds against rta v0.81.0 ([d905a68](https://github.com/this-is-tobi/rta-plugins/commit/d905a683527373c46cbd338a5e5a19f0144ddda5))
+
 ## [0.6.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/github/v0.5.1...plugins/github/v0.6.0) (2026-12-23)
 
 

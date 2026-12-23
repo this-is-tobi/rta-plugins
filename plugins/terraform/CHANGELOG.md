@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.5.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/terraform/v0.4.2...plugins/terraform/v0.5.0) (2026-12-23)
+
+
+### Features
+
+* **terraform:** an output that is a list or an object is drawn in the colours of JSON ([f62e8f9](https://github.com/this-is-tobi/rta-plugins/commit/f62e8f9a5b69de85f97fc37f1a06767f6eb358f5))
+* **terraform:** the overview names its directory and says drift is not checked ([a97e620](https://github.com/this-is-tobi/rta-plugins/commit/a97e620d4b6ff5d1bddacd048f90620f0da9768e))
+
+
+### Bug Fixes
+
+* **terraform:** a failure says its reason and not the box it is drawn in ([aa990cc](https://github.com/this-is-tobi/rta-plugins/commit/aa990cc1895d1ab68f050f12c62676382e0a2010))
+* **terraform:** a workspace is not coloured by its name, and a missing init is named ([b7f84c3](https://github.com/this-is-tobi/rta-plugins/commit/b7f84c3ad22d75bd391b1282dfcf77368e895b91))
+* **terraform:** a workspace nothing was applied in is not called unreadable ([9a768be](https://github.com/this-is-tobi/rta-plugins/commit/9a768bead7819684a49247360120facc56630ed5))
+* **terraform:** the overview is not ok over a state it could not read ([e7cb55a](https://github.com/this-is-tobi/rta-plugins/commit/e7cb55a907ef693dfaf36bade26b041a371efcf0))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.80.0 ([848ddc2](https://github.com/this-is-tobi/rta-plugins/commit/848ddc2c6a72bffb50c48560f971b7567ac75ca8))
+* every plugin builds against rta v0.81.0 ([d905a68](https://github.com/this-is-tobi/rta-plugins/commit/d905a683527373c46cbd338a5e5a19f0144ddda5))
+
 ## [0.4.2](https://github.com/this-is-tobi/rta-plugins/compare/plugins/terraform/v0.4.1...plugins/terraform/v0.4.2) (2026-12-23)
 
 

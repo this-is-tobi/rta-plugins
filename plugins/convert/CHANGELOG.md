@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.3.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/convert/v0.2.4...plugins/convert/v0.3.0) (2026-12-23)
+
+
+### Features
+
+* **s3:** the overview warns of a bucket nothing was written to for too long ([78cd8c5](https://github.com/this-is-tobi/rta-plugins/commit/78cd8c5c902f2dea5a8756c83c474b8cc4f7a770))
+
+
+### Bug Fixes
+
+* **convert:** the overview is a page and no longer a dashboard tile ([00233b9](https://github.com/this-is-tobi/rta-plugins/commit/00233b9104cf90f08b206a8c2a7f72ba0cb18f20))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.80.0 ([848ddc2](https://github.com/this-is-tobi/rta-plugins/commit/848ddc2c6a72bffb50c48560f971b7567ac75ca8))
+* every plugin builds against rta v0.81.0 ([d905a68](https://github.com/this-is-tobi/rta-plugins/commit/d905a683527373c46cbd338a5e5a19f0144ddda5))
+
 ## [0.2.4](https://github.com/this-is-tobi/rta-plugins/compare/plugins/convert/v0.2.3...plugins/convert/v0.2.4) (2026-12-23)
 
 

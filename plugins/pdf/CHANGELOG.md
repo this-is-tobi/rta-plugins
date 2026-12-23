@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.2.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/pdf/v0.1.10...plugins/pdf/v0.2.0) (2026-12-23)
+
+
+### Features
+
+* **pdf:** show a page as it looks ([d0369ae](https://github.com/this-is-tobi/rta-plugins/commit/d0369ae50fbaa62a64c67f4bc13572d04e0f5fcb))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.80.0 ([848ddc2](https://github.com/this-is-tobi/rta-plugins/commit/848ddc2c6a72bffb50c48560f971b7567ac75ca8))
+* every plugin builds against rta v0.81.0 ([d905a68](https://github.com/this-is-tobi/rta-plugins/commit/d905a683527373c46cbd338a5e5a19f0144ddda5))
+
 ## [0.1.10](https://github.com/this-is-tobi/rta-plugins/compare/plugins/pdf/v0.1.9...plugins/pdf/v0.1.10) (2026-12-23)
 
 

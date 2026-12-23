@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.12.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/docker/v0.11.2...plugins/docker/v0.12.0) (2026-12-23)
+
+
+### Features
+
+* **docker:** the overview catches a crash loop and an OOM kill in running containers ([de7ea09](https://github.com/this-is-tobi/rta-plugins/commit/de7ea093bd353f31a3e68c9255fd36fb58a1a186))
+
+
+### Bug Fixes
+
+* **docker:** a container never started is news for a day, not for ever ([846c4b8](https://github.com/this-is-tobi/rta-plugins/commit/846c4b8211d13f33345b2fd4980bf5d5451ab0d2))
+* **docker:** an exit is news for a day, not for ever ([80f7d17](https://github.com/this-is-tobi/rta-plugins/commit/80f7d176963dd3881d5e781e8f34139505c36f21))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.80.0 ([848ddc2](https://github.com/this-is-tobi/rta-plugins/commit/848ddc2c6a72bffb50c48560f971b7567ac75ca8))
+* every plugin builds against rta v0.81.0 ([d905a68](https://github.com/this-is-tobi/rta-plugins/commit/d905a683527373c46cbd338a5e5a19f0144ddda5))
+
 ## [0.11.2](https://github.com/this-is-tobi/rta-plugins/compare/plugins/docker/v0.11.1...plugins/docker/v0.11.2) (2026-12-23)
 
 

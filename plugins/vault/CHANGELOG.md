@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.16.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/vault/v0.15.0...plugins/vault/v0.16.0) (2026-12-23)
+
+
+### Features
+
+* **s3:** the overview warns of a bucket nothing was written to for too long ([78cd8c5](https://github.com/this-is-tobi/rta-plugins/commit/78cd8c5c902f2dea5a8756c83c474b8cc4f7a770))
+* **vault:** a policy is drawn in the colours of its language ([02f2b7c](https://github.com/this-is-tobi/rta-plugins/commit/02f2b7c5929b1fc2daed88a99b0afbe716f005fc))
+* **vault:** a sealed Vault says how far its unseal is, and what opens it ([09acb5e](https://github.com/this-is-tobi/rta-plugins/commit/09acb5ef492f04101eae35fa913bbade9d98c4e3))
+* **vault:** the detail of the overview lists the raft servers, the unhealthy ones first ([cfe4f53](https://github.com/this-is-tobi/rta-plugins/commit/cfe4f53cedfab8bf1525543eab91ca5aeb837cf0))
+* **vault:** the overview warns of a token near its end ([facf263](https://github.com/this-is-tobi/rta-plugins/commit/facf2635cb522de165448de181f3b476a83d5c58))
+
+
+### Bug Fixes
+
+* **vault:** a raft that is not healthy is graded on its own line, and names the server first ([20a1cbd](https://github.com/this-is-tobi/rta-plugins/commit/20a1cbdd7170996b1ff31684b06b1983727ad576))
+* **vault:** a token refused what it does not need no longer makes the overview amber ([1be5097](https://github.com/this-is-tobi/rta-plugins/commit/1be50975501085f69951e4483abf791116a30764))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.80.0 ([848ddc2](https://github.com/this-is-tobi/rta-plugins/commit/848ddc2c6a72bffb50c48560f971b7567ac75ca8))
+* every plugin builds against rta v0.81.0 ([d905a68](https://github.com/this-is-tobi/rta-plugins/commit/d905a683527373c46cbd338a5e5a19f0144ddda5))
+
 ## [0.15.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/vault/v0.14.3...plugins/vault/v0.15.0) (2026-12-23)
 
 

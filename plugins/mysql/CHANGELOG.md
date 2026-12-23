@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.19.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/mysql/v0.18.0...plugins/mysql/v0.19.0) (2026-12-23)
+
+
+### Features
+
+* **mysql:** a row of the overview leads with what is wrong and is coloured for it ([80275a4](https://github.com/this-is-tobi/rta-plugins/commit/80275a4ca74c0c1cec3e44ce6e620eeb4e4904c0))
+* **mysql:** a session idle with locks held, a row waited for and a transaction open for hours warn ([4a2aae6](https://github.com/this-is-tobi/rta-plugins/commit/4a2aae6452574a3cad1d2b40e7285cdeed3a07c4))
+* **mysql:** the overview says how many connections were refused, and the most there were at once ([3261a91](https://github.com/this-is-tobi/rta-plugins/commit/3261a918b18ebc40d046817e02e7da52d8e369cf))
+* **mysql:** the overview's page lists the session its summary warns of ([ee43ffc](https://github.com/this-is-tobi/rta-plugins/commit/ee43ffce78031aad5e83ff30bd448671cdb96352))
+* **mysql:** the overview's page opens with what its tile says, and a section that fails says so ([7e7f14a](https://github.com/this-is-tobi/rta-plugins/commit/7e7f14a0d2a060626a77c1a286c8e8376b3a2cb8))
+
+
+### Bug Fixes
+
+* **mysql:** a server or a database is not coloured by the word its name begins with ([e7bc049](https://github.com/this-is-tobi/rta-plugins/commit/e7bc0497d5a21bb792533de23b21ed6858f97114))
+* **mysql:** an idle server has no thread running ([7a66579](https://github.com/this-is-tobi/rta-plugins/commit/7a665794522a07d63e8ebc676d4440a0ae995f77))
+* **mysql:** the status page does not count its own session as a thread running ([c1f4ba1](https://github.com/this-is-tobi/rta-plugins/commit/c1f4ba1fa27a488f22ec336fa405b6a46c7fadb6))
+* **mysql:** what an ordinary account is not shown is said on the overview and not graded ([3afe230](https://github.com/this-is-tobi/rta-plugins/commit/3afe230eea4dfe87ad7ffdc950245b37a205f6ee))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.80.0 ([848ddc2](https://github.com/this-is-tobi/rta-plugins/commit/848ddc2c6a72bffb50c48560f971b7567ac75ca8))
+* every plugin builds against rta v0.81.0 ([d905a68](https://github.com/this-is-tobi/rta-plugins/commit/d905a683527373c46cbd338a5e5a19f0144ddda5))
+
 ## [0.18.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/mysql/v0.17.1...plugins/mysql/v0.18.0) (2026-12-23)
 
 
