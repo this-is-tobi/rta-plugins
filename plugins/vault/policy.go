@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"sort"
 
 	vaultapi "github.com/hashicorp/vault/api"
@@ -78,7 +79,12 @@ func runPolicyGet(ctx context.Context, req plugin.Request) (view.View, error) {
 				WithHint(nextCall(req, "vault.policy.list") + " shows what exists").WithInput("name")
 			return nil, policyDrawing(ctx, client, req).Answer(refusal, req)
 		}
-		return view.Text{Body: rules}, nil
+		// Vault takes a policy in either and gives it back as it was written.
+		language := "hcl"
+		if json.Valid([]byte(rules)) {
+			language = "json"
+		}
+		return view.Text{Body: rules, Syntax: language}, nil
 	})
 }
 
