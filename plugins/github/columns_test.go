@@ -90,7 +90,7 @@ func TestEveryListSaysWhichColumnNamesARow(t *testing.T) {
 func TestTheListsOfThePageSayWhichColumnNamesARow(t *testing.T) {
 	page := newMorningGitHub(t).page(nil)
 	for id, want := range map[string]hints{
-		"review":    {title: "Title", spare: "Updated, Author, Draft"},
+		"review":    {title: "Title", spare: "Updated, Author, Draft, Opened"},
 		"yours":     {title: "Title", spare: "Updated"},
 		"assigned":  {title: "Title", spare: "Labels, Updated"},
 		"incidents": {title: "Title", ids: "#", spare: "Repo, Comments, Author, Opened"},

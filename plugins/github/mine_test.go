@@ -219,6 +219,13 @@ func TestChecksTheTokenMayNotReadCostTheirColumnAlone(t *testing.T) {
 	if status := statusOf(t, page); strings.Contains(status, "could not") {
 		t.Errorf("status = %q: a permission nobody can give the token is no warning", status)
 	}
+	summary := sectionOf(t, page, "summary").View.(view.KeyValue)
+	if line := lineOf(t, summary, "my PRs"); line.Value != "1 ready (checks of 1 unread)" {
+		t.Errorf("my PRs = %q: one that may be red is in no count, and the line says so", line.Value)
+	}
+	if red, counted := summary.Numbers["my_red"]; counted {
+		t.Errorf("my_red = %v of checks that were not read", red)
+	}
 }
 
 // An organization that wants its single sign-on hides a pull request whole: the
@@ -229,9 +236,13 @@ func TestAPullRequestGitHubHidesIsCounted(t *testing.T) {
 		"errors": []any{map[string]any{"type": "FORBIDDEN", "path": []any{"viewer", "pullRequests", "nodes", 0},
 			"message": "Resource protected by organization SAML enforcement."}}}
 	g.graphql = mustJSON(body)
-	yours := listOf(t, g.page(nil), "yours")
+	page := g.page(nil)
+	yours := listOf(t, page, "yours")
 	if got := cells(t, yours, "#"); !slices.Equal(got, []string{"44"}) {
 		t.Errorf("rows = %v", got)
+	}
+	if line := lineOf(t, sectionOf(t, page, "summary").View.(view.KeyValue), "my PRs"); line.Value != "1 ready (1 of 2 read)" {
+		t.Errorf("my PRs = %q", line.Value)
 	}
 	if len(yours.Warnings) != 1 || !yours.Warnings[0].Advisory ||
 		!strings.HasPrefix(yours.Warnings[0].Message, "1 of your pull requests could not be read: Resource protected") {
@@ -265,7 +276,7 @@ func TestAPageWhoseQueryIsRefusedKeepsTheRest(t *testing.T) {
 		g := newMorningGitHub(t)
 		g.graphqlStatus, g.graphql, g.graphqlRemains = tc.status, tc.body, tc.remains
 		page := g.page(nil)
-		if got := sectionIDs(page); !slices.Equal(got, []string{"summary", "review", "yours", "assigned", "branch", "incidents", "issues", "repository"}) {
+		if got := sectionIDs(page); !slices.Equal(got, []string{"summary", "branch", "review", "yours", "incidents", "assigned", "issues", "repository"}) {
 			t.Errorf("%s: sections = %v", name, got)
 		}
 		if account := factsOf(t, page, "summary")["account"]; account != "ann" {
