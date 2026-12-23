@@ -195,7 +195,7 @@ func stampCell(t time.Time) view.Cell {
 	if t.IsZero() {
 		return view.Plain("")
 	}
-	return view.Time(t.UTC().Format(time.RFC3339), t)
+	return view.Ago(t)
 }
 
 func yesNo(b bool) string {
