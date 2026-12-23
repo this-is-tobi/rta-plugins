@@ -92,6 +92,6 @@ func runAction(ctx context.Context, req plugin.Request, action, would, done stri
 	}
 	return view.KeyValue{Pairs: []view.Pair{
 		{Key: done, Value: "run " + id},
-		{Key: "repository", Value: repo},
+		named("repository", repo),
 	}}, nil
 }

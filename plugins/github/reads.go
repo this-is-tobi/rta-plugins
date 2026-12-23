@@ -373,14 +373,14 @@ func runIssueShow(ctx context.Context, req plugin.Request) (view.View, error) {
 				WithInput("number")
 		}
 		facts := []view.Pair{
-			{Key: "title", Value: i.Title},
+			named("title", i.Title),
 			{Key: "state", Value: issueState(i)},
-			{Key: "author", Value: i.User.Login},
-			{Key: "assignees", Value: orElse(logins(i.Assignees), "nobody")},
-			{Key: "labels", Value: orElse(labels(i.Labels), "none")},
+			named("author", i.User.Login),
+			named("assignees", orElse(logins(i.Assignees), "nobody")),
+			named("labels", orElse(labels(i.Labels), "none")),
 		}
 		if i.Milestone != nil {
-			facts = append(facts, view.Pair{Key: "milestone", Value: i.Milestone.Title})
+			facts = append(facts, named("milestone", i.Milestone.Title))
 		}
 		facts = append(facts,
 			view.Pair{Key: "created", Value: i.CreatedAt.UTC().Format(time.RFC3339)},
@@ -647,11 +647,11 @@ func runPRShow(ctx context.Context, req plugin.Request) (view.View, error) {
 			return nil, verr
 		}
 		rows := []view.Pair{
-			{Key: "title", Value: p.Title},
+			named("title", p.Title),
 			{Key: "state", Value: prState(p) + draftNote(p)},
-			{Key: "author", Value: p.User.Login},
-			{Key: "branches", Value: p.Head.Ref + " → " + p.Base.Ref},
-			{Key: "mergeable", Value: mergeable(p)},
+			named("author", p.User.Login),
+			named("branches", p.Head.Ref+" → "+p.Base.Ref),
+			mergeable(p),
 			{Key: "size", Value: format.CountOf(p.Commits, "commit") + ", " + format.CountOf(p.ChangedFiles, "file") +
 				", +" + strconv.Itoa(p.Additions) + " −" + strconv.Itoa(p.Deletions)},
 			{Key: "created", Value: p.CreatedAt.UTC().Format(time.RFC3339)},
@@ -669,11 +669,18 @@ func runPRShow(ctx context.Context, req plugin.Request) (view.View, error) {
 		if p.Head.SHA != "" {
 			q := url.Values{"per_page": {"100"}}
 			if verr := s.get(ctx, path+"/commits/"+url.PathEscape(p.Head.SHA)+"/check-runs", q, &checks); verr != nil {
-				rows = append(rows, view.Pair{Key: "checks", Value: view.CouldNotRead(verr.Message)})
+				unread := view.Pair{Key: "checks", Value: view.CouldNotRead(verr.Message)}
+				// No fine-grained token can be given the checks of a private
+				// repository: a refusal is said, and warning of it on every page
+				// would ask for what nobody can change.
+				if verr.Code == "github.denied" {
+					unread.Status = view.StatusPlain
+				}
+				rows = append(rows, unread)
 			} else {
-				rows = append(rows, view.Pair{Key: "checks", Value: checkTally(checks.CheckRuns)})
+				rows = append(rows, view.Pair{Key: "checks", Value: checkTally(checks.CheckRuns), Status: checksGrade(checks.CheckRuns)})
 				if failed := failedChecks(checks.CheckRuns); failed != "" {
-					rows = append(rows, view.Pair{Key: "failed", Value: failed})
+					rows = append(rows, named("failed", failed))
 				}
 			}
 		}
@@ -689,18 +696,42 @@ func draftNote(p prRep) string {
 	return ""
 }
 
-func mergeable(p prRep) string {
+func mergeable(p prRep) view.Pair {
+	line := view.Pair{Key: "mergeable", Value: "yes"}
 	switch {
 	case p.Merged || p.State == "closed":
-		return "—"
+		line.Value = "—"
 	case p.Mergeable == nil:
-		return "not computed yet; ask again in a moment"
+		line.Value = "not computed yet; ask again in a moment"
 	case !*p.Mergeable:
-		return "no — conflicts with " + p.Base.Ref
+		line.Value, line.Status = "no — conflicts with "+p.Base.Ref, "warn"
 	case p.MergeableState != "" && p.MergeableState != "clean":
-		return "yes, " + p.MergeableState
+		line.Value = "yes, " + p.MergeableState
 	}
-	return "yes"
+	return line
+}
+
+// checksGrade is the word the tally is graded by, which starts with a number and
+// says none itself: a failure whatever else passed, and ok once every one that
+// ran to a verdict passed. Until then, or with one cancelled, there is no verdict.
+func checksGrade(runs []checkRunRep) string {
+	if failedChecks(runs) != "" {
+		return "fail"
+	}
+	passed := false
+	for _, r := range runs {
+		switch r.Conclusion {
+		case "success":
+			passed = true
+		case "skipped", "neutral":
+		default:
+			return ""
+		}
+	}
+	if passed {
+		return "ok"
+	}
+	return ""
 }
 
 // checkTally counts the runs by outcome: a run still going has no conclusion
