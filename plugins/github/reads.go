@@ -272,13 +272,13 @@ func (s *session) issuesOnly(ctx context.Context, path, state, label string, lim
 	if label != "" {
 		q += " " + labelQualifier(label)
 	}
-	issues, total, verr := s.search(ctx, q, "updated", limit)
+	issues, total, verr := s.search(ctx, q, "updated", "desc", limit)
 	return issues, total > len(issues), verr
 }
 
-// search is one page of the issue search, newest first by sort when one is
-// given, and how many the search found in all.
-func (s *session) search(ctx context.Context, q, sort string, limit int) ([]issueRep, int, *view.Error) {
+// search is one page of the issue search, in order ("asc" or "desc") by sort
+// when one is given, and how many the search found in all.
+func (s *session) search(ctx context.Context, q, sort, order string, limit int) ([]issueRep, int, *view.Error) {
 	var found struct {
 		Total int        `json:"total_count"`
 		Items []issueRep `json:"items"`
@@ -286,7 +286,7 @@ func (s *session) search(ctx context.Context, q, sort string, limit int) ([]issu
 	query := url.Values{"q": {q}, "per_page": {strconv.Itoa(limit)}}
 	if sort != "" {
 		query.Set("sort", sort)
-		query.Set("order", "desc")
+		query.Set("order", order)
 	}
 	if verr := s.get(ctx, "search/issues", query, &found); verr != nil {
 		return nil, 0, verr

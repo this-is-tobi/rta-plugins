@@ -7,99 +7,89 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
-// The overview's page asks one forge an SRE's morning question: what is
-// waiting on me, and is the repository I work on healthy. The lists about you
-// come first, across every repository the token sees; then the lists about
-// the repository in view; then its facts — under one line, status, that
-// answers the question on a tile too small to show a list.
+// The overview asks one forge what a maintainer opens the day with: is the
+// branch everybody builds on broken, what waits on me, and is anything on fire.
+// A dashboard shows it as a tile, some thirty-six columns wide and cut from the
+// bottom, so the answer is a line for each question, in the order a person would
+// act on them, with what is wrong at the start of the line. The page behind the
+// tile opens with the same lines, from the same requests, and has the lists they
+// were counted from.
 
-// morning is what the page found, for the line that sums it up.
+// morning is what the overview has found so far.
 type morning struct {
-	// branch is the default branch of the repository in view, and red the
-	// workflows whose latest verdict on it is a failure.
-	branch string
-	red    int
-	// incidents is the open incidents, waiting the pull requests waiting on
-	// your review, and assigned the issues assigned to you.
-	incidents, waiting, assigned int
-	// unread names each list that could not be read, as the line says it.
-	unread []string
-	// warns is anything else a person should act on: the budget running out,
-	// an archived repository.
-	warns []string
+	s *session
+	// rows is how many rows each list is asked for: a page's limit, and one for a
+	// tile, which needs the count that comes with any answer and the one row the
+	// line names.
+	rows    int
+	found   view.Verdict
+	lines   []view.Pair
+	numbers map[string]float64
+	lists   []view.Section
 }
 
-// status leads with what grades it — fail for a red branch; warn for an open
-// incident, a list it could not read or another warning — and counts what is
-// waiting on you after, which grades nothing: a review waiting is the day's
-// work, not something wrong, and a tile amber every morning somebody asked
-// for one is a tile nobody reads.
-func (m morning) status() string {
-	var parts []string
-	if m.red > 0 {
-		parts = append(parts, m.branch+" is red in "+format.CountOf(m.red, "workflow"))
-	}
-	if m.incidents > 0 {
-		parts = append(parts, format.CountOf(m.incidents, "open incident"))
-	}
-	if len(m.unread) > 0 {
-		parts = append(parts, "could not read "+format.And(m.unread))
-	}
-	parts = append(parts, m.warns...)
-	grade := "ok"
-	switch {
-	case m.red > 0:
-		grade = "fail"
-	case len(parts) > 0:
-		grade = "warn"
-	}
-	if m.waiting > 0 {
-		verb := "wait"
-		if m.waiting == 1 {
-			verb = "waits"
-		}
-		parts = append(parts, format.CountOf(m.waiting, "pull request")+" "+verb+" on your review")
-	}
-	if m.assigned > 0 {
-		parts = append(parts, format.CountOf(m.assigned, "issue")+" assigned to you")
-	}
-	if len(parts) == 0 {
-		return grade
-	}
-	return grade + " — " + strings.Join(parts, " · ")
+func (m *morning) say(p view.Pair) { m.lines = append(m.lines, p) }
+
+// count is a number of the page for a program to read. A count of none is one
+// too: its line is left out, and without the number a script could not tell none
+// from a list that could not be read.
+func (m *morning) count(name string, n int) { m.numbers[name] = float64(n) }
+
+// unread keeps the place of a line that could not be read, with why. It counts
+// against the page, and never where a person has nothing to repair: that is the
+// line's own to say.
+func (m *morning) unread(key string, verr *view.Error) {
+	m.found.Unread(key)
+	m.say(view.Pair{Key: key, Value: view.CouldNotRead(verr.Message)})
 }
+
+// summary is the lines under the one that says the worst of them.
+func (m *morning) summary(more ...view.Pair) view.KeyValue {
+	return view.KeyValue{Pairs: slices.Concat([]view.Pair{m.found.Line()}, m.lines, more), Numbers: m.numbers}
+}
+
+// age is how long ago t was, as a line says it: "3d". This machine's clock may
+// be behind the server's, and nothing here is yet to happen.
+func age(t time.Time) string {
+	return strings.TrimSuffix(format.Ago(time.Now().Add(-since(t))), " ago")
+}
+
+func since(t time.Time) time.Duration { return max(time.Since(t).Truncate(time.Second), time.Second) }
 
 // searchList is one of the page's lists a search answers.
 type searchList struct {
 	id, title string
-	// unread is how the status line names the list when it could not be read.
-	unread  string
-	q, sort string
-	limit   int
-	cols    []view.Column
-	row     func(issueRep) []view.Cell
-	empty   string
+	// line is the key of the line the list is counted on.
+	line           string
+	q, sort, order string
+	limit          int
+	cols           []view.Column
+	row            func(issueRep) []view.Cell
+	empty          string
 }
 
-// read runs a list's search: its section, and how many the search found in
-// all; or, when it could not be read, its place kept with why, and the line
-// told so.
-func (s *session) read(ctx context.Context, l searchList, m *morning) (view.Section, int) {
-	issues, total, verr := s.search(ctx, l.q, l.sort, l.limit)
+// list runs a list's search and keeps its section. It answers the rows, and how
+// many the search found in all; or false, when the list could not be read, its
+// place kept with why and a line saying so.
+func (m *morning) list(ctx context.Context, l searchList) ([]issueRep, int, bool) {
+	issues, total, verr := m.s.search(ctx, l.q, l.sort, l.order, l.limit)
 	if verr != nil {
-		m.unread = append(m.unread, l.unread)
-		return unreadSection(l.id, l.title, l.cols, verr), 0
+		m.unread(l.line, verr)
+		m.lists = append(m.lists, unreadSection(l.id, l.title, l.cols, verr))
+		return nil, 0, false
 	}
 	t := view.Table{Columns: l.cols}
 	for _, i := range issues {
 		t.Add(l.row(i)...)
 	}
-	return listSection(l.id, l.title, t, total, l.empty), total
+	m.lists = append(m.lists, listSection(l.id, l.title, t, total, l.empty))
+	return issues, total, true
 }
 
 // listSection is a list as the page shows it. Total is the search's, so a list
@@ -116,8 +106,7 @@ func listSection(id, title string, t view.Table, total int, empty string) view.S
 
 // unreadSection keeps the place of a list that could not be read: its columns
 // over nothing, saying so, and the error with what to change — a fine-grained
-// token without Actions read is told to add it. The warning turns the tile
-// amber, which is what the page is for: something a person can act on.
+// token without Actions read is told to add it.
 func unreadSection(id, title string, cols []view.Column, verr *view.Error) view.Section {
 	return view.Section{ID: id, Title: title, View: view.Table{Columns: cols, Empty: view.CouldNotRead(""),
 		Warnings: []view.Error{*verr}}}
@@ -127,64 +116,112 @@ func unreadSection(id, title string, cols []view.Column, verr *view.Error) view.
 // the search's own answer: enter on a row runs with what the row holds, and a
 // list about you crosses repositories.
 
-func reviewList(limit int) searchList {
-	return searchList{id: "review", title: "Waiting on your review", unread: "the reviews waiting on you",
+// readReviews is what waits on your review, the one opened first on top: it has
+// waited longest, and the line has its age, so a list cut at its limit must not
+// be the one that leaves it out.
+func (m *morning) readReviews(ctx context.Context) {
+	issues, total, read := m.list(ctx, searchList{id: "review", title: "Waiting on your review", line: "reviews",
 		// review-requested counts a request to a team you are on, as GitHub's
 		// own page of review requests does.
-		q: "is:pr is:open review-requested:@me archived:false", sort: "updated", limit: limit,
-		// Draft is the last of the three to go: it says whether the review is
-		// wanted yet.
-		cols: []view.Column{col("Repo"), {Name: "#", Kind: view.KindNumber}, titleCol(), {Name: "Author", Priority: 2},
-			{Name: "Draft", Priority: 1}, {Name: "Updated", Kind: view.KindTimestamp, Priority: 3}},
+		q: "is:pr is:open review-requested:@me archived:false", sort: "created", order: "asc", limit: m.rows,
+		// Draft goes after the two before it: it says whether the review is wanted
+		// yet. How long it has waited goes last of all.
+		cols: []view.Column{col("Repo"), {Name: "#", Kind: view.KindNumber}, titleCol(), {Name: "Author", Priority: 3},
+			{Name: "Draft", Priority: 2}, {Name: "Opened", Kind: view.KindTimestamp, Priority: 1},
+			{Name: "Updated", Kind: view.KindTimestamp, Priority: 4}},
 		row: func(i issueRep) []view.Cell {
-			return []view.Cell{repoCell(i), view.Count(i.Number), view.Plain(format.Clip(i.Title, 80)),
-				view.Plain(i.User.Login), view.Plain(yesNo(i.Draft)), stampCell(i.UpdatedAt)}
+			return []view.Cell{repoCell(i), view.Count(i.Number), view.Plain(clean(i.Title, 80)),
+				view.Plain(i.User.Login), view.Plain(yesNo(i.Draft)), view.Ago(i.CreatedAt), view.Ago(i.UpdatedAt)}
 		},
-		empty: "no pull request waits on your review"}
+		empty: "no pull request waits on your review"})
+	if !read {
+		return
+	}
+	m.count("reviews", total)
+	line := view.Pair{Key: "reviews", Value: "none"}
+	if total > 0 {
+		line.Value = strconv.Itoa(total)
+	}
+	if len(issues) > 0 {
+		oldest := issues[0].CreatedAt
+		m.numbers["oldest_review_age_seconds"] = since(oldest).Seconds()
+		if total == 1 {
+			line.Value += ", " + age(oldest) + " old"
+		} else {
+			line.Value += ", oldest " + age(oldest)
+		}
+	}
+	m.say(line)
 }
 
-func assignedList(limit int) searchList {
-	return searchList{id: "assigned", title: "Assigned to you", unread: "the issues assigned to you",
-		q: "is:issue is:open assignee:@me archived:false", sort: "updated", limit: limit,
+func (m *morning) readAssigned(ctx context.Context) {
+	_, total, read := m.list(ctx, searchList{id: "assigned", title: "Assigned to you", line: "assigned",
+		q: "is:issue is:open assignee:@me archived:false", sort: "updated", order: "desc", limit: m.rows,
 		cols: []view.Column{col("Repo"), {Name: "#", Kind: view.KindNumber}, titleCol(), {Name: "Labels", Priority: 2},
 			{Name: "Updated", Kind: view.KindTimestamp, Priority: 1}},
 		row: func(i issueRep) []view.Cell {
-			return []view.Cell{repoCell(i), view.Count(i.Number), view.Plain(format.Clip(i.Title, 80)),
-				view.Plain(format.Clip(labels(i.Labels), 60)), stampCell(i.UpdatedAt)}
+			return []view.Cell{repoCell(i), view.Count(i.Number), view.Plain(clean(i.Title, 80)),
+				view.Plain(format.Clip(labels(i.Labels), 60)), view.Ago(i.UpdatedAt)}
 		},
-		empty: "no open issue is assigned to you"}
+		empty: "no open issue is assigned to you"})
+	if !read {
+		return
+	}
+	m.count("assigned", total)
+	if total > 0 {
+		m.say(view.Pair{Key: "assigned", Value: format.CountOf(total, "issue"), Figure: "assigned"})
+	}
 }
 
-// incidentList is the open issues of tracker carrying the incident label, the
-// newest opened first: an incident's age is how long it has been open.
-func incidentList(tracker, label string, limit int) searchList {
-	return searchList{id: "incidents", title: "Open incidents", unread: "the incidents",
-		q: "repo:" + tracker + " is:issue is:open " + labelQualifier(label), sort: "created", limit: limit,
+// readIncidents is the open issues of tracker carrying the incident label, the
+// newest opened first: an incident's age is how long it has been open, and the
+// newest is the one nobody may be on yet.
+func (m *morning) readIncidents(ctx context.Context, tracker, label string) {
+	issues, total, read := m.list(ctx, searchList{id: "incidents", title: "Open incidents", line: "incidents",
+		q: "repo:" + tracker + " is:issue is:open " + labelQualifier(label), sort: "created", order: "desc", limit: m.rows,
 		cols: []view.Column{repoCol(), numberCol(), titleCol(), {Name: "Author", Priority: 2},
 			{Name: "Opened", Kind: view.KindTimestamp, Priority: 1}, {Name: "Comments", Kind: view.KindNumber, Priority: 3}},
 		row: func(i issueRep) []view.Cell {
-			return []view.Cell{repoCell(i), view.Count(i.Number), view.Plain(format.Clip(i.Title, 80)),
-				view.Plain(i.User.Login), stampCell(i.CreatedAt), view.Count(i.Comments)}
+			return []view.Cell{repoCell(i), view.Count(i.Number), view.Plain(clean(i.Title, 80)),
+				view.Plain(i.User.Login), view.Ago(i.CreatedAt), view.Count(i.Comments)}
 		},
-		empty: "no open incidents"}
+		empty: "no open incidents"})
+	if !read {
+		return
+	}
+	m.count("incidents", total)
+	if total == 0 {
+		return
+	}
+	m.found.Warn(format.CountOf(total, "open incident"))
+	line := view.Pair{Key: "incidents", Value: strconv.Itoa(total) + " open", Status: "warn"}
+	if len(issues) > 0 {
+		newest := age(issues[0].CreatedAt)
+		if total > 1 {
+			newest = "newest " + newest
+		}
+		line.Value += ", " + newest + " — " + clean(issues[0].Title, 80)
+	}
+	m.say(line)
 }
 
-// recentList is the repository's most recently updated open issues, the
-// incidents left to their own list; five at most, as many as limit allows.
-func recentList(repo, label string, limit int) searchList {
+// readRecent is the repository's most recently updated open issues, the
+// incidents left to their own list; five at most, as many as limit allows. The
+// page's alone: it is something to read, and no line of the tile is about it.
+func (m *morning) readRecent(ctx context.Context, repo, label string) {
 	q := "repo:" + repo + " is:issue is:open"
 	if label != "" {
 		q += " -" + labelQualifier(label)
 	}
-	return searchList{id: "issues", title: "Recent issues", unread: "the recent issues",
-		q: q, sort: "updated", limit: min(limit, 5),
+	m.list(ctx, searchList{id: "issues", title: "Recent issues", line: "recent issues",
+		q: q, sort: "updated", order: "desc", limit: min(m.rows, 5),
 		cols: []view.Column{repoCol(), numberCol(), titleCol(), {Name: "Labels", Priority: 2},
 			{Name: "Updated", Kind: view.KindTimestamp, Priority: 1}},
 		row: func(i issueRep) []view.Cell {
-			return []view.Cell{repoCell(i), view.Count(i.Number), view.Plain(format.Clip(i.Title, 80)),
-				view.Plain(format.Clip(labels(i.Labels), 60)), stampCell(i.UpdatedAt)}
+			return []view.Cell{repoCell(i), view.Count(i.Number), view.Plain(clean(i.Title, 80)),
+				view.Plain(format.Clip(labels(i.Labels), 60)), view.Ago(i.UpdatedAt)}
 		},
-		empty: "no open issues"}
+		empty: "no open issues"})
 }
 
 func repoCell(i issueRep) view.Cell { return view.Plain(repoFromAPIURL(i.RepositoryURL)) }
@@ -201,34 +238,80 @@ func repoFromAPIURL(u string) string {
 	return ""
 }
 
-// branchSection is the workflows whose latest verdict on the default branch
-// is a failure: what is about to ship broken, deploys being Argo CD's and not
-// the forge's to see.
-func (s *session) branchSection(ctx context.Context, path, branch string, m *morning) view.Section {
-	id, title := "branch", "Failing on "+branch
+// readBranch is the workflows whose latest verdict on the default branch is a
+// failure: what is about to ship broken, deploys being Argo CD's and not the
+// forge's to see.
+func (m *morning) readBranch(ctx context.Context, path, branch string) {
+	id, title, key := "branch", "Failing on "+branch, branchKey(branch)
 	// Red since is never given up: a branch broken an hour ago and one broken a
 	// month ago are two different mornings.
 	cols := []view.Column{repoCol(), {Name: "Workflow", Role: view.RoleTitle}, {Name: "Result", Kind: view.KindStatus},
 		{Name: "Red since", Kind: view.KindTimestamp}, {Name: "Commit", Priority: 1}, {Name: "By", Priority: 2},
 		{Name: "Started", Kind: view.KindTimestamp, Priority: 3}, runIDCol()}
-	red, judged, verr := s.failing(ctx, path, branch)
+	red, judged, verr := m.s.failing(ctx, path, branch)
 	if verr != nil {
-		m.unread = append(m.unread, branch+"'s runs")
-		return unreadSection(id, title, cols, verr)
+		m.unread(key, verr)
+		m.lists = append(m.lists, unreadSection(id, title, cols, verr))
+		return
 	}
-	m.red = len(red)
 	t := view.Table{Columns: cols}
 	repo := listedRepo(path)
 	for _, w := range red {
 		commit, by := w.brokenBy()
 		t.Add(view.Plain(repo), view.Plain(w.latest.Name), runCell(w.latest), w.sinceCell(), view.Plain(commit), view.Plain(by),
 			view.Ago(w.latest.CreatedAt), view.Plain(strconv.FormatInt(w.latest.ID, 10)))
+		m.numbers["red_age_seconds"] = max(m.numbers["red_age_seconds"], since(w.first.CreatedAt).Seconds())
 	}
 	empty := "no finished workflow runs on " + branch
 	if judged {
 		empty = "every workflow's latest run on " + branch + " passed"
 	}
-	return listSection(id, title, t, len(t.Rows), empty)
+	m.lists = append(m.lists, listSection(id, title, t, len(t.Rows), empty))
+
+	m.count("red_workflows", len(red))
+	line := view.Pair{Key: key, Value: "no finished run", Status: view.StatusPlain}
+	switch {
+	case len(red) > 0:
+		m.found.Fail(branch + " is red")
+		line.Value, line.Status = redNames(red), "fail"
+	case judged:
+		line.Value, line.Status = "ok", "ok"
+	}
+	m.say(line)
+}
+
+// namedRed is how many red workflows the branch's line names, and nameRoom how
+// much of each name: a tile's line is cut at its end, and since when is worth
+// more than the last words of a long name.
+const (
+	namedRed = 3
+	nameRoom = 16
+)
+
+func redNames(red []redWorkflow) string {
+	var names []string
+	for _, w := range red[:min(len(red), namedRed)] {
+		at := age(w.first.CreatedAt)
+		if w.bound {
+			at = "at least " + at
+		}
+		names = append(names, clean(w.latest.Name, nameRoom)+" red "+at)
+	}
+	if more := len(red) - namedRed; more > 0 {
+		names = append(names, strconv.Itoa(more)+" more")
+	}
+	return strings.Join(names, ", ")
+}
+
+// branchKey is what the branch's line is keyed by: its name, unless another line
+// of the page has that one, and no more of a long one than leaves the values
+// their room.
+func branchKey(branch string) string {
+	switch strings.ToLower(branch) {
+	case "", view.StatusKey, "reviews", "my prs", "incidents", "assigned", "requests", "recent issues", "account", "repository":
+		return "branch"
+	}
+	return format.Clip(branch, 12)
 }
 
 // redWorkflow is a workflow whose latest verdict on the branch is a failure.

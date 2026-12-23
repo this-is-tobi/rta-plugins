@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -83,8 +84,9 @@ type pullRep struct {
 type mine struct {
 	login string
 	prs   []pullRep
-	// total is how many are open in all, which may be more than were read.
-	total int
+	// total is how many are open in all, read how many of them this knows of, and
+	// checksUnread of how many of those it does not know the checks.
+	total, read, checksUnread int
 	// unread is why the list could not be read, and notes what is missing of one
 	// that was. Both are advisory: the lists beside it do not depend on it, and
 	// what a token or a server cannot answer is not a person's to repair.
@@ -125,6 +127,7 @@ func (s *session) readMine(ctx context.Context, first int) (mine, *view.Error) {
 
 	m := mine{login: answer.Viewer.Login, total: answer.Viewer.PullRequests.Total}
 	nodes := answer.Viewer.PullRequests.Nodes
+	m.read = len(nodes)
 	why := ""
 	for _, e := range withheld {
 		if at := e.checksOf(); at >= 0 && at < len(nodes) && nodes[at] != nil {
@@ -132,17 +135,19 @@ func (s *session) readMine(ctx context.Context, first int) (mine, *view.Error) {
 			why = e.Message
 		}
 	}
-	hidden, unread := 0, 0
+	hidden := 0
 	for _, p := range nodes {
 		switch {
 		case p == nil:
 			hidden++
+			m.read--
 			continue
 		case p.Repository.IsArchived:
 			m.total--
+			m.read--
 			continue
 		case p.checksUnread:
-			unread++
+			m.checksUnread++
 		}
 		m.prs = append(m.prs, *p)
 	}
@@ -152,9 +157,9 @@ func (s *session) readMine(ctx context.Context, first int) (mine, *view.Error) {
 		note.Advisory = true
 		m.notes = append(m.notes, *note)
 	}
-	if unread > 0 {
+	if m.checksUnread > 0 {
 		note := view.Errorf("github.overview.checks", "the checks of %s could not be read: %s",
-			format.CountOf(unread, "pull request"), clean(why, 300)).
+			format.CountOf(m.checksUnread, "pull request"), clean(why, 300)).
 			WithHint("a fine-grained token cannot be given access to checks on a private repository; " +
 				"a classic one with the `repo` scope reads them, and `github.run.list` the Actions runs behind them")
 		note.Advisory = true
@@ -264,6 +269,55 @@ func (p pullRep) merge() string {
 		return "mergeable"
 	}
 	return "unknown"
+}
+
+// sayMine is the line and the list of your own pull requests. The line counts
+// the ones that need you, each once, and is left out when you have none open. It
+// says of how many it does not know: a red one among those is in no count, and
+// "1 ready" alone would read as the whole of it.
+func (m *morning) sayMine(yours mine) {
+	m.lists = append(m.lists, yours.section(m.rows))
+	line := view.Pair{Key: "my PRs", Status: view.StatusPlain}
+	if yours.unread != nil {
+		line.Value = view.CouldNotRead("")
+		m.say(line)
+		return
+	}
+	var needs [notYou + 1]int
+	for _, p := range yours.prs {
+		needs[p.needs()]++
+	}
+	m.count("my_open", yours.total)
+	m.count("my_conflicts", needs[toRebase])
+	m.count("my_ready", needs[toMerge])
+	if yours.checksUnread == 0 {
+		m.count("my_red", needs[toFix])
+	}
+	if yours.total == 0 {
+		return
+	}
+	var parts []string
+	for n, words := range []string{
+		toRebase: format.CountOf(needs[toRebase], "conflict"),
+		toFix:    strconv.Itoa(needs[toFix]) + " red",
+		toMerge:  strconv.Itoa(needs[toMerge]) + " ready",
+	} {
+		if needs[n] > 0 {
+			parts = append(parts, words)
+		}
+	}
+	line.Value = cmp.Or(strings.Join(parts, ", "), strconv.Itoa(yours.total)+" open")
+	var unknown []string
+	if yours.read < yours.total {
+		unknown = append(unknown, strconv.Itoa(yours.read)+" of "+strconv.Itoa(yours.total)+" read")
+	}
+	if yours.checksUnread > 0 {
+		unknown = append(unknown, "checks of "+strconv.Itoa(yours.checksUnread)+" unread")
+	}
+	if len(unknown) > 0 {
+		line.Value += " (" + strings.Join(unknown, ", ") + ")"
+	}
+	m.say(line)
 }
 
 // section is the list, the rows that need you first. Its cells are drawn plain:

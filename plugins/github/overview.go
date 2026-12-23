@@ -23,37 +23,40 @@ func overviewCapability() plugin.Capability {
 	return cap(plugin.Capability{
 		ID:       "github.overview",
 		Title:    "Reviews and issues",
-		Summary:  "Reviews waiting on you, issues assigned to you, and the repository's red workflows, incidents and recent issues",
+		Summary:  "Whether your default branch is red, what waits on your review, and which of your pull requests need you",
 		Keywords: []string{"summary", "status", "ratelimit", "whoami", "ci"},
+		Detailed: true,
 		Refresh:  5 * time.Minute,
-		Description: "A page of short lists under one line. `status` is the verdict: fail when a workflow's latest " +
-			"finished run on the default branch failed; warn for an open incident, a list that could not be read, " +
-			"under a tenth of the hour's request budget left or an archived repository; ok otherwise. It also " +
-			"counts the pull requests waiting on your review and the issues assigned to you, which change no " +
-			"colour. Then the account the token belongs to and its budget. With a token, across every " +
-			"repository it sees: the pull requests waiting on your review, the ones you opened with where " +
-			"their checks, review and merge stand (the ones in conflict, failed or ready first, of the thirty " +
-			"last updated), and the issues assigned to you. With " +
-			"`repo`, the workflows failing on its default branch, each with since when and the commit that broke " +
-			"it (a streak older than the fifty runs read says `at least`), its open incidents — issues carrying " +
-			"`incident-label`, read from `incident-repo` when incidents are filed there — its five most " +
-			"recently updated other issues, and its facts. Each list shows `limit` rows, says how many there " +
-			"are in all, and opens a row's own page. A refresh spends at most three requests of the hour's " +
-			"budget, one point of the hour's GraphQL budget and five searches of the thirty a minute a token has.",
-		Agent: "A page: `summary` (`status`: fail for a red default branch, warn for an open incident or a list " +
-			"it could not read, counting the reviews waiting on the token's user and the issues assigned to them; " +
-			"the account; the request budget), then lists of up to `limit` rows: `review`, `yours` (the user's own " +
-			"open pull requests) and `assigned` across repositories, with a token; `branch` (workflows whose latest " +
-			"finished run on the default branch failed, since when, the commit that broke it), `incidents` (open " +
-			"issues labelled `incident-label`, in `incident-repo` when set) and `issues` (the five most recently " +
-			"updated) for `repo`; `repository` (its facts). Every row names its Repo.",
+		Description: "What a maintainer opens the day with, a line each. `status` is the worst of it: fail when a " +
+			"workflow's latest finished run on the default branch failed, warn for an open incident, a line that " +
+			"could not be read or under a tenth of the hour's request budget left. What waits on you changes no " +
+			"colour. A line with nothing to say is left out, and the budget is said only when it is nearly spent.\n\n" +
+			"With `repo`, a line named for its default branch, `ok` or each red workflow and since when (`at " +
+			"least` where no run that passed is among the fifty read), and `incidents`, its open issues carrying " +
+			"`incident-label`, read from `incident-repo` when they are filed there. With a token, across every " +
+			"repository it sees: `reviews` waiting on you and how long ago the oldest was opened, `my PRs` in " +
+			"conflict, red or ready to merge, of the thirty last updated, and the issues `assigned` to you.\n\n" +
+			"`detail` is the page: those lines, the account, then the list behind each, `limit` rows of it and how " +
+			"many there are in all, the five most recently updated other issues, and the repository's facts. A red " +
+			"workflow names the commit that broke it, a pull request of yours its checks, review and merge, and " +
+			"enter opens a row. A fine-grained token cannot be given the checks of a private repository, and that " +
+			"column says so.\n\n" +
+			"A refresh of the tile spends two requests of the hour's budget, one point of GraphQL's and three of the " +
+			"thirty searches a minute a token has; the page spends five searches. A server that refuses the " +
+			"GraphQL query costs one request more, and leaves out only your own pull requests.",
+		Agent: "Lines: `status` (fail: the default branch is red; warn: an open incident, a line that could not be " +
+			"read, the request budget nearly spent), a line named for `repo`'s default branch (`ok`, or each red " +
+			"workflow and since when), `reviews` waiting on the token's user, `my PRs` in conflict, red or ready to " +
+			"merge, `incidents` (open issues labelled `incident-label`, in `incident-repo` when set), `assigned`. " +
+			"None of the user's work is graded. `detail` adds the lists behind them, up to `limit` rows each: " +
+			"`branch`, `review`, `yours`, `incidents`, `assigned`, `issues` (recent), and `repository`'s facts.",
 		Run: runOverview,
 		Actions: []plugin.Action{
+			show("github.run.show", "branch", nil),
 			show("github.pr.show", "review", number),
 			show("github.pr.show", "yours", number),
-			show("github.issue.show", "assigned", number),
-			show("github.run.show", "branch", nil),
 			show("github.issue.show", "incidents", number),
+			show("github.issue.show", "assigned", number),
 			show("github.issue.show", "issues", number),
 		},
 	},
@@ -66,11 +69,14 @@ func overviewCapability() plugin.Capability {
 	)
 }
 
-// runOverview reads the page one request after another: the repository and its
-// runs from the hour's budget, one query of GraphQL's, and a search for each of
-// four lists and for the count of open pull requests. What is left of the budget
-// is asked for nothing, and the account costs a request only where the query was
-// refused (readMine).
+// runOverview reads one request after another, in the order of the lines. A tile
+// is read again at every refresh for as long as a dashboard is open, so it asks
+// for no more than it shows: the repository and its runs from the hour's budget,
+// one query of GraphQL's, and three searches, for what waits on your review, the
+// incidents and what is assigned to you. The page is two searches more, the
+// recent issues and the count of open pull requests. What is left of the budget
+// is answered for nothing, and the account costs a request only where the query
+// was refused (readMine).
 func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 	return withSession(ctx, req, func(ctx context.Context, s *session) (view.View, error) {
 		var path string
@@ -92,72 +98,84 @@ func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 		// A label with nothing in it marks nothing as an incident: there is no
 		// list of them then, and no issue is left out of the recent ones.
 		label := strings.TrimSpace(strings.ReplaceAll(req.String("incident-label"), `"`, ""))
-		limit := req.Int("limit")
 
-		var m morning
+		m := &morning{s: s, rows: 1, numbers: map[string]float64{}}
+		if req.Bool("detail") {
+			m.rows = req.Int("limit")
+		}
 		// A token refused here fails the whole page: every list after would be
 		// refused the same.
 		var yours mine
 		if s.token != "" {
-			m, verr := s.readMine(ctx, max(limit, mineRead))
+			read, verr := s.readMine(ctx, max(m.rows, mineRead))
 			if verr != nil {
 				return nil, verr
 			}
-			yours = m
+			yours = read
 		}
-		summary := s.summary(ctx, yours.login, &m)
-		page := plugin.NewPage(ctx, req)
-		var lists []view.Section
-		if s.token != "" {
-			review, waiting := s.read(ctx, reviewList(limit), &m)
-			assigned, onMe := s.read(ctx, assignedList(limit), &m)
-			m.waiting, m.assigned = waiting, onMe
-			lists = append(lists, review, yours.section(limit), assigned)
-		} else {
-			note := view.Errorf("github.overview.anonymous",
-				"without a token, GitHub cannot say who you are: the pull requests waiting on your review "+
-					"and the issues assigned to you are left out").
-				WithHint("a token shows them; it is read from " + tokenSources(req))
-			note.Advisory = true
-			page.Warn(note)
-		}
-
-		var facts view.View
-		var repo string
+		// A repository that cannot be read — a fine-grained token scoped to
+		// others, in a checkout of one it does not cover — costs the page
+		// what is about it, and not the lists about you: the page stands
+		// and says why.
+		var repo *repoRep
+		var refused *view.Error
 		if path != "" {
-			// A repository that cannot be read — a fine-grained token scoped to
-			// others, in a checkout of one it does not cover — costs the page
-			// what is about it, and not the lists about you: the page stands
-			// and says why.
 			var r repoRep
-			if verr := s.get(ctx, path, nil, &r); verr != nil {
-				m.unread = append(m.unread, listedRepo(path))
-				page.Warn(verr)
+			if refused = s.get(ctx, path, nil, &r); refused != nil {
+				m.unread("repository", refused)
 			} else {
-				repo = listedRepo(path)
-				m.branch = r.DefaultBranch
-				lists = append(lists, s.branchSection(ctx, path, r.DefaultBranch, &m))
-				facts = s.repositoryFacts(ctx, path, r, &m)
+				repo = &r
+				m.readBranch(ctx, path, r.DefaultBranch)
+				// A state somebody chose, and nothing to act on.
+				if r.Archived {
+					m.say(view.Pair{Key: "repository", Value: "archived", Status: view.StatusPlain})
+				}
 			}
+		}
+		if s.token != "" {
+			m.readReviews(ctx)
+			m.sayMine(yours)
 		}
 		// Incidents filed in a tracker of their own are read from it whether or
 		// not a repository is in view: the tracker is named outright, and an
 		// on-call's incidents do not depend on the checkout they stand in.
-		if tracker == "" {
-			tracker = repo
+		if tracker == "" && repo != nil {
+			tracker = listedRepo(path)
 		}
 		if tracker != "" && label != "" {
-			incidents, open := s.read(ctx, incidentList(tracker, label, limit), &m)
-			m.incidents = open
-			lists = append(lists, incidents)
+			m.readIncidents(ctx, tracker, label)
 		}
-		if repo != "" {
-			recent, _ := s.read(ctx, recentList(repo, label, limit), &m)
-			lists = append(lists, recent)
+		if s.token != "" {
+			m.readAssigned(ctx)
+		}
+		if !req.Bool("detail") {
+			m.readBudget(ctx)
+			if s.token == "" {
+				return m.summary(view.Pair{Key: "account", Value: "anonymous, a token shows what waits on you",
+					Status: view.StatusPlain}), nil
+			}
+			return m.summary(), nil
 		}
 
-		page.PutAs("summary", "Summary", view.KeyValue{Pairs: append([]view.Pair{{Key: "status", Value: m.status()}}, summary...)})
-		for _, l := range lists {
+		page := plugin.NewPage(ctx, req)
+		page.Warn(refused)
+		var facts view.View
+		if repo != nil {
+			m.readRecent(ctx, listedRepo(path), label)
+			facts = s.repositoryFacts(ctx, path, *repo)
+		}
+		m.readBudget(ctx)
+		if s.token == "" {
+			note := view.Errorf("github.overview.anonymous",
+				"without a token, GitHub cannot say who you are: the pull requests waiting on your review, "+
+					"the ones you opened and the issues assigned to you are left out").
+				WithHint("a token shows them; it is read from " + tokenSources(req))
+			note.Advisory = true
+			page.Warn(note)
+		}
+		page.PutAs("summary", "Summary", m.summary(view.Pair{Key: "account", Status: view.StatusPlain,
+			Value: orElse(yours.login, "anonymous — public repositories only")}))
+		for _, l := range m.lists {
 			page.PutAs(l.ID, l.Title, l.View)
 		}
 		page.PutAs("repository", "Repository", facts)
@@ -165,11 +183,10 @@ func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 	})
 }
 
-// summary is who the token is, login being "" for no token, and what is left of
-// the hour's request budget, which GitHub answers for nothing.
-func (s *session) summary(ctx context.Context, login string, m *morning) []view.Pair {
-	rows := []view.Pair{{Key: "account", Value: orElse(login, "anonymous — public repositories only")}}
-
+// readBudget says what is left of the hour's request budget once under a tenth
+// of it is, and nothing before: until then no reader does anything about it.
+// GitHub answers it for nothing.
+func (m *morning) readBudget(ctx context.Context) {
 	var limits struct {
 		Resources struct {
 			Core struct {
@@ -179,25 +196,28 @@ func (s *session) summary(ctx context.Context, login string, m *morning) []view.
 			} `json:"core"`
 		} `json:"resources"`
 	}
-	if verr := s.get(ctx, "rate_limit", nil, &limits); verr != nil {
+	if verr := m.s.get(ctx, "rate_limit", nil, &limits); verr != nil {
 		// A GitHub Enterprise Server with rate limiting off answers 404 here,
 		// which is a server without a budget rather than a failure.
 		if verr.Code != "github.notfound" {
-			rows = append(rows, view.Pair{Key: "requests left", Value: view.CouldNotRead(verr.Message)})
+			m.unread("requests", verr)
 		}
-	} else if core := limits.Resources.Core; core.Limit > 0 {
-		rows = append(rows, view.Pair{Key: "requests left", Value: strconv.Itoa(core.Remaining) + " of " +
-			strconv.Itoa(core.Limit) + ", back to full at " + time.Unix(core.Reset, 0).UTC().Format(time.RFC3339)})
-		if core.Remaining*10 < core.Limit {
-			m.warns = append(m.warns, "under a tenth of the request budget left")
-		}
+		return
 	}
-	return rows
+	core := limits.Resources.Core
+	if core.Remaining*10 >= core.Limit {
+		return
+	}
+	m.found.Warn("the request budget is nearly spent")
+	m.count("requests_left", core.Remaining)
+	m.say(view.Pair{Key: "requests", Status: "warn", Figure: "requests_left",
+		Value: strconv.Itoa(core.Remaining) + " of " + strconv.Itoa(core.Limit) + " left, back to full at " +
+			time.Unix(core.Reset, 0).UTC().Format(time.RFC3339)})
 }
 
 // repositoryFacts is the repository at a glance: its name, visibility,
 // default branch, open issues and pull requests, and last push.
-func (s *session) repositoryFacts(ctx context.Context, path string, r repoRep, m *morning) view.KeyValue {
+func (s *session) repositoryFacts(ctx context.Context, path string, r repoRep) view.KeyValue {
 	rows := []view.Pair{
 		{Key: "repository", Value: r.FullName},
 		{Key: "visibility", Value: visibility(r)},
@@ -214,7 +234,7 @@ func (s *session) repositoryFacts(ctx context.Context, path string, r repoRep, m
 		rows = append(rows, view.Pair{Key: "last push", Value: r.PushedAt.UTC().Format(time.RFC3339)})
 	}
 	if r.Archived {
-		m.warns = append(m.warns, "archived")
+		rows = append(rows, view.Pair{Key: "archived", Value: "yes"})
 	}
 	return view.KeyValue{Pairs: rows}
 }
@@ -222,7 +242,7 @@ func (s *session) repositoryFacts(ctx context.Context, path string, r repoRep, m
 // openPRs counts a repository's open pull requests from the search API's
 // total, which answers in one request what listing them would take pages for.
 func (s *session) openPRs(ctx context.Context, path string) (int, *view.Error) {
-	_, total, verr := s.search(ctx, "repo:"+listedRepo(path)+" is:pr is:open", "", 1)
+	_, total, verr := s.search(ctx, "repo:"+listedRepo(path)+" is:pr is:open", "", "", 1)
 	return total, verr
 }
 

@@ -144,11 +144,12 @@ func (g *morningGitHub) serve() *httptest.Server {
 	return srv
 }
 
-// page runs the overview of o/r with ann's token, the inputs given laid over
-// those; a test leaves the repository or the token out by giving "".
+// page runs the overview of o/r with ann's token and its detail, the inputs
+// given laid over those; a test leaves the repository or the token out by giving
+// "". The tile has its own (tile_test.go).
 func (g *morningGitHub) page(inputs map[string]any) view.Sections {
 	g.t.Helper()
-	in := map[string]any{"url": g.serve().URL, "token": g.token, "repo": "o/r"}
+	in := map[string]any{"url": g.serve().URL, "token": g.token, "repo": "o/r", "detail": true}
 	maps.Copy(in, inputs)
 	v, err := run(g.t, "github.overview", in)
 	if err != nil {
@@ -308,7 +309,7 @@ func statusOf(t *testing.T, p view.Sections) string {
 
 func TestTheOverviewIsTheMorningPage(t *testing.T) {
 	page := newMorningGitHub(t).page(nil)
-	if got, want := sectionIDs(page), []string{"summary", "review", "yours", "assigned", "branch", "incidents", "issues", "repository"}; !slices.Equal(got, want) {
+	if got, want := sectionIDs(page), []string{"summary", "branch", "review", "yours", "incidents", "assigned", "issues", "repository"}; !slices.Equal(got, want) {
 		t.Fatalf("sections = %v, want %v", got, want)
 	}
 	titles := map[string]string{"summary": "Summary", "review": "Waiting on your review", "yours": "Your pull requests",
@@ -318,13 +319,20 @@ func TestTheOverviewIsTheMorningPage(t *testing.T) {
 			t.Errorf("section %s is titled %q, want %q", s.ID, s.Title, titles[s.ID])
 		}
 	}
-	if got, want := statusOf(t, page), "fail — main is red in 1 workflow · 1 open incident · "+
-		"2 pull requests wait on your review · 1 issue assigned to you"; got != want {
-		t.Errorf("status = %q\nwant     %q", got, want)
+	// The page opens with the tile, which a person came from, and the account.
+	summary := sectionOf(t, page, "summary").View.(view.KeyValue)
+	var keys []string
+	for _, p := range summary.Pairs {
+		keys = append(keys, p.Key)
 	}
-	summary := factsOf(t, page, "summary")
-	if summary["account"] != "ann" || !strings.HasPrefix(summary["requests left"], "4990 of 5000") {
-		t.Errorf("summary = %v: the account and the budget, as before", summary)
+	if want := []string{"status", "main", "reviews", "my PRs", "incidents", "assigned", "account"}; !slices.Equal(keys, want) {
+		t.Errorf("summary = %v, want %v", keys, want)
+	}
+	if status := statusOf(t, page); status != "fail — main is red" {
+		t.Errorf("status = %q", status)
+	}
+	if summary.Pairs[len(summary.Pairs)-1].Value != "ann" || summary.Numbers["reviews"] != 2 {
+		t.Errorf("account = %q, numbers = %v", summary.Pairs[len(summary.Pairs)-1].Value, summary.Numbers)
 	}
 	if facts := factsOf(t, page, "repository"); facts["open"] != "3 issues, 2 pull requests" || facts["default branch"] != "main" {
 		t.Errorf("repository = %v", facts)
@@ -375,9 +383,12 @@ func TestThePageSpendsFiveSearches(t *testing.T) {
 		t.Errorf("searched %d times: %q", len(got), got)
 	}
 	for _, q := range g.queries() {
-		want := map[string]string{reviewQ: "updated", assignedQ: "updated", incidentsQ: "created", issuesQ: "updated"}[q.Get("q")]
-		if want != "" && (q.Get("sort") != want || q.Get("order") != "desc") {
-			t.Errorf("%q sorted by %q %q, want %s desc", q.Get("q"), q.Get("sort"), q.Get("order"), want)
+		// The review that has waited longest is the first row, or a list cut at its
+		// limit would leave out the one the tile gives the age of.
+		want := map[string]string{reviewQ: "created asc", assignedQ: "updated desc", incidentsQ: "created desc",
+			issuesQ: "updated desc"}[q.Get("q")]
+		if got := q.Get("sort") + " " + q.Get("order"); want != "" && got != want {
+			t.Errorf("%q sorted by %q, want %q", q.Get("q"), got, want)
 		}
 		perPage := map[string]string{reviewQ: "7", assignedQ: "7", incidentsQ: "7", issuesQ: "5", openPRsQ: "1"}[q.Get("q")]
 		if q.Get("per_page") != perPage {
@@ -399,11 +410,11 @@ func TestEveryListOnThePageOpensItsRow(t *testing.T) {
 	}
 	number := map[string]string{"number": "#"}
 	want := []plugin.Action{
+		show("github.run.show", "branch", nil),
 		show("github.pr.show", "review", number),
 		show("github.pr.show", "yours", number),
-		show("github.issue.show", "assigned", number),
-		show("github.run.show", "branch", nil),
 		show("github.issue.show", "incidents", number),
+		show("github.issue.show", "assigned", number),
 		show("github.issue.show", "issues", number),
 	}
 	c := overviewCapability()
@@ -440,7 +451,7 @@ func TestANewerGreenRunClearsTheWorkflow(t *testing.T) {
 	if len(branch.Rows) != 0 || branch.Empty == "" {
 		t.Errorf("branch = %v, empty %q: want no rows and a sentence saying main passed", branch.Rows, branch.Empty)
 	}
-	if status := statusOf(t, page); !strings.HasPrefix(status, "warn — 1 open incident") {
+	if status := statusOf(t, page); status != "warn — 1 open incident" {
 		t.Errorf("status = %q: an incident, and main no longer red", status)
 	}
 }
@@ -590,7 +601,7 @@ func TestAListThatCouldNotBeReadKeepsItsPlace(t *testing.T) {
 	g := newMorningGitHub(t)
 	g.refused[reviewQ] = true
 	page := g.page(nil)
-	if got := sectionIDs(page); !slices.Equal(got, []string{"summary", "review", "yours", "assigned", "branch", "incidents", "issues", "repository"}) {
+	if got := sectionIDs(page); !slices.Equal(got, []string{"summary", "branch", "review", "yours", "incidents", "assigned", "issues", "repository"}) {
 		t.Fatalf("sections = %v", got)
 	}
 	review := listOf(t, page, "review")
@@ -603,9 +614,8 @@ func TestAListThatCouldNotBeReadKeepsItsPlace(t *testing.T) {
 	if len(cells(t, listOf(t, page, "assigned"), "#")) != 1 {
 		t.Errorf("the other lists are read")
 	}
-	if status := statusOf(t, page); !strings.Contains(status, "could not read the reviews waiting on you") ||
-		strings.Contains(status, "wait on your review") {
-		t.Errorf("status = %q: want the unread list named, and no count read from it", status)
+	if line := factsOf(t, page, "summary")["reviews"]; !strings.HasPrefix(line, "could not be read — ") {
+		t.Errorf("reviews = %q: want the unread list said, and no count read from it", line)
 	}
 }
 
@@ -639,7 +649,7 @@ func TestWithoutARepositoryOnlyTheListsAboutYouAreShown(t *testing.T) {
 	if got := g.searched(); !slices.Equal(got, []string{reviewQ, assignedQ}) {
 		t.Errorf("searched %q", got)
 	}
-	if status := statusOf(t, page); status != "ok — 2 pull requests wait on your review · 1 issue assigned to you" {
+	if status := statusOf(t, page); status != "ok" {
 		t.Errorf("status = %q", status)
 	}
 }
@@ -660,7 +670,7 @@ func TestARepositoryThatCouldNotBeReadLeavesTheListsAboutYou(t *testing.T) {
 	if got := g.searched(); !slices.Equal(got, []string{reviewQ, assignedQ}) {
 		t.Errorf("searched %q: nothing about a repository it could not read", got)
 	}
-	if status := statusOf(t, page); !strings.HasPrefix(status, "warn — could not read o/r") {
+	if status := statusOf(t, page); status != "warn — repository could not be read" {
 		t.Errorf("status = %q", status)
 	}
 }
@@ -705,30 +715,6 @@ func TestAnIncidentTrackerThatIsNotOwnerNameIsRefused(t *testing.T) {
 			"incident-repo": tracker})
 		if verr, ok := err.(*view.Error); !ok || verr.Code != "github.repo.invalid" || verr.Input != "incident-repo" {
 			t.Errorf("incident-repo %q: err = %v, want github.repo.invalid on incident-repo", tracker, err)
-		}
-	}
-}
-
-// The line leads with what grades it — the red branch, then an incident, a
-// list it could not read, the budget — and counts what is waiting on you
-// after, which changes no colour.
-func TestTheStatusLineLeadsWithWhatGradesIt(t *testing.T) {
-	for _, tc := range []struct {
-		m    morning
-		want string
-	}{
-		{morning{}, "ok"},
-		{morning{branch: "main"}, "ok"},
-		{morning{waiting: 1}, "ok — 1 pull request waits on your review"},
-		{morning{assigned: 2}, "ok — 2 issues assigned to you"},
-		{morning{incidents: 2, waiting: 1}, "warn — 2 open incidents · 1 pull request waits on your review"},
-		{morning{branch: "trunk", red: 2, incidents: 1}, "fail — trunk is red in 2 workflows · 1 open incident"},
-		{morning{unread: []string{"the incidents", "the recent issues"}, assigned: 1},
-			"warn — could not read the incidents and the recent issues · 1 issue assigned to you"},
-		{morning{warns: []string{"archived"}, waiting: 3}, "warn — archived · 3 pull requests wait on your review"},
-	} {
-		if got := tc.m.status(); got != tc.want {
-			t.Errorf("%+v: status = %q, want %q", tc.m, got, tc.want)
 		}
 	}
 }
