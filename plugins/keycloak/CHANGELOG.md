@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.15.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/keycloak/v0.14.1...plugins/keycloak/v0.15.0) (2026-12-23)
+
+
+### ⚠ BREAKING CHANGES
+
+* **keycloak:** a url holding a user, a password, a query or a fragment is refused. keycloak.tls.plaintext is keycloak.tls.name.unused, a certificate for another name is keycloak.tls.name and no longer keycloak.tls.rejected, a server that answers TLS in the clear is keycloak.tls.unexpected and no longer keycloak.conn.failed, and an expired CA in ca-file is keycloak.tls.ca.expired. An https:// proxy beside an https:// url and ca-file, tls-server-name or a trusted certificate is refused before the call is made, a proxy that same CA vouches for included: Go would check the proxy with the settings meant for Keycloak. An http:// proxy carries the call with its TLS end to end, and NO_PROXY naming Keycloak's host goes without one.
+
+### Features
+
+* **keycloak:** connect through the SDK's Service ([6efd9e6](https://github.com/this-is-tobi/rta-plugins/commit/6efd9e69b988a8c7a3fffc2d47da07880462f6f7))
+
+
+### Bug Fixes
+
+* **keycloak:** keep a secret or token the server echoes out of refusals ([90874f0](https://github.com/this-is-tobi/rta-plugins/commit/90874f027898478f5cf2b8edcd3a79f0652f5be9))
+* **keycloak:** reach a Keycloak served under /auth through a forward ([db3c253](https://github.com/this-is-tobi/rta-plugins/commit/db3c2538d44345d5941157f3133aa87e11283ef8))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.78.0 ([bd3beba](https://github.com/this-is-tobi/rta-plugins/commit/bd3bebac9b775737cb0f8b85bee933898769b563))
+* every plugin builds against rta v0.79.0 ([43dc91a](https://github.com/this-is-tobi/rta-plugins/commit/43dc91af2f7b4283cb4f34371cf15150ebf198b0))
+
 ## [0.14.1](https://github.com/this-is-tobi/rta-plugins/compare/plugins/keycloak/v0.14.0...plugins/keycloak/v0.14.1) (2026-12-23)
 
 

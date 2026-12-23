@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.15.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/etcd/v0.14.1...plugins/etcd/v0.15.0) (2026-12-23)
+
+
+### ⚠ BREAKING CHANGES
+
+* **etcd:** an address that names no one member is refused as etcd.address.invalid: one with a scheme other than http:// or https://, a list of endpoints, a query or a fragment, a port with no host (write 127.0.0.1:2379 for :2379), or a service name for a port (write the number). Refusal codes changed for anyone who matches on them: etcd.unreachable for a host with no route is etcd.conn.unreachable, etcd.tls.rejected for a certificate for another name is etcd.tls.name, and etcd.tls.pair.invalid for a file that cannot be read is etcd.tls.cert.unreadable or etcd.tls.key.unreadable.
+* **etcd:** an address holding a user or a password, such as https://root:secret@etcd.internal:2379, no longer connects. Write the address as https://etcd.internal:2379, the user in username, and the password in password or in RTA_ETCD_PASSWORD.
+
+### Features
+
+* **etcd:** connect through the SDK's Service ([8614868](https://github.com/this-is-tobi/rta-plugins/commit/8614868746be40a5cf58d2b1993f5b9ff5f1593f))
+
+
+### Bug Fixes
+
+* **etcd:** refuse a user or a password typed into the address ([1e589d8](https://github.com/this-is-tobi/rta-plugins/commit/1e589d81faafc231a344b8d88952089ab927f035))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.78.0 ([bd3beba](https://github.com/this-is-tobi/rta-plugins/commit/bd3bebac9b775737cb0f8b85bee933898769b563))
+* every plugin builds against rta v0.79.0 ([43dc91a](https://github.com/this-is-tobi/rta-plugins/commit/43dc91af2f7b4283cb4f34371cf15150ebf198b0))
+
 ## [0.14.1](https://github.com/this-is-tobi/rta-plugins/compare/plugins/etcd/v0.14.0...plugins/etcd/v0.14.1) (2026-12-23)
 
 

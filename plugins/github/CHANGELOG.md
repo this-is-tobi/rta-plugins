@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.6.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/github/v0.5.1...plugins/github/v0.6.0) (2026-12-23)
+
+
+### Features
+
+* **github:** a profile can read the CA for each call from where it is kept ([d1f8ac5](https://github.com/this-is-tobi/rta-plugins/commit/d1f8ac508aa74cee7fc6d33f25faa7393a7fb847))
+
+
+### Bug Fixes
+
+* **github:** a proxy that wants a password is not read as GitHub ([d0adaa1](https://github.com/this-is-tobi/rta-plugins/commit/d0adaa154d913991946e7f986cc232d9dc7a7d61))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.78.0 ([bd3beba](https://github.com/this-is-tobi/rta-plugins/commit/bd3bebac9b775737cb0f8b85bee933898769b563))
+* every plugin builds against rta v0.79.0 ([43dc91a](https://github.com/this-is-tobi/rta-plugins/commit/43dc91af2f7b4283cb4f34371cf15150ebf198b0))
+
 ## [0.5.1](https://github.com/this-is-tobi/rta-plugins/compare/plugins/github/v0.5.0...plugins/github/v0.5.1) (2026-12-23)
 
 

@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.14.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/redis/v0.13.1...plugins/redis/v0.14.0) (2026-12-23)
+
+
+### ⚠ BREAKING CHANGES
+
+* **redis:** some refusals changed their codes. An unreadable cert-file or key-file is redis.tls.cert.unreadable or redis.tls.key.unreadable, not redis.tls.pair.invalid. An address holding a scheme, a user or anything beside a host and a port is redis.address.invalid, not redis.host.unknown: write host[:port] in address and the credential in username and password. A port written as a service name is refused the same way: write its number. A signature algorithm that is refused is redis.tls.rejected, not redis.conn.failed.
+
+### Features
+
+* **redis:** connect through the SDK's Service ([56a1a48](https://github.com/this-is-tobi/rta-plugins/commit/56a1a484773b84e9169852c902651204f9743b24))
+
+
+### Bug Fixes
+
+* **redis:** a hang-up on a TLS call no longer says to turn TLS on ([5c5e8fd](https://github.com/this-is-tobi/rta-plugins/commit/5c5e8fdf40a228e5ecbe79a6ddc19107a9127c10))
+* **redis:** a server's answer to AUTH is not repeated with the password in it ([3ed1899](https://github.com/this-is-tobi/rta-plugins/commit/3ed18991a667043d8fe1718db3b309bfa8d789d7))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.78.0 ([bd3beba](https://github.com/this-is-tobi/rta-plugins/commit/bd3bebac9b775737cb0f8b85bee933898769b563))
+* every plugin builds against rta v0.79.0 ([43dc91a](https://github.com/this-is-tobi/rta-plugins/commit/43dc91af2f7b4283cb4f34371cf15150ebf198b0))
+
 ## [0.13.1](https://github.com/this-is-tobi/rta-plugins/compare/plugins/redis/v0.13.0...plugins/redis/v0.13.1) (2026-12-23)
 
 
