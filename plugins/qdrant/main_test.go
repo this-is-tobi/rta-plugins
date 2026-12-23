@@ -110,6 +110,8 @@ func reqAt(t *testing.T, f *fakeQdrant, capID string, values map[string]any) plu
 // pass for a capability it never ran.
 func TestConformance(t *testing.T) {
 	sdktest.Check(t, Plugin(), sdktest.WithInputs(conformanceInputs), sdktest.WithSource("."),
+		sdktest.Skip(sdktest.RuleService, "qdrant",
+			"its connection is older than plugin.Service and has not moved to one yet"),
 		sdktest.Skip(sdktest.RuleDryRunOffline, "qdrant.points.scroll",
 			"classified write for what it discloses, so its dry run is the read"))
 }

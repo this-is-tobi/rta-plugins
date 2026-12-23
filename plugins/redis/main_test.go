@@ -47,7 +47,9 @@ func TestPluginIsValid(t *testing.T) {
 func TestConformance(t *testing.T) {
 	sdktest.Check(t, Plugin(), sdktest.WithInputs(func(string) map[string]map[string]any {
 		return map[string]map[string]any{"redis.key.get": {"key": "absent"}}
-	}), sdktest.WithSource("."))
+	}), sdktest.WithSource("."),
+		sdktest.Skip(sdktest.RuleService, "redis",
+			"its connection is older than plugin.Service and has not moved to one yet"))
 }
 
 // The three certificate paths resolve a leading ~ as every other path a

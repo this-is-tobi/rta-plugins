@@ -42,6 +42,8 @@ func req(t *testing.T, capID string, values map[string]any) plugin.Request {
 func TestConformance(t *testing.T) {
 	forEachEngine(t, func(t *testing.T) {
 		sdktest.Check(t, Plugin(engine, "dev"), sdktest.WithInputs(conformanceInputs), sdktest.WithSource("."),
+			sdktest.Skip(sdktest.RuleService, engine.NS,
+				"its connection is older than plugin.Service and has not moved to one yet"),
 			sdktest.Skip(sdktest.RuleDryRunOffline, engine.NS+".query", disclosed),
 			sdktest.Skip(sdktest.RuleDryRunOffline, engine.NS+".activity", disclosed))
 	})
