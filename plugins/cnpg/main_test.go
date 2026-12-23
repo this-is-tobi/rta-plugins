@@ -242,8 +242,12 @@ func TestEachProblemIsFoundFromItsOwnField(t *testing.T) {
 		{"a condition that is not satisfied", func(c *cluster) {
 			c.Status.Conditions = append(c.Status.Conditions, condition{
 				Type: "ContinuousArchiving", Status: "False",
-				Reason: "Continuous archiving failed", Message: "wal-archive exit 1"})
-		}, "ContinuousArchiving", "wal-archive exit 1"},
+				Reason: "ContinuousArchivingFailing", Message: "wal-archive exit 1"})
+		}, "WAL archiving", "wal-archive exit 1"},
+		{"a condition nothing else says", func(c *cluster) {
+			c.Status.Conditions = append(c.Status.Conditions, condition{
+				Type: "ConsistentSystemID", Status: "False", Reason: "Mismatch", Message: "app-db-3 has another system ID"})
+		}, "ConsistentSystemID", "Mismatch — app-db-3 has another system ID"},
 	} {
 		t.Run(tc.what, func(t *testing.T) {
 			c := healthy()
@@ -409,7 +413,7 @@ func TestTheListReadsWhatKubectlActuallyPrints(t *testing.T) {
 		t.Fatalf("view = %#v", v)
 	}
 	row := tbl.Rows[0]
-	for i, want := range []string{"databases/app-db", "ok", "4h ago", "3/3", "app-db-1", "healthy"} {
+	for i, want := range []string{"databases", "app-db", "ok", "4h ago", "3/3", "app-db-1", "healthy"} {
 		if row[i] != want {
 			t.Errorf("column %d = %q, want %q", i, row[i], want)
 		}

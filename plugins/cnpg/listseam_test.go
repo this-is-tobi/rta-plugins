@@ -95,7 +95,7 @@ func TestTheWholeFenceAHostFillsInIsReadLikeAnyListTheCallerNamed(t *testing.T) 
 		// selector is what every call must carry.
 		selector string
 	}{
-		{"cnpg.list", clusters, func(_ *testing.T, v view.View) []string { return firstCells(v.(view.Table)) },
+		{"cnpg.list", clusters, func(_ *testing.T, v view.View) []string { return clusterNames(v.(view.Table)) },
 			[]string{"alpha/app-db", "alpha/cache", "beta/app-db", "gamma/cache"}, ""},
 		{"cnpg.backup.list", backups, func(t *testing.T, v view.View) []string {
 			tbl, _ := tableOf(t, v)
@@ -220,7 +220,7 @@ func TestTheTotalOfTheClusterListCountsClustersAndNotTheRowsThatSayWhatWasNotRea
 		t.Fatal(err)
 	}
 	tbl := v.(view.Table)
-	if got, want := firstCells(tbl), []string{"alpha/app-db", "beta/—", "ghost"}; !slices.Equal(got, want) {
+	if got, want := clusterNames(tbl), []string{"alpha/app-db", "beta/—", "—/ghost"}; !slices.Equal(got, want) {
 		t.Fatalf("rows = %v, want the cluster, the namespace not read and the name not found", got)
 	}
 	if tbl.Total != 1 {
@@ -382,7 +382,7 @@ esac
 		t.Fatalf("a call cancelled after part of it answered was an error: %v", got.err)
 	}
 	tbl := got.v.(view.Table)
-	rows := firstCells(tbl)
+	rows := clusterNames(tbl)
 	want := []string{"ns-00/app-db", "ns-01/app-db", "ns-02/app-db", "ns-03/—", "ns-04/—", "ns-05/—"}
 	if !slices.Equal(rows, want) {
 		t.Errorf("rows = %v, want the three that answered and the three that did not, by name", rows)
@@ -411,7 +411,7 @@ func TestACallCancelledBeforeItStartsAsksNothingAndNamesEveryNamespace(t *testin
 		t.Errorf("%d rows, total %d, want a row for each of the %d namespaces and no cluster", len(tbl.Rows), tbl.Total, len(named))
 	}
 	for i, row := range tbl.Rows {
-		if row[0] != named[i]+"/—" || row[1] != "fail" {
+		if row[0] != named[i] || row[1] != "—" || row[2] != "fail — not read" {
 			t.Errorf("row %d = %v, want the namespace %s as a failed row", i, row, named[i])
 		}
 	}
@@ -449,11 +449,11 @@ esac
 		t.Fatalf("the cluster failing after two namespaces answered made the page an error: %v", err)
 	}
 	tbl := v.(view.Table)
-	if got, want := firstCells(tbl), []string{"a-0/app-db", "a-1/app-db", "z-0/—", "z-1/—", "z-2/—", "z-3/—"}; !slices.Equal(got, want) {
+	if got, want := clusterNames(tbl), []string{"a-0/app-db", "a-1/app-db", "z-0/—", "z-1/—", "z-2/—", "z-3/—"}; !slices.Equal(got, want) {
 		t.Errorf("rows = %v, want the two that answered and the four that did not", got)
 	}
 	for _, row := range tbl.Rows[2:] {
-		if row[1] != "fail" || !strings.Contains(row[5], "could not be read — Unable to connect to the server") {
+		if row[2] != "fail — not read" || !strings.Contains(row[6], "could not be read — Unable to connect to the server") {
 			t.Errorf("row = %v, want it to say the cluster did not answer", row)
 		}
 	}

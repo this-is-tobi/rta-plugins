@@ -124,23 +124,23 @@ func namespacesNamed(n int) []string {
 	return out
 }
 
-func firstCells(tbl view.Table) []string {
+// clusterNames is the rows of a list of clusters by what names them, the namespace
+// and the cluster.
+func clusterNames(tbl view.Table) []string {
 	out := make([]string, len(tbl.Rows))
 	for i, row := range tbl.Rows {
-		out[i] = row[0]
+		out[i] = row[0] + "/" + row[1]
 	}
 	return out
 }
 
-func rowFor(t *testing.T, tbl view.Table, prefix string) []string {
+func clusterRow(t *testing.T, tbl view.Table, name string) []string {
 	t.Helper()
-	for _, row := range tbl.Rows {
-		if strings.HasPrefix(row[0], prefix) {
-			return row
-		}
+	i := slices.Index(clusterNames(tbl), name)
+	if i < 0 {
+		t.Fatalf("no row for %q in %v", name, clusterNames(tbl))
 	}
-	t.Fatalf("no row for %q in %v", prefix, firstCells(tbl))
-	return nil
+	return tbl.Rows[i]
 }
 
 func hasCode(warnings []view.Error, code string) *view.Error {
@@ -165,7 +165,7 @@ func TestAListOfNamespacesIsReadWithOneCallEachAndMergedIntoOnePage(t *testing.T
 		t.Fatal(err)
 	}
 	tbl := v.(view.Table)
-	if got, want := firstCells(tbl), []string{"alpha/app-db", "alpha/cache", "beta/app-db"}; !slices.Equal(got, want) {
+	if got, want := clusterNames(tbl), []string{"alpha/app-db", "alpha/cache", "beta/app-db"}; !slices.Equal(got, want) {
 		t.Errorf("rows = %v, want the namespaces' clusters in namespace order", got)
 	}
 	if got, want := stub.namespaces(), []string{"alpha", "beta", "gamma"}; !slices.Equal(got, want) {
@@ -283,11 +283,11 @@ func TestAListOfClustersNarrowsWithinTheNamespacesAndAMissingOneIsARow(t *testin
 		t.Fatal(err)
 	}
 	tbl := v.(view.Table)
-	if got, want := firstCells(tbl), []string{"alpha/app-db", "alpha/cache", "beta/app-db", "ghost"}; !slices.Equal(got, want) {
+	if got, want := clusterNames(tbl), []string{"alpha/app-db", "alpha/cache", "beta/app-db", "—/ghost"}; !slices.Equal(got, want) {
 		t.Errorf("rows = %v, want the named clusters where they are, then the one that is nowhere", got)
 	}
-	ghost := rowFor(t, tbl, "ghost")
-	if ghost[1] != "warn" || !strings.Contains(ghost[5], "not found in namespaces alpha, beta") {
+	ghost := clusterRow(t, tbl, "—/ghost")
+	if ghost[2] != "warn — not found" || !strings.Contains(ghost[6], "not found in namespaces alpha, beta") {
 		t.Errorf("the missing cluster reads %v, want a warn row saying where it was looked for", ghost)
 	}
 	if got := stub.namespaces(); !slices.Equal(got, []string{"alpha", "beta"}) {
@@ -311,7 +311,7 @@ func TestOneClusterIsStillAskedOfTheAPIServerInEachNamespace(t *testing.T) {
 			t.Errorf("call %q, want the API server asked for that cluster alone", call)
 		}
 	}
-	if got := firstCells(v.(view.Table)); !slices.Equal(got, []string{"alpha/app-db", "beta/app-db"}) {
+	if got := clusterNames(v.(view.Table)); !slices.Equal(got, []string{"alpha/app-db", "beta/app-db"}) {
 		t.Errorf("rows = %v", got)
 	}
 }
@@ -327,10 +327,10 @@ func TestEveryNamespaceWithSeveralClustersIsOneCallThatKeepsTheNamedOnes(t *test
 		t.Fatal(err)
 	}
 	tbl := v.(view.Table)
-	if got, want := firstCells(tbl), []string{"alpha/app-db", "beta/cache", "ghost"}; !slices.Equal(got, want) {
+	if got, want := clusterNames(tbl), []string{"alpha/app-db", "beta/cache", "—/ghost"}; !slices.Equal(got, want) {
 		t.Errorf("rows = %v, want the named clusters and the one that is nowhere", got)
 	}
-	if ghost := rowFor(t, tbl, "ghost"); !strings.Contains(ghost[5], "not found in every namespace") {
+	if ghost := clusterRow(t, tbl, "—/ghost"); !strings.Contains(ghost[6], "not found in every namespace") {
 		t.Errorf("the missing cluster reads %v", ghost)
 	}
 	if got := stub.namespaces(); !slices.Equal(got, []string{"*"}) {
@@ -345,10 +345,10 @@ func TestSeveralClustersInTheContextsOwnNamespaceAreOneCall(t *testing.T) {
 		t.Fatal(err)
 	}
 	tbl := v.(view.Table)
-	if got := firstCells(tbl); !slices.Equal(got, []string{"default/app-db", "ghost"}) {
+	if got := clusterNames(tbl); !slices.Equal(got, []string{"default/app-db", "—/ghost"}) {
 		t.Errorf("rows = %v", got)
 	}
-	if ghost := rowFor(t, tbl, "ghost"); !strings.Contains(ghost[5], "not found in the context's own namespace") {
+	if ghost := clusterRow(t, tbl, "—/ghost"); !strings.Contains(ghost[6], "not found in the context's own namespace") {
 		t.Errorf("the missing cluster reads %v", ghost)
 	}
 	if got := stub.namespaces(); !slices.Equal(got, []string{""}) {
@@ -368,7 +368,7 @@ func TestAClusterIsNotSaidToBeMissingFromNamespacesNothingWasReadIn(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := firstCells(v.(view.Table)); !slices.Equal(got, []string{"alpha/—", "beta/—"}) {
+	if got := clusterNames(v.(view.Table)); !slices.Equal(got, []string{"alpha/—", "beta/—"}) {
 		t.Errorf("rows = %v, want the two namespaces that could not be read and no claim about the clusters", got)
 	}
 }
@@ -399,11 +399,11 @@ func TestANamespaceThatCannotBeReadIsARowAndTheOthersAnswer(t *testing.T) {
 		t.Fatalf("one namespace refused made the page an error: %v", err)
 	}
 	tbl := v.(view.Table)
-	if got, want := firstCells(tbl), []string{"alpha/app-db", "beta/—", "gamma/app-db"}; !slices.Equal(got, want) {
+	if got, want := clusterNames(tbl), []string{"alpha/app-db", "beta/—", "gamma/app-db"}; !slices.Equal(got, want) {
 		t.Errorf("rows = %v, want the refused namespace where its clusters would be", got)
 	}
-	beta := rowFor(t, tbl, "beta/")
-	if beta[1] != "fail" || !strings.Contains(beta[5], "could not be read — not allowed to list clusters.postgresql.cnpg.io in namespace beta") {
+	beta := clusterRow(t, tbl, "beta/—")
+	if beta[2] != "fail — not read" || !strings.Contains(beta[6], "could not be read — not allowed to list clusters.postgresql.cnpg.io in namespace beta") {
 		t.Errorf("the refused namespace reads %v", beta)
 	}
 	warning := hasCode(tbl.Warnings, "cnpg.namespace.unreadable")
@@ -424,7 +424,7 @@ func TestEveryNamespaceRefusedIsStillRowsBecauseEachNamesItsOwn(t *testing.T) {
 		t.Fatalf("every namespace refused made an error: %v", err)
 	}
 	tbl := v.(view.Table)
-	if got := firstCells(tbl); !slices.Equal(got, []string{"alpha/—", "beta/—"}) {
+	if got := clusterNames(tbl); !slices.Equal(got, []string{"alpha/—", "beta/—"}) {
 		t.Errorf("rows = %v", got)
 	}
 }

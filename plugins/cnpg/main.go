@@ -225,10 +225,10 @@ func (s selection) leading(cols ...view.Column) []view.Column {
 	return append([]view.Column{{Name: "Namespace"}}, cols...)
 }
 
-// problemCol is the column of a table of problems that names the row's own
-// object, a backup or a volume. It names the row, unless the table has a row for
-// a namespace that could not be read: that one has no object, and holds a dash
-// there. The namespace then names them all, as the column they lead with, since
+// problemCol is the column that names the row's own object in a table of clusters or
+// of problems: a cluster, a backup or a volume. It names the row, unless the table has
+// a row for a namespace that could not be read: that one has no object, and holds a
+// dash there. The namespace then names them all, as the column they lead with, since
 // "— fail" over a reason does not say what failed.
 func problemCol[T any](name string, unread []outcome[T]) view.Column {
 	if len(unread) > 0 {
@@ -322,8 +322,9 @@ func Plugin() plugin.Plugin {
 				},
 				Safety: plugin.Read, Idempotent: true,
 				Description: "One `kubectl get clusters.postgresql.cnpg.io -o json` for each namespace " +
-					"read, one row per cluster, named namespace/name. Status is the worst finding cnpg.status " +
-					"lists for the cluster under Needs attention — ok, warn or fail — so a cluster " +
+					"read, one row per cluster and its namespace. Status is ok, or warn or fail with the worst " +
+					"finding cnpg.status lists for the cluster under Needs attention and how many " +
+					"more there are (`warn — backup, 2 more`), so a cluster " +
 					"short of its own spec, whose WAL archiving fails, with no backup, with a " +
 					"certificate late to be renewed or without a primary is not ok whatever its phase " +
 					"says. Backup is how long ago the last one succeeded, or `none` when nothing " +
@@ -344,7 +345,7 @@ func Plugin() plugin.Plugin {
 					"and no other. A namespace that cannot be read is a row, and a warning, while " +
 					"the others answer. " + listsBelongInTheCall + " Reads one custom resource and " +
 					"nothing else: no pods, no exec, no logs.",
-				Agent: "One row per cluster, named namespace/name: Status (ok, warn or fail, the worst finding " +
+				Agent: "One row per cluster, with its namespace: Status (ok, or warn or fail with the worst finding " +
 					"cnpg.status lists, so failing WAL archiving, no backup, a certificate late to be renewed or a cluster " +
 					"short of its instances is not ok), Backup (age of the last success; none, never, failing, or " +
 					"not recorded for a cluster that archives through a plugin), Ready, Primary and Phase. " +
@@ -357,6 +358,9 @@ func Plugin() plugin.Plugin {
 					namespacesField(),
 					allNamespacesField(),
 				},
+				// enter on a row opens the page the row is the summary of.
+				Actions: []plugin.Action{{Key: "enter", Label: "show", Target: "cnpg.status", Source: plugin.ActionRow,
+					Bare: true, Seed: map[string]string{"cluster": "Cluster", "namespace": "Namespace"}}},
 				Run: runList,
 			}),
 			cap(plugin.Capability{
@@ -441,15 +445,20 @@ func runList(ctx context.Context, req plugin.Request) (view.View, error) {
 		return nil, verr
 	}
 	// What a narrow tile keeps is decided by the order of these columns and by
-	// Priority (the host's glance rules, glance.go in rta): the first column is
-	// the row's name and always stays, the plain ones go from the last to the
-	// first, and the one that grades itself goes last. So the name leads, the
-	// verdict is next, and what explains the verdict follows it. Primary and
-	// Phase say what the verdict already does and are given up first; the phase
-	// is the prose the host would otherwise let take the slack, at the cost of
-	// the Status when the names are long.
+	// Priority (the host's glance rules, glance.go in rta): the one the row is read
+	// by always stays, the plain ones go from the last to the first, and the one
+	// that grades itself goes last. So the namespace and the name lead, the verdict
+	// is next, and what explains the verdict follows it. Primary and Phase say what
+	// the verdict already does and are given up first; the phase is the prose the
+	// host would otherwise let take the slack, at the cost of the Status when the
+	// names are long.
+	//
+	// The namespace is a column in every read, where the plugin's other listings
+	// have it only over several (leading): it is half of what a row is, and the page
+	// a row opens is asked for by the two cells.
 	t := view.Table{Columns: []view.Column{
-		{Name: "Cluster"},
+		{Name: "Namespace"},
+		problemCol("Cluster", r.unread),
 		{Name: "Status", Kind: view.KindStatus},
 		{Name: "Backup"},
 		{Name: "Ready"},
@@ -464,7 +473,7 @@ func runList(ctx context.Context, req plugin.Request) (view.View, error) {
 	clusters := 0
 	for _, o := range r.outcomes {
 		if o.err != nil {
-			t.Rows = append(t.Rows, []string{o.scope.namespace + "/—", "fail", "—", "—", "—", o.reason()})
+			t.Rows = append(t.Rows, []string{o.scope.namespace, "—", "fail — not read", "—", "—", "—", o.reason()})
 			continue
 		}
 		for _, c := range o.got.Items {
@@ -474,8 +483,8 @@ func runList(ctx context.Context, req plugin.Request) (view.View, error) {
 			found[c.Metadata.Name] = true
 			clusters++
 			t.Rows = append(t.Rows, []string{
-				c.Metadata.Namespace + "/" + c.Metadata.Name, c.verdict(), c.backupCell(), c.ready(),
-				orDash(c.Status.CurrentPrimary), shortPhase(c.Status.Phase),
+				c.Metadata.Namespace, c.Metadata.Name, c.verdict(func(f finding) string { return f.what }).Value,
+				c.backupCell(), c.ready(), orDash(c.Status.CurrentPrimary), shortPhase(c.Status.Phase),
 			})
 		}
 	}
@@ -485,7 +494,7 @@ func runList(ctx context.Context, req plugin.Request) (view.View, error) {
 	if len(names) > 1 && r.answered() {
 		for _, name := range names {
 			if !found[name] {
-				t.Rows = append(t.Rows, []string{name, "warn", "—", "—", "—", "not found in " + r.read.where()})
+				t.Rows = append(t.Rows, []string{"—", name, "warn — not found", "—", "—", "—", "not found in " + r.read.where()})
 			}
 		}
 	}
@@ -728,25 +737,6 @@ func settingsTable(c cluster, want []struct{ key, means string }) view.Table {
 	return t
 }
 
-// verdict is the worst finding the status page lists under "Needs attention":
-// fail, else warn, else ok. The same rows from the same function, so that the
-// list cannot call a cluster ok whose status page has a warning on it, which it
-// did when it graded only the instance count and a failing primary and said ok
-// to a cluster whose WAL archiving was failing. A note (the grade of a finding
-// that nothing is known to be wrong with) is not a finding.
-func (c cluster) verdict() string {
-	worst := "ok"
-	for _, row := range problemTable(c, pointers{}).Rows {
-		switch row[1] {
-		case "fail":
-			return "fail"
-		case "warn":
-			worst = "warn"
-		}
-	}
-	return worst
-}
-
 // healthyPhase is the sentence CloudNativePG gives a cluster with nothing to
 // report, the one every row of a healthy fleet would otherwise spend its width
 // on.
@@ -759,149 +749,16 @@ func shortPhase(phase string) string {
 	if phase == healthyPhase {
 		return "healthy"
 	}
-	return orDash(phase)
+	return orDash(oneLine(phase))
 }
 
-// problemTable is everything worth acting on, and is empty on a healthy
-// cluster.
+// problemTable is the findings as rows, and is empty on a healthy cluster.
 func problemTable(c cluster, p pointers) view.Table {
 	t := view.Table{Columns: []view.Column{
 		{Name: "What"}, {Name: "Status", Kind: view.KindStatus}, {Name: "Detail"},
 	}}
-	add := func(what, status, detail string) {
-		t.Rows = append(t.Rows, []string{what, status, detail})
-	}
-
-	// **No primary is the worst state a database cluster has**, and the first
-	// version of this table had no case for it: the list view graded it fail
-	// from the same field, and the page somebody opens to find out *why* said
-	// nothing at all. Found by writing the test for every field and asking
-	// what each one's absence means.
-	switch {
-	case c.Status.CurrentPrimary == "":
-		add("primary", "fail", "there is no primary — nothing can be written to this cluster")
-	case c.Status.PrimaryFailingSince != nil:
-		add("primary", "fail", "unhealthy since "+age(*c.Status.PrimaryFailingSince)+" ago")
-	}
-	if c.switchingOver() {
-		add("switchover", "warn", "promoting "+c.Status.TargetPrimary+
-			" — the primary is still "+c.Status.CurrentPrimary)
-	}
-	if !c.healthy() {
-		add("instances", "warn", c.ready()+" ready — the cluster is short of its own spec")
-	}
-	if c.singleNode() {
-		add("topology", "warn", "every instance is on one node, so nothing survives losing it")
-	}
-	// **Divergence rather than lag, and the difference is the finding.** An
-	// instance on another timeline is not behind and will not catch up: it
-	// followed a history the cluster has abandoned, which is what a promotion
-	// an instance missed leaves behind. Live replication lag is not in this
-	// resource at all — see settings.go for why this plugin does not go and
-	// get it — so this is the desync question the single read can answer, and
-	// it happens to be the one that does not resolve itself.
-	if diverged := c.divergedInstances(); len(diverged) > 0 {
-		add("timeline", "fail", strings.Join(diverged, ", ")+" reports a timeline other "+
-			"than the cluster's "+strconv.Itoa(c.Status.TimelineID)+
-			" — a diverged instance does not catch up")
-	}
-	// Archiving off is not a backup finding: a cluster can have a perfectly
-	// good base backup and still only recover to the instant it was taken.
-	if c.Spec.PostgreSQL.Parameters["archive_mode"] == "off" && c.backupConfigured() {
-		add("WAL archiving", "warn", "off, while a backup is configured — a restore "+
-			"recovers to the backup's own instant and no further")
-	}
-	// Four backup findings, one row: "nothing is configured", "configured
-	// and never once worked", "worked before, failing now" and "the resource
-	// cannot say" are different conversations with different people, and the
-	// old single message ("no successful backup has ever been recorded")
-	// collapsed the first two — sending somebody to debug a backup job that
-	// does not exist.
-	//
-	// The last one is the fourth because "never" is only a finding where the
-	// record could have held an answer (statusIsTheRecord). It is graded info
-	// and not warn: nothing is known to be wrong, and a warning here would be
-	// the false alarm this row used to raise on every plugin-archived cluster
-	// that was backing up fine.
-	success, ever := c.lastSuccess()
-	lastFail, failedOnce := parseWhen(c.Status.LastFailedBackup)
-	switch {
-	case !ever && !c.backupConfigured():
-		add("backup", "warn", "not configured — nothing backs this cluster up")
-	case !ever && !c.statusIsTheRecord():
-		msg := "the Cluster resource cannot say — it records no backup taken through the " +
-			c.walArchiverPlugin() + " plugin"
-		if failedOnce {
-			msg += ", and the one failure it does record is " + age(lastFail) + " old"
-		}
-		add("backup", "info", msg+groundTruthPointer(p))
-	case !ever:
-		msg := "configured, but no backup has ever succeeded"
-		if failedOnce {
-			msg += " — the last attempt failed " + age(lastFail) + " ago"
-		}
-		add("backup", "warn", msg)
-	case failedOnce && lastFail.After(success.at) && !c.statusIsTheRecord():
-		// What an older arrangement left behind: a cluster that moved to a
-		// plugin keeps the last failure its in-tree mechanism recorded, and
-		// since the plugin's successes are recorded elsewhere nothing a later
-		// backup does can ever clear it. Graded warn it would stay on the page
-		// for as long as the cluster lives, over daily backups that all worked.
-		add("backup", "info", "the Cluster resource's last recorded attempt failed "+age(lastFail)+
-			" ago and its last recorded success is "+age(success.at)+" old, but it records no backup taken "+
-			"through the "+c.walArchiverPlugin()+" plugin, so this says nothing of the backups taken now"+
-			groundTruthPointer(p))
-	case failedOnce && lastFail.After(success.at):
-		add("backup", "warn", "the most recent attempt failed "+age(lastFail)+
-			" ago — the last success is "+age(success.at)+" old")
-	}
-	certs, unparsedCerts := c.certs()
-	if len(unparsedCerts) > 0 {
-		// A certificate whose expiry could not be read is not a certificate
-		// that is fine: with no row at all, an expired one is indistinguishable
-		// from a cluster whose certificates are all healthy.
-		add("certificates", "warn", "expiry unreadable for "+strings.Join(unparsedCerts, ", ")+
-			" — whether they are expired or near it could not be determined")
-	}
-	// The first of them that is late, and not the first to expire: one the operator
-	// is about to renew may be ahead of one nobody has renewed.
-	certs = slices.DeleteFunc(certs, func(cert clusterCert) bool { return !cert.lapsing() })
-	if len(certs) > 0 {
-		first, others := certs[0], ""
-		if more := len(certs) - 1; more > 0 {
-			others = " (and " + strconv.Itoa(more) + " more)"
-		}
-		switch {
-		case time.Until(first.expires) <= 0:
-			add("certificates", "fail", first.secret+" expired "+age(first.expires)+" ago"+others+
-				" — TLS connections to this cluster are failing or about to")
-		case first.supplied:
-			add("certificates", "warn", first.secret+" expires in "+until(first.expires)+others+" — "+first.renewedBy())
-		default:
-			// Not a renewal somebody forgot: the operator is not doing it, which is
-			// an operator problem wearing a certificate's clothes.
-			add("certificates", "warn", first.secret+" expires in "+until(first.expires)+others+
-				" — the operator renews it "+strconv.Itoa(operatorRenewsDays)+" days before that, and has not")
-		}
-	}
-	for _, pvc := range []struct {
-		what  string
-		names []string
-	}{
-		{"dangling PVCs", c.Status.DanglingPVC},
-		{"unusable PVCs", c.Status.UnusablePVC},
-		{"resizing PVCs", c.Status.ResizingPVC},
-	} {
-		if len(pvc.names) > 0 {
-			add(pvc.what, "warn", joinClipped(pvc.names))
-		}
-	}
-	for _, cond := range c.unmet() {
-		detail := cond.Reason
-		if cond.Message != "" {
-			detail += ": " + cond.Message
-		}
-		add(cond.Type, "warn", orDash(detail))
+	for _, f := range c.findings(p) {
+		t.Rows = append(t.Rows, []string{f.what, f.grade, f.detail()})
 	}
 	t.Total = len(t.Rows)
 	return t
