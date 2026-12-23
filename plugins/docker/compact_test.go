@@ -37,7 +37,7 @@ func anUnwellDaemon() []string {
 		container("db", "running", "Up 2 days", ""),
 		container("cache", "running", "Up 2 days", ""),
 		container("worker", "restarting", "Restarting (1) 5 seconds ago", ""),
-		container("etl", "exited", "Exited (137) 3 days ago", ""),
+		container("etl", "exited", "Exited (137) 3 hours ago", ""),
 		container("migrate-20240101", "exited", "Exited (0) 3 weeks ago", ""),
 		container("migrate-20240201", "exited", "Exited (0) 2 weeks ago", ""),
 		container("seed", "exited", "Exited (0) 3 weeks ago", ""),
@@ -162,7 +162,7 @@ func TestAnUnwellDaemonLeadsWithTheVerdictThenWhatIsWrongThenTheDisk(t *testing.
 		"status": "fail — 1 unhealthy, 1 restarting, 1 exited non-zero, 1 not running",
 		// The ones that are broken now ahead of the ones that stopped, the exit
 		// code read from the status text, and the cap of the line kept.
-		"problems": "web (unhealthy), worker (restarting), etl (exit 137) and 1 more",
+		"problems": "web (unhealthy), worker (restarting) and 2 more",
 		// The one-shots that finished are a clause and not four names.
 		"containers": "4 running of 10 · 3 exited cleanly",
 		// Where the disk went, the largest first, and what could be taken back.
@@ -211,7 +211,7 @@ func TestContainersThatExitedCleanlyAreNotProblems(t *testing.T) {
 func TestTheProblemListRanksUnhealthyAndRestartingThenCrashedThenTheRestAndKeepsTheCap(t *testing.T) {
 	var all []string
 	for i := range 4 {
-		all = append(all, container(fmt.Sprintf("a%d", i), "exited", fmt.Sprintf("Exited (%d) 1 day ago", i+1), ""))
+		all = append(all, container(fmt.Sprintf("a%d", i), "exited", fmt.Sprintf("Exited (%d) About an hour ago", i+1), ""))
 	}
 	all = append(all,
 		container("z", "paused", "Up 1 hour (Paused)", ""),
@@ -221,7 +221,7 @@ func TestTheProblemListRanksUnhealthyAndRestartingThenCrashedThenTheRestAndKeeps
 	)
 	served(t, fixture{containers: all, df: dfJSON})
 	rows := rowsByKey(compactPairs(t, map[string]any{}))
-	if want := "x (restarting), y (unhealthy), a0 (exit 1), a1 (exit 2) and 4 more"; rows["problems"] != want {
+	if want := "x (restarting), y (unhealthy), a0 (exit 1, 1h ago) and 5 more"; rows["problems"] != want {
 		t.Errorf("problems = %q, want %q", rows["problems"], want)
 	}
 	if rows["status"] != "fail — 1 unhealthy, 1 restarting, 4 exited non-zero, 2 not running" {

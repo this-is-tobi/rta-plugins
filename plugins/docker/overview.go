@@ -75,7 +75,7 @@ func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 	usage, usageErr := fetchDiskUsage(ctx, c)
 	p := readOverview(rows, usage, usageErr)
 	if !req.Bool("detail") {
-		return view.KeyValue{Pairs: p.compact()}, nil
+		return view.KeyValue{Pairs: p.compact(), Numbers: p.numbers()}, nil
 	}
 	images, imgErr := fetchImages(ctx, c)
 	return p.detail(images, imgErr), nil
@@ -88,9 +88,9 @@ func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 func unanswered(e *view.Error, c connection) view.View {
 	answer := daemonAnswer(e.Code)
 	return view.KeyValue{Pairs: []view.Pair{
-		{Key: "status", Value: "fail — the daemon " + answer},
-		{Key: "daemon", Value: format.Clip(oneLine(answer+" — "+e.Message), unansweredRoom)},
-		{Key: "what to check", Value: hintOf(e, c)},
+		view.StatusLine("fail", "the daemon "+answer),
+		{Key: "daemon", Value: format.Clip(oneLine(answer+" — "+e.Message), unansweredRoom), Status: "fail"},
+		{Key: "what to check", Value: hintOf(e, c), Status: view.StatusPlain},
 	}}
 }
 
@@ -100,6 +100,7 @@ type overviewPage struct {
 	rows     []containerRow
 	running  int
 	clean    int
+	earlier  int
 	problems []problem
 	clauses  []clause
 	usage    []diskRow
@@ -124,6 +125,8 @@ func readOverview(rows []containerRow, usage []diskRow, usageErr *view.Error) ov
 		case kindFine:
 		case kindExitedCleanly:
 			p.clean++
+		case kindCrashedEarlier:
+			p.earlier++
 		default:
 			p.problems = append(p.problems, problem{r, k})
 			counts[k]++
@@ -154,24 +157,57 @@ func readOverview(rows []containerRow, usage []diskRow, usageErr *view.Error) ov
 	return p
 }
 
-// verdict is the first row: ok, or the worst grade and the facts that earn it,
-// as many as fit and the rest counted.
-func (p overviewPage) verdict() string {
+// grade is the worst grade of what was found, and the facts that earn it in the
+// order they are said.
+func (p overviewPage) grade() (word string, texts []string) {
 	if len(p.clauses) == 0 {
-		return "ok"
+		return "ok", nil
 	}
 	all := append([]clause(nil), p.clauses...)
 	sort.SliceStable(all, func(i, j int) bool { return all[i].rank < all[j].rank })
-	word := "warn"
+	word = "warn"
 	if all[0].rank == rankFail {
 		word = "fail"
 	}
-	texts := make([]string, len(all))
+	texts = make([]string, len(all))
 	for i, c := range all {
 		texts[i] = c.text
 	}
-	lead := word + " — "
-	return lead + fitList(texts, rowRoom-utf8.RuneCountInString(lead), len(texts), moreCount)
+	return word, texts
+}
+
+// statusLine is the first row: ok, or the worst grade and the facts that earn
+// it, as many as fit and the rest counted.
+func (p overviewPage) statusLine() view.Pair {
+	word, texts := p.grade()
+	why := ""
+	if len(texts) > 0 {
+		why = fitList(texts, rowRoom-utf8.RuneCountInString(word+" — "), len(texts), moreCount)
+	}
+	return view.StatusLine(word, why)
+}
+
+// problemsLine is the problems row with its grade declared: it opens with a
+// container's name, which would otherwise colour the row by whatever word
+// somebody chose, and it is where the trouble is said, so a tile leaves the
+// status line out for it.
+func (p overviewPage) problemsLine() view.Pair {
+	status := view.StatusPlain
+	if len(p.problems) > 0 {
+		status = "warn"
+		if p.problems[0].kind.rank() == 0 {
+			status = "fail"
+		}
+	}
+	return view.Pair{Key: "problems", Value: p.problemsRow(), Status: status}
+}
+
+func (p overviewPage) numbers() map[string]float64 {
+	return map[string]float64{"containers": float64(len(p.rows)), "running_containers": float64(p.running)}
+}
+
+func (p overviewPage) containersLine() view.Pair {
+	return view.Pair{Key: "containers", Value: p.containersRow(), Status: view.StatusPlain, Figure: "running_containers"}
 }
 
 // containersRow is how many are running of those that exist, and the one-shots
@@ -182,6 +218,9 @@ func (p overviewPage) containersRow() string {
 	v := fmt.Sprintf("%d running of %d", p.running, len(p.rows))
 	if p.clean > 0 {
 		v += fmt.Sprintf(" · %d exited cleanly", p.clean)
+	}
+	if p.earlier > 0 {
+		v += fmt.Sprintf(" · %d failed earlier", p.earlier)
 	}
 	return v
 }
@@ -210,9 +249,9 @@ func (p overviewPage) diskRow() string {
 // compact is the page a tile and an agent read.
 func (p overviewPage) compact() []view.Pair {
 	return []view.Pair{
-		{Key: "status", Value: p.verdict()},
-		{Key: "containers", Value: p.containersRow()},
-		{Key: "problems", Value: p.problemsRow()},
+		p.statusLine(),
+		p.containersLine(),
+		p.problemsLine(),
 		{Key: "disk", Value: p.diskRow()},
 	}
 }
@@ -233,14 +272,14 @@ func unreadable(e *view.Error) string {
 // word that it answers and the images, then the tables of what they are made of.
 func (p overviewPage) detail(images []imageRow, imgErr *view.Error) view.View {
 	pairs := []view.Pair{
-		{Key: "status", Value: p.verdict()},
+		p.statusLine(),
 		{Key: "daemon", Value: "answering"},
-		{Key: "containers", Value: p.containersRow()},
-		{Key: "problems", Value: p.problemsRow()},
+		p.containersLine(),
+		p.problemsLine(),
 		{Key: "disk", Value: p.diskRow()},
 		{Key: "images", Value: imagesRow(images, imgErr)},
 	}
-	sections := []view.Section{{ID: "daemon", Title: "Daemon", View: view.KeyValue{Pairs: pairs}}}
+	sections := []view.Section{{ID: "daemon", Title: "Daemon", View: view.KeyValue{Pairs: pairs, Numbers: p.numbers()}}}
 
 	// Everything that is not running and well, the one-shots that finished
 	// included: the compact page counts them, and this is where they are named.
