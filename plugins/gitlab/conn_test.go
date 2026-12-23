@@ -9,6 +9,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
+	"fmt"
 	"io"
 	"log"
 	"math/big"
@@ -17,6 +18,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -599,5 +601,34 @@ func TestAnInstancesOwnCertificateCanBeTrusted(t *testing.T) {
 		len(verr.Presented) != 0 || strings.Contains(verr.Hint, "proxy") {
 		t.Errorf("a CA that is not its own: %s, presenting %d certificates; want gitlab.tls.untrusted on ca-file, none to trust past it and no proxy named",
 			told(verr), len(verr.Presented))
+	}
+}
+
+// A proxy that wants a password of its own answers a call in the clear in
+// GitLab's place, and no token given to GitLab is what it asks for.
+//
+// Go reads the operator's proxy from the environment once for a process, so the
+// call is made in one of its own.
+func TestAProxyThatWantsAPasswordIsNotReadAsGitLab(t *testing.T) {
+	const behindAProxy = "TEST_BEHIND_A_PROXY"
+	if os.Getenv(behindAProxy) != "" {
+		_, verr := reach(t, "gitlab.release.list", plugin.Inputs{Caller: map[string]any{"url": "http://gitlab.internal/api/v4", "token": fakeToken, "project": "g/p"}})
+		fmt.Println(told(verr))
+		return
+	}
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusProxyAuthRequired)
+	}))
+	t.Cleanup(proxy.Close)
+	this, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(this, "-test.run=^"+t.Name()+"$")
+	cmd.Env = []string{"HOME=" + t.TempDir(), behindAProxy + "=yes", "HTTP_PROXY=" + proxy.URL}
+	said, err := cmd.CombinedOutput()
+	if err != nil || !strings.HasPrefix(string(said), "gitlab.proxy.auth.missing ") ||
+		!strings.Contains(string(said), strings.TrimPrefix(proxy.URL, "http://")) {
+		t.Errorf("%v: %s, want gitlab.proxy.auth.missing naming the proxy", err, said)
 	}
 }
