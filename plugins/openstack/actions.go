@@ -127,11 +127,13 @@ func serverAction(action, verb, doing string) func(context.Context, plugin.Reque
 			if verr := s.post(ctx, computeTypes, "servers/"+url.PathEscape(sv.ID)+"/action", body, nil); verr != nil {
 				return nil, verr
 			}
+			// The names are other people's, and what the server was is what this
+			// call has just changed: none of them is a verdict on what was done.
 			return view.KeyValue{Pairs: []view.Pair{
-				{Key: doing, Value: sv.Name},
+				{Key: doing, Value: sv.Name, Status: view.StatusPlain},
 				{Key: "id", Value: sv.ID},
-				{Key: "was", Value: sv.Status},
-				{Key: "project", Value: s.project},
+				{Key: "was", Value: sv.Status, Status: view.StatusPlain},
+				{Key: "project", Value: s.project, Status: view.StatusPlain},
 			}}, nil
 		})
 	}
@@ -278,10 +280,10 @@ func runVolumeSnapshot(ctx context.Context, req plugin.Request) (view.View, erro
 			return nil, verr
 		}
 		return view.KeyValue{Pairs: []view.Pair{
-			{Key: "snapshot", Value: made.Snapshot.Name},
+			{Key: "snapshot", Value: made.Snapshot.Name, Status: view.StatusPlain},
 			{Key: "id", Value: made.Snapshot.ID},
 			{Key: "status", Value: made.Snapshot.Status},
-			{Key: "of volume", Value: firstOf(vol.Name, vol.ID)},
+			{Key: "of volume", Value: firstOf(vol.Name, vol.ID), Status: view.StatusPlain},
 		}}, nil
 	})
 }
