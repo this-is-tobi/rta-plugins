@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -53,12 +54,14 @@ type fakeCloud struct {
 	auth   map[string]any
 	routes map[string]string
 	asked  map[string]url.Values
-	sent   []string
+	// versions is the OpenStack-API-Version each path was last asked with.
+	versions map[string]string
+	sent     []string
 }
 
 func newFakeCloud(t *testing.T, routes map[string]string) *fakeCloud {
 	t.Helper()
-	f := &fakeCloud{routes: routes, asked: map[string]url.Values{}}
+	f := &fakeCloud{routes: routes, asked: map[string]url.Values{}, versions: map[string]string{}}
 	f.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/v3/auth/tokens" && r.Method == http.MethodPost {
 			body, _ := io.ReadAll(r.Body)
@@ -74,6 +77,15 @@ func newFakeCloud(t *testing.T, routes map[string]string) *fakeCloud {
 		}
 		if got := r.Header.Get("X-Auth-Token"); got != fakeToken {
 			t.Errorf("%s arrived with X-Auth-Token %q", r.URL.Path, got)
+		}
+		f.versions[r.URL.Path] = r.Header.Get("OpenStack-API-Version")
+		// Cinder refuses a version header that names only another service, as
+		// Request.set_api_version_request in cinder/api/openstack/wsgi.py does
+		// and test_versions.py asserts of "compute 2.22, identity 2.3".
+		if v := f.versions[r.URL.Path]; strings.HasPrefix(r.URL.Path, "/volume/") && v != "" && !strings.Contains(v, "volume") {
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"badRequest":{"code":400,"message":"API version None is not supported on this method."}}`))
+			return
 		}
 		if r.Method != http.MethodGet {
 			body, _ := io.ReadAll(r.Body)
@@ -121,6 +133,35 @@ func TestServersComeFromTheCatalogsComputeEndpoint(t *testing.T) {
 	}
 	if _, scoped := f.auth["auth"].(map[string]any)["scope"]; scoped {
 		t.Error("an application credential was sent with a scope, which Keystone refuses")
+	}
+}
+
+// The version asked for is Nova's own, and no other service is told of it:
+// Cinder answers a header that names only Nova with a refusal, so every volume
+// was unreadable and every snapshot failed on a real cloud.
+func TestOnlyNovaIsAskedForAVersionOfNovas(t *testing.T) {
+	f := newFakeCloud(t, map[string]string{
+		"/compute/v2.1/servers/detail": `{"servers":[]}`,
+		"/network/v2.0/networks":       `{"networks":[]}`,
+		"/volume/v3/p1/volumes/detail": `{"volumes":[{"id":"v1","name":"db-data","status":"available"}]}`,
+		"/volume/v3/p1/snapshots":      `{"snapshot":{"id":"snap1","name":"before","status":"creating"}}`,
+	})
+	for _, id := range []string{"openstack.server.list", "openstack.network.list", "openstack.volume.list"} {
+		if _, err := run(t, id, appCred(f)); err != nil {
+			t.Errorf("%s: %v", id, err)
+		}
+	}
+	if _, err := run(t, "openstack.volume.snapshot", with(appCred(f), "volume", "db-data")); err != nil {
+		t.Errorf("openstack.volume.snapshot: %v", err)
+	}
+	want := map[string]string{
+		"/compute/v2.1/servers/detail": "compute 2.47",
+		"/network/v2.0/networks":       "",
+		"/volume/v3/p1/volumes/detail": "",
+		"/volume/v3/p1/snapshots":      "",
+	}
+	if !maps.Equal(f.versions, want) {
+		t.Errorf("versions asked for = %q, want %q", f.versions, want)
 	}
 }
 

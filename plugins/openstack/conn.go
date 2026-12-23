@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -174,7 +175,7 @@ func connect(ctx context.Context, req plugin.Request) (*session, *view.Error) {
 			Catalog []catalogEntry `json:"catalog"`
 		} `json:"token"`
 	}
-	h, verr := s.call(ctx, http.MethodPost, s.base.String()+"/auth/tokens", body, &issued, s.classifyAuth)
+	h, verr := s.call(ctx, http.MethodPost, s.base.String()+"/auth/tokens", "", body, &issued, s.classifyAuth)
 	if verr != nil {
 		return nil, verr
 	}
@@ -285,7 +286,7 @@ func (s *session) get(ctx context.Context, types []string, path string, query ur
 	if len(query) > 0 {
 		u += "?" + query.Encode()
 	}
-	_, verr = s.call(ctx, http.MethodGet, u, nil, out, s.classifyStatus)
+	_, verr = s.call(ctx, http.MethodGet, u, microversion(types), nil, out, s.classifyStatus)
 	return verr
 }
 
@@ -300,11 +301,26 @@ func (s *session) post(ctx context.Context, types []string, path string, body an
 	if err != nil {
 		return view.Errorf("openstack.request.invalid", "%v", err)
 	}
-	_, verr = s.call(ctx, http.MethodPost, u, payload, out, s.classifyWrite)
+	_, verr = s.call(ctx, http.MethodPost, u, microversion(types), payload, out, s.classifyWrite)
 	return verr
 }
 
-func (s *session) call(ctx context.Context, method, u string, body []byte, out any,
+// microversion is the version of its API the service of types is asked for, and
+// nothing for one asked for none.
+//
+// 2.47 is the microversion that puts the flavor's name in a server's own
+// record, which saves a flavor lookup per row; every Nova since Pike has it.
+// It is said to Nova alone: Cinder refuses a request whose header names a
+// version of another service and none of its own, so one header for every
+// service is a cloud whose volumes cannot be read at all.
+func microversion(types []string) string {
+	if slices.Equal(types, computeTypes) {
+		return "compute 2.47"
+	}
+	return ""
+}
+
+func (s *session) call(ctx context.Context, method, u, microversion string, body []byte, out any,
 	classify func(*url.URL, int, []byte) *view.Error) (http.Header, *view.Error) {
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
@@ -322,9 +338,9 @@ func (s *session) call(ctx context.Context, method, u string, body []byte, out a
 	}
 	httpReq.Header.Set("Accept", "application/json")
 	httpReq.Header.Set("User-Agent", "rta-plugin-openstack/"+version)
-	// 2.47 is the microversion that puts the flavor's name in a server's own
-	// record, which saves a flavor lookup per row; every Nova since Pike has it.
-	httpReq.Header.Set("OpenStack-API-Version", "compute 2.47")
+	if microversion != "" {
+		httpReq.Header.Set("OpenStack-API-Version", microversion)
+	}
 	if body != nil {
 		httpReq.Header.Set("Content-Type", "application/json")
 	}
