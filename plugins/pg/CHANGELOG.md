@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.22.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/pg/v0.21.1...plugins/pg/v0.22.0) (2026-12-23)
+
+
+### ⚠ BREAKING CHANGES
+
+* **pg:** four settings are renamed, as flags, as keys of the pg section and in a profile's set:, secrets: and only:. sslmode is tls, sslrootcert is ca-file, sslcert is cert-file and sslkey is key-file. Their values are written as before: the five modes, and system in ca-file for this machine's own CAs. tls-server-name, ssl-home and the password's RTA_PG_PASSWORD keep their names. A section or a profile that states an old name stops the plugin until it is changed, and the refusal names the new one. A profile that says
+
+### Features
+
+* **pg:** connect through the SDK's Service ([e29977d](https://github.com/this-is-tobi/rta-plugins/commit/e29977dd5c9ef3ac429d49334b6bb0e080bdf429))
+
+
+### Bug Fixes
+
+* **pg:** a dump and a restore use the TLS sslmode names, never Kerberos in its place ([90c88d3](https://github.com/this-is-tobi/rta-plugins/commit/90c88d340ffe4ae7c1124df3e40425c3e18ddea1))
+* **pg:** a server that offers no TLS is said to offer none ([11aae45](https://github.com/this-is-tobi/rta-plugins/commit/11aae4500ea8f4621eb93d136f2f48276b24b2b7))
+* **pg:** the createdb line a restore offers checks the server against this machine's CAs too ([87a5b77](https://github.com/this-is-tobi/rta-plugins/commit/87a5b77a8daa01bf27d93164b04d1ca9d98ad1ad))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.78.0 ([bd3beba](https://github.com/this-is-tobi/rta-plugins/commit/bd3bebac9b775737cb0f8b85bee933898769b563))
+* every plugin builds against rta v0.79.0 ([43dc91a](https://github.com/this-is-tobi/rta-plugins/commit/43dc91af2f7b4283cb4f34371cf15150ebf198b0))
+
 ## [0.21.1](https://github.com/this-is-tobi/rta-plugins/compare/plugins/pg/v0.21.0...plugins/pg/v0.21.1) (2026-12-23)
 
 

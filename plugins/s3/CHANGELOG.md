@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.18.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/s3/v0.17.3...plugins/s3/v0.18.0) (2026-12-23)
+
+
+### ⚠ BREAKING CHANGES
+
+* **s3:** s3's address and tls settings are now url. Write `address: host:port` with `tls: true` as `url: https://host:port`, and `address: host:port` without it as `url: http://host:port`. A host with no port keeps meaning port 443 or 80. Delete the tls line. On the command line --address and --tls are now --url. No environment variable is renamed: neither setting was read from one, and RTA_S3_SECRET_KEY is unchanged.
+
+### Features
+
+* **s3:** connect through the SDK's Service ([5677feb](https://github.com/this-is-tobi/rta-plugins/commit/5677feba3a6cbda165a4f9c561091e3eeb2566d0))
+
+
+### Bug Fixes
+
+* **s3:** an address holding a password is refused without repeating it ([a2f7303](https://github.com/this-is-tobi/rta-plugins/commit/a2f7303369ce861be5f98a6c9817ff1733032943))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.78.0 ([bd3beba](https://github.com/this-is-tobi/rta-plugins/commit/bd3bebac9b775737cb0f8b85bee933898769b563))
+* every plugin builds against rta v0.79.0 ([43dc91a](https://github.com/this-is-tobi/rta-plugins/commit/43dc91af2f7b4283cb4f34371cf15150ebf198b0))
+
 ## [0.17.3](https://github.com/this-is-tobi/rta-plugins/compare/plugins/s3/v0.17.2...plugins/s3/v0.17.3) (2026-12-23)
 
 

@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.5.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/openstack/v0.4.1...plugins/openstack/v0.5.0) (2026-12-23)
+
+
+### Features
+
+* **openstack:** a profile can read the CA for each call from where it is kept ([499d492](https://github.com/this-is-tobi/rta-plugins/commit/499d4926e9e0370cb2124e59878f86613c7fae52))
+
+
+### Bug Fixes
+
+* **openstack:** a proxy that wants a password is not read as Keystone ([5c5e1c3](https://github.com/this-is-tobi/rta-plugins/commit/5c5e1c38436b23d16677b6883a197bfb504bdc00))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.78.0 ([bd3beba](https://github.com/this-is-tobi/rta-plugins/commit/bd3bebac9b775737cb0f8b85bee933898769b563))
+* every plugin builds against rta v0.79.0 ([43dc91a](https://github.com/this-is-tobi/rta-plugins/commit/43dc91af2f7b4283cb4f34371cf15150ebf198b0))
+
 ## [0.4.1](https://github.com/this-is-tobi/rta-plugins/compare/plugins/openstack/v0.4.0...plugins/openstack/v0.4.1) (2026-12-23)
 
 

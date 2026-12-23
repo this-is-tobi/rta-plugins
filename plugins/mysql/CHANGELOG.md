@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.18.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/mysql/v0.17.1...plugins/mysql/v0.18.0) (2026-12-23)
+
+
+### ⚠ BREAKING CHANGES
+
+* **mysql:** the values of tls have other names. Wherever one is written, in a config section, in a profile's set: or after --tls, write:
+
+### Features
+
+* **mysql:** connect through the SDK's Service ([27dce2e](https://github.com/this-is-tobi/rta-plugins/commit/27dce2ecfdd70d2e1d77fc7b31c0aeeef59652b4))
+
+
+### Bug Fixes
+
+* **mysql:** a MariaDB dump or restore asks for TLS under the default tls ([c9ff40f](https://github.com/this-is-tobi/rta-plugins/commit/c9ff40ff089350eecf09f0f30f5517c4b968a556))
+* **mysql:** a server with no TLS behind a forward is not answered with tls ([a6d7abb](https://github.com/this-is-tobi/rta-plugins/commit/a6d7abbf9feddd29c6d382a25e02a801fae30100))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.78.0 ([bd3beba](https://github.com/this-is-tobi/rta-plugins/commit/bd3bebac9b775737cb0f8b85bee933898769b563))
+* every plugin builds against rta v0.79.0 ([43dc91a](https://github.com/this-is-tobi/rta-plugins/commit/43dc91af2f7b4283cb4f34371cf15150ebf198b0))
+
 ## [0.17.1](https://github.com/this-is-tobi/rta-plugins/compare/plugins/mysql/v0.17.0...plugins/mysql/v0.17.1) (2026-12-23)
 
 

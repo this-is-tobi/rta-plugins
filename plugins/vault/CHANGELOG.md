@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.15.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/vault/v0.14.3...plugins/vault/v0.15.0) (2026-12-23)
+
+
+### ⚠ BREAKING CHANGES
+
+* **vault:** a url holding a user, a password, a query or a fragment is refused, by a dry run too: the token goes in RTA_VAULT_TOKEN and the url ends with its path. So is a unix:// url: give the address of a TCP listener. An https:// proxy beside an https:// url and ca-file or tls-server-name is refused before the call is made, since Go would check the proxy with the settings meant for Vault: name an http:// proxy, which carries the call with its TLS end to end, or Vault's host in NO_PROXY. For anything that reads the codes, vault.redirected is vault.redirect.refused, vault.tls.plaintext is vault.tls.name.unused, a certificate for another name is vault.tls.name and no longer vault.tls.rejected, a url that cannot be used is vault.url.invalid and no longer vault.conn.failed, a server that answers TLS in the clear is vault.tls.unexpected and no longer vault.conn.failed, and an expired CA file is vault.tls.ca.expired.
+
+### Features
+
+* **vault:** connect through the SDK's Service ([592a060](https://github.com/this-is-tobi/rta-plugins/commit/592a060e2169f7d680000b5f93d2514ac9ed500e))
+
+
+### Bug Fixes
+
+* **vault:** a restore a standby sends elsewhere is refused, not said to be done ([8f236e7](https://github.com/this-is-tobi/rta-plugins/commit/8f236e707ccfe0ec9db9dbe0597f41d863667e37))
+* **vault:** a token with a line break in it is refused as the token's fault ([14e00af](https://github.com/this-is-tobi/rta-plugins/commit/14e00afd4d7b969213a3c41d86c42cbed2c4800f))
+* **vault:** an address that answers with a web page is said not to answer as Vault ([9d55098](https://github.com/this-is-tobi/rta-plugins/commit/9d5509820f921fe08a3eff979f5b9cfa25ab1aa9))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.78.0 ([bd3beba](https://github.com/this-is-tobi/rta-plugins/commit/bd3bebac9b775737cb0f8b85bee933898769b563))
+* every plugin builds against rta v0.79.0 ([43dc91a](https://github.com/this-is-tobi/rta-plugins/commit/43dc91af2f7b4283cb4f34371cf15150ebf198b0))
+
 ## [0.14.3](https://github.com/this-is-tobi/rta-plugins/compare/plugins/vault/v0.14.2...plugins/vault/v0.14.3) (2026-12-23)
 
 

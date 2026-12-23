@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.6.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/gitlab/v0.5.1...plugins/gitlab/v0.6.0) (2026-12-23)
+
+
+### Features
+
+* **gitlab:** a profile can read the CA for each call from where it is kept ([fb22db7](https://github.com/this-is-tobi/rta-plugins/commit/fb22db71f13a3b32e7fd9be3fd7630d74e14793c))
+
+
+### Bug Fixes
+
+* **gitlab:** a proxy that wants a password is not read as GitLab ([8136f07](https://github.com/this-is-tobi/rta-plugins/commit/8136f07b716fcb0f7bd217c1e5e2ca5386724255))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.78.0 ([bd3beba](https://github.com/this-is-tobi/rta-plugins/commit/bd3bebac9b775737cb0f8b85bee933898769b563))
+* every plugin builds against rta v0.79.0 ([43dc91a](https://github.com/this-is-tobi/rta-plugins/commit/43dc91af2f7b4283cb4f34371cf15150ebf198b0))
+
 ## [0.5.1](https://github.com/this-is-tobi/rta-plugins/compare/plugins/gitlab/v0.5.0...plugins/gitlab/v0.5.1) (2026-12-23)
 
 

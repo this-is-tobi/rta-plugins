@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.15.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/qdrant/v0.14.1...plugins/qdrant/v0.15.0) (2026-12-23)
+
+
+### ⚠ BREAKING CHANGES
+
+* **qdrant:** address and tls are one setting, url, whose scheme says whether the call is TLS. For a plain server, `address: host:6333` is now `url: http://host:6333`. For one over TLS, `address: host:6333` with `tls: true`, or with a ca-file or a tls-server-name, which turned TLS on alone, is now `url: https://host:6333`; ca-file and tls-server-name keep their names, and beside an http:// url are refused before anything is sent. The same goes for a profile's `set:`, and --address and --tls are --url. A configuration that still states either is told so, and the plugin does not run until it is changed. Through a profile's kube: or ssh: forward the host fills url with http://, and an instance that serves HTTPS itself needs `tunnel-tls: true` beside the forward: a ca-file or a tls-server-name no longer turns TLS on there alone.
+
+### Features
+
+* **qdrant:** connect through the SDK's Service, by a url ([56311b8](https://github.com/this-is-tobi/rta-plugins/commit/56311b8ac8b1fe8ade398bd325206fdbb231e589))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.78.0 ([bd3beba](https://github.com/this-is-tobi/rta-plugins/commit/bd3bebac9b775737cb0f8b85bee933898769b563))
+* every plugin builds against rta v0.79.0 ([43dc91a](https://github.com/this-is-tobi/rta-plugins/commit/43dc91af2f7b4283cb4f34371cf15150ebf198b0))
+
 ## [0.14.1](https://github.com/this-is-tobi/rta-plugins/compare/plugins/qdrant/v0.14.0...plugins/qdrant/v0.14.1) (2026-12-23)
 
 
