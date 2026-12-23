@@ -34,15 +34,18 @@ func TestARoleThatSeesOnlyItsOwnSessionsIsToldSoInsteadOfANumber(t *testing.T) {
 	q := primaryScript()
 	q.script = append(script{blind.answer()}, q.script...)
 	rows := glance(t, q)
-	want := "could not be read — " + noStatsRole
+	want := "hidden from this role (needs pg_read_all_stats)"
 	if got := valueOf(rows, "sessions"); got != want {
 		t.Errorf("sessions = %q, want %q", got, want)
 	}
 	if got := valueOf(rows, "oldest xact"); got != want {
 		t.Errorf("oldest xact = %q, want %q", got, want)
 	}
-	if got, want := valueOf(rows, "status"), "warn — sessions could not be read"; got != want {
+	if got, want := valueOf(rows, "status"), "partial — sessions hidden from this role"; got != want {
 		t.Errorf("status = %q, want %q", got, want)
+	}
+	if got := gradedRows(rows); got != "" {
+		t.Errorf("graded rows = %q, want none: an ordinary role has nothing to repair", got)
 	}
 	if got := valueOf(glance(t, primaryScript()), "sessions"); !strings.HasPrefix(got, "12 of 40") {
 		t.Errorf("sessions = %q for a role that sees every session, want the number", got)

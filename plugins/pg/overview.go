@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -104,6 +105,7 @@ func compactOverview(ctx context.Context, conn querier, req plugin.Request) (vie
 func (o overviewFacts) summary(req plugin.Request) view.KeyValue {
 	var (
 		found view.Verdict
+		short shortfall
 		rows  []view.Pair
 	)
 	unread := func(name string, err error, keys ...string) {
@@ -118,7 +120,7 @@ func (o overviewFacts) summary(req plugin.Request) view.KeyValue {
 		unread("sessions", o.sessionsErr, "sessions", "oldest xact")
 	} else {
 		if !o.sessions.seesAll {
-			found.Unread("sessions")
+			short.hidden = append(short.hidden, "sessions")
 		}
 		o.sessions.note(&found)
 		rows = append(rows, sessionPairs(o.sessions)...)
@@ -129,14 +131,13 @@ func (o overviewFacts) summary(req plugin.Request) view.KeyValue {
 	case !o.serverRead():
 		unread("replication", o.replErr, "replication", "up since")
 	case o.repl.server.versionNum < minReplicationVersion:
-		found.Unread("replication")
-		rows = append(rows, view.Pair{Key: "replication",
-			Value: view.CouldNotRead("replication is read from PostgreSQL 14 and newer")}, up)
+		short.tooOld = true
+		rows = append(rows, view.Pair{Key: "replication", Value: "not read, it needs PostgreSQL 14 or newer"}, up)
 	case o.replErr != nil:
 		unread("replication", o.replErr, "replication")
 		rows = append(rows, up)
 	default:
-		found.Unread(hiddenFrom(o.repl)...)
+		short.hidden = append(short.hidden, hiddenFrom(o.repl)...)
 		rows = append(rows, replicationLine(o.repl, &found), up)
 	}
 
@@ -158,7 +159,35 @@ func (o overviewFacts) summary(req plugin.Request) view.KeyValue {
 	} else if len(o.cache.Pairs) > 0 {
 		rows = append(rows, view.Pair{Key: "cache", Value: o.cache.Pairs[0].Value})
 	}
-	return view.KeyValue{Pairs: append([]view.Pair{found.Line()}, rows...)}
+	return view.KeyValue{Pairs: append([]view.Pair{short.line(found)}, rows...)}
+}
+
+// shortfall is what the glance cannot say on this server or to this role, however
+// often it asks.
+//
+// **It is said and not graded.** An application's role is not in pg_monitor and
+// should not be, so an amber tile over one is amber for good, with nothing for
+// anybody to do: it teaches the reader to look past the colour. Nor is it ok, which
+// would be a verdict about sessions and standbys nobody could see. So the line opens
+// with a word that has no colour, and only where nothing that was read is wrong. A
+// read that failed is another matter, and is the verdict's own.
+type shortfall struct {
+	hidden []string
+	tooOld bool
+}
+
+func (s shortfall) line(found view.Verdict) view.Pair {
+	var parts []string
+	if len(s.hidden) > 0 {
+		parts = append(parts, strings.Join(s.hidden, ", ")+" "+hiddenFromRole)
+	}
+	if s.tooOld {
+		parts = append(parts, "replication not read before PostgreSQL 14")
+	}
+	if !found.OK() || len(parts) == 0 {
+		return found.Line()
+	}
+	return view.StatusLine("partial", strings.Join(parts, ", "))
 }
 
 func roleWord(f replicationFacts) string {
