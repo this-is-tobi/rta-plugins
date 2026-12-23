@@ -276,6 +276,16 @@ func listed(name string) string {
 	return plugin.ListedName(name)
 }
 
+// appendTheirs adds a line whose text somebody else wrote, a name, an address or a
+// description, and none for one nobody did. It is plain: a user called "failover"
+// and a client described as "expired" are not that.
+func appendTheirs(rows []view.Pair, key, value string) []view.Pair {
+	if value == "" {
+		return rows
+	}
+	return append(rows, view.Pair{Key: key, Value: value, Status: view.StatusPlain})
+}
+
 // nameCell is a name in a table's nameCol: drawn as listed draws it, and
 // valued as the name itself, which is what a program reading the table takes
 // and what enter on a row hands the page it opens. Read back off the drawing,

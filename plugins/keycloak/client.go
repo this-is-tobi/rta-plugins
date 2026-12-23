@@ -136,8 +136,8 @@ func runClientShow(ctx context.Context, req plugin.Request) (view.View, error) {
 			p.PutAs("redirects", "redirect uris and web origins", originTable(c))
 		}
 		p.PutAs("scopes", "scopes", view.KeyValue{Pairs: []view.Pair{
-			{Key: "default", Value: listedAll(c.DefaultClientScopes)},
-			{Key: "optional", Value: listedAll(c.OptionalClientScopes)},
+			{Key: "default", Value: listedAll(c.DefaultClientScopes), Status: view.StatusPlain},
+			{Key: "optional", Value: listedAll(c.OptionalClientScopes), Status: view.StatusPlain},
 		}})
 		if settings := clientSettings(c); len(settings.Pairs) > 0 {
 			p.PutAs("settings", "settings", settings)
@@ -174,14 +174,15 @@ func (s *session) client(ctx context.Context, clientID, input string) (clientRep
 
 func clientSummary(c clientRep) view.View {
 	kv := view.KeyValue{}
+	theirs := func(key, value string) { kv.Pairs = appendTheirs(kv.Pairs, key, value) }
 	add := func(key, value string) {
 		if value != "" {
 			kv.Pairs = append(kv.Pairs, view.Pair{Key: key, Value: value})
 		}
 	}
-	add("client", listed(c.ClientID))
-	add("name", listed(c.Name))
-	add("description", c.Description)
+	theirs("client", listed(c.ClientID))
+	theirs("name", listed(c.Name))
+	theirs("description", c.Description)
 	add("kind", c.kind()+" · "+c.Protocol)
 	add("enabled", yesNo(c.Enabled))
 	add("flows", flows(c))
@@ -189,10 +190,10 @@ func clientSummary(c clientRep) view.View {
 	add("full scope", yesNo(c.FullScopeAllowed))
 	add("consent required", yesNo(c.ConsentRequired))
 	if !c.PublicClient && !c.BearerOnly {
-		add("authenticates with", c.ClientAuthenticatorType)
+		theirs("authenticates with", c.ClientAuthenticatorType)
 	}
-	add("root url", listed(c.RootURL))
-	add("base url", listed(c.BaseURL))
+	theirs("root url", listed(c.RootURL))
+	theirs("base url", listed(c.BaseURL))
 	return kv
 }
 
@@ -234,7 +235,7 @@ func clientSettings(c clientRep) view.KeyValue {
 		{"login_theme", "login theme"},
 	} {
 		if v, ok := c.Attributes[a.key]; ok && v != "" {
-			kv.Pairs = append(kv.Pairs, view.Pair{Key: a.label, Value: listed(v)})
+			kv.Pairs = appendTheirs(kv.Pairs, a.label, listed(v))
 		}
 	}
 	if v := c.Attributes["client.secret.creation.time"]; v != "" {
