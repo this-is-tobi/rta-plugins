@@ -343,7 +343,7 @@ func runServiceAccountProvision(ctx context.Context, req plugin.Request) (view.V
 	if out == "" {
 		return view.Sections{Items: []view.Section{
 			{ID: "summary", Title: "summary", View: summary},
-			{ID: "kubeconfig", Title: "kubeconfig", View: view.Text{Body: kubeconfigYAML}},
+			{ID: "kubeconfig", Title: "kubeconfig", View: view.Text{Body: kubeconfigYAML, Syntax: "yaml"}},
 		}}, nil
 	}
 
