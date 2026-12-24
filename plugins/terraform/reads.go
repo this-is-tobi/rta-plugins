@@ -80,10 +80,12 @@ func outputListCapability() plugin.Capability {
 		Keywords:   []string{"values", "tfvars"},
 		Safety:     plugin.Read,
 		Idempotent: true,
-		Description: "Each output's name, type and value. An output the configuration marks sensitive shows " +
-			"no value here: `terraform.output.get` returns one value, behind a grant naming it.",
-		Agent: "Outputs of the working directory: name, type, value; sensitive ones show no value, and terraform.output.get returns one behind a grant.",
-		Run:   runOutputList,
+		Description: "Each output's name, type and value, a long value cut at 120 characters. An output the " +
+			"configuration marks sensitive shows no value here: `terraform.output.get` returns one value " +
+			"whole, behind a grant naming it.",
+		Agent: "Outputs of the working directory: name, type, value (cut at 120 characters); sensitive ones show " +
+			"no value, and terraform.output.get returns one whole behind a grant.",
+		Run: runOutputList,
 	})
 }
 
