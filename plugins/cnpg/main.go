@@ -219,6 +219,9 @@ func nsFields() []plugin.Field {
 // app-db in two namespaces are two databases, and a listing that does not say
 // which is which is a listing nobody can act on. So the scope leads, only
 // when it is a variable, in every wide read the same way.
+//
+// Not where a key on the row acts in the row's namespace, which it reads in that
+// column and nowhere else: there it is in every read (runList, runBackupList).
 func (s selection) leading(cols ...view.Column) []view.Column {
 	if !s.wide() {
 		return cols

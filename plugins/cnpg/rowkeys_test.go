@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -77,5 +78,106 @@ func TestABackupIsRequestedFromTheRowAndFromThePageOfItsCluster(t *testing.T) {
 	}
 	if doc := sent(); !strings.Contains(doc, `"namespace":"`+tbl.Rows[1][0]+`"`) || !strings.Contains(doc, `"cluster":{"name":"app-db"}`) {
 		t.Errorf("sent %s, want a backup of the cluster of the row", doc)
+	}
+}
+
+// The listing of the backups is where the last one is seen to have failed, and the next is
+// asked for there: the key takes the cluster of the row, in the namespace of the row. That
+// namespace is a column of every read, one namespace's too. What the listing was asked for is a
+// list of them and the request takes one, so it does not go along, and a row that did not say
+// it would back up the cluster of that name in the context's own namespace.
+//
+// The rows are a page of their own until a backup fails, and then a section beside what
+// failed, and the keys are on both.
+func TestABackupIsRequestedFromTheRowOfAnotherInItsOwnNamespace(t *testing.T) {
+	seed := map[string]string{"cluster": "Cluster", "namespace": "Namespace"}
+	var want []plugin.Action
+	for _, section := range []string{"", "backups"} {
+		want = append(want,
+			plugin.Action{Key: "enter", Label: "set-up", Target: "cnpg.backup.show", Source: plugin.ActionRow, Bare: true, Seed: seed, Section: section},
+			plugin.Action{Key: "B", Label: "back up", Target: "cnpg.backup.request", Source: plugin.ActionRow, Confirm: true, Seed: seed, Section: section})
+	}
+	if got := capabilityOf(t, "cnpg.backup.list").Actions; !reflect.DeepEqual(got, want) {
+		t.Fatalf("cnpg.backup.list actions = %+v,\nwant %+v", got, want)
+	}
+
+	for name, tc := range map[string]struct {
+		phase     string
+		namespace any
+	}{
+		"one namespace":                       {"completed", []string{"crm"}},
+		"the context's own":                   {"completed", nil},
+		"several":                             {"completed", []string{"shop", "crm"}},
+		"one namespace, where one has failed": {"failed", []string{"crm"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			crm := backupItems(aBackup("app-db-1", "crm", "app-db", tc.phase, time.Hour))
+			if tc.namespace == nil {
+				serves(t, crm)
+			} else {
+				servesPerNamespace(t, map[string]any{"crm": crm, "shop": backupItems()}, nil, "")
+			}
+			v, err := runBackupList(context.Background(), req(map[string]any{"namespace": tc.namespace}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			tbl, failed := tableOf(t, v)
+			if (failed != nil) != (tc.phase == "failed") {
+				t.Fatalf("what failed is %+v", failed)
+			}
+			if failed != nil && v.(view.Sections).Items[0].ID != want[2].Section {
+				t.Errorf("the backups are the section %q, and the keys are on %q", v.(view.Sections).Items[0].ID, want[2].Section)
+			}
+			given := map[string]any{}
+			for input, column := range seed {
+				at := slices.IndexFunc(tbl.Columns, func(c view.Column) bool { return c.Name == column })
+				if at < 0 {
+					t.Fatalf("the list draws %+v, and no column %q for %s", tbl.Columns, column, input)
+				}
+				given[input] = tbl.Rows[0][at]
+			}
+			if !reflect.DeepEqual(given, map[string]any{"cluster": "app-db", "namespace": "crm"}) {
+				t.Errorf("the row gives %v, want the cluster it is a backup of and the namespace it is in", given)
+			}
+			calls, sent := recordingKubectl(t, mustJSON(t, aCluster("app-db", "crm")))
+			if _, err := runBackupRequest(context.Background(), req(given)); err != nil {
+				t.Fatal(err)
+			}
+			if doc := sent(); !slices.Contains(calls(), "--namespace=crm") || !strings.Contains(doc, `"cluster":{"name":"app-db"}`) {
+				t.Errorf("kubectl %q was sent %s, want a backup of app-db in crm", calls(), doc)
+			}
+		})
+	}
+}
+
+// In a read of one namespace every row says the same one, so a line too short does without it
+// before it does without anything else. Of several it says which, and it stays.
+func TestTheNamespaceOfABackupIsTheFirstToGoWhereItIsTheOneAskedFor(t *testing.T) {
+	for _, tc := range []struct {
+		values map[string]any
+		goes   bool
+	}{
+		{map[string]any{"namespace": []string{"crm"}, "cluster": []string{"app-db"}}, true},
+		{map[string]any{"namespace": []string{"crm", "shop"}, "cluster": []string{"app-db"}}, false},
+	} {
+		servesPerNamespace(t, map[string]any{"crm": backupItems(aBackup("app-db-1", "crm", "app-db", "completed", time.Hour)), "shop": backupItems()}, nil, "")
+		v, err := runBackupList(context.Background(), req(tc.values))
+		if err != nil {
+			t.Fatal(err)
+		}
+		tbl, _ := tableOf(t, v)
+		first := tbl.Columns[0]
+		if first.Name != "Namespace" {
+			t.Fatalf("%v: the columns are %+v, want the namespace to lead", tc.values, tbl.Columns)
+		}
+		goes := first.Priority > 0
+		for _, c := range tbl.Columns[1:] {
+			if goes && c.Priority >= first.Priority {
+				t.Errorf("%v: %s goes before the namespace", tc.values, c.Name)
+			}
+		}
+		if goes != tc.goes {
+			t.Errorf("%v: the namespace goes is %v, want %v", tc.values, goes, tc.goes)
+		}
 	}
 }

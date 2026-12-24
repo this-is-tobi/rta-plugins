@@ -136,10 +136,10 @@ func columnNames(tbl view.Table) []string {
 	return out
 }
 
-// The wide read asks for every namespace and leads with the one it came from;
-// the ordinary read has no such column, because in one namespace it would say
-// the same thing on every row.
-func TestTheBackupListLeadsWithTheNamespaceOnlyWhenItReadsEveryOne(t *testing.T) {
+// The wide read asks for every namespace, and each backup is said to be in the one it
+// came from. So it is in the read of one, whose rows all say the same: a key on a row
+// asks for a backup in the namespace of the row (rowkeys_test.go).
+func TestTheBackupListSaysWhichNamespaceEachBackupIsIn(t *testing.T) {
 	doc := backupItems(
 		aBackup("shop-1", "prod", "shop", "completed", time.Hour),
 		aBackup("shop-1", "staging", "shop", "completed", 2*time.Hour),
@@ -166,8 +166,8 @@ func TestTheBackupListLeadsWithTheNamespaceOnlyWhenItReadsEveryOne(t *testing.T)
 		t.Fatal(err)
 	}
 	tbl, _ = tableOf(t, v)
-	if cols := columnNames(tbl); slices.Contains(cols, "Namespace") {
-		t.Errorf("columns = %v, the namespace is the question that was asked", cols)
+	if cols := columnNames(tbl); cols[0] != "Namespace" || cols[1] != "Backup" || tbl.Rows[0][0] != "prod" {
+		t.Errorf("columns = %v, rows = %v, want the namespace each backup is in", cols, tbl.Rows)
 	}
 }
 
@@ -219,8 +219,8 @@ func TestACutBackupListSaysItIsPartialAndKeepsTheExactTotal(t *testing.T) {
 	if len(tbl.Warnings) != 0 || tbl.Total != 5 || len(tbl.Rows) != 5 {
 		t.Errorf("a list that fits: %d rows, total %d, warnings %v", len(tbl.Rows), tbl.Total, tbl.Warnings)
 	}
-	if tbl.Rows[0][0] != "shop-0" {
-		t.Errorf("first row is %q, want the newest", tbl.Rows[0][0])
+	if tbl.Rows[0][1] != "shop-0" {
+		t.Errorf("first row is %q, want the newest", tbl.Rows[0][1])
 	}
 }
 
@@ -242,7 +242,7 @@ func TestACutBackupListKeepsTheFailedOnesAndPutsThemFirst(t *testing.T) {
 	tbl, failed := tableOf(t, v)
 	var names []string
 	for _, row := range tbl.Rows {
-		names = append(names, row[0])
+		names = append(names, row[1])
 	}
 	want := []string{"old-failure", "older-failure", "ok-0", "ok-1"}
 	if !slices.Equal(names, want) {
@@ -269,7 +269,7 @@ func TestAListOfOnlyFailuresIsCutToTheNewestOfThem(t *testing.T) {
 		t.Fatal(err)
 	}
 	tbl, _ := tableOf(t, v)
-	if len(tbl.Rows) != 2 || tbl.Rows[0][0] != "bad-0" || tbl.Rows[1][0] != "bad-1" || len(tbl.Warnings) != 1 {
+	if len(tbl.Rows) != 2 || tbl.Rows[0][1] != "bad-0" || tbl.Rows[1][1] != "bad-1" || len(tbl.Warnings) != 1 {
 		t.Errorf("rows = %v warnings = %v", tbl.Rows, tbl.Warnings)
 	}
 }

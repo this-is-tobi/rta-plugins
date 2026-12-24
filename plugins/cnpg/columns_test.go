@@ -21,9 +21,10 @@ func hintsOf(tbl view.Table) hints {
 	return hints{title: tbl.Columns[tbl.TitleColumn()].Name, spare: strings.Join(spare, ", ")}
 }
 
-// A wide read leads with the namespace, which names none of its rows: two
-// backups of one namespace are told apart by their names. The cluster goes
-// first where the read named one, since every row then says it.
+// The listing leads with the namespace, which names none of its rows: two
+// backups of one namespace are told apart by their names. What goes first is what
+// every row says: the namespace where the read was of one, and then the cluster
+// where it named one.
 func TestABackupIsNamedByItsNameAndNotByWhereItIs(t *testing.T) {
 	failed := backupItems(aBackup("app-db-daily", "alpha", "app-db", "failed", time.Hour))
 	for _, tc := range []struct {
@@ -34,9 +35,9 @@ func TestABackupIsNamedByItsNameAndNotByWhereItIs(t *testing.T) {
 		{"several namespaces", map[string]any{"namespace": []string{"alpha", "beta"}},
 			hints{title: "Backup", spare: "Where, Took, Method, Phase"}},
 		{"one cluster", map[string]any{"namespace": "alpha", "cluster": "app-db"},
-			hints{title: "Backup", spare: "Cluster, Where, Took, Method, Phase"}},
+			hints{title: "Backup", spare: "Namespace, Cluster, Where, Took, Method, Phase"}},
 		{"two clusters", map[string]any{"namespace": "alpha", "cluster": []string{"app-db", "cache"}},
-			hints{title: "Backup", spare: "Where, Took, Method, Phase"}},
+			hints{title: "Backup", spare: "Namespace, Where, Took, Method, Phase"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			servesPerNamespace(t, map[string]any{"alpha": failed}, nil, "")
