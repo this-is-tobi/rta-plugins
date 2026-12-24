@@ -280,17 +280,13 @@ func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 	known := &cfg
 	detail := req.Bool("detail")
 	var f overviewFetch
-	if cfgErr == nil && len(cfg.Contexts) == 0 {
-		// No kubeconfig at all, which a current kubectl does not say: it tries
+	if cfgErr == nil && s.Context == "" && cfg.CurrentContext == "" {
+		// No context to ask, which a current kubectl does not say: it tries
 		// localhost:8080 and answers with a client-go log line about a refused
 		// connection, which this page then put in its cluster row as "did not
 		// answer", beside a hint to check the VPN. `config view` has answered,
-		// and lists no context, so no cluster is asked.
-		f.nsErr = view.Errorf("kube.noconfig", "no kubeconfig context").
-			WithHint(contextHint(req.Surface(),
-				"ask the operator to put a kubeconfig with a context where this machine reads one",
-				"this machine's kubeconfig lists no context — `kubectl config get-contexts` is the same question, "+
-					"and KUBECONFIG names the files it reads"))
+		// and names none that is current, so no cluster is asked.
+		f.nsErr = noContext(req.Surface(), cfg)
 	} else {
 		f = fetchOverview(ctx, scopes, nsSel, known, detail)
 	}
@@ -382,7 +378,7 @@ func unanswered(sf plugin.Surface, id identity, names []string, e *view.Error, d
 	switch e.Code {
 	case "kube.denied":
 		answer = "answered, and refused"
-	case "kube.noconfig", "kube.context.unknown", "kube.kubectl.missing", "kube.cancelled",
+	case "kube.noconfig", "kube.context.none", "kube.context.unknown", "kube.kubectl.missing", "kube.cancelled",
 		"kube.login", "kube.credential.missing":
 		answer = "was never contacted"
 	case "kube.unreachable":

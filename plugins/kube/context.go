@@ -135,10 +135,7 @@ func runContextGet(ctx context.Context, req plugin.Request) (view.View, error) {
 		name = cfg.CurrentContext
 	}
 	if name == "" {
-		sf := req.Surface()
-		return nil, view.Errorf("kube.context.none",
-			"this machine's kubeconfig names no current context").
-			WithHint(contextHint(sf, askWhichContext, pickContext(sf)+"; "+sf.CapabilityName("kube.context.list")+" shows them"))
+		return nil, noContext(req.Surface(), cfg)
 	}
 	cluster, user, ns, ok := cfg.find(name)
 	if !ok {
