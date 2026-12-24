@@ -93,3 +93,24 @@ func TestAFieldThatHoldsAnObjectIsItsJSON(t *testing.T) {
 		}
 	}
 }
+
+// Transit encrypts bytes, a data key as often as a text, and an answer carries
+// text: a plaintext that is not one failed the whole call, with an error about
+// the plugin's transport. It comes back in base64, which is how Vault hands a
+// plaintext over, on a line that says so and not on the one a program reads a
+// text from.
+func TestAPlaintextThatIsNotTextComesBackInBase64(t *testing.T) {
+	for _, raw := range []string{"\x00\xff\x10key", "caf\xe9"} {
+		encoded := base64.StdEncoding.EncodeToString([]byte(raw))
+		srv, _ := recordingVault(t, map[string]string{"/v1/transit/decrypt/app": `{"data":{"plaintext":"` + encoded + `"}}`})
+		v, err := runTransitDecrypt(context.Background(), vaultReq(t, "vault.transit.decrypt", srv.URL,
+			map[string]any{"key": "app", "ciphertext": "vault:v1:made-up"}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := view.Pair{Key: "plaintext (base64)", Value: encoded, Status: view.StatusPlain}
+		if page := v.(view.KeyValue); len(page.Pairs) != 1 || page.Pairs[0] != want {
+			t.Errorf("%q: %+v, want %+v", raw, page.Pairs, want)
+		}
+	}
+}
