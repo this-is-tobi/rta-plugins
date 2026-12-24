@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.2](https://github.com/this-is-tobi/rta-plugins/compare/plugins/gitlab/v0.8.1...plugins/gitlab/v0.8.2) (2026-12-24)
+
+
+### Bug Fixes
+
+* **gitlab:** a list hands its titles and labels over whole ([f232fec](https://github.com/this-is-tobi/rta-plugins/commit/f232fec9dc6da747f72b32fcab9d979cabffdde9))
+
 ## [0.8.1](https://github.com/this-is-tobi/rta-plugins/compare/plugins/gitlab/v0.8.0...plugins/gitlab/v0.8.1) (2026-12-24)
 
 

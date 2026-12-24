@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.2](https://github.com/this-is-tobi/rta-plugins/compare/plugins/github/v0.8.1...plugins/github/v0.8.2) (2026-12-24)
+
+
+### Bug Fixes
+
+* **github:** a list hands its titles and labels over whole ([fa6e2ec](https://github.com/this-is-tobi/rta-plugins/commit/fa6e2ec2da418bb7d38ccdef38c5fce73a8bd45f))
+
 ## [0.8.1](https://github.com/this-is-tobi/rta-plugins/compare/plugins/github/v0.8.0...plugins/github/v0.8.1) (2026-12-24)
 
 

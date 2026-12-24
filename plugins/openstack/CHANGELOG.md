@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.2](https://github.com/this-is-tobi/rta-plugins/compare/plugins/openstack/v0.7.1...plugins/openstack/v0.7.2) (2026-12-24)
+
+
+### Bug Fixes
+
+* **openstack:** a server's fault is handed over whole ([56aae8c](https://github.com/this-is-tobi/rta-plugins/commit/56aae8c7666c1684409d8ac6529dc68219e76e5a))
+
 ## [0.7.1](https://github.com/this-is-tobi/rta-plugins/compare/plugins/openstack/v0.7.0...plugins/openstack/v0.7.1) (2026-12-24)
 
 

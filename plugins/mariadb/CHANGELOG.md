@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.16.2](https://github.com/this-is-tobi/rta-plugins/compare/plugins/mariadb/v0.16.1...plugins/mariadb/v0.16.2) (2026-12-24)
+
+
+### Bug Fixes
+
+* **mariadb:** a query that writes a file on the server is refused ([b460757](https://github.com/this-is-tobi/rta-plugins/commit/b460757ec853dcb18948030a311513a18af68f9f))
+
 ## [0.16.1](https://github.com/this-is-tobi/rta-plugins/compare/plugins/mariadb/v0.16.0...plugins/mariadb/v0.16.1) (2026-12-24)
 
 
