@@ -336,6 +336,15 @@ func triedLocalhost(stderr string, args []string, by caller) bool {
 	return args[0] != "config" && by.context == "" && strings.Contains(stderr, "localhost:8080")
 }
 
+// What a tile says where there is no cluster to ask and it was pointed at none: a machine
+// without kubectl, or whose kubeconfig has no context in use, is not one where something
+// broke. plugins/kube says the same three, of the same machine.
+const (
+	noKubectlTile   = "No kubectl command here — install kubectl and this tile fills in."
+	noContextTile   = "No kubeconfig context here — add one and this tile fills in."
+	noneCurrentTile = "No kubeconfig context is current — make one current and this tile fills in."
+)
+
 // noContext is the refusal of a call that names no context where the kubeconfig has none
 // current: none at all, or several of which none was chosen. Where one is, and where the file
 // cannot be read, it is silent, what kubectl's own words came to: there is nothing better to
@@ -359,11 +368,13 @@ func noContext(ctx context.Context, by caller, silent *view.Error) *view.Error {
 	if len(file.Contexts) == 0 {
 		return view.Errorf("cnpg.context.none", "no kubeconfig context").
 			WithHint("`kubectl config get-contexts` is the same question, and KUBECONFIG names the files it reads; " +
-				"a kubeconfig with a context in one of them is the operator's to put there")
+				"a kubeconfig with a context in one of them is the operator's to put there").
+			WithAbsent(noContextTile)
 	}
 	return view.Errorf("cnpg.context.none", "no kubeconfig context is current").
 		WithHint("`kubectl config get-contexts` shows the contexts this machine has, and making one current " +
-			"(`kubectl config use-context`) is the operator's to do")
+			"(`kubectl config use-context`) is the operator's to do").
+		WithAbsent(noneCurrentTile)
 }
 
 // refusesSecrets is the one thing this plugin never asks a cluster for.
@@ -419,9 +430,13 @@ func classify(ctx context.Context, err error, stderr string, args []string, by c
 	var exitErr *exec.ExitError
 	if !errors.As(err, &exitErr) {
 		if errors.Is(err, exec.ErrNotFound) {
-			return view.Errorf("cnpg.kubectl.missing", "kubectl is not on $PATH").
+			missing := view.Errorf("cnpg.kubectl.missing", "kubectl is not on $PATH").
 				WithHint("this plugin shells out to kubectl so your existing cluster " +
 					"credentials keep working — install kubectl")
+			if by.context == "" {
+				missing = missing.WithAbsent(noKubectlTile)
+			}
+			return missing
 		}
 		return view.Errorf("cnpg.kubectl.failed", "running kubectl: %v", err)
 	}
