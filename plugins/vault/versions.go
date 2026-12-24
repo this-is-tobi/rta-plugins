@@ -300,7 +300,8 @@ func kvUndeleteCapability() plugin.Capability {
 		Description: "The other half of vault.kv.delete: the versions named become readable again, " +
 			"exactly as they were. A destroyed version cannot come back this way or any other; " +
 			"vault.kv.history says which is which before you ask.",
-		Run: runKVUndelete,
+		Flash: true,
+		Run:   runKVUndelete,
 	}, mountField(), pathField("the secret's path within the mount"),
 		versionsField(true, "version numbers written as text, [\"2\", \"3\"], as vault.kv.history lists them"))
 }

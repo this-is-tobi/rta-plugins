@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"reflect"
 	"testing"
 
@@ -38,6 +39,26 @@ func TestASecretOpensFromTheTreeAndFromItsVersions(t *testing.T) {
 				t.Errorf("%s requires %s, which no node of the tree is", id, f.Name)
 			}
 		}
+	}
+}
+
+// A version is brought back from the page of the versions, and the person is back on it: the
+// page is read again under the line that says so, and the version reads as kept there.
+func TestAVersionIsBroughtBackWithoutLeavingTheVersions(t *testing.T) {
+	if !capabilityByID(t, "vault.kv.undelete").Flash {
+		t.Error("vault.kv.undelete opens its receipt as a page over the versions")
+	}
+	srv, _ := recordingVault(t, map[string]string{
+		"/v1/secret/metadata/app/db": keptBody,
+		"/v1/secret/undelete/app/db": `{}`,
+	})
+	v, err := runKVUndelete(context.Background(),
+		vaultReq(t, "vault.kv.undelete", srv.URL, map[string]any{"path": "app/db", "versions": []string{"2"}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := v.(view.Text).Body; got != "brought back version 2 of secret/app/db" {
+		t.Errorf("the line says %q", got)
 	}
 }
 
