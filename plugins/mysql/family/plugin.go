@@ -60,6 +60,8 @@ func Plugin(e Engine, version string) plugin.Plugin {
 			schemaCapability(),
 			queryCapability(),
 			activityCapability(),
+			sessionCancelCapability(),
+			sessionEndCapability(),
 			replicationCapability(),
 			dumpCapability(),
 			restoreCapability(),

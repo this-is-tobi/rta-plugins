@@ -217,6 +217,7 @@ func overviewCapability() plugin.Capability {
 				return compactOverview(ctx, db, req)
 			})
 		},
+		Actions: sessionKeys(activitySection),
 	})
 }
 
@@ -341,6 +342,9 @@ func (o overviewFacts) summary(req plugin.Request) view.KeyValue {
 	return view.KeyValue{Pairs: append([]view.Pair{found.line()}, rows...), Numbers: numbers}
 }
 
+// activitySection is the overview's list of sessions, which a key on its rows names.
+const activitySection = "activity"
+
 // detailedOverview is the full page: the compact form itself, made from the same reading,
 // so that the page a tile opens begins with what the tile said; then the server,
 // replication, the largest databases and what every session is doing. It is composed
@@ -357,16 +361,17 @@ func detailedOverview(ctx context.Context, db *sql.DB, req plugin.Request) (view
 	o := readOverview(ctx, db, req)
 	p := plugin.NewPage(ctx, req)
 	answered := o.answered()
-	put := func(title string, v view.View, err error) {
+	putAs := func(id, title string, v view.View, err error) {
 		if err != nil {
 			why := classify(err, req)
 			p.Warn(why)
-			p.Put(title, view.Text{Body: view.CouldNotRead(why.Message)})
+			p.PutAs(id, title, view.Text{Body: view.CouldNotRead(why.Message)})
 			return
 		}
 		answered = true
-		p.Put(title, v)
+		p.PutAs(id, title, v)
 	}
+	put := func(title string, v view.View, err error) { putAs("", title, v, err) }
 
 	p.Put("summary", o.summary(req))
 	put("status", view.KeyValue{Pairs: append(statusPairs(o.info, req),
@@ -386,7 +391,7 @@ func detailedOverview(ctx context.Context, db *sql.DB, req plugin.Request) (view
 	databases, err := databaseTable(ctx, db, req, 10, false)
 	put("databases", databases, err)
 	activity, err := activityView(ctx, db, req, false, false, o.trx.sessions()...)
-	put("activity", activity, err)
+	putAs(activitySection, "activity", activity, err)
 
 	if !answered {
 		return nil, classify(o.idErr, req)
