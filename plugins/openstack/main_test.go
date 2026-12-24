@@ -372,6 +372,84 @@ func TestWhatAnActDidIsNotGradedByTheNameItWasDoneTo(t *testing.T) {
 	}
 }
 
+// Nova refuses an act its server's state does not allow with the server's id and a
+// "vm_state", and the person who asked knows the server by its name and wants what to do
+// next. A refusal the state does not explain, a lock among them, keeps Nova's own words.
+func TestARefusedActSaysWhatStateTheServerIsInAndWhatToDo(t *testing.T) {
+	for _, tc := range []struct {
+		act, status   string
+		hard          bool
+		message, hint string
+		input         string
+	}{
+		{act: "start", status: "ACTIVE", message: "web-1 is running already", hint: "`rta openstack server restart web-1` reboots it"},
+		{act: "stop", status: "SHUTOFF", message: "web-1 is stopped already", hint: "`rta openstack server start web-1` starts it"},
+		{act: "restart", status: "SHUTOFF", message: "web-1 is stopped, and only a running server takes a soft reboot", hint: "`rta openstack server start web-1` starts it"},
+		{act: "restart", status: "ERROR", message: "web-1 is in ERROR, and only a running server takes a soft reboot", hint: "--hard power-cycles it as it is", input: "hard"},
+		{act: "restart", status: "PAUSED", message: "web-1 is paused, and only a running server takes a soft reboot", hint: "`openstack server unpause` brings it back as it was, and --hard power-cycles it as it is", input: "hard"},
+		{act: "restart", status: "SUSPENDED", message: "web-1 is suspended, and only a running server takes a soft reboot", hint: "`openstack server resume` brings it back", input: "hard"},
+		{act: "restart", status: "SHELVED_OFFLOADED", hard: true, message: "web-1 is shelved, and has to be brought back first", hint: "`openstack server unshelve` brings it back"},
+		{act: "start", status: "ERROR", message: "web-1 is in ERROR, and only a stopped server starts", hint: "`rta openstack server restart web-1 --hard` power-cycles it"},
+		{act: "start", status: "PAUSED", message: "web-1 is paused, and has to be brought back first", hint: "`openstack server unpause` brings it back"},
+		{act: "stop", status: "SHELVED", message: "web-1 is shelved, and has to be brought back first", hint: "`openstack server unshelve` brings it back"},
+		{act: "stop", status: "ACTIVE", message: "refused here", hint: "its state does not allow it now"},
+		{act: "restart", status: "ERROR", hard: true, message: "refused here", hint: "its state does not allow it now"},
+		{act: "restart", status: "PAUSED", hard: true, message: "refused here", hint: "its state does not allow it now"},
+	} {
+		f := newFakeCloud(t, map[string]string{
+			"/compute/v2.1/servers/detail": `{"servers":[{"id":"s1","name":"web-1","status":"` + tc.status + `"}]}`,
+		})
+		f.codes = map[string]int{"/compute/v2.1/servers/s1/action": http.StatusConflict}
+		in := with(appCred(f), "server", "web-1")
+		if tc.act == "restart" {
+			in["hard"] = tc.hard
+		}
+		_, verr := reach(t, "openstack.server."+tc.act, plugin.Inputs{Caller: in})
+		if verr == nil || verr.Code != "openstack.conflict" || !strings.Contains(verr.Message, tc.message) ||
+			!strings.Contains(verr.Hint, tc.hint) || verr.Input != tc.input {
+			t.Errorf("%s (hard %v) of a server in %s: %+v,\nwant %q with %q on input %q", tc.act, tc.hard, tc.status, verr, tc.message, tc.hint, tc.input)
+		}
+	}
+}
+
+// Nova answers a state the act does not fit with 409. What it refuses for another reason
+// is not the state's doing, whatever state the server is in.
+func TestARefusalThatIsNotAboutTheStateIsNotPutDownToIt(t *testing.T) {
+	f := newFakeCloud(t, map[string]string{
+		"/compute/v2.1/servers/detail": `{"servers":[{"id":"s1","name":"web-1","status":"ACTIVE"}]}`,
+	})
+	f.codes = map[string]int{"/compute/v2.1/servers/s1/action": http.StatusForbidden}
+	_, err := run(t, "openstack.server.start", with(appCred(f), "server", "web-1"))
+	if verr, ok := err.(*view.Error); !ok || verr.Code != "openstack.denied" || !strings.Contains(verr.Message, "may not do this") {
+		t.Errorf("err = %v, want the role said to be what is short", err)
+	}
+}
+
+// Cinder's refusal of a volume in use says it must be available, which it is not going to
+// be while its server runs, and not that there is a switch for exactly that.
+func TestASnapshotOfAVolumeInUseSaysWhatTakesItAllTheSame(t *testing.T) {
+	for _, tc := range []struct {
+		status        string
+		attached      bool
+		message, hint string
+		input         string
+	}{
+		{status: "in-use", message: "db-data is attached to a server", hint: "--attached takes the snapshot all the same", input: "attached"},
+		{status: "in-use", attached: true, message: "refused here", hint: "its state does not allow it now"},
+		{status: "error", message: "refused here", hint: "its state does not allow it now"},
+	} {
+		f := newFakeCloud(t, map[string]string{
+			"/volume/v3/p1/volumes/detail": `{"volumes":[{"id":"v1","name":"db-data","status":"` + tc.status + `"}]}`,
+		})
+		f.codes = map[string]int{"/volume/v3/p1/snapshots": http.StatusBadRequest}
+		_, verr := reach(t, "openstack.volume.snapshot", plugin.Inputs{Caller: with(with(appCred(f), "volume", "db-data"), "attached", tc.attached)})
+		if verr == nil || verr.Code != "openstack.conflict" || !strings.Contains(verr.Message, tc.message) ||
+			!strings.Contains(verr.Hint, tc.hint) || verr.Input != tc.input {
+			t.Errorf("a snapshot (attached %v) of a volume in %s: %+v,\nwant %q with %q on input %q", tc.attached, tc.status, verr, tc.message, tc.hint, tc.input)
+		}
+	}
+}
+
 func TestANameTwoServersShareIsRefused(t *testing.T) {
 	f := newFakeCloud(t, map[string]string{
 		"/compute/v2.1/servers/detail": `{"servers":[{"id":"s1","name":"web"},{"id":"s2","name":"web"}]}`,
