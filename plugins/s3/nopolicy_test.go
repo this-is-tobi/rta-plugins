@@ -34,21 +34,23 @@ func TestABucketWithNoPolicyIsToldWhatThatDoesNotMean(t *testing.T) {
 	}
 }
 
-// A store keeps a policy as one line, whatever was sent, and it is read to find the one
-// statement that opens a bucket.
-func TestAPolicyIsShownALineForEachOfItsParts(t *testing.T) {
-	for sent, want := range map[string]string{
-		`{"Statement":[{"Effect":"Allow","Principal":"*"}]}`: "{\n  \"Statement\": [\n    {\n      \"Effect\": \"Allow\",\n      \"Principal\": \"*\"\n    }\n  ]\n}",
-		`{"Statement":`: `{"Statement":`,
+// The policy is what the bucket keeps, to the byte, and is said to be JSON: a screen
+// lays it out over lines, and a pipe is given the document to compare with another or
+// to send back, which a layout made here was in the way of.
+func TestAPolicyIsTheOneTheBucketKeeps(t *testing.T) {
+	for _, kept := range []string{
+		`{"Statement":[{"Effect":"Allow","Principal":"*","Condition":{"NumericLessThan":{"s3:max-keys":10.0}}}]}`,
+		"{\n \"Statement\": []\n}\n",
+		`{"Statement":`,
 	} {
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(sent)) }))
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(kept)) }))
 		v, err := runPolicyGet(t.Context(), reqFor(t, "s3.policy.get", endpointOf(t, srv), map[string]any{"bucket": "shop"}))
 		srv.Close()
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := v.(view.Text); got.Body != want || got.Syntax != "json" {
-			t.Errorf("policy %s = %+v, want %q", sent, got, want)
+		if got := v.(view.Text); got.Body != kept || got.Syntax != "json" {
+			t.Errorf("the page is %+v, want %q as json", got, kept)
 		}
 	}
 }
