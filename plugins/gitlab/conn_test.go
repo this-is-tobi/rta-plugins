@@ -504,14 +504,66 @@ func TestAnInstanceThatSpeaksOnlyTLSIsSaidToBeOne(t *testing.T) {
 // vouches for it: named, it is where a proxy's own CA goes, and this machine's
 // trust store, which it stands in for, is not. With no such proxy in the way
 // nothing would read that CA, and it is refused.
+//
+// Go reads the operator's proxy from the environment once for a process, so each
+// call is made in one of its own.
 func TestAProxysCertificateIsNeverTakenForGitLabs(t *testing.T) {
+	const over, file, trusted = "TEST_SCHEME", "ca.pem", "trusted.der"
+	const plain, secure = "http://gitlab.internal/api/v4", "https://gitlab.internal/api/v4"
+	if scheme := os.Getenv(over); scheme != "" {
+		at := plain
+		if scheme == "https" {
+			at = secure
+		}
+		in := map[string]any{"url": at, "token": fakeToken}
+		if _, err := os.Stat(file); err == nil {
+			in["ca-file"] = file
+		}
+		var kept [][]byte
+		if der, err := os.ReadFile(trusted); err == nil {
+			kept = append(kept, der)
+		}
+		s, verr := connect(request(t, "gitlab.overview", plugin.Inputs{Caller: in}, kept...))
+		if verr == nil {
+			verr = s.get(context.Background(), "user", nil, nil)
+		}
+		if verr != nil {
+			fmt.Printf("%d presented: %s\n", len(verr.Presented), told(verr))
+		}
+		return
+	}
+	this, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	through := func(proxy, at, caFile string, server []byte) string {
+		scheme, _, _ := strings.Cut(at, "://")
+		cmd := exec.Command(this, "-test.run=^"+t.Name()+"$")
+		cmd.Dir = t.TempDir()
+		cmd.Env = []string{"HOME=" + cmd.Dir, "HTTP_PROXY=" + proxy, "HTTPS_PROXY=" + proxy, over + "=" + scheme}
+		if caFile != "" {
+			if err := os.Symlink(caFile, filepath.Join(cmd.Dir, file)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if server != nil {
+			if err := os.WriteFile(filepath.Join(cmd.Dir, trusted), server, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		said, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Errorf("%v: %s", err, said)
+		}
+		answer, _, _ := strings.Cut(strings.TrimSuffix(string(said), "PASS\n"), "\n")
+		return answer
+	}
 	ca, soon := newAuthority(t), time.Now().Add(time.Hour)
 	good, strange := ca.issue(t, soon, "127.0.0.1"), newAuthority(t).issue(t, soon, "127.0.0.1")
-	const plain, secure = "http://gitlab.internal/api/v4", "https://gitlab.internal/api/v4"
 	for _, tc := range []struct {
 		name, url, file string
 		proxy           tls.Certificate
-		trusted         [][]byte
+		trusted         []byte
 		code            string
 		says, never     string
 	}{
@@ -521,7 +573,7 @@ func TestAProxysCertificateIsNeverTakenForGitLabs(t *testing.T) {
 		{"http, expired", plain, ca.file, ca.issue(t, time.Now().Add(-time.Hour), "127.0.0.1"), nil, "gitlab.proxy.tls", "renewed", "--ca-file"},
 		{"http, for another name", plain, ca.file, ca.issue(t, soon, "proxy.corp"), nil, "gitlab.proxy.tls", "reissued", "--ca-file"},
 		{"https, nothing vouches for it", secure, "", good, nil, "gitlab.proxy.tls", "an http:// proxy carries the call", "--ca-file"},
-		{"https, beside an instance trusted on first use", secure, "", good, newAuthority(t).issue(t, soon, "gitlab.internal").Certificate,
+		{"https, beside an instance trusted on first use", secure, "", good, newAuthority(t).issue(t, soon, "gitlab.internal").Certificate[0],
 			"gitlab.proxy.tls", "an http:// proxy carries the call", "--ca-file"},
 	} {
 		proxy := serveTLS(t, tc.proxy, func(w http.ResponseWriter, r *http.Request) {
@@ -530,41 +582,20 @@ func TestAProxysCertificateIsNeverTakenForGitLabs(t *testing.T) {
 			}
 			_, _ = w.Write([]byte(`{}`))
 		})
-		behind(t, proxy.URL)
-		s, verr := connect(request(t, "gitlab.overview", plugin.Inputs{Caller: map[string]any{"url": tc.url, "ca-file": tc.file,
-			"token": fakeToken}}, tc.trusted...))
-		if verr != nil {
-			t.Errorf("%s: %s", tc.name, told(verr))
-			continue
-		}
-		s.http.Transport.(*http.Transport).Proxy = proxyFromEnvironment
-		verr = s.get(context.Background(), "user", nil, nil)
-		if code(verr) != tc.code {
-			t.Errorf("%s: %s, want %q", tc.name, told(verr), tc.code)
-		} else if verr != nil && (!strings.HasPrefix(verr.Message, "the proxy ") || len(verr.Presented) != 0 ||
-			!strings.Contains(verr.Hint, "NO_PROXY naming gitlab.internal ") ||
-			!strings.Contains(told(verr), tc.says) || strings.Contains(told(verr), tc.never)) {
-			t.Errorf("%s: %s, presenting %d certificates; want the proxy named, %s and not %s, the way round it, and none to keep",
-				tc.name, told(verr), len(verr.Presented), tc.says, tc.never)
+		said := through(proxy.URL, tc.url, tc.file, tc.trusted)
+		if tc.code == "" {
+			if said != "" {
+				t.Errorf("%s: %s, want the call carried", tc.name, said)
+			}
+		} else if !strings.HasPrefix(said, "0 presented: "+tc.code+" ") || !strings.Contains(said, ": the proxy ") ||
+			!strings.Contains(said, "NO_PROXY naming gitlab.internal ") || !strings.Contains(said, tc.says) || strings.Contains(said, tc.never) {
+			t.Errorf("%s: %q, want %s, the proxy named, %s and not %s, the way round it, and no certificate to keep",
+				tc.name, said, tc.code, tc.says, tc.never)
 		}
 	}
-	behind(t, "http://proxy.internal:3128")
-	_, verr := connect(request(t, "gitlab.overview", plugin.Inputs{Caller: map[string]any{"url": plain, "ca-file": ca.file}}))
-	if code(verr) != "gitlab.tls.ca.unused" {
-		t.Errorf("a CA beside an http:// proxy, which presents no certificate: %s, want gitlab.tls.ca.unused", told(verr))
+	if said := through("http://proxy.internal:3128", plain, ca.file, nil); !strings.HasPrefix(said, "0 presented: gitlab.tls.ca.unused ") {
+		t.Errorf("a CA beside an http:// proxy, which presents no certificate: %q, want gitlab.tls.ca.unused", said)
 	}
-}
-
-// behind has the environment name proxy for every call until the test ends.
-func behind(t *testing.T, proxy string) {
-	t.Helper()
-	through, err := url.Parse(proxy)
-	if err != nil {
-		t.Fatal(err)
-	}
-	was := proxyFromEnvironment
-	t.Cleanup(func() { proxyFromEnvironment = was })
-	proxyFromEnvironment = http.ProxyURL(through)
 }
 
 // A log is read with the same client as everything else: PRIVATE-TOKEN is a
