@@ -315,9 +315,55 @@ func run(ctx context.Context, by caller, args ...string) ([]byte, *view.Error) {
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if err != nil {
-		return nil, classify(cctx, err, stderr.String(), args, by)
+		verr := classify(cctx, err, stderr.String(), args, by)
+		if verr.Code == "cnpg.unreachable" && triedLocalhost(stderr.String(), args, by) {
+			verr = noContext(ctx, by, verr)
+		}
+		return nil, verr
 	}
 	return out, nil
+}
+
+// triedLocalhost is whether kubectl may have had no cluster to ask. With no context named by
+// the call and none current in the kubeconfig it does not say so: it asks localhost:8080,
+// where a cluster once answered in the clear, and reports that nothing is listening there.
+// rta gives a plugin none of the variables that would send it anywhere else.
+//
+// May have: a context can name that address too, for a `kubectl proxy`, and the kubeconfig
+// is what tells the two apart. Not a call that reads that file, whose failure would have it
+// read again, and again after that.
+func triedLocalhost(stderr string, args []string, by caller) bool {
+	return args[0] != "config" && by.context == "" && strings.Contains(stderr, "localhost:8080")
+}
+
+// noContext is the refusal of a call that names no context where the kubeconfig has none
+// current: none at all, or several of which none was chosen. Where one is, and where the file
+// cannot be read, it is silent, what kubectl's own words came to: there is nothing better to
+// say.
+//
+// `config view` leaves the credentials out unless it is asked for them, and it is not.
+func noContext(ctx context.Context, by caller, silent *view.Error) *view.Error {
+	raw, verr := run(ctx, by, "config", "view", "-o", "json")
+	if verr != nil {
+		return silent
+	}
+	var file struct {
+		Current  string `json:"current-context"`
+		Contexts []struct {
+			Name string `json:"name"`
+		} `json:"contexts"`
+	}
+	if err := json.Unmarshal(raw, &file); err != nil || file.Current != "" {
+		return silent
+	}
+	if len(file.Contexts) == 0 {
+		return view.Errorf("cnpg.context.none", "no kubeconfig context").
+			WithHint("`kubectl config get-contexts` is the same question, and KUBECONFIG names the files it reads; " +
+				"a kubeconfig with a context in one of them is the operator's to put there")
+	}
+	return view.Errorf("cnpg.context.none", "no kubeconfig context is current").
+		WithHint("`kubectl config get-contexts` shows the contexts this machine has, and making one current " +
+			"(`kubectl config use-context`) is the operator's to do")
 }
 
 // refusesSecrets is the one thing this plugin never asks a cluster for.
