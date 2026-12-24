@@ -561,8 +561,14 @@ func classify(ctx context.Context, err error, stderr string, args []string, sf p
 	msg := firstLine(stderr)
 	low := strings.ToLower(msg)
 	switch {
-	case strings.Contains(low, "no configuration has been provided"),
-		strings.Contains(low, "no such file or directory") && strings.Contains(low, "kube"):
+	// The kubeconfig is there, and a file it names for this context is not, or may not be
+	// read: a path with "kube" in it was taken for the kubeconfig's own.
+	case strings.Contains(low, "unable to read client-cert"), strings.Contains(low, "unable to read client-key"),
+		strings.Contains(low, "unable to read certificate-authority"):
+		return view.Errorf("kube.credential.missing", "%s", msg).
+			WithHint("the kubeconfig names that file for this context — put it back, or have whatever wrote the " +
+				"context write it again")
+	case strings.Contains(low, "no configuration has been provided"):
 		return view.Errorf("kube.noconfig", "there is no kubeconfig on this machine").
 			WithHint("`kubectl config get-contexts` is the same question; this reads what it reads")
 	case strings.Contains(low, "current-context is not set"):

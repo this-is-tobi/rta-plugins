@@ -108,6 +108,26 @@ func TestTheContextInUseIsNotOneToPickWhereThereIsNone(t *testing.T) {
 	}
 }
 
+// The kubeconfig is there and names a file that is not, which is what a cluster of minikube
+// that was deleted leaves behind. A path with "kube" in it made that a machine with no
+// kubeconfig, and sent its reader to a file with nothing wrong with it.
+func TestAFileTheKubeconfigNamesIsNotTheKubeconfig(t *testing.T) {
+	for _, stderr := range []string{
+		"error: unable to read client-cert /home/ada/.minikube/client.crt for minikube due to open /home/ada/.minikube/client.crt: no such file or directory",
+		"error: invalid configuration: [unable to read client-key /home/ada/.minikube/client.key for minikube due to " +
+			"open /home/ada/.minikube/client.key: no such file or directory]",
+		"error: unable to read certificate-authority /srv/kube/ca.crt for prod due to open /srv/kube/ca.crt: permission denied",
+	} {
+		verr := classify(context.Background(), errors.New("exit status 1"), stderr, []string{"get", "pods"}, plugin.SurfaceCLI)
+		if verr.Code != "kube.credential.missing" || !strings.HasSuffix(stderr, verr.Message) {
+			t.Errorf("%s: %q, want kube.credential.missing with the file in it", verr.Code, verr.Message)
+		}
+		if !strings.Contains(verr.Hint, "write it again") || verr.Absent != "" {
+			t.Errorf("hint %q and tile %q, want what puts the file back and no tile's sentence", verr.Hint, verr.Absent)
+		}
+	}
+}
+
 // Only that address says kubectl had no cluster to ask. Any other that refused is a server
 // the kubeconfig names, and the file is not read again to be told so.
 func TestAServerThatRefusedIsNotPutDownToTheContext(t *testing.T) {
