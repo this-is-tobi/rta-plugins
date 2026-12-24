@@ -52,7 +52,7 @@ The value of one output and nothing else: a string without quotes, any other typ
 
 ## terraform.output.list
 
-Each output's name, type and value. An output the configuration marks sensitive shows no value here: `terraform.output.get` returns one value, behind a grant naming it.
+Each output's name, type and value, a long value cut at 120 characters. An output the configuration marks sensitive shows no value here: `terraform.output.get` returns one value whole, behind a grant naming it.
 
 | Field        | Value                                                                                                                                                                                                            |
 |--------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
