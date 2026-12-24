@@ -141,6 +141,7 @@ One `kubectl get clusters.postgresql.cnpg.io -o json` for each namespace read, o
 | input:context        | string, group network, completes, local (never offered to MCP callers), from config plugins.cnpg.context — kubeconfig context to use — the current one when omitted                                         |
 | set a key            | rta config set plugins.cnpg.cluster \<value>                                                                                                                                                                |
 | action:enter         | show → cnpg.status, from the row, without a form, cluster read from "Cluster", namespace read from "Namespace"                                                                                              |
+| action:B             | back up → cnpg.backup.request, from the row, once a line saying what it does is confirmed, cluster read from "Cluster", namespace read from "Namespace"                                                     |
 | dashboard            | not on the automatic dashboard — it declines to run unasked; \`rta dashboard add cnpg.list\`, or + on it in the TUI, puts it there, re-run every 30s                                                        |
 
 ## cnpg.status
@@ -161,6 +162,7 @@ Everything the Cluster resource reports about itself, laid out as the questions 
 | input:namespace | string, completes, from config plugins.cnpg.namespace — namespace to look in — the context's own when omitted                                                                                               |
 | input:context   | string, group network, completes, local (never offered to MCP callers), from config plugins.cnpg.context — kubeconfig context to use — the current one when omitted                                         |
 | set a key       | rta config set plugins.cnpg.cluster \<value>                                                                                                                                                                |
+| action:B        | back up → cnpg.backup.request, from this record, once a line saying what it does is confirmed, cluster read from "Cluster name"                                                                             |
 | dashboard       | not on the automatic dashboard — it declines to run unasked; \`rta dashboard add cnpg.status\`, or + on it in the TUI, puts it there, re-run every 30s                                                      |
 
 ## cnpg.storage

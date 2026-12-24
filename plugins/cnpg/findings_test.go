@@ -95,11 +95,12 @@ func TestTheOperatorsSentencesAreOneLineOfPlainText(t *testing.T) {
 // value and stops at.
 func TestARowOfTheListOpensItsCluster(t *testing.T) {
 	list := capabilityOf(t, "cnpg.list")
-	if len(list.Actions) != 1 {
-		t.Fatalf("actions = %+v, want the one that opens a row", list.Actions)
+	at := slices.IndexFunc(list.Actions, func(a plugin.Action) bool { return a.Key == "enter" })
+	if at < 0 {
+		t.Fatalf("actions = %+v, want one that opens a row", list.Actions)
 	}
-	a := list.Actions[0]
-	if a.Key != "enter" || a.Target != "cnpg.status" || a.Source != plugin.ActionRow || !a.Bare {
+	a := list.Actions[at]
+	if a.Target != "cnpg.status" || a.Source != plugin.ActionRow || !a.Bare {
 		t.Errorf("action = %+v, want enter to open cnpg.status on the row", a)
 	}
 	servesPerNamespace(t, map[string]any{"alpha": backupItems(aCluster("app-db", "alpha"))},

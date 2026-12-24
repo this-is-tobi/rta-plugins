@@ -359,9 +359,15 @@ func Plugin() plugin.Plugin {
 					namespacesField(),
 					allNamespacesField(),
 				},
-				// enter on a row opens the page the row is the summary of.
-				Actions: []plugin.Action{{Key: "enter", Label: "show", Target: "cnpg.status", Source: plugin.ActionRow,
-					Bare: true, Seed: map[string]string{"cluster": "Cluster", "namespace": "Namespace"}}},
+				// enter on a row opens the page the row is the summary of. A backup is asked for
+				// where the Backup column says there is none or that the last is old, and asks
+				// first: each one is a full copy.
+				Actions: []plugin.Action{
+					{Key: "enter", Label: "show", Target: "cnpg.status", Source: plugin.ActionRow,
+						Bare: true, Seed: map[string]string{"cluster": "Cluster", "namespace": "Namespace"}},
+					{Key: "B", Label: "back up", Target: "cnpg.backup.request", Source: plugin.ActionRow,
+						Confirm: true, Seed: map[string]string{"cluster": "Cluster", "namespace": "Namespace"}},
+				},
 				Run: runList,
 			}),
 			cap(plugin.Capability{
@@ -407,7 +413,12 @@ func Plugin() plugin.Plugin {
 					"every standby's from the primary, over a profile's kube: forward to " +
 					"<cluster>-rw. One GET of one resource: no pods, exec or logs.",
 				Inputs: []plugin.Field{clusterField("the cluster to read", true)},
-				Run:    runStatus,
+				// The page has no line of that name, which leaves the cluster to the one it was
+				// asked for: its Cluster line is the namespace and the name together, and no input
+				// takes the two in one.
+				Actions: []plugin.Action{{Key: "B", Label: "back up", Target: "cnpg.backup.request", Source: plugin.ActionSelf,
+					Confirm: true, Seed: map[string]string{"cluster": "Cluster name"}}},
+				Run: runStatus,
 			}),
 			backupListCapability(),
 			backupShowCapability(),
