@@ -416,7 +416,7 @@ func TestDestinationHonorsAnExplicitDestBucket(t *testing.T) {
 // the call by — the declaration as it reads it, after the wire — which is
 // where the whole fix lives.
 func TestACopyOrARenameIsJudgedAtWhereItLandsToo(t *testing.T) {
-	if err := Plugin().ValidateOutOfProcess(); err != nil {
+	if err := Plugin().Validate(); err != nil {
 		t.Fatalf("the declaration a host would refuse to load: %v", err)
 	}
 	host, unknown := wire.PluginFromProto(wire.PluginToProto(Plugin()))
