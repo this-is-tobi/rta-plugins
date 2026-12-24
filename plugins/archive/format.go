@@ -139,6 +139,27 @@ func (c counted) Read(p []byte) (int, error) {
 	return n, err
 }
 
+// expanded counts what a tar's reader gives beyond what was read for it. A sparse file is
+// kept as its data and a map of the holes between, and the zeros of a hole are made up on
+// the way out: a header of 512 bytes says a file is a terabyte, and the budget on the
+// stream below sees none of it.
+type expanded struct {
+	r io.Reader
+	b *budget
+}
+
+func (e expanded) Read(p []byte) (int, error) {
+	before := e.b.left
+	n, err := e.r.Read(p)
+	if made := int64(n) - (before - e.b.left); made > 0 {
+		e.b.left -= made
+	}
+	if e.b.left < 0 {
+		return n, errOverBudget
+	}
+	return n, err
+}
+
 // ratioFloor is what any archive may unpack to whatever its size, so the
 // ratio bound is about bombs and not about a small file of repetitive text.
 const ratioFloor = 16 << 20
@@ -364,7 +385,7 @@ func (s *source) walk(b *budget, fn func(entry, io.Reader) error) error {
 			e := tarEntry(h)
 			var content io.Reader
 			if e.kind == kindFile {
-				content = tr
+				content = expanded{r: tr, b: b}
 			}
 			if err := fn(e, content); err != nil {
 				return err

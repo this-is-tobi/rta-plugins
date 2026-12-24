@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"math"
 	"strconv"
 
 	"github.com/this-is-tobi/rta/pkg/format"
@@ -54,6 +55,10 @@ func runList(ctx context.Context, req plugin.Request) (view.View, error) {
 	t := view.Table{Columns: []view.Column{{Name: "Name", Kind: view.KindName}, col("Kind"), {Name: "Size", Kind: view.KindBytes},
 		{Name: "Packed", Kind: view.KindBytes, Priority: 2}, {Name: "Mode", Priority: 1}, {Name: "Problem", Kind: view.KindStatus}}}
 	refused, changed, shown := 0, 0, 0
+	// What the entries say they hold. A zip is listed from its directory and a tar's holes
+	// are not read, so what was decompressed for the listing is less than what unpacking
+	// would write.
+	said := int64(0)
 	tooMany := false
 	err := src.walk(b, func(e entry, content io.Reader) error {
 		if err := ctx.Err(); err != nil {
@@ -79,6 +84,9 @@ func runList(ctx context.Context, req plugin.Request) (view.View, error) {
 			}
 			size = n
 		}
+		if e.kind == kindFile && size > 0 {
+			said = min(said, math.MaxInt64-size) + size
+		}
 		if (onlyProblems && len(problems) == 0) || shown >= limit {
 			return nil
 		}
@@ -98,7 +106,7 @@ func runList(ctx context.Context, req plugin.Request) (view.View, error) {
 	}
 	verdict := ""
 	switch {
-	case errors.Is(err, errOverBudget):
+	case errors.Is(err, errOverBudget), err == nil && said > b.limit:
 		verdict = "archive.unpack would refuse it: it unpacks to more than " + b.why
 	case tooMany:
 		verdict = "archive.unpack would refuse it: it holds more than " + format.CountOf(req.Int("max-entries"), "entry") + " (max-entries)"
@@ -107,7 +115,7 @@ func runList(ctx context.Context, req plugin.Request) (view.View, error) {
 	case refused > 0:
 		verdict = "archive.unpack would refuse it: " + format.CountOf(refused, "entry") + " with a problem above"
 	default:
-		verdict = "archive.unpack would unpack it: " + format.CountOf(j.count, "entry") + ", " + format.Bytes(b.used()) +
+		verdict = "archive.unpack would unpack it: " + format.CountOf(j.count, "entry") + ", " + format.Bytes(max(said, b.used())) +
 			" decompressed from " + format.Bytes(src.size)
 		if changed > 0 {
 			verdict += ", changing " + format.CountOf(changed, "entry") + "'s mode"
