@@ -133,6 +133,6 @@ func runTransitDecrypt(ctx context.Context, req plugin.Request) (view.View, erro
 		if decErr != nil {
 			return nil, view.Errorf("vault.transit.malformed", "decrypted but the plaintext was not valid base64: %v", decErr)
 		}
-		return view.KeyValue{Pairs: []view.Pair{{Key: "plaintext", Value: string(plaintext)}}}, nil
+		return view.KeyValue{Pairs: []view.Pair{view.Stored("plaintext", string(plaintext))}}, nil
 	})
 }

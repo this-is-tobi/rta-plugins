@@ -155,15 +155,6 @@ func runWrapGet(ctx context.Context, req plugin.Request) (view.View, error) {
 		if secret == nil {
 			return nil, noAnswer(req, "the unwrap")
 		}
-		kv := view.KeyValue{}
-		keys := make([]string, 0, len(secret.Data))
-		for k := range secret.Data {
-			keys = append(keys, k)
-		}
-		sort.Strings(keys)
-		for _, k := range keys {
-			kv.Pairs = append(kv.Pairs, view.Pair{Key: plugin.ListedName(k), Value: cell(secret.Data[k])})
-		}
-		return kv, nil
+		return view.KeyValue{Pairs: storedFields(secret.Data)}, nil
 	})
 }

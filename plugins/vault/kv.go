@@ -312,17 +312,24 @@ func runKVGet(ctx context.Context, req plugin.Request) (view.View, error) {
 				{Key: "status", Value: "deleted — the metadata survives but this version's data does not"},
 			}}, nil
 		}
-		kv := view.KeyValue{}
-		keys := make([]string, 0, len(secret.Data))
-		for k := range secret.Data {
-			keys = append(keys, k)
-		}
-		sort.Strings(keys)
-		for _, k := range keys {
-			kv.Pairs = append(kv.Pairs, view.Pair{Key: plugin.ListedName(k), Value: cell(secret.Data[k])})
-		}
-		return kv, nil
+		return view.KeyValue{Pairs: storedFields(secret.Data)}, nil
 	})
+}
+
+// storedFields is the lines of what a secret holds, in the order of its fields'
+// names: a name and a value somebody else wrote, so each line is graded by
+// nothing and drawn in the language the value says it is written in.
+func storedFields(data map[string]interface{}) []view.Pair {
+	names := make([]string, 0, len(data))
+	for name := range data {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	pairs := make([]view.Pair, 0, len(names))
+	for _, name := range names {
+		pairs = append(pairs, view.Stored(plugin.ListedName(name), cell(data[name])))
+	}
+	return pairs
 }
 
 // vault.kv.set carries the overwrite risk builtin/kv's kv.set does, and needs
