@@ -35,21 +35,32 @@ func fakeTerraformFailing(t *testing.T, subcommands, coloured, plain string) str
 			t.Fatal(err)
 		}
 	}
-	script := `#!/bin/sh
-here="$(dirname "$0")"
+	script := `here="$(dirname "$0")"
 case "$1" in ` + subcommands + `)
   case " $* " in *" -no-color "*) cat "$here/plain" >&2 ;; *) cat "$here/coloured" >&2 ;; esac
   exit 1 ;;
 esac
 exec "$here/terraform-that-works" "$@"
 `
-	if err := os.Rename(filepath.Join(dir, "terraform"), filepath.Join(dir, "terraform-that-works")); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "terraform"), []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	putInFront(t, dir, script)
 	return calls
+}
+
+// putInFront makes the terraform in dir run script, and keeps what it ran until then
+// as terraform-that-works beside it, for script to hand a call on to.
+func putInFront(t *testing.T, dir, script string) {
+	t.Helper()
+	terraform := filepath.Join(dir, "terraform")
+	until, err := os.ReadFile(terraform + ".sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := writeTerraform(filepath.Join(dir, "terraform-that-works"), string(until)); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeTerraform(terraform, script); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // The reason a run failed is a sentence, and not the corner of the box it was drawn in.
@@ -85,11 +96,11 @@ func TestAStoresAnswerIsOneLineOfText(t *testing.T) {
 func TestAPlansErrorsAreOneLineOfText(t *testing.T) {
 	dir := t.TempDir()
 	diagnostic := `{"type":"diagnostic","diagnostic":{"severity":"error","summary":"configuring provider:\n\tno region"}}`
-	script := "#!/bin/sh\ncat \"$(dirname \"$0\")/diagnostic\"\nexit 1\n"
-	for name, text := range map[string]string{"terraform": script, "diagnostic": diagnostic} {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o755); err != nil {
-			t.Fatal(err)
-		}
+	if err := os.WriteFile(filepath.Join(dir, "diagnostic"), []byte(diagnostic), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeTerraform(filepath.Join(dir, "terraform"), "cat \"$(dirname \"$0\")/diagnostic\"\nexit 1\n"); err != nil {
+		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	_, err := run(t, "terraform.plan.show", map[string]any{})
