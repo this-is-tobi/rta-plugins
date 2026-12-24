@@ -112,6 +112,50 @@ func TestAServerIsActedOnFromItsRowInTheProjectAndRegionTheRowSays(t *testing.T)
 	}
 }
 
+// A snapshot is asked for on the row of the volume, by the same rules. The row has a name,
+// the volume's, and the snapshot has one too: handed over, it named every snapshot after
+// its volume and nothing else, where the default says when it was taken as well.
+func TestAVolumeIsSnapshottedFromItsRowUnderANameOfTheSnapshotsOwn(t *testing.T) {
+	a, ok := actionsOf(t, "openstack.volume.list")["B"]
+	if !ok || a.Target != "openstack.volume.snapshot" || !a.Confirm || a.Bare || a.Source != plugin.ActionRow {
+		t.Fatalf("B on a volume is %+v, want a snapshot asked about in a line", a)
+	}
+	f := newFakeCloud(t, map[string]string{
+		"/volume/v3/p1/volumes/detail": `{"volumes":[{"id":"v1","name":"db-data","status":"available"}]}`,
+		"/volume/v3/p1/snapshots":      `{"snapshot":{"id":"snap1","name":"db-data 2026-12-24T03:04Z","status":"creating"}}`,
+	})
+	v, err := run(t, "openstack.volume.list", appCred(f))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tbl := v.(view.Table)
+	if a.Seed["name"] == "" || slices.ContainsFunc(tbl.Columns, func(c view.Column) bool { return strings.EqualFold(c.Name, a.Seed["name"]) }) {
+		t.Errorf("the snapshot's name is read from the column %q of the volume's row", a.Seed["name"])
+	}
+	a.Seed = maps.Clone(a.Seed)
+	delete(a.Seed, "name")
+	given := pressed(t, a, tbl, 0)
+	if want := map[string]any{"volume": "db-data", "in-project": "demo", "in-region": "RegionOne"}; !maps.Equal(given, want) {
+		t.Errorf("B on a row gives %v, want %v", given, want)
+	}
+	call := appCred(f)
+	maps.Copy(call, given)
+	v, err = run(t, a.Target, call)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(f.sent) != 1 || !strings.HasPrefix(f.sent[0], `POST /volume/v3/p1/snapshots {"snapshot":{"name":"db-data 20`) {
+		t.Errorf("sent %q, want a snapshot named after the volume and the time", f.sent)
+	}
+	said := map[string]string{}
+	for _, p := range v.(view.KeyValue).Pairs {
+		said[p.Key] = p.Value
+	}
+	if said["project"] != "demo" || said["region"] != "RegionOne" {
+		t.Errorf("the receipt says %v, want where the snapshot is", said)
+	}
+}
+
 // A call that says where it is meant changes nothing anywhere else: the credentials may be
 // another project's by the time it is made, and a server of the same name is there too.
 func TestACallMeantForAnotherProjectOrRegionChangesNothing(t *testing.T) {
@@ -130,10 +174,13 @@ func TestACallMeantForAnotherProjectOrRegionChangesNothing(t *testing.T) {
 	} {
 		for id, record := range map[string]string{
 			"openstack.server.start": "server", "openstack.server.stop": "server", "openstack.server.restart": "server",
+			"openstack.volume.snapshot": "volume",
 		} {
 			f := newFakeCloud(t, map[string]string{
 				"/compute/v2.1/servers/detail":    twoServers,
 				"/compute/v2.1/servers/s1/action": ``,
+				"/volume/v3/p1/volumes/detail":    `{"volumes":[{"id":"v1","name":"web-1","status":"available"}]}`,
+				"/volume/v3/p1/snapshots":         `{"snapshot":{"id":"snap1","name":"before","status":"creating"}}`,
 			})
 			in := with(appCred(f), record, "web-1")
 			maps.Copy(in, tc.given)
@@ -183,6 +230,10 @@ func TestAPreviewSaysWhereTheCallIsMeantWithoutAskingTheCloud(t *testing.T) {
 		if got, whole := v.(view.Text).Body, "would stop server web-1 on the cloud at "+strings.TrimPrefix(f.URL, "http://")+want; got != whole {
 			t.Errorf("the preview says %q, want %q", got, whole)
 		}
+	}
+	v, err := sdktest.Run(context.Background(), Plugin(), "openstack.volume.snapshot", with(with(appCred(f), "volume", "db-data"), "in-project", "demo"), true)
+	if err != nil || !strings.HasSuffix(v.(view.Text).Body, ", if its credentials are for project demo") {
+		t.Errorf("the preview of a snapshot is %v, %v", v, err)
 	}
 	if f.auth != nil {
 		t.Error("the preview authenticated")

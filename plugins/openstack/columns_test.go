@@ -38,7 +38,7 @@ func TestAListingSaysWhichColumnIsTheIDAndWhatGoesFirst(t *testing.T) {
 	})
 	for id, want := range map[string]hints{
 		"openstack.server.list":     {"Name", "ID", "Project, Region, ID, Zone, Created, Flavor"},
-		"openstack.volume.list":     {"Name", "ID", "ID, Bootable, Created, Type, Attached to"},
+		"openstack.volume.list":     {"Name", "ID", "Project, Region, ID, Bootable, Created, Type, Attached to"},
 		"openstack.network.list":    {"Name", "ID", "ID"},
 		"openstack.floatingip.list": {title: "Address", ids: "ID"},
 		"openstack.secgroup.list":   {title: "Group", spare: "Ethertype"},

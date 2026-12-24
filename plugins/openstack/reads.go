@@ -295,13 +295,24 @@ func volumeListCapability() plugin.Capability {
 		Summary:     "The project's block storage volumes: state, size, type and what they are attached to",
 		Keywords:    []string{"cinder", "disks"},
 		Examples:    []plugin.Example{{Title: "volumes nothing uses", Inputs: map[string]any{"status": "available"}}},
-		Description: "Each volume's name, status, size, type, whether it boots, and the server and device it is attached to. `status: available` lists the ones attached to nothing.",
-		Agent:       "Volumes of the project: name, status, size in GiB, type, bootable, attachment (server and device); `status: available` is the unattached ones.",
+		Description: "Each volume's name, status, size, type, whether it boots, the server and device it is attached to, and the project and region they are all in. `status: available` lists the ones attached to nothing.",
+		Agent:       "Volumes of the project: name, status, size in GiB, type, bootable, attachment (server and device), project and region; `status: available` is the unattached ones.",
+		Actions:     []plugin.Action{snapshotRow()},
 		Run:         runVolumeList,
 	},
 		plugin.Field{Name: "status", Type: plugin.String, Default: "", Help: "only volumes in this state, such as available or error"},
 		limitField("volume.list.limit", 100, "how many volumes to list"),
 	)
+}
+
+// snapshotRow is the key that takes a snapshot of the volume of a row.
+//
+// Its name is mapped to a column the row does not have, so that the row leaves it alone.
+// The two are called alike, and the volume's own would be taken for the snapshot's.
+func snapshotRow() plugin.Action {
+	a := rowKey("B", "snapshot", "openstack.volume.snapshot", "volume", "Name")
+	a.Seed["name"] = "Snapshot"
+	return a
 }
 
 func runVolumeList(ctx context.Context, req plugin.Request) (view.View, error) {
@@ -318,18 +329,19 @@ func runVolumeList(ctx context.Context, req plugin.Request) (view.View, error) {
 		if verr := s.get(ctx, volumeTypes, "volumes/detail", q, &answer); verr != nil {
 			return nil, verr
 		}
-		t := view.Table{Columns: []view.Column{col("Name"), {Name: "Status", Kind: view.KindStatus}, {Name: "Size", Kind: view.KindBytes},
+		t := view.Table{Columns: []view.Column{{Name: "Name", Kind: view.KindName}, {Name: "Status", Kind: view.KindStatus}, {Name: "Size", Kind: view.KindBytes},
 			{Name: "Type", Priority: 2}, {Name: "Bootable", Priority: 4}, {Name: "Attached to", Priority: 1},
 			{Name: "Created", Kind: view.KindTimestamp, Priority: 3},
 			idCol(answer.Volumes, func(v volumeRep) string { return v.Name })}}
+		t.Columns = append(t.Columns, placeColumns()...)
 		for _, v := range answer.Volumes {
 			var attached []string
 			for _, a := range v.Attachments {
 				attached = append(attached, a.ServerID+" "+a.Device)
 			}
-			t.Add(view.Plain(v.Name), volumeCell(v.Status), sizeCell(v),
+			t.Add(append([]view.Cell{nameCell(v.Name), volumeCell(v.Status), sizeCell(v),
 				view.Plain(v.VolumeType), view.Plain(v.Bootable), view.Plain(strings.Join(attached, ", ")),
-				stampCell(time.Time(v.Created)), view.Plain(v.ID))
+				stampCell(time.Time(v.Created)), view.Plain(v.ID)}, s.placeCells(volumeTypes)...)...)
 		}
 		if hasNext(answer.Links) {
 			t = partial(t, limit, "volume", req.Surface())
