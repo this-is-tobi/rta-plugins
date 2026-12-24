@@ -36,7 +36,7 @@ Under `plugins: etcd@<digest>:` in rta's configuration, or in a profile's `set:`
 
 The value stored at one key, with its version and lease.
 
-**The value comes back as stored, on every surface** — it is not masked, and an agent holding a grant for the key has it in its context from then on. The read tier — etcd.kv.list and etcd.kv.tree — shows names and sizes instead, which is usually the question and costs none of this.
+**The value comes back as stored, on every surface** — it is not masked, and an agent holding a grant for the key has it in its context from then on. The read tier — etcd.kv.list and etcd.kv.tree — shows names instead, which is usually the question and costs none of this.
 
 A value that is not text, as most of a Kubernetes cluster's objects are not, comes back on a line called `value (escaped)`: in double quotes, with every byte that is no character of a text written out, as in \xff.
 
