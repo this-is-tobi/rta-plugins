@@ -6,6 +6,7 @@ import (
 	"io"
 	"math"
 	"strconv"
+	"time"
 
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -20,21 +21,25 @@ func listCapability() plugin.Capability {
 		Examples: []plugin.Example{
 			{Title: "look inside before unpacking", Inputs: map[string]any{"file": "~/Downloads/release.tar.gz"}},
 			{Title: "only what is wrong with it", Inputs: map[string]any{"file": "~/Downloads/bundle.zip", "problems": true}},
+			{Title: "one folder of a large one", Inputs: map[string]any{"file": "~/Downloads/release.tar.gz", "folder": "docs"}},
 		},
-		Description: "Every entry — name, kind, size, and for a zip what it is compressed to — with what " +
+		Description: "Every entry — name, kind, size, when it was changed, and for a zip what it is compressed to — with what " +
 			"`archive.unpack` would refuse about it: a path that climbs out of the folder or is absolute, a " +
 			"link that leads out or that a later entry is written through, a device file, a zip entry that is " +
 			"encrypted or compressed in a way this does not read, a second entry for the same path. Below the table, the verdict, and what the archive unpacks to against the " +
-			"operator's bounds.\n\n" +
+			"operator's bounds: on the whole of it, whatever `folder` and `problems` leave out of the table.\n\n" +
 			"Nothing is written. A tar is decompressed to be listed, counted against the same bounds as an " +
 			"unpacking, so a bomb is stopped here too.",
-		Agent: "Lists an archive's entries (name, kind, size, mode) with what archive.unpack would refuse or change, " +
-			"and a verdict. `problems` shows only the entries with one. Writes nothing.",
+		Agent: "Lists an archive's entries (name, kind, size, date, mode) with what archive.unpack would refuse or change, " +
+			"and a verdict on the whole archive. `problems` shows only the entries with one, `folder` only what is in " +
+			"that folder of the archive, at any depth. Writes nothing.",
 		Safety:     plugin.Read,
 		Idempotent: true,
 		Actions:    []plugin.Action{{Key: "u", Label: "unpack", Target: "archive.unpack", Source: plugin.ActionSelf}},
 		Inputs: append([]plugin.Field{
 			{Name: "file", Type: plugin.Path, Positional: true, Required: true, Help: "the archive"},
+			{Name: "folder", Type: plugin.String, Default: ".", Suggest: suggestNames(true),
+				Help: "only what is in this folder of the archive, at any depth"},
 			{Name: "problems", Type: plugin.Bool, Default: false, Help: "only the entries unpacking would refuse or change"},
 			{Name: "limit", Short: "n", Type: plugin.Int, Config: "list.limit", Default: 500, Min: 1, Max: 100000,
 				Help: "how many entries to show"},
@@ -53,8 +58,10 @@ func runList(ctx context.Context, req plugin.Request) (view.View, error) {
 	j := newJudge()
 	limit, onlyProblems := req.Int("limit"), req.Bool("problems")
 	t := view.Table{Columns: []view.Column{{Name: "Name", Kind: view.KindName}, col("Kind"), {Name: "Size", Kind: view.KindBytes},
-		{Name: "Packed", Kind: view.KindBytes, Priority: 2}, {Name: "Mode", Priority: 1}, {Name: "Problem", Kind: view.KindStatus}}}
-	refused, changed, shown := 0, 0, 0
+		{Name: "Packed", Kind: view.KindBytes, Priority: 3}, {Name: "Modified", Kind: view.KindTimestamp, Priority: 2},
+		{Name: "Mode", Priority: 1}, {Name: "Problem", Kind: view.KindStatus}}}
+	folder := folderOf(req.String("folder"))
+	refused, changed, listed, shown := 0, 0, 0, 0
 	// What the entries say they hold. A zip is listed from its directory and a tar's holes
 	// are not read, so what was decompressed for the listing is less than what unpacking
 	// would write.
@@ -68,7 +75,7 @@ func runList(ctx context.Context, req plugin.Request) (view.View, error) {
 			tooMany = true
 			return errStop
 		}
-		_, problems := j.check(e)
+		clean, problems := j.check(e)
 		if fatalOf(problems) {
 			refused++
 		} else if len(problems) > 0 {
@@ -87,7 +94,10 @@ func runList(ctx context.Context, req plugin.Request) (view.View, error) {
 		if e.kind == kindFile && size > 0 {
 			said = min(said, math.MaxInt64-size) + size
 		}
-		if (onlyProblems && len(problems) == 0) || shown >= limit {
+		if (onlyProblems && len(problems) == 0) || !within(clean, folder) {
+			return nil
+		}
+		if listed++; shown >= limit {
 			return nil
 		}
 		shown++
@@ -95,14 +105,12 @@ func runList(ctx context.Context, req plugin.Request) (view.View, error) {
 			size, e.packed = -1, -1
 		}
 		t.Add(nameCell(e), view.Plain(e.kind.String()), sizeCell(size), sizeCell(e.packed),
-			view.Plain(modeText(e)), problemCell(problems))
+			whenCell(e.mtime), view.Plain(modeText(e)), problemCell(problems))
 		return nil
 	})
 	t.Total = shown
-	if onlyProblems {
-		t.Total = refused + changed
-	} else if !tooMany && err == nil {
-		t.Total = j.count
+	if onlyProblems || (!tooMany && err == nil) {
+		t.Total = listed
 	}
 	verdict := ""
 	switch {
@@ -113,7 +121,10 @@ func runList(ctx context.Context, req plugin.Request) (view.View, error) {
 	case err != nil && !errors.Is(err, errStop):
 		return nil, err
 	case refused > 0:
-		verdict = "archive.unpack would refuse it: " + format.CountOf(refused, "entry") + " with a problem above"
+		verdict = "archive.unpack would refuse it: " + format.CountOf(refused, "entry") + " with a problem"
+		if folder == "." {
+			verdict += " above"
+		}
 	default:
 		verdict = "archive.unpack would unpack it: " + format.CountOf(j.count, "entry") + ", " + format.Bytes(max(said, b.used())) +
 			" decompressed from " + format.Bytes(src.size)
@@ -131,6 +142,12 @@ func runList(ctx context.Context, req plugin.Request) (view.View, error) {
 		t.Empty = "no entries"
 		if onlyProblems {
 			t.Empty = "no entry has a problem"
+		}
+		if folder != "." {
+			t.Empty = "nothing in " + plugin.ListedName(folder+"/")
+			if onlyProblems {
+				t.Empty = "no entry in " + plugin.ListedName(folder+"/") + " has a problem"
+			}
 		}
 	}
 	return t, nil
@@ -155,6 +172,15 @@ func sizeCell(n int64) view.Cell {
 		return view.Plain("")
 	}
 	return view.Bytes(n)
+}
+
+// whenCell is when an entry was changed, or nothing for one that does not say: a tar made
+// to come out the same each time has 0 there, which is the first of January 1970.
+func whenCell(when time.Time) view.Cell {
+	if when.Unix() <= 0 {
+		return view.Plain("")
+	}
+	return view.Ago(when)
 }
 
 func modeText(e entry) string {

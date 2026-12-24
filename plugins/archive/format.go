@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"archive/zip"
 	"bufio"
+	"cmp"
 	"compress/bzip2"
 	"compress/gzip"
 	"errors"
@@ -519,6 +520,11 @@ func zipEntry(zf *zip.File) entry {
 		}
 	}
 	e := entry{name: zf.Name, mode: m, size: clamp(zf.UncompressedSize64), packed: clamp(zf.CompressedSize64), mtime: zf.Modified}
+	// A zip has no way to say there is no date: the zero of its clock reads as the end of
+	// November 1979, before any date it can write.
+	if e.mtime.Year() < 1980 {
+		e.mtime = time.Time{}
+	}
 	e.locked = zf.Flags&1 != 0
 	if zf.Method != zip.Store && zf.Method != zip.Deflate {
 		e.method = methodName(zf.Method)
@@ -709,6 +715,16 @@ func (j *judge) check(e entry) (string, []problem) {
 	}
 	j.seen[clean] = e.kind
 	return clean, out
+}
+
+// folderOf is the folder a call names, as judge spells a path: "docs" for docs/ and
+// ./docs, and "." for the whole of an archive.
+func folderOf(given string) string { return path.Clean(strings.TrimRight(cmp.Or(given, "."), "/")) }
+
+// within is whether clean, a path judge gave, is folder or in it. An entry judge gave no
+// path is in none but the whole archive.
+func within(clean, folder string) bool {
+	return folder == "." || clean == folder || strings.HasPrefix(clean, folder+"/")
 }
 
 func fatalOf(ps []problem) bool {
