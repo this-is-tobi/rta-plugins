@@ -197,7 +197,9 @@ Runs one statement inside a READ ONLY transaction, so the server refuses any tha
 
 A statement may run over several lines, with its comments. A semicolon and a line break after it change nothing, and a second statement behind it is refused.
 
-The rest is the role's: a SELECT can call any function the role was given, one that ends a session among them, or for a superuser one that reaches the server's own files. So connect as a role that only reads.
+A statement that calls `pg_terminate_backend` or `pg_cancel_backend` by its name is refused too: `pg.session.end` and `pg.session.cancel` do that, to one session, and say whose it is.
+
+The rest is the role's: a SELECT can call any function the role was given, one of its own that ends a session among them, or for a superuser one that reaches the server's own files. So connect as a role that only reads.
 
 **Classified write for what it discloses, not what it changes.** It returns rows, and there is no table it may read by default because there is no table known to be safe — orders carry addresses, events carry payloads, application logs carry tokens. So it needs a grant a person issued, which is the operator saying that this agent may read this database's contents; the read tier below it describes the database and hands back nothing stored in it. Where the connection is a named profile, every call in this namespace needs one, the read tier included.
 

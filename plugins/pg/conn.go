@@ -558,8 +558,9 @@ func loopback(host string) bool {
 // the words that begin one that reads (checkStatement). And it runs whatever
 // function the role may call, where one that ends a session
 // (pg_terminate_backend) or writes through another connection (dblink) writes
-// to no table of this one: that is nobody's to refuse but the role's, and
-// pg.query says so to whoever grants it.
+// to no table of this one. The first is sent to its own capability where a
+// statement names it (signalCalled); past that it is nobody's to refuse but the
+// role's, and pg.query says so to whoever grants it.
 func readOnly(ctx context.Context, conn *pgx.Conn, fn func(pgx.Tx) error) error {
 	tx, err := conn.BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
 	if err != nil {
