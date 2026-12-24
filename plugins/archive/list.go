@@ -132,7 +132,8 @@ func runList(ctx context.Context, req plugin.Request) (view.View, error) {
 			verdict += ", changing " + format.CountOf(changed, "entry") + "'s mode"
 		}
 	}
-	t.Warnings = append(t.Warnings, view.Error{Code: "archive.verdict", Message: verdict})
+	// Beside a listing that has every entry, and about what is missing from one that stopped.
+	t.Warnings = append(t.Warnings, view.Error{Code: "archive.verdict", Message: verdict, Advisory: err == nil})
 	if t.Total > shown {
 		t.Warnings = append(t.Warnings, view.Error{Code: "archive.list.partial",
 			Message: "showing " + strconv.Itoa(shown) + " of " + strconv.Itoa(t.Total) + " entries",
