@@ -377,7 +377,7 @@ func TestEachListHoldsWhatItsListingFound(t *testing.T) {
 		{"review", "Draft", []string{"no", "yes"}},
 		{"review", "Author", []string{"bob", "bob"}},
 		{"assigned", "#", []string{"3"}},
-		{"assigned", "Title", []string{"a flaky test (confidential)"}},
+		{"assigned", "Title", []string{"(confidential) a flaky test"}},
 		{"branch", "ID", []string{"42"}},
 		{"incidents", "#", []string{"9"}},
 		{"incidents", "Comments", []string{"4"}},

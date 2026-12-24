@@ -231,7 +231,7 @@ func issueListCapability() plugin.Capability {
 		Keywords: []string{"bugs", "tickets", "backlog"},
 		Examples: []plugin.Example{{Title: "closed issues labelled bug", Inputs: map[string]any{"state": "closed", "label": "bug"}}},
 		Description: "Each issue's number within the project, title, state, author, labels and how many comments it has. " +
-			"A confidential issue says so after its title.",
+			"A confidential issue says so before its title.",
 		Agent: "Issues of `project` (full path), newest update first, filtered by state and label.",
 		Run:   runIssueList,
 		Actions: []plugin.Action{{Key: "enter", Label: "show", Target: "gitlab.issue.show", Source: plugin.ActionRow,
@@ -265,14 +265,8 @@ func runIssueList(ctx context.Context, req plugin.Request) (view.View, error) {
 			{Name: "Updated", Kind: view.KindTimestamp, Priority: 1}, projectCol()}}
 		listed := listedProject(path)
 		for _, i := range issues {
-			// A confidential issue's title is often the part that matters, and a
-			// listing reaches wherever its reader pastes it.
-			title := format.Clip(i.Title, 80)
-			if i.Confidential {
-				title += " (confidential)"
-			}
-			t.Add(view.Count(i.IID), view.Plain(title), stateCell(i.State),
-				view.Plain(i.Author.Username), view.Plain(format.Clip(strings.Join(i.Labels, ", "), 60)), view.Count(i.UserNotesCount),
+			t.Add(view.Count(i.IID), view.Plain(issueTitle(i)), stateCell(i.State),
+				view.Plain(i.Author.Username), view.Plain(strings.Join(i.Labels, ", ")), view.Count(i.UserNotesCount),
 				stampCell(i.UpdatedAt), view.Plain(listed))
 		}
 		if more {
@@ -554,7 +548,7 @@ func runMRList(ctx context.Context, req plugin.Request) (view.View, error) {
 			{Name: "Updated", Kind: view.KindTimestamp, Priority: 1}, projectCol()}}
 		listed := listedProject(path)
 		for _, m := range mrs {
-			t.Add(view.Count(m.IID), view.Plain(format.Clip(m.Title, 80)), stateCell(m.State), view.Plain(m.Author.Username),
+			t.Add(view.Count(m.IID), view.Plain(oneLine(m.Title)), stateCell(m.State), view.Plain(m.Author.Username),
 				view.Plain(m.SourceBranch), view.Plain(m.TargetBranch), view.Plain(yesNo(m.Draft)), stampCell(m.UpdatedAt),
 				view.Plain(listed))
 		}

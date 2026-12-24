@@ -368,11 +368,15 @@ func (y you) ownSection(limit int) view.Section {
 	slices.SortStableFunc(own, func(a, b ownRep) int { return cmp.Compare(a.needs(), b.needs()) })
 	t := view.Table{Columns: cols}
 	for _, o := range own[:min(len(own), limit)] {
-		t.Add(view.Plain(projectOfReference(o.Reference)), view.Count(o.IID), view.Plain(clean(o.Title, 80)),
+		t.Add(view.Plain(projectOfReference(o.Reference)), view.Count(o.IID), view.Plain(oneLine(o.Title)),
 			view.Plain(o.pipeline()), view.Plain(o.review()), view.Plain(o.merge()), view.Ago(o.UpdatedAt))
 	}
 	return listSection(id, title, t, y.mine, "you have no merge request open")
 }
 
 // clean is a sentence somebody wrote, on one line and no longer than n characters.
-func clean(text string, n int) string { return format.Clip(strings.Join(strings.Fields(text), " "), n) }
+func clean(text string, n int) string { return format.Clip(oneLine(text), n) }
+
+// oneLine is text for a cell of a list, whole: how much of it fits is the width's to say, and
+// the drawing cuts it there. Cut here, it was cut in json, in csv and for an agent too.
+func oneLine(text string) string { return strings.Join(strings.Fields(text), " ") }

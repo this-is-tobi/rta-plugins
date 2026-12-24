@@ -222,7 +222,7 @@ func reviewList(me string, limit int) list {
 
 func reviewRow(mr mrRep) []view.Cell {
 	return []view.Cell{view.Plain(projectOfReference(mr.References.Full)), view.Count(mr.IID),
-		view.Plain(clean(mr.Title, 80)), view.Plain(mr.Author.Username), view.Plain(yesNo(mr.Draft)),
+		view.Plain(oneLine(mr.Title)), view.Plain(mr.Author.Username), view.Plain(yesNo(mr.Draft)),
 		view.Ago(mr.CreatedAt), view.Ago(mr.UpdatedAt)}
 }
 
@@ -274,8 +274,7 @@ func (m *morning) readIncidents(ctx context.Context, path string) {
 		if all.uncounted || all.n > 1 {
 			opened = "newest " + opened
 		}
-		// Said before the title and not after it, as the lists have it: a tile cuts
-		// the end of the line.
+		// Said before the title, as the lists say it: a tile cuts the end of the line.
 		title := clean(newest.Title, 80)
 		if newest.Confidential {
 			title = "confidential: " + title
@@ -299,11 +298,9 @@ func (m *morning) readRecent(ctx context.Context, path string) {
 }
 
 // issueRow is an issue as the lists about you and the recent issues show it.
-// A confidential issue's title is often the part that matters, and a list
-// reaches wherever its reader pastes it.
 func issueRow(i issueRep) []view.Cell {
 	return []view.Cell{view.Plain(projectOfReference(i.References.Full)), view.Count(i.IID), view.Plain(issueTitle(i)),
-		view.Plain(format.Clip(strings.Join(i.Labels, ", "), 60)), view.Ago(i.UpdatedAt)}
+		view.Plain(strings.Join(i.Labels, ", ")), view.Ago(i.UpdatedAt)}
 }
 
 func incidentRow(i issueRep) []view.Cell {
@@ -311,10 +308,13 @@ func incidentRow(i issueRep) []view.Cell {
 		view.Plain(i.Author.Username), view.Ago(i.CreatedAt), view.Count(i.UserNotesCount)}
 }
 
+// issueTitle is an issue's title in a list, whole. A confidential issue's title is often the
+// part that matters, and a list reaches wherever its reader pastes it, so the word goes in
+// front, where no width cuts it off.
 func issueTitle(i issueRep) string {
-	title := clean(i.Title, 80)
+	title := oneLine(i.Title)
 	if i.Confidential {
-		title += " (confidential)"
+		title = "(confidential) " + title
 	}
 	return title
 }
