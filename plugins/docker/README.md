@@ -74,6 +74,7 @@ Image, command, state, restart policy, mounts, networks and environment. **Write
 | input:host           | string, group network, local (never offered to MCP callers), from config plugins.docker.host — daemon address, e.g. unix:///var/run/docker.sock — the CLI's own default when omitted                          |
 | input:context        | string, group network, local (never offered to MCP callers), from config plugins.docker.context — docker context to use — the current one when omitted                                                        |
 | set a key            | rta config set plugins.docker.host \<value>                                                                                                                                                                   |
+| action:v             | reveal → docker.container.env, from this record, once a line saying what it does is confirmed                                                                                                                 |
 | dashboard            | never a tile — a tile runs on a timer with no confirmation, and this mutates                                                                                                                                  |
 
 ## docker.container.list

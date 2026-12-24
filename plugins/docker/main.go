@@ -218,7 +218,10 @@ func Plugin() plugin.Plugin {
 				NeedsGrant: true,
 				Scope:      "container",
 				Inputs:     []plugin.Field{nameInput("the container to inspect")},
-				Run:        runInspect,
+				// The values the page masks, once the line that asks has said
+				// whose: they are on a screen somebody may be sharing.
+				Actions: []plugin.Action{{Key: "v", Label: "reveal", Target: "docker.container.env", Source: plugin.ActionSelf, Confirm: true}},
+				Run:     runInspect,
 			}),
 			cap(plugin.Capability{
 				ID:       "docker.container.env",
