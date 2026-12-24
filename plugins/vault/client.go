@@ -353,15 +353,6 @@ func trimmed(c plugin.Capability, input string, req plugin.Request) (string, *vi
 	return "", plugin.MissingInput(c, c.Inputs[i], req.Surface())
 }
 
-// dataHint says how data carries a secret's fields: on the CLI a flag repeated
-// once per field, and elsewhere a list with one field per value.
-func dataHint(sf plugin.Surface) string {
-	if sf == plugin.SurfaceMCP || sf == plugin.SurfaceTUI {
-		return "each value in " + sf.InputName("data") + " is one key=value pair, one per field"
-	}
-	return "each " + sf.InputName("data") + " is one key=value pair, repeated for more than one"
-}
-
 // reached names the Vault this call reached the way its reader reaches it
 // again once the call is over (Request.Reached): the url is the input
 // that names it.
@@ -416,25 +407,3 @@ func joinErrors(respErr *vaultapi.ResponseError) string {
 
 // multiError matches the first line of a go-multierror's text.
 var multiError = regexp.MustCompile(`^\d+ errors? occurred:\n`)
-
-// dataFields parses a repeated key=value input into a map, the shape every
-// KV-writing capability here needs — the same convention `kubectl create
-// secret generic --from-literal` uses, chosen because a Vault secret is a
-// small document (several fields), not the single value builtin/kv stores,
-// and plugin.Field has no map type to ask for one directly.
-func dataFields(sf plugin.Surface, pairs []string) (map[string]interface{}, *view.Error) {
-	data := make(map[string]interface{}, len(pairs))
-	for i, pair := range pairs {
-		key, value, ok := strings.Cut(pair, "=")
-		if !ok {
-			// Where the entry is and never what it holds: an entry with no "="
-			// is most often a value given without its key, which is the secret
-			// itself, and a message is returned to the caller and written to the
-			// agent ledger, which holds this input masked.
-			return nil, view.Errorf("vault.data.invalid", "entry %d of %s is not key=value", i+1, sf.InputName("data")).
-				WithHint(dataHint(sf)).WithInput("data")
-		}
-		data[key] = value
-	}
-	return data, nil
-}

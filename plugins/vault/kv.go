@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	vaultapi "github.com/hashicorp/vault/api"
@@ -372,15 +373,7 @@ func kvSetCapability() plugin.Capability {
 			"opens with a quotation mark is refused, since a list draws another name that way.",
 		Run: runKVSet,
 	}, mountField(), pathField("the secret's path within the mount"),
-		// SecretSlice, not StringSlice: this is the operation of writing a
-		// secret into a secret manager, so every element of it is the
-		// credential. Declared as a plain list it was written verbatim to
-		// the completion shortlist and re-offered on tab, and — over MCP —
-		// into the sealed agent log, which docs/22-audit-trail promises
-		// holds the arguments with secrets masked. builtin/kv's own `value`
-		// input has been Secret all along for the identical act.
-		plugin.Field{Name: "data", Type: plugin.SecretSlice, Required: true,
-			Help: "key=value, repeated for more than one field"})
+		dataField())
 }
 
 // quotedPath refuses a path to write a secret at when its name, or a folder on
@@ -436,6 +429,7 @@ func runKVSet(ctx context.Context, req plugin.Request) (view.View, error) {
 			{Key: "path", Value: plugin.ListedName(req.String("path"))},
 			{Key: "version", Value: cell(secret.VersionMetadata.Version)},
 			{Key: "created", Value: secret.VersionMetadata.CreatedTime.Format("2006-01-02T15:04:05Z07:00")},
+			{Key: "fields", Value: strconv.Itoa(len(data))},
 		}}, nil
 	})
 }
