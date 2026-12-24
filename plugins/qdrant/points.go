@@ -52,7 +52,7 @@ func runPointsCount(ctx context.Context, req plugin.Request) (view.View, error) 
 		kind = "exact"
 	}
 	return view.KeyValue{Pairs: []view.Pair{
-		{Key: "collection", Value: plugin.ListedName(name)},
+		{Key: "collection", Value: plugin.ListedName(name), Status: view.StatusPlain},
 		{Key: "points", Value: strconv.FormatInt(out.Count, 10)},
 		{Key: "count", Value: kind},
 	}}, nil
