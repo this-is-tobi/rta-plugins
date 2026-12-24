@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -18,7 +17,7 @@ import (
 func scriptedDocker(t *testing.T, script string) {
 	t.Helper()
 	bin := filepath.Join(t.TempDir(), "docker")
-	if err := os.WriteFile(bin, []byte("#!/bin/sh\n"+script), 0o755); err != nil {
+	if err := writeDocker(bin, script); err != nil {
 		t.Fatal(err)
 	}
 	old := dockerBin

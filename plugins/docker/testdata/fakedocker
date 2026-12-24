@@ -1,0 +1,4 @@
+#!/bin/sh
+# What every fake docker of these tests runs: the script beside the link it was
+# started by (writeDocker).
+. "$0.sh"
