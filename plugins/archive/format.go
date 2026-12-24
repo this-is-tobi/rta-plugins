@@ -111,7 +111,13 @@ type entry struct {
 	link   string
 	mtime  time.Time
 	what   string // for kindOther: device, pipe, socket
+	// locked and method are why a zip member's content cannot be read here: it is
+	// encrypted, or compressed in a way that method names.
+	locked bool
+	method string
 }
+
+func (e entry) readable() bool { return !e.locked && e.method == "" }
 
 // budget is what an archive may still unpack to. Every decompressed byte is
 // counted against it as it is read — a tar's headers and the data a listing
@@ -268,6 +274,12 @@ func (s *source) zipReader() (*zip.Reader, *view.Error) {
 	}
 	zr, err := zip.NewReader(ra, size)
 	if err != nil {
+		// A zip's directory is at its end, so one cut short is no zip to its reader, and what
+		// tells it from a file that never was one is how it starts.
+		start := make([]byte, 4)
+		if _, rerr := ra.ReadAt(start, 0); rerr == nil && string(start) == "PK\x03\x04" && errors.Is(err, zip.ErrFormat) {
+			return nil, s.truncated()
+		}
 		return nil, s.corrupt(err)
 	}
 	return zr, nil
@@ -306,11 +318,39 @@ func (s *source) stream(b *budget) (io.Reader, *view.Error) {
 		}
 		r = zr.IOReadCloser()
 	case "snappy":
-		r = s2.NewReader(r)
+		src := &watched{r: r}
+		r = snappyReader{r: s2.NewReader(src), src: src}
 	case "bzip2":
 		r = bzip2.NewReader(r)
 	}
 	return counted{r: r, b: b}, nil
+}
+
+// watched remembers that what it reads has ended.
+type watched struct {
+	r     io.Reader
+	ended bool
+}
+
+func (w *watched) Read(p []byte) (int, error) {
+	n, err := w.r.Read(p)
+	w.ended = w.ended || errors.Is(err, io.EOF)
+	return n, err
+}
+
+// snappyReader says of a stream that stops early what the other codecs say of theirs: s2
+// answers it with the error it has for damage.
+type snappyReader struct {
+	r   io.Reader
+	src *watched
+}
+
+func (s snappyReader) Read(p []byte) (int, error) {
+	n, err := s.r.Read(p)
+	if errors.Is(err, s2.ErrCorrupt) && s.src.ended {
+		err = io.ErrUnexpectedEOF
+	}
+	return n, err
 }
 
 func (s *source) openRefused(err error) *view.Error {
@@ -324,8 +364,70 @@ func (s *source) openRefused(err error) *view.Error {
 }
 
 func (s *source) corrupt(err error) *view.Error {
+	// Every reader here answers an archive that stops early with one of the two, and a zip,
+	// which is read from its end, with a third (zipReader).
+	if errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, io.EOF) {
+		return s.truncated()
+	}
 	return view.Errorf("archive.corrupt", "%s is not a readable %s: %v", filepath.Base(s.path), s.f, err).
 		WithHint("its name says " + s.f.String() + "; a file named for one format and holding another is refused, not guessed at")
+}
+
+func (s *source) truncated() *view.Error {
+	return view.Errorf("archive.truncated", "%s is cut short: it ends in the middle of what it holds", filepath.Base(s.path)).
+		WithHint("the download or the copy that made it did not finish; fetch it again")
+}
+
+// member is the content of one entry of a zip, opened on the first read of it: a zip is
+// listed from its directory, and one entry that cannot be read is no reason to list none.
+// Closed, it can be read again from the start.
+type member struct {
+	zf *zip.File
+	b  *budget
+	rc io.ReadCloser
+}
+
+func (m *member) Read(p []byte) (int, error) {
+	if m.rc == nil {
+		rc, err := m.zf.Open()
+		if err != nil {
+			return 0, m.damaged(err)
+		}
+		m.rc = rc
+	}
+	n, err := counted{r: m.rc, b: m.b}.Read(p)
+	switch {
+	case err == nil, errors.Is(err, io.EOF), errors.Is(err, errOverBudget):
+		return n, err
+	case errors.Is(err, zip.ErrFormat):
+		// What archive/zip answers once more is read than the header says.
+		return n, m.lies("holds more than")
+	case errors.Is(err, io.ErrUnexpectedEOF):
+		return n, m.lies("ends before")
+	case errors.Is(err, zip.ErrChecksum):
+		return n, view.Errorf("archive.entry.checksum", "%s is not what was packed: its checksum is another", m.name()).
+			WithHint("the archive was damaged or changed after it was made; fetch it again")
+	}
+	return n, m.damaged(err)
+}
+
+func (m *member) Close() {
+	if m.rc != nil {
+		_ = m.rc.Close()
+		m.rc = nil
+	}
+}
+
+func (m *member) name() string { return format.Clip(plugin.ListedName(m.zf.Name), 80) }
+
+func (m *member) lies(how string) *view.Error {
+	return view.Errorf("archive.entry.size", "%s %s the %s its header says", m.name(), how, format.Bytes(m.zf.UncompressedSize64)).
+		WithHint("the archive is damaged, or was made to be read as something it is not")
+}
+
+func (m *member) damaged(err error) *view.Error {
+	return view.Errorf("archive.entry.damaged", "%s cannot be read: %v", m.name(), err).
+		WithHint("the archive is damaged there; fetch it again")
 }
 
 // walk calls fn with every entry of the archive, and for a file a reader of
@@ -341,29 +443,22 @@ func (s *source) walk(b *budget, fn func(entry, io.Reader) error) error {
 		}
 		for _, zf := range zr.File {
 			e := zipEntry(zf)
+			m := &member{zf: zf, b: b}
 			var content io.Reader
-			if e.kind == kindFile || e.kind == kindSymlink {
-				rc, err := zf.Open()
+			switch {
+			case e.kind == kindFile:
+				content = m
+			case e.kind == kindSymlink && e.readable():
+				target, err := io.ReadAll(io.LimitReader(m, 4096))
 				if err != nil {
-					return s.corrupt(err)
-				}
-				content = counted{r: rc, b: b}
-				if e.kind == kindSymlink {
-					target, err := io.ReadAll(io.LimitReader(content, 4096))
-					if err != nil {
-						_ = rc.Close()
-						return s.readErr(err)
-					}
-					e.link, content = string(target), nil
-				}
-				err = fn(e, content)
-				_ = rc.Close()
-				if err != nil {
+					m.Close()
 					return err
 				}
-				continue
+				e.link = string(target)
 			}
-			if err := fn(e, nil); err != nil {
+			err := fn(e, content)
+			m.Close()
+			if err != nil {
 				return err
 			}
 		}
@@ -401,9 +496,11 @@ func (s *source) walk(b *budget, fn func(entry, io.Reader) error) error {
 	}
 }
 
-// readErr names what stopped a read: the budget, or the archive itself.
+// readErr names what stopped a read: the budget, an entry that says what is wrong with it
+// itself, or the archive.
 func (s *source) readErr(err error) error {
-	if errors.Is(err, errOverBudget) {
+	var verr *view.Error
+	if errors.Is(err, errOverBudget) || errors.As(err, &verr) {
 		return err
 	}
 	return s.corrupt(err)
@@ -422,6 +519,10 @@ func zipEntry(zf *zip.File) entry {
 		}
 	}
 	e := entry{name: zf.Name, mode: m, size: clamp(zf.UncompressedSize64), packed: clamp(zf.CompressedSize64), mtime: zf.Modified}
+	e.locked = zf.Flags&1 != 0
+	if zf.Method != zip.Store && zf.Method != zip.Deflate {
+		e.method = methodName(zf.Method)
+	}
 	switch {
 	case m.IsDir() || strings.HasSuffix(zf.Name, "/"):
 		e.kind = kindDir
@@ -433,6 +534,26 @@ func zipEntry(zf *zip.File) entry {
 		e.kind, e.what = kindOther, specialName(m)
 	}
 	return e
+}
+
+// methodName says how a zip member this cannot read is compressed: the methods other tools
+// write, by the names those tools give them.
+func methodName(method uint16) string {
+	switch method {
+	case 9:
+		return "with Deflate64"
+	case 12:
+		return "with bzip2"
+	case 14:
+		return "with LZMA"
+	case 93:
+		return "with zstd"
+	case 95:
+		return "with xz"
+	case 98:
+		return "with PPMd"
+	}
+	return "by a method this does not know, number " + itoa(int(method))
 }
 
 func tarEntry(h *tar.Header) entry {
@@ -552,9 +673,18 @@ func (j *judge) check(e entry) (string, []problem) {
 			break
 		}
 	}
+	if e.kind == kindFile || e.kind == kindSymlink {
+		switch {
+		case e.locked:
+			fatal("encrypted, and a zip's own encryption is not opened here")
+		case e.method != "":
+			fatal("compressed " + e.method + ", which is not read here")
+		}
+	}
 	switch e.kind {
 	case kindSymlink:
 		switch target := e.link; {
+		case !e.readable():
 		case target == "" || strings.ContainsRune(target, 0) || strings.ContainsRune(target, '\\'):
 			fatal("a link with no usable target")
 		case strings.HasPrefix(target, "/"):
