@@ -419,3 +419,26 @@ func TestEveryFormatHasOnePandocName(t *testing.T) {
 		}
 	}
 }
+
+// Two machines share a dashboard and one of them has no pandoc: the tile says what fills it
+// in. A program somebody named, by another name or by its path, and that is not there is a
+// setting to correct.
+func TestATileWithoutPandocSaysWhatFillsItIn(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	for _, tc := range []struct {
+		inputs map[string]any
+		absent bool
+	}{
+		{map[string]any{}, true},
+		{map[string]any{"pandoc": "pandoc-3"}, false},
+		{map[string]any{"pandoc": filepath.Join(t.TempDir(), "pandoc")}, false},
+	} {
+		_, err := run(t, "convert.overview", tc.inputs)
+		if code(err) != "convert.pandoc.missing" {
+			t.Fatalf("%v: err = %v, want convert.pandoc.missing", tc.inputs, err)
+		}
+		if absent := err.(*view.Error).Absent; (absent != "") != tc.absent || tc.absent && !strings.Contains(absent, "pandoc") {
+			t.Errorf("%v: a tile says %q", tc.inputs, absent)
+		}
+	}
+}

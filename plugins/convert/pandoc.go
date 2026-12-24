@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"io"
@@ -79,21 +80,25 @@ func openDoc(req plugin.Request) (*doc, *view.Error) {
 
 func maxBytes(req plugin.Request) int64 { return int64(req.Int("max-mib")) << 20 }
 
+const defaultPandoc = "pandoc"
+
 // program is the pandoc a call runs, found without running it — which is all
 // a dry run may do.
 func program(req plugin.Request) (string, *view.Error) {
-	name := plugin.ExpandHome(strings.TrimSpace(req.String("pandoc")))
-	if name == "" {
-		name = "pandoc"
-	}
+	name := cmp.Or(plugin.ExpandHome(strings.TrimSpace(req.String("pandoc"))), defaultPandoc)
 	bin, err := exec.LookPath(name)
 	if err == nil {
 		return bin, nil
 	}
 	sf := req.Surface()
 	if errors.Is(err, exec.ErrNotFound) && !strings.ContainsRune(name, os.PathSeparator) {
-		return "", view.Errorf("convert.pandoc.missing", "%s is not on $PATH", name).
+		verr := view.Errorf("convert.pandoc.missing", "%s is not on $PATH", name).
 			WithHint("install pandoc (pandoc.org, or the package manager's), or " + sf.SettingName("pandoc") + " names where it is")
+		// Not for a name of somebody's own, which is a setting that names nothing.
+		if name == defaultPandoc {
+			verr = verr.WithAbsent("No pandoc on $PATH — install it and this tile fills in.")
+		}
+		return "", verr
 	}
 	return "", view.Errorf("convert.pandoc.missing", "%s cannot be run: %v", name, unwrapPath(err)).
 		WithHint(sf.SettingName("pandoc") + " names the pandoc program")

@@ -78,7 +78,7 @@ func Plugin() plugin.Plugin {
 // document the bound exists to stop.
 func pandocFields() []plugin.Field {
 	return []plugin.Field{
-		{Name: "pandoc", Type: plugin.String, Config: "pandoc", Default: "pandoc", Local: true,
+		{Name: "pandoc", Type: plugin.String, Config: "pandoc", Default: defaultPandoc, Local: true,
 			Help: "the pandoc program: a name on $PATH, or its path"},
 		{Name: "max-mib", Type: plugin.Int, Config: "max-mib", Default: 64, Min: 1, Max: 4096, Local: true,
 			Help: "the largest document read, and the largest file written, in MiB"},
