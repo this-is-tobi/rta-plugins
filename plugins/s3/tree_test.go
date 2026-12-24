@@ -230,6 +230,22 @@ func TestTreeDropsEmptySegmentsFromDoubledSeparators(t *testing.T) {
 	}
 }
 
+// And logs//app.txt beside logs/app.txt is two objects and one leaf, which was
+// drawn as one object of the size of both: a person went to look for a file of a
+// size no file in the bucket has.
+func TestALeafThatIsTwoObjectsSaysItIsTwo(t *testing.T) {
+	srv := keyServer(t, "logs//app.txt", "logs/app.txt", "logs/one.txt")
+	level := find(t, treeOf(t, srv, map[string]any{}).Roots[0].Children, "logs/")
+
+	both := format.CountOf(2, "object") + ", " + format.Bytes(3000) + " — their keys differ only in their slashes"
+	if got := find(t, level.Children, "app.txt"); got.Detail != both {
+		t.Errorf("the leaf of two objects says %q, want %q", got.Detail, both)
+	}
+	if got, want := find(t, level.Children, "one.txt").Detail, format.Bytes(3000); got != want {
+		t.Errorf("the leaf of one object says %q, want its size, %q", got, want)
+	}
+}
+
 // Go randomizes map iteration on purpose, so without an explicit sort the same
 // bucket renders differently on every call — undiffable, and untestable.
 func TestTreeOrderIsStableAndFoldersComeFirst(t *testing.T) {
