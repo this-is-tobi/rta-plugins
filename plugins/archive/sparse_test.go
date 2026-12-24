@@ -111,3 +111,25 @@ func verdictOf(t *testing.T, inputs map[string]any) string {
 	t.Fatalf("no verdict on %+v", v)
 	return ""
 }
+
+// A reader that asks for so many bytes and is given them drops the error that came with the
+// last, and one that skips a small file asks for as many as there are. So the bound has to
+// hold on the next read too.
+func TestAListingOfManySmallFilesStopsAtTheBound(t *testing.T) {
+	var items []item
+	for i := range 2000 {
+		items = append(items, item{name: itoa(i), body: string(make([]byte, 512))})
+	}
+	arc := filepath.Join(t.TempDir(), "small.tar.gz")
+	writeTar(t, arc, items)
+	v, err := run(t, "archive.list", map[string]any{"file": arc, "max-mib": 1, "limit": 5000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := len(v.(view.Table).Rows); got == 0 || got > 1<<10+1 { // the last of them crosses it
+		t.Errorf("%d entries of 1 KiB, header and all, are listed within a bound of 1 MiB", got)
+	}
+	if got := verdictOf(t, map[string]any{"file": arc, "max-mib": 1}); !strings.Contains(got, "would refuse it: it unpacks to more than") {
+		t.Errorf("verdict = %q", got)
+	}
+}
