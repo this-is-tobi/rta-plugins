@@ -26,7 +26,7 @@ Under `plugins: archive@<digest>:` in rta's configuration, or in a profile's `se
 
 ## archive.list
 
-Every entry — name, kind, size, and for a zip what it is compressed to — with what `archive.unpack` would refuse about it: a path that climbs out of the folder or is absolute, a link that leads out or that a later entry is written through, a device file, a second entry for the same path. Below the table, the verdict, and what the archive unpacks to against the operator's bounds.
+Every entry — name, kind, size, and for a zip what it is compressed to — with what `archive.unpack` would refuse about it: a path that climbs out of the folder or is absolute, a link that leads out or that a later entry is written through, a device file, a zip entry that is encrypted or compressed in a way this does not read, a second entry for the same path. Below the table, the verdict, and what the archive unpacks to against the operator's bounds.
 
 Nothing is written. A tar is decompressed to be listed, counted against the same bounds as an unpacking, so a bomb is stopped here too.
 
@@ -81,7 +81,7 @@ Files named like credentials — .env and its variants, private keys and certifi
 
 ## archive.unpack
 
-Unpacks into `into`, made when missing, and refuses the whole archive — before writing anything — when one entry would climb out of it, is an absolute path, is a link that leads out or a file written through a link the archive made, is a device, pipe or socket, or would overwrite something already there. What it unpacks to is counted as it is decompressed, against bounds the operator sets: a total, a number of entries, and a multiple of the archive's own size past the first 16 MiB. Setuid, setgid and world-write bits are dropped and no owner is set.
+Unpacks into `into`, made when missing, and refuses the whole archive — before writing anything — when one entry would climb out of it, is an absolute path, is a link that leads out or a file written through a link the archive made, is a device, pipe or socket, is encrypted by the zip itself or compressed in a way this does not read, or would overwrite something already there. What it unpacks to is counted as it is decompressed, against bounds the operator sets: a total, a number of entries, and a multiple of the archive's own size past the first 16 MiB. Setuid, setgid and world-write bits are dropped and no owner is set.
 
 Every write goes through the folder opened as a root, so nothing in the archive can reach outside it even through a path the checks did not foresee. A dry run reads and judges the whole archive and writes nothing. `archive.list` shows every entry and what is wrong with it.
 

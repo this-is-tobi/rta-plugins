@@ -23,8 +23,8 @@ func listCapability() plugin.Capability {
 		},
 		Description: "Every entry — name, kind, size, and for a zip what it is compressed to — with what " +
 			"`archive.unpack` would refuse about it: a path that climbs out of the folder or is absolute, a " +
-			"link that leads out or that a later entry is written through, a device file, a second entry for " +
-			"the same path. Below the table, the verdict, and what the archive unpacks to against the " +
+			"link that leads out or that a later entry is written through, a device file, a zip entry that is " +
+			"encrypted or compressed in a way this does not read, a second entry for the same path. Below the table, the verdict, and what the archive unpacks to against the " +
 			"operator's bounds.\n\n" +
 			"Nothing is written. A tar is decompressed to be listed, counted against the same bounds as an " +
 			"unpacking, so a bomb is stopped here too.",
@@ -80,7 +80,7 @@ func runList(ctx context.Context, req plugin.Request) (view.View, error) {
 		if src.f.container == "" && content != nil {
 			n, err := io.Copy(io.Discard, content)
 			if err != nil {
-				return err
+				return src.readErr(err)
 			}
 			size = n
 		}
