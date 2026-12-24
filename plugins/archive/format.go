@@ -716,6 +716,8 @@ func (j *judge) check(e entry) (string, []problem) {
 			fatal("a link to an absolute path, " + named(target))
 		case !filepath.IsLocal(path.Join(path.Dir(clean), target)):
 			fatal("a link that leads out of the folder, to " + named(target))
+		case backUp(target):
+			fatal("a link that goes back up after a name, to " + named(target) + ", which leads out when that name is a link too")
 		}
 		j.links[clean] = true
 	case kindHardlink:
@@ -734,6 +736,27 @@ func (j *judge) check(e entry) (string, []problem) {
 	}
 	j.seen[clean] = e.kind
 	return clean, out
+}
+
+// backUp is whether a link's target has a ".." after a name. The check above reads the text
+// of it, where a/.. is nothing, and a file system follows it: when a is a link to the top of
+// the folder, a/.. is the folder above. Whether a is one is for any other entry to say, one
+// further on too. With ".." at the start alone, it is taken from the link's own folder, which
+// is no link, and each name after it leads into the folder whatever it is.
+func backUp(target string) bool {
+	down := false
+	for name := range strings.SplitSeq(target, "/") {
+		switch name {
+		case "", ".":
+		case "..":
+			if down {
+				return true
+			}
+		default:
+			down = true
+		}
+	}
+	return false
 }
 
 // named is a path of the archive's own in a sentence, drawn as a list draws a name: whoever

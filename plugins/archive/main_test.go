@@ -534,3 +534,32 @@ func TestRecipientsSealAndAnIdentityFileOpens(t *testing.T) {
 		t.Errorf("err = %v", err)
 	}
 }
+
+// Each of the two stays in the folder by its text. Followed, the first is the top of the
+// folder, and the ".." the second has after it is outside.
+func TestALinkThatLeadsOutThroughAnotherIsRefused(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "private"), []byte("not yours"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	up := item{name: "a/b/c/top", typ: tar.TypeSymlink, link: "../../.."}
+	out := item{name: "peek", typ: tar.TypeSymlink, link: "a/b/c/top/../private"}
+	for name, items := range map[string][]item{"after": {up, out}, "before": {out, up}} {
+		arc, into := filepath.Join(dir, name+".tar.gz"), filepath.Join(dir, name)
+		writeTar(t, arc, items)
+		_, err := run(t, "archive.unpack", map[string]any{"file": arc, "into": into})
+		if raw, rerr := os.ReadFile(filepath.Join(into, "peek")); rerr == nil {
+			t.Errorf("%s: read through the link: %q", name, raw)
+		}
+		if code(err) != "archive.refused" || !strings.Contains(err.Error(), "peek: a link that goes back up") {
+			t.Errorf("%s: err = %v", name, err)
+		}
+	}
+	// What links in an archive are for: up from the folder the link is in, and down again.
+	arc := filepath.Join(dir, "fine.tar.gz")
+	writeTar(t, arc, []item{{name: "lib/v1/x.so", body: "x"}, {name: "bin/x", typ: tar.TypeSymlink, link: "../lib/./v1//x.so"},
+		{name: "lib/current", typ: tar.TypeSymlink, link: "./v1/"}, {name: "lib/v1/..x", typ: tar.TypeSymlink, link: "..data/x"}})
+	if _, err := run(t, "archive.unpack", map[string]any{"file": arc, "into": filepath.Join(dir, "fine")}); err != nil {
+		t.Errorf("fine: %v", err)
+	}
+}
