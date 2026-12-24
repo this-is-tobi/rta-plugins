@@ -511,6 +511,18 @@ func envView(env []string, masked bool) view.View {
 	return t
 }
 
+// act is what stop, restart and rm differ in: the verb, with the flags that go before
+// the container on docker's command line, and what each has to say.
+type act struct {
+	verb string
+	args []string
+	// idle is the answer for a container there is nothing to do to, and "" for any other;
+	// nil for an act that always has something to do.
+	idle    func(containerRow) string
+	preview func(containerRow) string
+	done    func(containerRow) []view.Pair
+}
+
 // mutate is the shared shape of stop, restart and rm: name the container,
 // confirm it exists, describe what would happen, then do it.
 //
@@ -520,10 +532,8 @@ func envView(env []string, masked bool) view.View {
 //
 // target is the container it finds and acts on: the name the call gave, or
 // the id a check made of that name answered with, so that what was checked is
-// what is acted on (runStop). args go before it on docker's command line.
-func mutate(ctx context.Context, req plugin.Request, verb, target string,
-	preview func(containerRow) string, done func(containerRow) []view.Pair, args ...string,
-) (view.View, error) {
+// what is acted on (runStop).
+func mutate(ctx context.Context, req plugin.Request, target string, a act) (view.View, error) {
 	c, verr := connectionOf(req)
 	if verr != nil {
 		return nil, verr
@@ -549,13 +559,39 @@ func mutate(ctx context.Context, req plugin.Request, verb, target string,
 	if !ok {
 		return nil, c.notFound(name)
 	}
-	if req.DryRun {
-		return view.Text{Body: preview(found)}, nil
+	if a.idle != nil {
+		if nothing := a.idle(found); nothing != "" {
+			return view.Text{Body: nothing}, nil
+		}
 	}
-	if _, verr := run(ctx, c, append(append([]string{verb}, args...), target)...); verr != nil {
+	if req.DryRun {
+		return view.Text{Body: a.preview(found)}, nil
+	}
+	if _, verr := run(ctx, c, append(append([]string{a.verb}, a.args...), target)...); verr != nil {
 		return nil, ofContainer(verr)
 	}
-	return view.KeyValue{Pairs: done(found)}, nil
+	return view.KeyValue{Pairs: a.done(found)}, nil
+}
+
+// up is whether the daemon takes the container for running, which it does for one that is
+// paused and for one it is about to start again as well: it stops either as it stops any
+// other, and removes neither.
+func (r containerRow) up() bool {
+	switch strings.ToLower(r.State) {
+	case "running", "paused", "restarting":
+		return true
+	}
+	return false
+}
+
+// down is whether the container is not running. Not the opposite of up: a state this does
+// not know is neither, and is left for the daemon to answer about.
+func (r containerRow) down() bool {
+	switch strings.ToLower(r.State) {
+	case "exited", "created", "dead":
+		return true
+	}
+	return false
 }
 
 // findContainer matches the way docker does: by name, by full id, or by an
@@ -629,11 +665,17 @@ func runStop(ctx context.Context, req plugin.Request) (view.View, error) {
 	if id != "" {
 		target = id
 	}
-	return mutate(ctx, req, "stop", target,
-		func(r containerRow) string {
-			if !strings.EqualFold(r.State, "running") {
-				return fmt.Sprintf("%s is already %s — stopping it would do nothing", r.Names, r.State)
+	return mutate(ctx, req, target, act{
+		verb: "stop", args: []string{fmt.Sprintf("--time=%d", stopSeconds)},
+		// The daemon answers such a stop with success and changes nothing, and a receipt
+		// that said "stopped" over it told of something that did not happen.
+		idle: func(r containerRow) string {
+			if !r.down() {
+				return ""
 			}
+			return fmt.Sprintf("%s is not running (%s), so there is nothing to stop", r.Names, strings.ToLower(r.State))
+		},
+		preview: func(r containerRow) string {
 			line := fmt.Sprintf("would stop %s (%s), giving it %ds to exit before the daemon kills it",
 				r.Names, r.Image, stopSeconds)
 			if removes {
@@ -642,7 +684,7 @@ func runStop(ctx context.Context, req plugin.Request) (view.View, error) {
 			}
 			return line
 		},
-		func(r containerRow) []view.Pair {
+		done: func(r containerRow) []view.Pair {
 			reversible := "yes — `" + c.startLine(r.Names) + "` brings it back unchanged"
 			if removes {
 				reversible = "no — it was started to remove itself when it stops (AutoRemove), and the daemon removed it"
@@ -653,7 +695,7 @@ func runStop(ctx context.Context, req plugin.Request) (view.View, error) {
 				{Key: "reversible", Value: reversible},
 			}
 		},
-		fmt.Sprintf("--time=%d", stopSeconds))
+	})
 }
 
 // stopTarget is the container a stop of the one the request names acts on: the
@@ -684,18 +726,19 @@ func stopTarget(ctx context.Context, req plugin.Request) (id string, removes boo
 
 func runRestart(ctx context.Context, req plugin.Request) (view.View, error) {
 	name := strings.TrimSpace(req.String("container"))
-	return mutate(ctx, req, "restart", name,
-		func(r containerRow) string {
+	return mutate(ctx, req, name, act{
+		verb: "restart", args: []string{fmt.Sprintf("--time=%d", stopSeconds)},
+		preview: func(r containerRow) string {
 			return fmt.Sprintf("would restart %s (%s) — it keeps its id, volumes and configuration, "+
 				"and loses whatever was only in memory", r.Names, r.Image)
 		},
-		func(r containerRow) []view.Pair {
+		done: func(r containerRow) []view.Pair {
 			return []view.Pair{
 				{Key: "restarted", Value: r.Names},
 				{Key: "image", Value: r.Image},
 			}
 		},
-		fmt.Sprintf("--time=%d", stopSeconds))
+	})
 }
 
 func runRemove(ctx context.Context, req plugin.Request) (view.View, error) {
@@ -720,9 +763,9 @@ func runRemove(ctx context.Context, req plugin.Request) (view.View, error) {
 	// container and removing it are two decisions, and only one of them was
 	// asked for. An operator who means both says so in two calls, and the
 	// second one is the one they will remember consenting to.
-	if strings.EqualFold(found.State, "running") {
+	if found.up() {
 		return nil, view.Errorf("docker.container.running",
-			"%s is running, and this removes stopped containers only", found.Names).
+			"%s is %s, and this removes stopped containers only", found.Names, strings.ToLower(found.State)).
 			WithHint("stop it first: `" + req.Surface().Call("docker.container.stop",
 				append([]plugin.Arg{{Name: "container", Value: found.Names, Positional: true}},
 					c.callArgs()...)...) + "`")

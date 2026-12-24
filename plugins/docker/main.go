@@ -247,7 +247,8 @@ func Plugin() plugin.Plugin {
 					"and configuration — which is why this is Write and not Destructive. Except for a " +
 					"container started to remove itself when it stops (AutoRemove), which the daemon removes: " +
 					"the preview and the receipt say so, and an agent is refused it, as it is any stop of a " +
-					"container docker could not first be asked about.",
+					"container docker could not first be asked about. A container that is not running is left as it is, " +
+					"and the answer says so.",
 				Safety:     plugin.Write,
 				Idempotent: true,
 				NeedsGrant: true,
