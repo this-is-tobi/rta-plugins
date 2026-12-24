@@ -51,7 +51,7 @@ func runList(ctx context.Context, req plugin.Request) (view.View, error) {
 	b := newBudget(req, src.size)
 	j := newJudge()
 	limit, onlyProblems := req.Int("limit"), req.Bool("problems")
-	t := view.Table{Columns: []view.Column{col("Name"), col("Kind"), {Name: "Size", Kind: view.KindBytes},
+	t := view.Table{Columns: []view.Column{{Name: "Name", Kind: view.KindName}, col("Kind"), {Name: "Size", Kind: view.KindBytes},
 		{Name: "Packed", Kind: view.KindBytes, Priority: 2}, {Name: "Mode", Priority: 1}, {Name: "Problem", Kind: view.KindStatus}}}
 	refused, changed, shown := 0, 0, 0
 	tooMany := false
@@ -83,14 +83,10 @@ func runList(ctx context.Context, req plugin.Request) (view.View, error) {
 			return nil
 		}
 		shown++
-		name := e.name
-		if e.kind == kindSymlink || e.kind == kindHardlink {
-			name += " → " + e.link
-		}
 		if e.kind != kindFile {
 			size, e.packed = -1, -1
 		}
-		t.Add(view.Plain(format.Clip(name, 200)), view.Plain(e.kind.String()), sizeCell(size), sizeCell(e.packed),
+		t.Add(nameCell(e), view.Plain(e.kind.String()), sizeCell(size), sizeCell(e.packed),
 			view.Plain(modeText(e)), problemCell(problems))
 		return nil
 	})
@@ -134,11 +130,23 @@ func runList(ctx context.Context, req plugin.Request) (view.View, error) {
 
 var errStop = errors.New("stop")
 
+// nameCell is the entry's name as a list of names draws one, and where a link leads beside
+// it. Whoever made the archive chose both: a line break or an escape in one is spelled out,
+// where a terminal would show another, ordinary name.
+func nameCell(e entry) view.Cell {
+	c := view.Name(e.name)
+	if e.kind == kindSymlink || e.kind == kindHardlink {
+		c.Text += " → " + plugin.ListedName(e.link)
+	}
+	c.Text = format.Clip(c.Text, 200)
+	return c
+}
+
 func sizeCell(n int64) view.Cell {
 	if n < 0 {
 		return view.Plain("")
 	}
-	return view.Plain(strconv.FormatInt(n, 10))
+	return view.Bytes(n)
 }
 
 func modeText(e entry) string {

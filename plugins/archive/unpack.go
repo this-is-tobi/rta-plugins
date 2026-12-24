@@ -188,7 +188,7 @@ func judgeAll(ctx context.Context, req plugin.Request, src *source, root *os.Roo
 		if fatalOf(problems) {
 			refused++
 			if len(refusals) < 5 {
-				refusals = append(refusals, format.Clip(e.name, 80)+": "+texts(problems))
+				refusals = append(refusals, format.Clip(plugin.ListedName(e.name), 80)+": "+texts(problems))
 			}
 			return nil
 		}
@@ -280,7 +280,7 @@ func unpack(ctx context.Context, req plugin.Request, src *source, root *os.Root)
 		}
 		clean, problems := j.check(e)
 		if fatalOf(problems) {
-			return view.Errorf("archive.refused", "%s: %s", format.Clip(e.name, 80), texts(problems))
+			return view.Errorf("archive.refused", "%s: %s", format.Clip(plugin.ListedName(e.name), 80), texts(problems))
 		}
 		if clean == "" {
 			return nil
