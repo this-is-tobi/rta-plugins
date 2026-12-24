@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -91,6 +92,30 @@ func TestOutputGetReturnsTheValueAsItIsUsed(t *testing.T) {
 	_, err := run(t, "terraform.output.get", map[string]any{"name": "nope"})
 	if verr, ok := err.(*view.Error); !ok || verr.Code != "terraform.output.unknown" || !strings.Contains(verr.Hint, "db_host") {
 		t.Errorf("err = %v", err)
+	}
+}
+
+// An output is a string whatever is in it, and what is in it is often a document: the
+// kubeconfig of a cluster, the user data of a machine.
+func TestAnOutputHoldingADocumentIsDrawnInItsLanguage(t *testing.T) {
+	for want, value := range map[string]string{
+		"yaml":  "apiVersion: v1\nkind: Config\ncurrent-context: prod\n",
+		"shell": "#!/bin/sh\necho hello\n",
+		"json":  "{\"replicas\": 3}",
+		"":      "the database of the shop, which is failing",
+	} {
+		body, err := json.Marshal(map[string]any{"it": map[string]any{"sensitive": false, "type": "string", "value": value}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		answering(t, "output", string(body))
+		v, err := run(t, "terraform.output.get", map[string]any{"name": "it"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := v.(view.Text); got.Syntax != want || got.Body != value {
+			t.Errorf("%q is drawn as %q and is %q, want %q and the value as it is", value, got.Syntax, got.Body, want)
+		}
 	}
 }
 

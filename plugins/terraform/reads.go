@@ -153,11 +153,8 @@ func runOutputGet(ctx context.Context, req plugin.Request) (view.View, error) {
 		}
 		return nil, view.Errorf("terraform.output.unknown", "no output named %q", name).WithHint(hint).WithInput("name")
 	}
-	text := view.Text{Body: plain(o.Value)}
-	if bytes.HasPrefix(o.Value, []byte("{")) || bytes.HasPrefix(o.Value, []byte("[")) {
-		text.Syntax = "json"
-	}
-	return text, nil
+	value := plain(o.Value)
+	return view.Text{Body: value, Syntax: view.SyntaxIn(value)}, nil
 }
 
 // --- state -----------------------------------------------------------------
