@@ -305,6 +305,17 @@ func tableListView(ctx context.Context, conn querier, req plugin.Request, say bo
 	return t, nil
 }
 
+// tablesSection is the overview's list of tables, which a key on its rows names.
+const tablesSection = "tables"
+
+// describeRow is the key on a table's row, in the listing and in the overview's: what the
+// table is made of. Not its rows, which pg.table.rows refuses to shorten and so refuses for
+// most of what is on a list of the largest tables.
+func describeRow(section string) plugin.Action {
+	return plugin.Action{Key: "enter", Label: "show", Target: "pg.schema", Source: plugin.ActionRow,
+		Bare: true, Section: section}
+}
+
 // databaseListView lists databases on this server, with their sizes.
 func databaseListView(ctx context.Context, conn querier, req plugin.Request) (view.View, error) {
 	rows, err := conn.Query(ctx, `
@@ -445,6 +456,7 @@ func Plugin() plugin.Plugin {
 						return tableListView(ctx, conn, req, true)
 					})
 				},
+				Actions: []plugin.Action{describeRow("")},
 			},
 				plugin.Field{Name: "schema", Short: "s", Type: plugin.String, Config: "schema", Default: "",
 					Help: "only this schema; empty means all"},
@@ -568,6 +580,7 @@ func Plugin() plugin.Plugin {
 				Keywords: []string{"ddl", "structure", "erd", "indexes"},
 				Examples: []plugin.Example{
 					{Title: "the tables of one schema", Inputs: map[string]any{"schema": "billing"}},
+					{Title: "one table of it", Inputs: map[string]any{"schema": "billing", "table": "orders"}},
 				},
 				Safety:     plugin.Read,
 				Idempotent: true,
@@ -591,11 +604,20 @@ func Plugin() plugin.Plugin {
 					"foreign keys and plain indexes, as pg_dump writes them. No expression crosses (defaults, " +
 					"check constraints, view and function bodies are left out and counted in the header), so " +
 					"this shows the shape and no stored value, and it is not a restorable dump. `schema` " +
-					"defaults to public; `limit` bounds how many tables are described (default 100).",
+					"defaults to public; `table` describes one table of it; `limit` bounds how many tables are " +
+					"described (default 100).",
 				Run: runSchema,
 			},
-				plugin.Field{Name: "schema", Type: plugin.String, Default: "public", Positional: true,
-					Help: "schema to describe"},
+				// The table by its place and the schema as a flag, as the scope and the
+				// record of every listing are: a row of pg.table.list fills the one by its
+				// place, and the other has a Config key, which an input given by its place
+				// cannot carry and which is all a fence (only: schema:) has to hold. The
+				// schema was the one given by its place, and a profile fenced to one schema
+				// described any other.
+				plugin.Field{Name: "table", Type: plugin.String, Positional: true, Default: "",
+					Help: "describe only this table"},
+				plugin.Field{Name: "schema", Short: "s", Type: plugin.String, Config: "schema", Default: "",
+					Help: "schema to describe; empty means public"},
 				plugin.Field{Name: "limit", Short: "n", Type: plugin.Int, Config: "schema.limit", Default: 100, Min: 1, Max: maxSchemaTables,
 					Help: "how many tables to describe"}),
 
@@ -935,6 +957,7 @@ func Plugin() plugin.Plugin {
 						return compactOverview(ctx, conn, req)
 					})
 				},
+				Actions: []plugin.Action{describeRow(tablesSection)},
 			},
 				// Declared so that a profile's `only: schema:` has something to hold
 				// the largest tables to, the one thing here that names a schema: a

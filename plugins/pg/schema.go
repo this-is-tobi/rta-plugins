@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
@@ -135,7 +136,10 @@ func unknownSchema(ctx context.Context, q querier, req plugin.Request, schema st
 }
 
 func schemaDDL(ctx context.Context, q querier, req plugin.Request) (view.View, error) {
-	schema := strings.TrimSpace(req.String("schema"))
+	// The config key is pg.table.list's, where nothing named means every schema. One
+	// description is of one schema, so here it means the one a database is made with.
+	schema := cmp.Or(strings.TrimSpace(req.String("schema")), "public")
+	only := strings.TrimSpace(req.String("table"))
 
 	// The membership check before the walk, so "no such schema" is answered
 	// as itself rather than as an empty dump — which reads as "this schema
@@ -145,9 +149,15 @@ func schemaDDL(ctx context.Context, q querier, req plugin.Request) (view.View, e
 		return nil, verr
 	}
 
-	tables, om, err := readSchema(ctx, q, schema, req.Int("limit"))
+	tables, om, err := readSchema(ctx, q, schema, only, req.Int("limit"))
 	if err != nil {
 		return nil, classify(err, req)
+	}
+	if only != "" && len(tables) == 0 {
+		return nil, view.Errorf("pg.table.missing", "schema %s has no table named %q", quotedName(schema), only).
+			WithHint(nextCall(req, "pg.table.list", plugin.Arg{Name: "schema", Value: schema}) + " shows what is there. " +
+				"It lists a materialized view too, which is not described here, since its definition is a query; and " +
+				req.Surface().InputName("schema") + " names another schema").WithInput("table")
 	}
 
 	body := renderDDL(req, schema, tables, om)
@@ -187,8 +197,9 @@ func schemaNames(ctx context.Context, q querier) ([]string, error) {
 	return out, rows.Err()
 }
 
-// readSchema assembles the structure of one schema in four catalogue queries.
-func readSchema(ctx context.Context, q querier, schema string, limit int) ([]schemaTable, dropped, error) {
+// readSchema assembles the structure of one schema in four catalogue queries, or of the
+// one table of it that only names.
+func readSchema(ctx context.Context, q querier, schema, only string, limit int) ([]schemaTable, dropped, error) {
 	var om dropped
 	if limit <= 0 || limit > maxSchemaTables {
 		limit = maxSchemaTables
@@ -200,8 +211,9 @@ func readSchema(ctx context.Context, q querier, schema string, limit int) ([]sch
 		select c.relname, c.relkind = 'p'
 		from pg_class c join pg_namespace n on n.oid = c.relnamespace
 		where n.nspname = $1 and c.relkind in ('r', 'p')
+		  and ($3 = '' or c.relname = $3)
 		order by c.relname
-		limit $2`, schema, limit+1)
+		limit $2`, schema, limit+1, only)
 	if err != nil {
 		return nil, om, err
 	}
@@ -341,19 +353,21 @@ func readSchema(ctx context.Context, q querier, schema string, limit int) ([]sch
 
 	// What else lives here. Not drawn — a view is a query and a routine is a
 	// body — but counted, because "this schema has four views you are not
-	// seeing" is the difference between a partial answer and a wrong one.
+	// seeing" is the difference between a partial answer and a wrong one. Of
+	// one table it is that table's triggers alone: the schema's views are not
+	// missing from a description of a table.
 	err = q.QueryRow(ctx, `
 		select
 		  (select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace
-		     where n.nspname = $1 and c.relkind = 'v'),
+		     where $2 = '' and n.nspname = $1 and c.relkind = 'v'),
 		  (select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace
-		     where n.nspname = $1 and c.relkind = 'm'),
+		     where $2 = '' and n.nspname = $1 and c.relkind = 'm'),
 		  (select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-		     where n.nspname = $1),
+		     where $2 = '' and n.nspname = $1),
 		  (select count(*) from pg_trigger tg
 		     join pg_class c on c.oid = tg.tgrelid
 		     join pg_namespace n on n.oid = c.relnamespace
-		     where n.nspname = $1 and not tg.tgisinternal)`, schema).
+		     where n.nspname = $1 and ($2 = '' or c.relname = $2) and not tg.tgisinternal)`, schema, only).
 		Scan(&om.views, &om.matviews, &om.routines, &om.triggers)
 	if err != nil {
 		return nil, om, err
@@ -375,7 +389,11 @@ func readSchema(ctx context.Context, q querier, schema string, limit int) ([]sch
 // beats inventing one.
 func renderDDL(req plugin.Request, schema string, tables []schemaTable, om dropped) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "-- schema %s of %s on %s\n", quotedName(schema), req.String("database"), req.Reached(address(req)))
+	about := "schema " + quotedName(schema)
+	if only := strings.TrimSpace(req.String("table")); only != "" {
+		about = "table " + relation{schema: schema, name: only}.listed()
+	}
+	fmt.Fprintf(&b, "-- %s of %s on %s\n", about, req.String("database"), req.Reached(address(req)))
 	b.WriteString("--\n")
 	b.WriteString("-- Structure only: no expression crosses this boundary, because an expression\n" +
 		"-- is a place a value can hide. Defaults, check constraints, view and routine\n" +
