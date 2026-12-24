@@ -54,6 +54,7 @@ func keyListCapability() plugin.Capability {
 			"Never a value: this is the read tier, and redis.key.get is where contents live. " +
 			"Bounded, and it says when it stopped — a listing that quietly ended at a " +
 			"thousand reads exactly like a keyspace with a thousand keys in it.",
+		Actions: revealKey(plugin.ActionRow),
 		Run: func(ctx context.Context, req plugin.Request) (view.View, error) {
 			return withClient(ctx, req, func(ctx context.Context, c *client) (view.View, error) {
 				return keyListView(ctx, c, req)
@@ -62,6 +63,14 @@ func keyListCapability() plugin.Capability {
 	}, patternField(),
 		plugin.Field{Name: "limit", Short: "n", Type: plugin.Int, Config: "key.list.limit", Default: 200, Min: 1, Max: maxKeys,
 			Help: "how many keys to return"})
+}
+
+// revealKey is the key that shows what the key under the cursor holds, on the
+// two capabilities that show names only. It says what it is about to do in the
+// footer and does it on enter: a value is a session or a token as often as not,
+// and one put on a shared screen by a finger that slipped is not taken back.
+func revealKey(from plugin.ActionSource) []plugin.Action {
+	return []plugin.Action{{Key: "v", Label: "reveal", Target: "redis.key.get", Source: from, Confirm: true}}
 }
 
 // scanKeys walks SCAN until the cursor comes back to 0 or limit is reached,
@@ -174,6 +183,7 @@ func keyTreeCapability() plugin.Capability {
 			"user:42:session is a hierarchy that only the separator makes visible. This " +
 			"walks a pattern once and draws it, with a count at every level.\n\n" +
 			"Names and counts only, never a value. Same read tier as redis.key.list.",
+		Actions: revealKey(plugin.ActionNode),
 		Run: func(ctx context.Context, req plugin.Request) (view.View, error) {
 			return withClient(ctx, req, func(ctx context.Context, c *client) (view.View, error) {
 				return keyTreeView(ctx, c, req)
@@ -200,7 +210,7 @@ func keyTreeView(ctx context.Context, c *client, req plugin.Request) (view.View,
 	}
 	root := &treeNode{}
 	for _, k := range keys {
-		root.insert(splitKey(k, sep))
+		root.insert(splitKey(k, sep), k)
 	}
 	w := &treeRender{maxDepth: req.Int("depth"), sep: sep, sf: req.Surface()}
 	children := w.expand(root, 1)
@@ -225,9 +235,13 @@ func splitKey(key, sep string) []string {
 	return out
 }
 
+// treeNode is one level. key is the whole key that ends here, as the server
+// holds it: the segments down to a leaf do not spell it, since an empty one is
+// dropped.
 type treeNode struct {
 	children map[segment]*treeNode
 	keys     int
+	key      string
 }
 
 // segment is one level's name, and whether a key ends there. A key that is
@@ -239,9 +253,10 @@ type segment struct {
 	leaf bool
 }
 
-func (n *treeNode) insert(parts []string) {
+func (n *treeNode) insert(parts []string, key string) {
 	n.keys++
 	if len(parts) == 0 {
+		n.key = key
 		return
 	}
 	if n.children == nil {
@@ -253,7 +268,7 @@ func (n *treeNode) insert(parts []string) {
 		c = &treeNode{}
 		n.children[s] = c
 	}
-	c.insert(parts[1:])
+	c.insert(parts[1:], key)
 }
 
 type treeRender struct {
@@ -288,7 +303,14 @@ func (w *treeRender) expand(n *treeNode, depth int) []view.Node {
 		// and stays a folder, as fs's tree draws one.
 		listed := plugin.ListedName(s.name)
 		if s.leaf {
-			out = append(out, view.Node{Label: listed})
+			leaf := view.Node{Label: listed, Ref: c.key}
+			if c.keys > 1 {
+				// job:7 and job::7 are two keys and one leaf. Nothing on the
+				// screen says which of them a person means, so the leaf says it
+				// is two and neither is offered.
+				leaf = view.Node{Label: listed, Detail: format.CountOf(c.keys, "key") + " that differ only in their separators"}
+			}
+			out = append(out, leaf)
 			continue
 		}
 		node := view.Node{Label: listed + w.sep, Detail: format.CountOf(c.keys, "key")}
