@@ -168,7 +168,9 @@ The full page (`detail`) opens with the same rows and adds what they leave out: 
 
 ## mysql.query
 
-Runs inside a READ ONLY transaction, so the server refuses any statement that would write. rta does not inspect the SQL and does not try to — MySQL enforces it, which is the only place the enforcement is worth trusting.
+Runs one statement inside a READ ONLY transaction, so MySQL refuses a write to a table however it is spelled, a DELETE behind a WITH included. The statement begins as one that reads does: with SELECT, WITH, TABLE, VALUES, SHOW, DESCRIBE or EXPLAIN. What the transaction would not hold is refused before it is sent: a procedure, which may commit and write after, and what changes the server and no table, a KILL or a SET GLOBAL.
+
+The rest is the account's: one with the FILE privilege can write a file on the server with SELECT ... INTO OUTFILE, so connect as one that only reads.
 
 **Classified write for what it discloses, not what it changes.** It returns rows, and there is no table it may read by default because there is no table known to be safe. So it needs a grant a person issued, which is the operator saying that this agent may read this database's contents; the read tier below it describes the database and hands back nothing stored in it. Where the connection is a named profile, every call in this namespace needs one, the read tier included.
 
