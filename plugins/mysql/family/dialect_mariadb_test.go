@@ -3,7 +3,6 @@ package family
 import (
 	"context"
 	"errors"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -198,8 +197,7 @@ func TestTheDefaultTLSIsAskedOfAClientThatHasToBeAsked(t *testing.T) {
 	} {
 		dir := t.TempDir()
 		for _, tool := range []string{"mariadb-dump", "mariadb"} {
-			script := "#!/bin/sh\necho '" + tc.help + "'\n"
-			if err := os.WriteFile(filepath.Join(dir, tool), []byte(script), 0o755); err != nil {
+			if err := writeClient(filepath.Join(dir, tool), "echo '"+tc.help+"'\n"); err != nil {
 				t.Fatal(err)
 			}
 		}
