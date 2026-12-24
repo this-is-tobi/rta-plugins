@@ -558,6 +558,7 @@ func classify(ctx context.Context, err error, stderr string, args []string, sf p
 				"context's credential (a login, an SSO session, an exec credential plugin) has to run again, " +
 				"and the kubeconfig's exec block is where a plugin that cannot run is set up")
 	}
+	stderr = withoutLog(stderr)
 	msg := firstLine(stderr)
 	low := strings.ToLower(msg)
 	switch {
@@ -737,6 +738,32 @@ func loginHint(exe string) string {
 		return "the OIDC session has lapsed — run `kubectl` once in a terminal so " + exe + " can open the sign-in, then try again"
 	}
 	return "sign in with " + exe + " again — whatever refreshes its session — then try again"
+}
+
+// logLine is a line of client-go's own log. kubectl writes one ahead of the sentence it ends
+// on for each try at a server that does not answer, or that turned the credential down.
+var logLine = regexp.MustCompile(`^[IWEF]\d{4} \d{2}:\d{2}:\d{2}\.\d+\s+\d+ \S+:\d+\] `)
+
+// withoutLog is stderr without those lines, and without the block a value of several lines is
+// logged as: what kubectl has to say, where the first line was a time, a process id and a
+// file of its source. All of it when there is nothing else, since that is then the reason.
+func withoutLog(stderr string) string {
+	var said strings.Builder
+	block := false
+	for line := range strings.Lines(stderr) {
+		switch {
+		case block:
+			block = !strings.HasPrefix(line, " >")
+		case logLine.MatchString(line):
+			block = strings.HasSuffix(strings.TrimSpace(line), "=<")
+		default:
+			said.WriteString(line)
+		}
+	}
+	if strings.TrimSpace(said.String()) == "" {
+		return stderr
+	}
+	return said.String()
 }
 
 // firstLine trims kubectl's stderr to the sentence worth showing.
