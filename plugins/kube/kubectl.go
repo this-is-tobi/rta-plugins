@@ -323,8 +323,47 @@ func runStdin(ctx context.Context, sf plugin.Surface, stdin []byte, args ...stri
 		return out, nil
 	}
 	verr := classify(ctx, err, errBuf.String(), args, sf)
+	if verr.Code == "kube.unreachable" && triedLocalhost(errBuf.String(), args) {
+		// Without the gate: this call still holds its place in it, and the last one to ask
+		// for a second place would wait for the others to do the same.
+		cfg, cfgErr := readConfig(context.WithValue(ctx, gateKey{}, (*gate)(nil)), sf)
+		if cfgErr == nil && cfg.CurrentContext == "" {
+			verr = noContext(sf, cfg)
+		}
+	}
 	g.note(verr)
 	return nil, verr
+}
+
+// triedLocalhost is whether kubectl may have had no cluster to ask. With no context named by
+// the call and none current in the kubeconfig it does not say so: it asks localhost:8080,
+// where a cluster once answered in the clear, and reports that nothing is listening there.
+// rta gives a plugin none of the variables that would send it anywhere else.
+//
+// May have: a context can name that address too, for a `kubectl proxy`, and the kubeconfig
+// is what tells the two apart. Not a call that reads that file, whose failure would have it
+// read again, and again after that.
+func triedLocalhost(stderr string, args []string) bool {
+	return args[0] != "config" && strings.Contains(stderr, "localhost:8080") && contextInputOf(args) == ""
+}
+
+// noContext is the refusal of a call that names no context where the kubeconfig has none
+// current: none at all, or several of which none was chosen.
+func noContext(sf plugin.Surface, cfg kubeconfig) *view.Error {
+	if len(cfg.Contexts) == 0 {
+		return view.Errorf("kube.noconfig", "no kubeconfig context").
+			WithHint(contextHint(sf,
+				"ask the operator to put a kubeconfig with a context where this machine reads one",
+				"this machine's kubeconfig lists no context — `kubectl config get-contexts` is the same question, "+
+					"and KUBECONFIG names the files it reads"))
+	}
+	return noneCurrent(sf)
+}
+
+func noneCurrent(sf plugin.Surface) *view.Error {
+	return view.Errorf("kube.context.none", "no kubeconfig context is current").
+		WithHint(contextHint(sf, askWhichContext, sf.CapabilityName("kube.context.list")+" shows the contexts this machine has, and "+
+			sf.CapabilityName("kube.context.set")+" makes one current"))
 }
 
 // gate bounds how many kubectl calls one answer has running, for the answer that
@@ -515,9 +554,7 @@ func classify(ctx context.Context, err error, stderr string, args []string, sf p
 		// A kubeconfig that exists and names no current context: the one
 		// failure here that fell to kube.failed with the cluster's own words
 		// and no hint, when the two calls that fix it are this plugin's own.
-		return view.Errorf("kube.context.none", "no context is current in this machine's kubeconfig").
-			WithHint(contextHint(sf, askWhichContext, sf.CapabilityName("kube.context.list")+" shows the contexts this machine has, and "+
-				sf.CapabilityName("kube.context.set")+" makes one current"))
+		return noneCurrent(sf)
 	case strings.Contains(low, "context") && strings.Contains(low, "does not exist"),
 		strings.Contains(low, "context was not found"):
 		return view.Errorf("kube.context.unknown", "%s", msg).
