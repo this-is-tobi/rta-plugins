@@ -156,6 +156,24 @@ func TestThePointCountShowsItsCollectionListed(t *testing.T) {
 	}
 }
 
+// The name is one somebody chose, and a line with no status of its own is graded by
+// the word it leads with: a collection called errors made its own count read as a
+// failure.
+func TestACollectionNamedLikeAGradeDoesNotColourItsCount(t *testing.T) {
+	for _, name := range []string{"errors", "active", "pending"} {
+		f := newFakeQdrant(t, map[string]string{
+			"/collections/" + name + "/points/count": envelope(`{"count":7}`),
+		})
+		v, err := runPointsCount(t.Context(), reqAt(t, f, "qdrant.points.count", map[string]any{"collection": name}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := v.(view.KeyValue).GradeWord(0); got != view.StatusPlain {
+			t.Errorf("the line of the collection %s is graded %q", name, got)
+		}
+	}
+}
+
 // The scroll's columns are the payload's field names, and a field that is named
 // odd is quoted in the column, so a header never draws a control character and
 // two names that read alike are told apart.
