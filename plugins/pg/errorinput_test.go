@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgproto3"
@@ -93,6 +94,20 @@ func serveStatements(t *testing.T, code string, rows ...string) int {
 	return ln.Addr().(*net.TCPAddr).Port
 }
 
+// parsedLast is the text of the last statement a server of serveStatements was sent.
+var parsedLast atomic.Value
+
+// noStatement is whether a text holds blanks and line comments and nothing else, which
+// PostgreSQL answers as a query that is empty.
+func noStatement(sql string) bool {
+	for line := range strings.Lines(sql) {
+		if line = strings.TrimSpace(line); line != "" && !strings.HasPrefix(line, "--") {
+			return false
+		}
+	}
+	return true
+}
+
 func answerStatements(conn net.Conn, code string, rows []string) {
 	defer func() { _ = conn.Close() }()
 	b := pgproto3.NewBackend(conn, conn)
@@ -103,7 +118,7 @@ func answerStatements(conn net.Conn, code string, rows []string) {
 	b.Send(&pgproto3.ReadyForQuery{TxStatus: 'I'})
 	column := &pgproto3.RowDescription{Fields: []pgproto3.FieldDescription{
 		{Name: []byte("v"), DataTypeOID: 25, DataTypeSize: -1, TypeModifier: -1}}}
-	status, refused := byte('I'), false
+	status, refused, empty := byte('I'), false, false
 	for {
 		if err := b.Flush(); err != nil {
 			return
@@ -130,6 +145,8 @@ func answerStatements(conn net.Conn, code string, rows []string) {
 				refused = true
 				continue
 			}
+			parsedLast.Store(m.Query)
+			empty = noStatement(m.Query)
 			b.Send(&pgproto3.ParseComplete{})
 		case *pgproto3.Describe:
 			if refused {
@@ -138,6 +155,10 @@ func answerStatements(conn net.Conn, code string, rows []string) {
 			if m.ObjectType == 'S' {
 				b.Send(&pgproto3.ParameterDescription{})
 			}
+			if empty {
+				b.Send(&pgproto3.NoData{})
+				continue
+			}
 			b.Send(column)
 		case *pgproto3.Bind:
 			if !refused {
@@ -145,6 +166,10 @@ func answerStatements(conn net.Conn, code string, rows []string) {
 			}
 		case *pgproto3.Execute:
 			if refused {
+				continue
+			}
+			if empty {
+				b.Send(&pgproto3.EmptyQueryResponse{})
 				continue
 			}
 			for _, r := range rows {

@@ -480,6 +480,8 @@ func Plugin() plugin.Plugin {
 					"statement that would write — including the ones that do not look like " +
 					"writes, such as a SELECT over a data-modifying CTE. rta does not inspect " +
 					"the SQL, PostgreSQL enforces it.\n\n" +
+					"A statement may run over several lines, with its comments. A semicolon and a line " +
+					"break after it change nothing, and a second statement behind it is refused.\n\n" +
 					"**Classified write for what it discloses, not what it changes.** It returns rows, " +
 					"and there is no table it may read by default because there is no table known to " +
 					"be safe — orders carry addresses, events carry payloads, application logs carry " +
@@ -521,6 +523,13 @@ func Plugin() plugin.Plugin {
 							if err != nil {
 								return err
 							}
+							// PostgreSQL answers a text with no statement in it as
+							// it answers one that ran, with no command to name, and
+							// the page read as a query that had found nothing.
+							if rows.CommandTag().String() == "" {
+								return view.Errorf("pg.query.empty", "there is no statement to run, only blanks or comments").
+									WithInput("sql")
+							}
 							out = t
 							return nil
 						})
@@ -531,8 +540,14 @@ func Plugin() plugin.Plugin {
 					})
 				},
 			},
-				plugin.Field{Name: "sql", Type: plugin.Text, Required: true, Positional: true,
-					Help: "the query to run"},
+				// Piped, since a statement is kept in a file or written by a
+				// program as often as it is typed. The text goes to the server as
+				// it came, in the message that takes one statement: PostgreSQL
+				// reads past its comments and what `echo` ends it with, and
+				// refuses a second statement, so what a pipe gives runs under the
+				// same rule as what a person typed.
+				plugin.Field{Name: "sql", Type: plugin.Text, Positional: true, Piped: true,
+					Help: "the query to run, one statement a call"},
 				// **The one result set in this plugin whose size the caller
 				// decides.** Every other listing here declares a limit and
 				// applies it in SQL; this one is the caller's own text, and

@@ -453,6 +453,11 @@ func statementInput(verr *view.Error, err error) *view.Error {
 	if verr.Code != "pg.query.failed" || !errors.As(err, &pgErr) {
 		return verr
 	}
+	// What a file of several statements is answered with, in words about a
+	// prepared statement that nobody who wrote the file prepared.
+	if pgErr.Code == "42601" { // syntax_error
+		verr.Hint += " — a call runs one statement, and another one behind a semicolon is a syntax error too"
+	}
 	switch code := pgErr.Code; {
 	case strings.HasPrefix(code, "42"), strings.HasPrefix(code, "22"),
 		strings.HasPrefix(code, "0A"), strings.HasPrefix(code, "21"),
