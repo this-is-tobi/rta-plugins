@@ -401,12 +401,15 @@ func TestIssueShowRefusesAPullRequest(t *testing.T) {
 }
 
 func TestEveryListOpensItsRowsDetail(t *testing.T) {
-	want := map[string]plugin.Action{
-		"github.issue.list": {Key: "enter", Label: "show", Target: "github.issue.show", Source: plugin.ActionRow, Bare: true,
-			Seed: map[string]string{"number": "#"}},
-		"github.pr.list": {Key: "enter", Label: "show", Target: "github.pr.show", Source: plugin.ActionRow, Bare: true,
-			Seed: map[string]string{"number": "#"}},
-		"github.run.list": {Key: "enter", Label: "show", Target: "github.run.show", Source: plugin.ActionRow, Bare: true},
+	want := map[string][]plugin.Action{
+		"github.issue.list": {{Key: "enter", Label: "show", Target: "github.issue.show", Source: plugin.ActionRow, Bare: true,
+			Seed: map[string]string{"number": "#"}}},
+		"github.pr.list": {{Key: "enter", Label: "show", Target: "github.pr.show", Source: plugin.ActionRow, Bare: true,
+			Seed: map[string]string{"number": "#"}}},
+		"github.run.list": {
+			{Key: "enter", Label: "show", Target: "github.run.show", Source: plugin.ActionRow, Bare: true},
+			{Key: "R", Label: "retry run", Target: "github.run.retry", Source: plugin.ActionRow, Confirm: true},
+			{Key: "X", Label: "cancel run", Target: "github.run.cancel", Source: plugin.ActionRow, Confirm: true}},
 	}
 	for _, c := range Plugin().Capabilities {
 		w, listed := want[c.ID]
@@ -414,7 +417,7 @@ func TestEveryListOpensItsRowsDetail(t *testing.T) {
 			continue
 		}
 		delete(want, c.ID)
-		if len(c.Actions) != 1 || !reflect.DeepEqual(c.Actions[0], w) {
+		if !reflect.DeepEqual(c.Actions, w) {
 			t.Errorf("%s actions = %+v, want %+v", c.ID, c.Actions, w)
 		}
 	}
@@ -423,12 +426,12 @@ func TestEveryListOpensItsRowsDetail(t *testing.T) {
 	}
 }
 
-// A row's enter runs with what the row holds and nothing of the listing it
-// came from, and the TUI fills an input from the column named for it. So each
-// list names its rows' repository: without that column, enter on a list read
-// with --repo other/x opened the record of that number in the repository the
-// checkout or the config names. A narrow screen gives the column up first,
-// since every row of one listing says the same, and the row still holds it.
+// A key on a row fills an input from the column named for it, and a listing read in a
+// checkout was given no repository to hand over beside it. So each list names its rows'
+// repository: without that column, a key onto a write or a log, which takes its
+// repository from no checkout, went to the one the configuration names or to none. A
+// narrow screen gives the column up first, since every row of one listing says the
+// same, and the row still holds it.
 func TestEveryListNamesItsRowsRepository(t *testing.T) {
 	srv := fakeGitHub(t, map[string]string{
 		"/search/issues":   `{"total_count":1,"items":[{"number":1,"title":"t","state":"open","user":{"login":"ann"}}]}`,
@@ -582,11 +585,16 @@ func TestChecksRefusedToTheTokenAreNotAWarning(t *testing.T) {
 // A run's page is opened to find what failed, and the log says why: L on a job
 // reads it, with the job's own id and the repository it is in. log.get names its
 // repository in a grant and so takes it from no checkout: a row without that
-// column would open a form asking for what the page already knew.
+// column would be refused for want of what the page already knew.
 func TestAJobsRowOpensItsLog(t *testing.T) {
 	at := slices.IndexFunc(Plugin().Capabilities, func(c plugin.Capability) bool { return c.ID == "github.run.show" })
-	want := []plugin.Action{{Key: "L", Label: "log", Target: "github.log.get", Source: plugin.ActionRow, Bare: true,
-		Seed: map[string]string{"id": "Job ID"}}}
+	want := []plugin.Action{
+		{Key: "L", Label: "log", Target: "github.log.get", Source: plugin.ActionRow, Bare: true,
+			Seed: map[string]string{"id": "Job ID"}},
+		// About the run, whatever job the cursor is on: GitHub runs again the jobs of
+		// a run that failed, and not the one a row is about.
+		{Key: "R", Label: "retry run", Target: "github.run.retry", Source: plugin.ActionSelf, Confirm: true},
+		{Key: "X", Label: "cancel run", Target: "github.run.cancel", Source: plugin.ActionSelf, Confirm: true}}
 	if got := Plugin().Capabilities[at].Actions; !reflect.DeepEqual(got, want) {
 		t.Errorf("actions = %+v, want %+v", got, want)
 	}

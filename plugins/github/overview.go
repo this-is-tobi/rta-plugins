@@ -14,12 +14,17 @@ import (
 
 func overviewCapability() plugin.Capability {
 	// enter on a row opens its own page, in the repository its Repo column
-	// names: a bare action runs with what the row holds and nothing else.
+	// names: the lists about you cross repositories, and nothing but the row
+	// says which one it is in.
 	show := func(target, section string, seed map[string]string) plugin.Action {
 		return plugin.Action{Key: "enter", Label: "show", Target: target, Source: plugin.ActionRow, Bare: true,
 			Seed: seed, Section: section}
 	}
 	number := map[string]string{"number": "#"}
+	// A row of `branch` is a workflow's latest run that ended, and it failed: there
+	// is something to run again and nothing to cancel.
+	retry := retryRun(plugin.ActionRow)
+	retry.Section = "branch"
 	return cap(plugin.Capability{
 		ID:       "github.overview",
 		Title:    "Reviews and issues",
@@ -39,7 +44,7 @@ func overviewCapability() plugin.Capability {
 			"`detail` is the page: those lines, the account, then the list behind each, `limit` rows of it and how " +
 			"many there are in all, the five most recently updated other issues, and the repository's facts. A red " +
 			"workflow names the commit that broke it, a pull request of yours its checks, review and merge, and " +
-			"enter opens a row. A fine-grained token cannot be given the checks of a private repository, and that " +
+			"enter opens a row; R on a red workflow runs its failed jobs again, once you have said so. A fine-grained token cannot be given the checks of a private repository, and that " +
 			"column says so.\n\n" +
 			"A refresh of the tile spends two requests of the hour's budget, one point of GraphQL's and three of the " +
 			"thirty searches a minute a token has; the page spends five searches. A server that refuses the " +
@@ -53,6 +58,7 @@ func overviewCapability() plugin.Capability {
 		Run: runOverview,
 		Actions: []plugin.Action{
 			show("github.run.show", "branch", nil),
+			retry,
 			show("github.pr.show", "review", number),
 			show("github.pr.show", "yours", number),
 			show("github.issue.show", "incidents", number),

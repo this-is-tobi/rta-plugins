@@ -37,14 +37,17 @@ func runShowCapability() plugin.Capability {
 		Examples: []plugin.Example{{Title: "the jobs of a run", Inputs: map[string]any{"id": 1234567890}}},
 		Description: "Each job of the run (its latest attempt), its outcome and duration, and for a job that failed " +
 			"the step it failed at — the place to start reading. The job's id is what `github.log.get` takes, " +
-			"and in the TUI L on a job opens the end of its log.",
+			"and in the TUI L on a job opens the end of its log. R there runs the run's failed jobs again and X " +
+			"cancels it, each asking first.",
 		Agent: "Jobs of one Actions run by `id` (from github.run.list): outcome, duration, failed step, job id for github.log.get.",
 		Run:   runRunShow,
 		// Bare, since the row has all the log needs: which job, and the repository
 		// it is in, which log.get takes from no checkout. An agent calls log.get
 		// under its grant as before; the key is a person's.
 		Actions: []plugin.Action{{Key: "L", Label: "log", Target: "github.log.get", Source: plugin.ActionRow, Bare: true,
-			Seed: map[string]string{"id": "Job ID"}}},
+			Seed: map[string]string{"id": "Job ID"}},
+			// The run's and no job's: GitHub runs again every job of it that failed.
+			retryRun(plugin.ActionSelf), cancelRun(plugin.ActionSelf)},
 	},
 		plugin.Field{Name: "id", Type: plugin.Int, Required: true, Positional: true, Min: 1, Help: "the run's id, from github.run.list"},
 		repoField(),

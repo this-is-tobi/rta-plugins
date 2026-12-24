@@ -160,14 +160,15 @@ func named(key, text string) view.Pair {
 
 func timeCol(name string) view.Column { return view.Column{Name: name, Kind: view.KindTimestamp} }
 
-// repoCol names the repository each row of a listing is in, as owner/name.
-// enter on a row runs with what the row holds and nothing of the listing it
-// came from, and the TUI fills an input from the column named for it: without
-// this column, enter on a list read with --repo other/x opened the record of
-// that number in the repository the checkout or the config names. Every row
-// of one listing says the same, so a narrow screen gives the column up first,
-// before any the listing ranks, and the row still holds it. A list that crosses
-// repositories names the column itself: there it is half of which row this is.
+// repoCol names the repository each row of a listing is in, as owner/name. A
+// key on a row fills an input from the column named for it, and only then from
+// what a person gave the listing. One read in a checkout was given nothing: a
+// read finds the repository there again, and a write or a log, which takes its
+// own from no checkout, would go to the one the configuration names, or be
+// refused for naming none. Every row of one listing says the same, so a narrow
+// screen gives the column up first, before any the listing ranks, and the row
+// still holds it. A list that crosses repositories names the column itself:
+// there it is half of which row this is.
 func repoCol() view.Column { return view.Column{Name: "Repo", Priority: 9} }
 
 // numberCol is what an issue or a pull request is opened by, and titleCol what
