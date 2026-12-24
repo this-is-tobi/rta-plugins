@@ -296,6 +296,13 @@ func unpack(ctx context.Context, req plugin.Request, src *source, root *os.Root)
 				return writeErr(clean, err)
 			}
 		case kindSymlink:
+			// Its target was judged from the folder its path names. A file system that takes two
+			// spellings for one name, as macOS does of upper and lower case, may have a link of
+			// the archive's there, and from where that leads the same target leads elsewhere.
+			// Only the disk knows, once the entries before this one are on it.
+			if met := existing(root, clean, e.kind, map[string]bool{}); met != nil {
+				return view.Errorf("archive.refused", "%s: %s", format.Clip(plugin.ListedName(e.name), 80), texts(met))
+			}
 			if err := root.Symlink(e.link, clean); err != nil {
 				return writeErr(clean, err)
 			}
