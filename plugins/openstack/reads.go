@@ -53,6 +53,22 @@ func hasNext(links []link) bool {
 	return false
 }
 
+// The project and the region of a row are the same on every one of a list, and no news to
+// whoever reads it: a line too short for the whole does without them before anything else.
+// They are for the keys on the row, which act there and nowhere else (rowKey).
+const (
+	projectColumn = "Project"
+	regionColumn  = "Region"
+)
+
+func placeColumns() []view.Column {
+	return []view.Column{{Name: projectColumn, Priority: 11}, {Name: regionColumn, Priority: 10}}
+}
+
+func (s *session) placeCells(types []string) []view.Cell {
+	return []view.Cell{view.Plain(s.project), view.Plain(s.regionOf(types))}
+}
+
 // --- servers ---------------------------------------------------------------
 
 type serverRep struct {
@@ -85,10 +101,16 @@ func serverListCapability() plugin.Capability {
 		Keywords: []string{"instances", "vms", "nova", "compute"},
 		Examples: []plugin.Example{{Title: "servers in error", Inputs: map[string]any{"status": "ERROR"}}},
 		Description: "Each server's name, status, flavor, the addresses it has on each network (floating ones " +
-			"marked), availability zone and, for one in ERROR, the fault Nova recorded — which says why. " +
+			"marked), availability zone and, for one in ERROR, the fault Nova recorded — which says why; and the " +
+			"project and region they are all in. " +
 			"Newest first. `status` filters as Nova does: ACTIVE, ERROR, SHUTOFF, BUILD…",
-		Agent: "Servers of the project, newest first: name, status, flavor, addresses per network (floating marked), zone, Nova's fault for one in ERROR; `status` filters (ACTIVE, ERROR, SHUTOFF…).",
-		Run:   runServerList,
+		Agent: "Servers of the project, newest first: name, status, flavor, addresses per network (floating marked), zone, Nova's fault for one in ERROR, project and region; `status` filters (ACTIVE, ERROR, SHUTOFF…).",
+		Actions: []plugin.Action{
+			rowKey("R", "restart", "openstack.server.restart", "server", "Name"),
+			rowKey("X", "stop", "openstack.server.stop", "server", "Name"),
+			rowKey("s", "start", "openstack.server.start", "server", "Name"),
+		},
+		Run: runServerList,
 	},
 		plugin.Field{Name: "status", Type: plugin.String, Default: "", Help: "only servers in this state, such as ERROR or SHUTOFF"},
 		plugin.Field{Name: "name", Type: plugin.String, Default: "", Help: "only servers whose name matches this regular expression, as Nova filters"},
@@ -113,16 +135,18 @@ func runServerList(ctx context.Context, req plugin.Request) (view.View, error) {
 		if verr := s.get(ctx, computeTypes, "servers/detail", q, &answer); verr != nil {
 			return nil, verr
 		}
-		t := view.Table{Columns: []view.Column{col("Name"), {Name: "Status", Kind: view.KindStatus}, {Name: "Flavor", Priority: 1},
+		t := view.Table{Columns: []view.Column{{Name: "Name", Kind: view.KindName}, {Name: "Status", Kind: view.KindStatus}, {Name: "Flavor", Priority: 1},
 			col("Addresses"), {Name: "Zone", Priority: 3}, {Name: "Created", Kind: view.KindTimestamp, Priority: 2}, col("Fault"),
 			idCol(answer.Servers, func(sv serverRep) string { return sv.Name })}}
+		t.Columns = append(t.Columns, placeColumns()...)
 		for _, sv := range answer.Servers {
 			flavor := sv.Flavor.OriginalName
 			if flavor == "" {
 				flavor = sv.Flavor.ID
 			}
-			t.Add(view.Plain(sv.Name), serverCell(sv.Status), view.Plain(flavor), view.Plain(addresses(sv)),
-				view.Plain(sv.Zone), stampCell(time.Time(sv.Created)), view.Plain(format.Clip(sv.reason(), 100)), view.Plain(sv.ID))
+			t.Add(append([]view.Cell{nameCell(sv.Name), serverCell(sv.Status), view.Plain(flavor), view.Plain(addresses(sv)),
+				view.Plain(sv.Zone), stampCell(time.Time(sv.Created)), view.Plain(format.Clip(sv.reason(), 100)), view.Plain(sv.ID)},
+				s.placeCells(computeTypes)...)...)
 		}
 		if hasNext(answer.Links) {
 			t = partial(t, limit, "server", req.Surface())
@@ -241,7 +265,7 @@ func runNetworkList(ctx context.Context, req plugin.Request) (view.View, error) 
 // neutronPath is a Neutron resource's path below its endpoint, which some
 // catalogs publish with the API version and most without.
 func (s *session) neutronPath(resource string) string {
-	if base, verr := s.endpoint(networkTypes...); verr == nil && strings.HasSuffix(base, "/v2.0") {
+	if at, verr := s.endpoint(networkTypes...); verr == nil && strings.HasSuffix(at.URL, "/v2.0") {
 		return resource
 	}
 	return "v2.0/" + resource
