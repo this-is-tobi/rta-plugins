@@ -287,20 +287,20 @@ func (s *session) classifyStatus(resp *http.Response, body []byte) *view.Error {
 	sf := s.req.Surface()
 	if resp.Request.Method != http.MethodGet {
 		switch resp.StatusCode {
-		case http.StatusForbidden, http.StatusBadRequest, http.StatusConflict:
+		case http.StatusForbidden, http.StatusBadRequest:
 			return view.Errorf("gitlab.refused", "GitLab refused it: %s", detail).
-				WithHint("the token needs the api scope, and its user at least the Developer role on the project; " +
-					"GitLab also refuses to retry a job that cannot be, or to cancel one that has finished")
+				WithHint("the token needs the api scope, and its user at least the Developer role on the project and, " +
+					"for a protected branch, the right to merge or push to it")
+		// One retry of a pipeline runs at a time.
+		case http.StatusConflict:
+			return view.Errorf("gitlab.conflict", "GitLab refused it: %s", detail).
+				WithHint("another call got there first: " + sf.CapabilityName("gitlab.pipeline.show") + " says how far the jobs are")
 		}
 	}
 	switch resp.StatusCode {
 	case http.StatusTooManyRequests:
-		reset := "later"
-		if n, err := strconv.ParseInt(resp.Header.Get("RateLimit-Reset"), 10, 64); err == nil {
-			reset = "at " + time.Unix(n, 0).UTC().Format(time.RFC3339)
-		}
 		return view.Errorf("gitlab.rate.limited", "%s is over the instance's rate limit", s.who()).
-			WithHint("requests are accepted again " + reset)
+			WithHint("requests are accepted again " + acceptedAgain(resp.Header))
 	case http.StatusUnauthorized:
 		if s.token == "" {
 			return s.tokenRequired()
@@ -321,6 +321,20 @@ func (s *session) classifyStatus(resp *http.Response, body []byte) *view.Error {
 	}
 	return view.Errorf("gitlab.request.failed", "%s returned %d: %s", s.reached(), resp.StatusCode, detail).
 		WithHint(sf.SettingsHint("gitlab.overview"))
+}
+
+// acceptedAgain is when a refusal for too many requests says the next is taken. The limit
+// on every request names the moment, RateLimit-Reset; the ones on retries and cancels, the
+// application's own, say only how many seconds away it is.
+func acceptedAgain(header http.Header) string {
+	at := func(t time.Time) string { return "at " + t.UTC().Format(time.RFC3339) }
+	if n, err := strconv.ParseInt(header.Get("RateLimit-Reset"), 10, 64); err == nil {
+		return at(time.Unix(n, 0))
+	}
+	if n, err := strconv.Atoi(header.Get("Retry-After")); err == nil {
+		return at(time.Now().Add(time.Duration(n) * time.Second))
+	}
+	return "later"
 }
 
 // refused words a call to GitLab that ended before an answer came back, as
