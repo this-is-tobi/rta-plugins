@@ -774,6 +774,11 @@ func (s *session) administration(ctx context.Context) (administration, *view.Err
 		reach: ", and with it every realm of this server"}, nil
 }
 
+// mostHolders is how many accounts that hold one role are read and named. One more
+// is asked for, which is how a role with more of them is told from one with as many:
+// the server answers a listing up to its bound and says nothing of the rest.
+const mostHolders = 100
+
 // auditAdmins names who holds the roles that administer the realm —
 // directly assigned, which is what the API's per-role listing answers; a
 // role reached through a group or a composite is not in it, and the detail
@@ -801,7 +806,7 @@ func (s *session) auditAdmins(ctx context.Context, r *findings.Report) {
 // auditHolders names the accounts at path, the holders of role.
 func (s *session) auditHolders(ctx context.Context, r *findings.Report, role, path, reach string) {
 	var users []userRep
-	if verr := s.get(ctx, path, query("max", "100"), &users); verr != nil {
+	if verr := s.get(ctx, path, query("max", strconv.Itoa(mostHolders+1)), &users); verr != nil {
 		// Said rather than skipped: this group answers "who administers
 		// this realm", and a role whose holders could not be listed
 		// leaves that question open — while a group with no rows at all
@@ -815,6 +820,11 @@ func (s *session) auditHolders(ctx context.Context, r *findings.Report, role, pa
 		}
 		return
 	}
+	count, whom := findings.Plural(len(users), "account"), ": "
+	if len(users) > mostHolders {
+		users = users[:mostHolders]
+		count, whom = "more than "+findings.Plural(mostHolders, "account"), ", these among them: "
+	}
 	names := make([]string, 0, len(users))
 	serviceAccounts := 0
 	for _, u := range users {
@@ -824,7 +834,7 @@ func (s *session) auditHolders(ctx context.Context, r *findings.Report, role, pa
 		}
 	}
 	sort.Strings(names)
-	detail := findings.Plural(len(users), "account") + " " + format.Plural(len(users), "holds", "hold") + " it directly" + reach + ": " + listedAll(names)
+	detail := count + " " + format.Plural(len(users), "holds", "hold") + " it directly" + reach + whom + listedAll(names)
 	status := findings.Info
 	if serviceAccounts > 0 {
 		status = findings.Warn
