@@ -3,7 +3,9 @@ package main
 import (
 	"archive/zip"
 	"bytes"
+	"cmp"
 	"hash/crc32"
+	"io/fs"
 	"math/rand/v2"
 	"os"
 	"path/filepath"
@@ -21,6 +23,7 @@ type zipped struct {
 	flags  uint16
 	size   uint64 // as the header says it, or the length of stored when 0
 	crc    uint32 // as the header says it, or stored's own when 0
+	mode   fs.FileMode
 }
 
 func writeZip(t *testing.T, path string, items []zipped) {
@@ -36,7 +39,7 @@ func writeZip(t *testing.T, path string, items []zipped) {
 		if h.CRC32 == 0 {
 			h.CRC32 = crc32.ChecksumIEEE([]byte(it.stored))
 		}
-		h.SetMode(0o644)
+		h.SetMode(cmp.Or(it.mode, 0o644))
 		w, err := zw.CreateRaw(h)
 		if err != nil {
 			t.Fatal(err)
