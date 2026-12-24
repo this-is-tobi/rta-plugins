@@ -4,8 +4,8 @@ The first-party plugins for [rta](https://github.com/this-is-tobi/rta), and the 
 
 | Plugin | Service | Capabilities |
 | --- | --- | --- |
-| [`pg`](./plugins/pg/) | PostgreSQL | 11 |
-| [`mysql`](./plugins/mysql/) | MySQL. Reaches a MariaDB server for the capabilities that connect in-process, but not for `dump`/`restore`, which pass MySQL 8's own flags to a client that has them | 10 |
+| [`pg`](./plugins/pg/) | PostgreSQL | 13 |
+| [`mysql`](./plugins/mysql/) | MySQL. Reaches a MariaDB server for the capabilities that connect in-process, but not for `dump`/`restore`, which pass MySQL 8's own flags to a client that has them | 12 |
 | [`mariadb`](./plugins/mariadb/) | MariaDB, adding Galera cluster state to the replication view, and a `dump`/`restore` pair spelled the way that client spells it | 10 |
 | [`etcd`](./plugins/etcd/) | etcd v3: cluster health, members, leases, the keyspace, and a snapshot of the whole backend | 7 |
 | [`qdrant`](./plugins/qdrant/) | Qdrant: collections, their configuration and index health | 7 |
