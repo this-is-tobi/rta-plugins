@@ -44,6 +44,13 @@ const (
 	maxTokenTTL = "49710d"
 )
 
+// meantNamespace is the namespace a revoke is meant for, which the row of a listing knows
+// and revoke's own `namespace` cannot be told by one: that input is the operator's, so that a
+// grant naming one identity does not reach its namesake elsewhere. This one chooses nothing.
+// A call whose namespace turns out to be another is refused, so whoever may make the call may
+// state it.
+const meantNamespace = "in-namespace"
+
 func serviceAccountCapabilities() []plugin.Capability {
 	return []plugin.Capability{
 		cap(plugin.Capability{
@@ -126,7 +133,12 @@ func serviceAccountCapabilities() []plugin.Capability {
 			Safety:     plugin.Read,
 			Idempotent: true,
 			Scope:      "namespace",
-			Run:        runServiceAccountList,
+			// The key opens the page that asks. The row hands its namespace on as
+			// the one the call is meant for and not as the one it is made in,
+			// which is Local and which no row fills.
+			Actions: []plugin.Action{{Key: "x", Label: "revoke", Target: "kube.serviceaccount.revoke", Source: plugin.ActionRow,
+				Seed: map[string]string{"name": "Name", meantNamespace: "Namespace"}}},
+			Run: runServiceAccountList,
 		}, nsFields()...),
 		cap(plugin.Capability{
 			ID:       "kube.serviceaccount.revoke",
@@ -168,7 +180,9 @@ func serviceAccountCapabilities() []plugin.Capability {
 					// Live for nsFields' reason: a cluster read answers a
 					// press, not a keystroke.
 					Help: "namespace it was provisioned in",
-					Live: true, Suggest: suggestNamespaces},
+					Live: true, Suggest: suggestMeantNamespace},
+				{Name: meantNamespace, Type: plugin.String,
+					Help: "act only if this is the namespace the call is for"},
 			},
 			Run: runServiceAccountRevoke,
 		}),
@@ -491,6 +505,16 @@ func suggestProvisionedAccounts(ctx context.Context, req plugin.Request) []strin
 	return names
 }
 
+// suggestMeantNamespace completes revoke's namespace with the one the call is for, where a row
+// has said it, since any other would be refused, and with the cluster's namespaces where none
+// has.
+func suggestMeantNamespace(ctx context.Context, req plugin.Request) []string {
+	if meant := strings.TrimSpace(req.String(meantNamespace)); meant != "" {
+		return []string{meant}
+	}
+	return suggestNamespaces(ctx, req)
+}
+
 func runServiceAccountList(ctx context.Context, req plugin.Request) (view.View, error) {
 	l, verr := listingOf(req)
 	if verr != nil {
@@ -549,6 +573,15 @@ func runServiceAccountRevoke(ctx context.Context, req plugin.Request) (view.View
 	s, verr := selectionOf(req)
 	if verr != nil {
 		return nil, verr
+	}
+	if meant := strings.TrimSpace(req.String(meantNamespace)); meant != "" && meant != namespace {
+		input, next := "namespace", revokeCall(s, name, meant)+" is the call for that one"
+		if req.Surface() == plugin.SurfaceMCP {
+			input, next = meantNamespace, "which namespace it acts in is the operator's to set"
+		}
+		return nil, view.Errorf("kube.serviceaccount.namespace.other",
+			"this call is for %q in namespace %q, and the one it was given is %q", name, meant, namespace).
+			WithHint("nothing was changed: " + next).WithInput(input)
 	}
 
 	raw, verr := run(ctx, s.sf, s.args("get", "serviceaccount", name, "-o", "json")...)

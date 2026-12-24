@@ -653,6 +653,9 @@ func TestAPageWithUnreadNamespacesPassesTheViewRules(t *testing.T) {
 		lc.refuse(t, c, "gitea")
 		capability := capabilityNamed(t, lc.id)
 		capability.NoPreview = false
+		// A key opens a capability of the plugin, and what these copies have to
+		// show is how their page is laid out.
+		capability.Actions = nil
 		caps = append(caps, capability)
 		inputs[lc.id] = map[string]any{"namespace": named}
 	}
