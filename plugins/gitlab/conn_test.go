@@ -20,6 +20,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -349,7 +350,9 @@ func TestARedirectIsFollowedOnlyWhereTheCallStaysWhatItWas(t *testing.T) {
 	}
 	asked = nil
 	_, verr := reach(t, "gitlab.pipeline.cancel", in)
-	if code(verr) != "gitlab.redirect.refused" || len(asked) != 1 {
+	// The pipeline is read before it is cancelled, and that read is followed.
+	writes := slices.DeleteFunc(slices.Clone(asked), func(r string) bool { return strings.HasPrefix(r, "GET ") })
+	if code(verr) != "gitlab.redirect.refused" || len(writes) != 1 {
 		t.Errorf("%s after %q, want gitlab.redirect.refused after the one POST", told(verr), asked)
 	}
 }

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"net/url"
 	"strconv"
 
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -23,7 +24,8 @@ func pipelineRetryCapability() plugin.Capability {
 		Keywords: []string{"rerun", "flaky", "ci"},
 		Examples: []plugin.Example{{Title: "retry a flaky pipeline", Inputs: map[string]any{"id": 123456}}},
 		Description: "Retries every failed or cancelled job of the pipeline, in the same pipeline; the jobs that " +
-			"passed keep their result. A manual job is not started by it.\n\n" +
+			"passed keep their result. A manual job is not started by it, and a pipeline with no failed or " +
+			"cancelled job is refused.\n\n" +
 			"**Behind a grant naming the project**: a job run again runs with the project's CI variables, " +
 			"and a job that deploys deploys again.",
 		Agent: "Retries the failed and cancelled jobs of a pipeline by `id` (from gitlab.pipeline.list). Not idempotent: each call is another attempt. Needs a grant naming the project.",
@@ -45,8 +47,9 @@ func pipelineCancelCapability() plugin.Capability {
 		Keywords: []string{"stop", "abort", "ci"},
 		Examples: []plugin.Example{{Title: "cancel a pipeline", Inputs: map[string]any{"id": 123456}}},
 		Description: "Cancels every pending or running job of the pipeline. Jobs that already finished keep their " +
-			"result, and `gitlab.pipeline.retry` runs the cancelled ones again.",
-		Agent: "Cancels the pending and running jobs of a pipeline by `id` (from gitlab.pipeline.list). Needs a grant naming the project.",
+			"result, and `gitlab.pipeline.retry` runs the cancelled ones again. A pipeline that has finished is " +
+			"refused: there is nothing left to cancel.",
+		Agent: "Cancels the pending and running jobs of a pipeline by `id` (from gitlab.pipeline.list); a finished one is refused. Needs a grant naming the project.",
 		// Idempotent: a second cancel finds nothing left running.
 		Safety:     plugin.Write,
 		Idempotent: true,
@@ -115,6 +118,11 @@ func act(ctx context.Context, req plugin.Request, kind, action, would, done stri
 	if req.DryRun {
 		return view.Text{Body: "would " + would + " " + id + " in " + project + " on " + s.reached()}, nil
 	}
+	if kind == "pipelines" {
+		if verr := s.nothingToDo(ctx, path+"/pipelines/"+id, action); verr != nil {
+			return nil, verr
+		}
+	}
 	var acted actedRep
 	if verr := s.post(ctx, path+"/"+kind+"/"+id+"/"+action, &acted); verr != nil {
 		return nil, verr
@@ -135,4 +143,48 @@ func act(ctx context.Context, req plugin.Request, kind, action, would, done stri
 		pairs = append(pairs, view.Pair{Key: "url", Value: acted.WebURL})
 	}
 	return view.KeyValue{Pairs: pairs}, nil
+}
+
+// nothingToDo refuses an action GitLab would take, do nothing about and answer with a
+// success. A cancel of a pipeline that has finished is a 200 with the pipeline as it was
+// (gitlab-org/gitlab issue 519143, held back as a breaking change), and a retry of one with
+// no failed or cancelled job "has no effect" (docs.gitlab.com/api/pipelines) and is a 201.
+// Neither answer can be told from one that did something: a pipeline whose jobs were just
+// cancelled may well read as failed. So what the action would act on is read first.
+//
+// A token may be allowed to act on a pipeline and not to read it, so a read that is refused
+// stops nothing. Any other failure is one the action would meet too, and is the answer.
+func (s *session) nothingToDo(ctx context.Context, pipeline, action string) *view.Error {
+	name := "pipeline " + strconv.Itoa(s.req.Int("id"))
+	show := s.req.Surface().CapabilityName("gitlab.pipeline.show")
+	if action == "cancel" {
+		var p pipelineRep
+		if verr := s.get(ctx, pipeline, nil, &p); verr != nil {
+			return unlessDenied(verr)
+		}
+		switch p.Status {
+		case "success", "failed", "canceled", "skipped":
+			return view.Errorf("gitlab.pipeline.finished", "%s has finished (%s): there is nothing left to cancel", name, p.Status).
+				WithHint(show + " says how each of its jobs ended").WithInput("id")
+		}
+		return nil
+	}
+	var jobs []pipelineJobRep
+	q := url.Values{"scope[]": {"failed", "canceled"}, "per_page": {"1"}}
+	if verr := s.get(ctx, pipeline+"/jobs", q, &jobs); verr != nil {
+		return unlessDenied(verr)
+	}
+	if len(jobs) == 0 {
+		return view.Errorf("gitlab.pipeline.nothing", "%s has no job that failed or was cancelled: there is nothing to run again", name).
+			WithHint(show + " says how far each of its jobs is; a pipeline one of them started is another one, retried by an id of its own").
+			WithInput("id")
+	}
+	return nil
+}
+
+func unlessDenied(verr *view.Error) *view.Error {
+	if verr.Code == "gitlab.denied" {
+		return nil
+	}
+	return verr
 }
