@@ -1,6 +1,8 @@
 package main
 
 import (
+	"cmp"
+	"strings"
 	"testing"
 
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -162,6 +164,64 @@ func TestARefusalOfOneInputNamesIt(t *testing.T) {
 			}
 			if _, declared := c.ErrorInput(verr); tc.input != "" && !declared {
 				t.Errorf("%s: %s names %q, which it does not declare", tc.id, verr.Code, verr.Input)
+			}
+		})
+	}
+}
+
+// What went wrong is docker's to say, and what to do next is said beside it: which context
+// there is, where the one nobody gave comes from, and who may open the socket. A permission
+// that was refused is not always the socket's. An SSH login can be, and so can something the
+// daemon itself was asked to do, when the socket was open all along.
+func TestARefusalOfTheDaemonSaysWhatToDoNext(t *testing.T) {
+	const (
+		deniedLogin = "echo 'error during connect: Get \"http://docker.example.com/v1.51/containers/json\": command [ssh -- lab docker system dial-stdio] has exited with exit status 255, make sure the URL is valid: stderr=ops@lab: Permission denied (publickey).' >&2\nexit 1\n"
+		deniedByIt  = "echo 'Error response from daemon: OCI runtime create failed: exec: \"/start\": permission denied' >&2\nexit 1\n"
+	)
+	for _, tc := range []struct {
+		name    string
+		surface plugin.Surface
+		profile string
+		script  string
+		values  map[string]any
+		code    string
+		says    []string
+	}{
+		{name: "an address that is a flag", script: unasked, values: map[string]any{"host": "-H"}, code: "docker.host.invalid",
+			says: []string{"--host", "unix:///var/run/docker.sock", "ssh://"}},
+		{name: "a context docker does not have", script: noSuchContext, values: map[string]any{"context": "lab"}, code: "docker.context.unknown",
+			says: []string{"`docker context ls`", "--context"}},
+		{name: "a context docker does not have, to an agent", surface: plugin.SurfaceMCP, script: noSuchContext,
+			values: map[string]any{"context": "lab"}, code: "docker.context.unknown", says: []string{"the operator's `context` setting"}},
+		{name: "a context docker does not have, that a profile set", profile: "lab", script: noSuchContext,
+			values: map[string]any{"context": "lab"}, code: "docker.context.unknown", says: []string{"the context of profile lab"}},
+		{name: "a context the call did not give", script: noSuchContext, values: map[string]any{}, code: "docker.context.unknown",
+			says: []string{"DOCKER_CONTEXT", "`docker context use`", "--context"}},
+		{name: "the socket", script: deniedSocket, values: map[string]any{}, code: "docker.denied",
+			says: []string{"`docker` group", "root", "--host"}},
+		{name: "an SSH login", script: deniedLogin, values: map[string]any{"host": "ssh://ops@lab"}, code: "docker.denied",
+			says: []string{"SSH login", "key"}},
+		{name: "what the daemon was asked to do", script: deniedByIt, values: map[string]any{}, code: "docker.failed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			scriptedDocker(t, tc.script)
+			surface := cmp.Or(tc.surface, plugin.SurfaceCLI)
+			_, err := runContainerList(t.Context(), capReq(t, "docker.container.list", tc.values).
+				WithProfile(tc.profile, plugin.TunnelNone).WithSurface(surface))
+			verr := view.AsError(err, "docker.test.none")
+			if verr == nil || verr.Code != tc.code {
+				t.Fatalf("answered %+v, want %s", verr, tc.code)
+			}
+			for _, want := range tc.says {
+				if !strings.Contains(verr.Hint, want) {
+					t.Errorf("the hint is %q, want %q in it", verr.Hint, want)
+				}
+			}
+			if tc.profile != "" && strings.Contains(verr.Hint, "--") {
+				t.Errorf("the hint is %q, which names a flag where the profile chose the daemon", verr.Hint)
+			}
+			if strings.Contains(verr.Hint, "socket") != (tc.name == "the socket") {
+				t.Errorf("the hint of %s is %q", tc.name, verr.Hint)
 			}
 		})
 	}
