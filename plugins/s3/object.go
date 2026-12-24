@@ -141,7 +141,10 @@ func s3ObjectShowCapability() plugin.Capability {
 		},
 		Safety:     plugin.Read,
 		Idempotent: true,
-		Run:        runObjectShow,
+		Actions: []plugin.Action{
+			{Key: "v", Label: "reveal", Target: "s3.object.get", Source: plugin.ActionSelf},
+		},
+		Run: runObjectShow,
 	}, bucketField("bucket the object is in"), keyField("object to inspect"))
 }
 
