@@ -41,6 +41,10 @@ func TestStoppingAContainerStartedWithRmSaysItIsGone(t *testing.T) {
 			t.Errorf("reversible = %q over a container the daemon removed", p.Value)
 		}
 	}
+	// From a key on a list a receipt is one word in the footer, unless something is to be read.
+	if gone := v.(view.KeyValue).Warnings; len(gone) != 1 || !gone[0].Advisory || !strings.Contains(gone[0].Message, "web is gone") {
+		t.Errorf("the receipt of a stop that removed the container warns %+v, want it to say the container is gone", gone)
+	}
 
 	_, err = runStop(t.Context(), capReq(t, "docker.container.stop", values).WithSurface(plugin.SurfaceMCP))
 	verr, ok := err.(*view.Error)
@@ -65,6 +69,9 @@ func TestStoppingAContainerStartedWithoutRmIsReversible(t *testing.T) {
 		if p.Key == "reversible" && !strings.HasPrefix(p.Value, "yes") {
 			t.Errorf("reversible = %q for a container docker start brings back", p.Value)
 		}
+	}
+	if gone := v.(view.KeyValue).Warnings; len(gone) != 0 {
+		t.Errorf("the receipt of a stop that can be undone warns %+v", gone)
 	}
 }
 

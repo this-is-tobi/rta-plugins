@@ -533,7 +533,7 @@ type act struct {
 	// nil for an act that always has something to do.
 	idle    func(containerRow) string
 	preview func(containerRow) string
-	done    func(containerRow) []view.Pair
+	done    func(containerRow) view.KeyValue
 }
 
 // mutate is the shared shape of stop, restart and rm: name the container,
@@ -583,7 +583,7 @@ func mutate(ctx context.Context, req plugin.Request, target string, a act) (view
 	if _, verr := run(ctx, c, append(append([]string{a.verb}, a.args...), target)...); verr != nil {
 		return nil, ofContainer(verr)
 	}
-	return view.KeyValue{Pairs: a.done(found)}, nil
+	return a.done(found), nil
 }
 
 // up is whether the daemon takes the container for running, which it does for one that is
@@ -697,16 +697,22 @@ func runStop(ctx context.Context, req plugin.Request) (view.View, error) {
 			}
 			return line
 		},
-		done: func(r containerRow) []view.Pair {
+		done: func(r containerRow) view.KeyValue {
 			reversible := "yes — `" + c.startLine(r.name()) + "` brings it back unchanged"
+			var gone []view.Error
 			if removes {
 				reversible = "no — it was started to remove itself when it stops (AutoRemove), and the daemon removed it"
+				// A stop from a key on a list leaves one word in the footer, and the row is as
+				// gone from the running ones as that of a container docker can start again. A
+				// receipt with a warning on it opens instead.
+				gone = []view.Error{{Code: "docker.container.removed", Advisory: true,
+					Message: r.name() + " is gone: stopping it removed it"}}
 			}
-			return []view.Pair{
+			return view.KeyValue{Warnings: gone, Pairs: []view.Pair{
 				{Key: "stopped", Value: r.name()},
 				{Key: "image", Value: r.Image},
 				{Key: "reversible", Value: reversible},
-			}
+			}}
 		},
 	})
 }
@@ -745,11 +751,11 @@ func runRestart(ctx context.Context, req plugin.Request) (view.View, error) {
 			return fmt.Sprintf("would restart %s (%s) — it keeps its id, volumes and configuration, "+
 				"and loses whatever was only in memory", r.name(), r.Image)
 		},
-		done: func(r containerRow) []view.Pair {
-			return []view.Pair{
+		done: func(r containerRow) view.KeyValue {
+			return view.KeyValue{Pairs: []view.Pair{
 				{Key: "restarted", Value: r.name()},
 				{Key: "image", Value: r.Image},
-			}
+			}}
 		},
 	})
 }

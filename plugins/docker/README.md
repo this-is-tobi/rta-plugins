@@ -94,7 +94,11 @@ Running containers by default; `all` includes the stopped ones, which is usually
 | input:host    | string, group network, local (never offered to MCP callers), from config plugins.docker.host — daemon address, e.g. unix:///var/run/docker.sock — the CLI's own default when omitted                          |
 | input:context | string, group network, local (never offered to MCP callers), from config plugins.docker.context — docker context to use — the current one when omitted                                                        |
 | set a key     | rta config set plugins.docker.all true                                                                                                                                                                        |
+| action:R      | restart → docker.container.restart, from the row, once a line saying what it does is confirmed, container read from "name"                                                                                    |
+| action:X      | stop → docker.container.stop, from the row, once a line saying what it does is confirmed, container read from "name"                                                                                          |
 | action:i      | inspect → docker.container.inspect, from the row, container read from "name"                                                                                                                                  |
+| action:x      | remove → docker.container.rm, from the row, container read from "name"                                                                                                                                        |
+| toggle:A      | stopped too — flips --all and runs again                                                                                                                                                                      |
 | dashboard     | not on the automatic dashboard — it declines to run unasked; \`rta dashboard add docker.container.list\`, or + on it in the TUI, puts it there, re-run every 30s                                              |
 
 ## docker.container.restart
@@ -117,6 +121,7 @@ Stop then start, keeping the container's id, volumes and configuration. What it 
 | input:context        | string, group network, local (never offered to MCP callers), from config plugins.docker.context — docker context to use — the current one when omitted                                                        |
 | set a key            | rta config set plugins.docker.host \<value>                                                                                                                                                                   |
 | dashboard            | never a tile — a tile runs on a timer with no confirmation, and this mutates                                                                                                                                  |
+| flash                | answers with a confirmation the launching view shows on its footer                                                                                                                                            |
 
 ## docker.container.rm
 
@@ -138,6 +143,7 @@ Deletes the container and its writable layer — everything written inside it th
 | input:context        | string, group network, local (never offered to MCP callers), from config plugins.docker.context — docker context to use — the current one when omitted                                                        |
 | set a key            | rta config set plugins.docker.host \<value>                                                                                                                                                                   |
 | dashboard            | never a tile — a tile runs on a timer with no confirmation, and this mutates                                                                                                                                  |
+| flash                | answers with a confirmation the launching view shows on its footer                                                                                                                                            |
 
 ## docker.container.stop
 
@@ -159,6 +165,7 @@ Sends SIGTERM and gives the container time to exit before the daemon kills it. R
 | input:context        | string, group network, local (never offered to MCP callers), from config plugins.docker.context — docker context to use — the current one when omitted                                                        |
 | set a key            | rta config set plugins.docker.host \<value>                                                                                                                                                                   |
 | dashboard            | never a tile — a tile runs on a timer with no confirmation, and this mutates                                                                                                                                  |
+| flash                | answers with a confirmation the launching view shows on its footer                                                                                                                                            |
 
 ## docker.image.list
 
@@ -194,6 +201,9 @@ The first row, `status`, is the verdict: ok, or warn or fail with the worst fact
 | input:host            | string, group network, local (never offered to MCP callers), from config plugins.docker.host — daemon address, e.g. unix:///var/run/docker.sock — the CLI's own default when omitted                          |
 | input:context         | string, group network, local (never offered to MCP callers), from config plugins.docker.context — docker context to use — the current one when omitted                                                        |
 | set a key             | rta config set plugins.docker.host \<value>                                                                                                                                                                   |
+| action:R (containers) | restart → docker.container.restart, from a row of section containers, once a line saying what it does is confirmed, container read from "name"                                                                |
+| action:X (containers) | stop → docker.container.stop, from a row of section containers, once a line saying what it does is confirmed, container read from "name"                                                                      |
 | action:i (containers) | inspect → docker.container.inspect, from a row of section containers, container read from "name"                                                                                                              |
+| action:x (containers) | remove → docker.container.rm, from a row of section containers, container read from "name"                                                                                                                    |
 | dashboard             | not on the automatic dashboard — it declines to run unasked; \`rta dashboard add docker.overview\`, or + on it in the TUI, puts it there, re-run every 2m                                                     |
 | input:detail          | bool, default false — full detailed view                                                                                                                                                                      |
