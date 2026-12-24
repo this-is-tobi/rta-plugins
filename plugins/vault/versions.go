@@ -172,6 +172,13 @@ func kvHistoryCapability() plugin.Capability {
 			"destroyed (gone). The shape of the chain and never a link of it: no version's data " +
 			"is fetched. The count is how many earlier values vault.kv.get's `version` can still " +
 			"reach.",
+		// From the page and not from a row of it: a version is one of a list of
+		// numbers to vault.kv.undelete, which no key fills from a row, and a row
+		// holds no path.
+		Actions: []plugin.Action{
+			{Key: "v", Label: "reveal", Target: "vault.kv.get", Source: plugin.ActionSelf, Confirm: true},
+			{Key: "u", Label: "undelete", Target: "vault.kv.undelete", Source: plugin.ActionSelf},
+		},
 		Run: runKVHistory,
 	}, mountField(), pathField("the secret's path within the mount"))
 }
