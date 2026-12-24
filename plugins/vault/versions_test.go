@@ -20,6 +20,12 @@ const metadataBody = `{"data":{"current_version":3,"oldest_version":1,"max_versi
 	`"2":{"created_time":"2026-02-01T00:00:00Z","deletion_time":"2026-02-15T00:00:00Z","destroyed":false},` +
 	`"3":{"created_time":"2026-03-01T00:00:00Z","deletion_time":"","destroyed":false}}}}`
 
+// keptBody is a chain of three of which every version still has its data.
+const keptBody = `{"data":{"current_version":3,"versions":{` +
+	`"1":{"created_time":"2026-01-01T00:00:00Z","deletion_time":"","destroyed":false},` +
+	`"2":{"created_time":"2026-02-01T00:00:00Z","deletion_time":"","destroyed":false},` +
+	`"3":{"created_time":"2026-03-01T00:00:00Z","deletion_time":"","destroyed":false}}}}`
+
 func vaultReq(t *testing.T, capID, address string, values map[string]any) plugin.Request {
 	t.Helper()
 	values["url"] = address
@@ -120,6 +126,7 @@ func TestTheHistoryAMissingVersionOffersIsInTheMountTheCallRead(t *testing.T) {
 // the rest name theirs.
 func TestVersionOperationsReachTheEndpointsTheyName(t *testing.T) {
 	srv, asked := recordingVault(t, map[string]string{
+		"/v1/secret/metadata/app/db": keptBody,
 		"/v1/secret/data/app/db":     `{}`,
 		"/v1/secret/delete/app/db":   `{}`,
 		"/v1/secret/undelete/app/db": `{}`,

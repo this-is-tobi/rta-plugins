@@ -10,6 +10,7 @@ import (
 
 	vaultapi "github.com/hashicorp/vault/api"
 
+	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -64,6 +65,65 @@ func versionWords(versions []int) string {
 		return "version " + words[0]
 	}
 	return "versions " + strings.Join(words, ", ")
+}
+
+// standing refuses a call on versions of a secret that would do nothing: a path
+// that holds no secret, a version that is not there, and, for a call that leaves
+// a destroyed one as it was, a version that is destroyed.
+//
+// **Vault does not say.** It passes over each of them and answers as it does for
+// a version it acted on, so "brought back version 1" was said of data nothing
+// brings back, and a mistyped path was deleted with a receipt. The chain is read
+// first, which is what vault.kv.history reads and at the same tier.
+//
+// Only what the chain says refuses the call. A token may write here and not read
+// the metadata, and then the call is made, as it was before this looked.
+func standing(ctx context.Context, client *vaultapi.Client, req plugin.Request, id string, versions []int, destroyedToo bool) *view.Error {
+	mount, path := req.String("mount"), req.String("path")
+	meta, err := client.KVv2(mount).GetMetadata(ctx, path)
+	if err != nil {
+		verr := classify(err, req)
+		if verr.Code != "vault.notfound" {
+			return nil
+		}
+		var more []plugin.Arg
+		if given := req.StringSlice("versions"); len(given) > 0 {
+			more = append(more, plugin.Arg{Name: "versions", Value: given})
+		}
+		return view.AsError(pathDrawing(ctx, client, req, id, more...).Answer(verr.WithInput("path"), req), verr.Code)
+	}
+	where := listedPath(mount, path)
+	history := nextCall(req, "vault.kv.history", inMount(req, path)...)
+	input := "versions"
+	if len(versions) == 0 {
+		// The current one, which the call names by naming none. A secret whose
+		// metadata alone was written has none.
+		if meta.CurrentVersion == 0 {
+			return view.Errorf("vault.kv.version.notfound", "%s has no version yet", where).
+				WithHint(history + " shows the metadata, which is all it holds").WithInput("path")
+		}
+		versions, input = []int{meta.CurrentVersion}, "path"
+	}
+	var absent, destroyed []int
+	for _, n := range versions {
+		switch v, ok := meta.Versions[strconv.Itoa(n)]; {
+		case !ok:
+			absent = append(absent, n)
+		case v.Destroyed && !destroyedToo:
+			destroyed = append(destroyed, n)
+		}
+	}
+	switch {
+	case len(absent) > 0:
+		return view.Errorf("vault.kv.version.notfound", "%s has no %s", where, versionWords(absent)).
+			WithHint(history + " lists the versions there are").WithInput(input)
+	case len(destroyed) > 0:
+		return view.Errorf("vault.kv.version.destroyed", "%s of %s %s destroyed", versionWords(destroyed), where,
+			format.Plural(len(destroyed), "is", "are")).
+			WithHint("nothing brings a destroyed version's data back; " + history + " says which versions still have theirs").
+			WithInput(input)
+	}
+	return nil
 }
 
 func versionTime(t time.Time) string {
@@ -200,6 +260,9 @@ func runKVDelete(ctx context.Context, req plugin.Request) (view.View, error) {
 			versionWords(versions), where)}, nil
 	}
 	return withClient(req, func(client *vaultapi.Client) (view.View, error) {
+		if verr := standing(ctx, client, req, "vault.kv.delete", versions, false); verr != nil {
+			return nil, verr
+		}
 		kv := client.KVv2(req.String("mount"))
 		var err error
 		if len(versions) == 0 {
@@ -245,6 +308,9 @@ func runKVUndelete(ctx context.Context, req plugin.Request) (view.View, error) {
 		return view.Text{Body: fmt.Sprintf("would bring back %s of %s", versionWords(versions), where)}, nil
 	}
 	return withClient(req, func(client *vaultapi.Client) (view.View, error) {
+		if verr := standing(ctx, client, req, "vault.kv.undelete", versions, false); verr != nil {
+			return nil, verr
+		}
 		if err := client.KVv2(req.String("mount")).Undelete(ctx, req.String("path"), versions); err != nil {
 			return nil, classify(err, req)
 		}
@@ -292,6 +358,9 @@ func runKVDestroy(ctx context.Context, req plugin.Request) (view.View, error) {
 			versionWords(versions), where)}, nil
 	}
 	return withClient(req, func(client *vaultapi.Client) (view.View, error) {
+		if verr := standing(ctx, client, req, "vault.kv.destroy", versions, true); verr != nil {
+			return nil, verr
+		}
 		if err := client.KVv2(req.String("mount")).Destroy(ctx, req.String("path"), versions); err != nil {
 			return nil, classify(err, req)
 		}
