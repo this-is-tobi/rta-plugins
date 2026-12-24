@@ -70,7 +70,7 @@ Each output's name, type and value. An output the configuration marks sensitive 
 
 ## terraform.overview
 
-The first row, `status`, is the verdict: ok, or warn naming what could not be read, asking for the `init` the directory needs, or saying the workspace has no state: nothing was applied here, or this is not the directory or the workspace that was meant. Then which directory it is and the workspace selected in it, how many resources the state tracks and how many outputs it has, the sensitive ones counted, and the tool with its version and whether a newer release is out.
+The first row, `status`, is the verdict: ok, or warn naming what could not be read, asking for the `init` the directory needs, or saying the workspace has no state: nothing was applied here, or this is not the directory or the workspace that was meant. A directory with no configuration in it is said to have none, and has no page. Then which directory it is and the workspace selected in it, how many resources the state tracks and how many outputs it has, the sensitive ones counted, and the tool with its version and whether a newer release is out.
 
 **Whether the infrastructure drifted is not checked here**, and the `drift` row says so: finding out runs a plan, which is `terraform.plan.show`'s, behind a grant. In the TUI, `p` on the opened page opens it, with the directory of the page in its form. A tile leads with the directory's own name where its path is too long for it, and names no key.
 

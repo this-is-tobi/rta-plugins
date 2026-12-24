@@ -82,6 +82,8 @@ func cap(c plugin.Capability, own ...plugin.Field) plugin.Capability {
 	return c
 }
 
+const defaultBinary = "terraform"
+
 // dirFields are which directory and which binary. Local: the directory decides
 // which state and which credentials are read, and the binary is a program
 // this machine runs, so both are the operator's to choose and never a remote
@@ -90,7 +92,7 @@ func dirFields() []plugin.Field {
 	return []plugin.Field{
 		{Name: "dir", Short: "C", Type: plugin.Path, Config: "dir", Default: "", Local: true,
 			Help: "the working directory — where terraform init was run; the current one when omitted"},
-		{Name: "binary", Type: plugin.String, Config: "binary", Default: "terraform", Local: true,
+		{Name: "binary", Type: plugin.String, Config: "binary", Default: defaultBinary, Local: true,
 			Options: []string{"terraform", "tofu"}, Help: "which tool to run: terraform or tofu, found on $PATH"},
 	}
 }

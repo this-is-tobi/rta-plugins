@@ -72,9 +72,7 @@ func TestTheDirectoryIsNamedAsItsReaderKnowsIt(t *testing.T) {
 		{"error/pending", "~/error/pending", "~/error/pending"},
 	} {
 		dir := filepath.Join(home, tc.under)
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			t.Fatal(err)
-		}
+		configured(t, dir)
 		for _, drawn := range []struct {
 			surface plugin.Surface
 			detail  bool
@@ -100,9 +98,7 @@ func TestTheDirectoryNobodyNamedIsNamedByThePage(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	here := filepath.Join(home, "here")
-	if err := os.Mkdir(here, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	configured(t, here)
 	t.Chdir(here)
 	if got := pairs(t, overviewOn(t, plugin.SurfaceTUI, true, nil))["directory"].Value; filepath.Base(got) != "here" {
 		t.Errorf("directory = %q, want the one this runs in", got)
@@ -260,5 +256,54 @@ func TestAWorkspaceIsNotColouredByItsName(t *testing.T) {
 				t.Errorf("workspace = %+v, want %s declared plain", got, name)
 			}
 		})
+	}
+}
+
+// A folder nothing of Terraform is in was five lines of nothing under a warning: no state,
+// no resources, no outputs. It is told as what it is, and a tile that was given no folder
+// says quietly what fills it in. One that was given the folder was pointed at the wrong
+// one, which is a mistake to be told of.
+func TestAFolderWithoutAConfigurationIsToldSo(t *testing.T) {
+	calls := fakeTerraform(t)
+	empty := t.TempDir()
+	if err := os.WriteFile(filepath.Join(empty, "notes.txt"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(empty)
+	for _, tc := range []struct {
+		inputs map[string]any
+		absent bool
+	}{{map[string]any{}, true}, {map[string]any{"dir": empty}, false}} {
+		_, err := run(t, "terraform.overview", tc.inputs)
+		verr, ok := err.(*view.Error)
+		if !ok || verr.Code != "terraform.dir.empty" || !strings.Contains(verr.Hint, "dir") {
+			t.Fatalf("%v: err = %v, want terraform.dir.empty", tc.inputs, err)
+		}
+		if (verr.Absent != "") != tc.absent || tc.absent && !strings.Contains(verr.Absent, "configuration") {
+			t.Errorf("%v: a tile says %q", tc.inputs, verr.Absent)
+		}
+	}
+	recorded, err := os.ReadFile(calls)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(recorded), "state") || strings.Contains(string(recorded), "output") {
+		t.Errorf("ran %q for a folder that holds nothing", recorded)
+	}
+}
+
+// Any one of these is something the tool reads there: a configuration in either tool's
+// spelling, the backend an init recorded, or a state kept beside a configuration that has
+// gone.
+func TestAFolderOfTerraformIsRead(t *testing.T) {
+	for _, name := range []string{"main.tf", "main.tf.json", "main.tofu", "main.tofu.json", ".terraform", "terraform.tfstate", "terraform.tfstate.d"} {
+		fakeTerraform(t)
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, name), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := run(t, "terraform.overview", map[string]any{"dir": dir}); err != nil {
+			t.Errorf("a folder with %s in it: %v", name, err)
+		}
 	}
 }
