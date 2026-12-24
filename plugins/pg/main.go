@@ -488,16 +488,17 @@ func Plugin() plugin.Plugin {
 				// description claimed it anyway.
 				Safety:     plugin.Write,
 				Idempotent: true,
-				Description: "Runs inside a READ ONLY transaction, so the server refuses any " +
-					"statement that would write — including the ones that do not look like " +
-					"writes, such as a SELECT over a data-modifying CTE. rta does not inspect " +
-					"the SQL, PostgreSQL enforces it.\n\n" +
+				Description: "Runs one statement inside a READ ONLY transaction, so the server refuses any " +
+					"that would write to a table — including the ones that do not look like " +
+					"writes, such as a SELECT over a data-modifying CTE. PostgreSQL enforces that; rta " +
+					"reads the statement's first word alone, and refuses one that does not begin with " +
+					"SELECT, WITH, TABLE, VALUES, SHOW or EXPLAIN: a COPY can write a file on the server or " +
+					"start a program there, and a DO block can do the same, in a transaction that reads only.\n\n" +
 					"A statement may run over several lines, with its comments. A semicolon and a line " +
 					"break after it change nothing, and a second statement behind it is refused.\n\n" +
-					"The rest is the role's: a READ ONLY transaction refuses a write to a table and not every " +
-					"effect. A superuser can write a file on the server or start a program there with COPY ... TO, " +
-					"and a role can call any function it was given, one that ends a session among them. So connect " +
-					"as a role that only reads.\n\n" +
+					"The rest is the role's: a SELECT can call any function the role was given, one that ends a " +
+					"session among them, or for a superuser one that reaches the server's own files. So connect as a " +
+					"role that only reads.\n\n" +
 					"**Classified write for what it discloses, not what it changes.** It returns rows, " +
 					"and there is no table it may read by default because there is no table known to " +
 					"be safe — orders carry addresses, events carry payloads, application logs carry " +
@@ -506,13 +507,16 @@ func Plugin() plugin.Plugin {
 					"tier below it describes the database and hands back nothing stored in it. Where the " +
 					"connection is a named profile, every call in this namespace needs one, the read " +
 					"tier included.",
-				Agent: "Runs one SQL statement in a READ ONLY transaction: the server refuses any write to a " +
-					"table. Send only statements that read. Returns the rows as a table, up to `limit` rows " +
+				Agent: "Runs one SQL statement that reads, in a READ ONLY transaction: it begins with SELECT, " +
+					"WITH, TABLE, VALUES, SHOW or EXPLAIN, and any other is refused. Returns the rows as a table, up to `limit` rows " +
 					"(default 200, at most 10000); a larger result, or one over the size bound, is refused " +
 					"rather than shortened, so add a LIMIT or select fewer columns; an answer too big for one tool " +
 					"result is cut to its first rows, with the true total and a warning. It returns what the " +
 					"database stores, so it needs a grant from the operator.",
 				Run: func(ctx context.Context, req plugin.Request) (view.View, error) {
+					if verr := checkStatement(req); verr != nil {
+						return nil, verr
+					}
 					return withConn(ctx, req, func(ctx context.Context, conn *pgx.Conn) (view.View, error) {
 						var out view.View
 						err := readOnly(ctx, conn, func(tx pgx.Tx) error {
@@ -539,13 +543,6 @@ func Plugin() plugin.Plugin {
 							if err != nil {
 								return err
 							}
-							// PostgreSQL answers a text with no statement in it as
-							// it answers one that ran, with no command to name, and
-							// the page read as a query that had found nothing.
-							if rows.CommandTag().String() == "" {
-								return view.Errorf("pg.query.empty", "there is no statement to run, only blanks or comments").
-									WithInput("sql")
-							}
 							out = t
 							return nil
 						})
@@ -559,9 +556,9 @@ func Plugin() plugin.Plugin {
 				// Piped, since a statement is kept in a file or written by a
 				// program as often as it is typed. The text goes to the server as
 				// it came, in the message that takes one statement: PostgreSQL
-				// reads past its comments and what `echo` ends it with, and
-				// refuses a second statement, so what a pipe gives runs under the
-				// same rule as what a person typed.
+				// reads past its comments and what `echo` ends it with, as
+				// checkStatement does, and refuses a second statement, so what a
+				// pipe gives runs under the same rule as what a person typed.
 				plugin.Field{Name: "sql", Type: plugin.Text, Positional: true, Piped: true,
 					Help: "the query to run, one statement a call"},
 				// **The one result set in this plugin whose size the caller
@@ -592,8 +589,8 @@ func Plugin() plugin.Plugin {
 					"view or function body carries whatever WHERE clause and connection string somebody " +
 					"wrote in it. So one mechanical rule decides what crosses: an expression is a place " +
 					"a value can hide, and no expression crosses. No scanning for what looks sensitive, " +
-					"which is the game nobody wins — the same reason pg.query does not inspect SQL and " +
-					"lets the server enforce read-only instead.\n\n" +
+					"which is the game nobody wins — the same reason pg.query leaves a write to the server " +
+					"to refuse, and looks for none in the SQL.\n\n" +
 					"What that costs is stated in the output rather than left to be discovered: this is " +
 					"a description, not a restorable dump, everything omitted is counted in the header, " +
 					"and `pg_dump --schema-only` is named for the person who needs the rest. Ungated " +
