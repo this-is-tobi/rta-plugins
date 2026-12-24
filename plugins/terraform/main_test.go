@@ -18,8 +18,7 @@ func fakeTerraform(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
 	calls := filepath.Join(dir, "calls")
-	script := `#!/bin/sh
-echo "$@" >> ` + calls + `
+	script := `echo "$@" >> ` + calls + `
 case "$1" in
 version) echo '{"terraform_version":"1.9.0","terraform_outdated":true}' ;;
 workspace) if [ "$2" = list ]; then printf '  default\n* prod\n'; else echo prod; fi ;;
@@ -33,7 +32,7 @@ plan)
   echo '{"type":"change_summary","changes":{"add":0,"change":1,"remove":0,"import":0}}' ;;
 esac
 `
-	if err := os.WriteFile(filepath.Join(dir, "terraform"), []byte(script), 0o755); err != nil {
+	if err := writeTerraform(filepath.Join(dir, "terraform"), script); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))

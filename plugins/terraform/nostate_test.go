@@ -1,7 +1,6 @@
 package main
 
 import (
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -71,8 +70,7 @@ func TestADirectoryNothingWasAppliedInHasNoState(t *testing.T) {
 // for a configuration that declares one and was never applied.
 func TestAnOutputNobodyAppliedIsNotSaidToBeUndeclared(t *testing.T) {
 	calls := fakeTerraform(t)
-	script := "#!/bin/sh\necho {}\n"
-	if err := os.WriteFile(filepath.Join(filepath.Dir(calls), "terraform"), []byte(script), 0o755); err != nil {
+	if err := writeTerraform(filepath.Join(filepath.Dir(calls), "terraform"), "echo {}\n"); err != nil {
 		t.Fatal(err)
 	}
 	_, err := run(t, "terraform.output.get", map[string]any{"name": "db_host"})

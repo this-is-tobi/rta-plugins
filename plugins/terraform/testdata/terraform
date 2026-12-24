@@ -1,0 +1,4 @@
+#!/bin/sh
+# What every fake terraform of these tests runs: the script beside the link it was
+# started by (writeTerraform).
+. "$0.sh"

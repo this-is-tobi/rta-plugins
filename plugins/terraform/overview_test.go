@@ -239,17 +239,11 @@ func answering(t *testing.T, subcommand, text string) {
 	if err := os.WriteFile(filepath.Join(dir, "answer"), []byte(text), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	script := `#!/bin/sh
-here="$(dirname "$0")"
+	script := `here="$(dirname "$0")"
 if [ "$1" = ` + subcommand + ` ]; then cat "$here/answer"; exit; fi
 exec "$here/terraform-that-works" "$@"
 `
-	if err := os.Rename(filepath.Join(dir, "terraform"), filepath.Join(dir, "terraform-that-works")); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "terraform"), []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	putInFront(t, dir, script)
 }
 
 // Whoever made the workspace named it, and the name is no word about its state.
