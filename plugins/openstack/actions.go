@@ -355,12 +355,10 @@ func volumeSnapshotCapability() plugin.Capability {
 		NeedsGrant: true,
 		Scope:      "volume",
 		Run:        runVolumeSnapshot,
-	},
-		plugin.Field{Name: "volume", Type: plugin.String, Required: true, Positional: true, Help: "the volume, by name or id"},
-		plugin.Field{Name: "name", Type: plugin.String, Default: "", Help: "the snapshot's name; the volume's and the time when omitted"},
-		plugin.Field{Name: "attached", Type: plugin.Bool, Default: false,
-			Help: "allow a volume attached to a server — crash-consistent, as a power cut leaves it"},
-	)
+	}, append([]plugin.Field{{Name: "volume", Type: plugin.String, Required: true, Positional: true, Help: "the volume, by name or id"},
+		{Name: "name", Type: plugin.String, Default: "", Help: "the snapshot's name; the volume's and the time when omitted"},
+		{Name: "attached", Type: plugin.Bool, Default: false,
+			Help: "allow a volume attached to a server — crash-consistent, as a power cut leaves it"}}, placeFields()...)...)
 }
 
 func runVolumeSnapshot(ctx context.Context, req plugin.Request) (view.View, error) {
@@ -373,9 +371,12 @@ func runVolumeSnapshot(ctx context.Context, req plugin.Request) (view.View, erro
 		if verr != nil {
 			return nil, verr
 		}
-		return view.Text{Body: "would snapshot volume " + ref + " on the cloud at " + req.Reached(base.Host)}, nil
+		return view.Text{Body: "would snapshot volume " + ref + " on the cloud at " + req.Reached(base.Host) + meantFor(req)}, nil
 	}
 	return withSession(ctx, req, func(ctx context.Context, s *session) (view.View, error) {
+		if verr := s.elsewhere(volumeTypes); verr != nil {
+			return nil, verr
+		}
 		vol, verr := s.findVolume(ctx, ref)
 		if verr != nil {
 			return nil, verr
@@ -407,6 +408,8 @@ func runVolumeSnapshot(ctx context.Context, req plugin.Request) (view.View, erro
 			{Key: "id", Value: made.Snapshot.ID},
 			{Key: "status", Value: made.Snapshot.Status},
 			{Key: "of volume", Value: firstOf(vol.Name, vol.ID), Status: view.StatusPlain},
+			{Key: "project", Value: s.project, Status: view.StatusPlain},
+			{Key: "region", Value: s.regionOf(volumeTypes), Status: view.StatusPlain},
 		}}, nil
 	})
 }
