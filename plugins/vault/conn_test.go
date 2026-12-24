@@ -353,7 +353,7 @@ func TestARedirectAwayFromTheAddressNamesTheActiveNode(t *testing.T) {
 		in   plugin.Inputs
 		says string
 	}{
-		{"directly", other.URL + "/v1/sys/seal-status", directly(map[string]any{"url": plain.URL, "token": aToken}), "point url at that one"},
+		{"directly", other.URL + "/v1/sys/seal-status", directly(map[string]any{"url": plain.URL, "token": aToken}), "what reaches it is --url " + other.URL + ";"},
 		{"through a forward", other.URL + "/v1/sys/seal-status", forwarded(map[string]any{"url": plain.URL, "token": aToken}),
 			"give the profile a connection that reaches it"},
 		{"to a node that gives an http:// address", other.URL + "/v1/sys/seal-status",

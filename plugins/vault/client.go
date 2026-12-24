@@ -35,15 +35,12 @@ var service = plugin.Service{
 	// Vault passes most of what a standby is asked on to the active node, and
 	// answers the rest with a redirect to that node's own api_addr: a snapshot
 	// and a restore always, and everything once nodes cannot reach each other.
-	RedirectHint: standbyNames + ": point url at that one",
+	RedirectCause: "a standby node answers what it cannot serve by naming the active node",
 	// A snapshot's first byte comes once Vault has taken it, and the answer to
 	// a restore once Vault has unpacked and checked the file, which for a large
 	// storage is minutes and has no bound. Every other call ends at requestTimeout.
 	ResponseTimeout: plugin.NoTimeout,
 }
-
-// standbyNames is what sends a redirect to another address in this product.
-const standbyNames = "a standby node answers what it cannot serve by naming the active node"
 
 // requestTimeout bounds every call but a snapshot and a restore, whole: the
 // library's own default, which it leaves out of a configuration it did not
@@ -253,7 +250,7 @@ func classify(err error, req plugin.Request) *view.Error {
 	}
 
 	if verr := service.Refusal(req, err); verr != nil {
-		return ofVault(verr, err, req)
+		return verr
 	}
 	// The reason alone: Go puts the address of the request before it, which a
 	// redirect within the server may have signed.
@@ -263,26 +260,6 @@ func classify(err error, req plugin.Request) *view.Error {
 	}
 	return view.Errorf("vault.conn.failed", "could not reach %s: %v", answered, err).
 		WithHint(sf.SettingsHint("vault.seal.status"))
-}
-
-// ofVault is verr, service's refusal of err, with what service cannot know.
-func ofVault(verr *view.Error, err error, req plugin.Request) *view.Error {
-	var moved *plugin.RedirectRefusal
-	// Service says RedirectHint of one refusal alone, a redirect to another
-	// address met without a forward. A standby is as likely behind these: through
-	// a forward, which lands on any node of the cluster, over an https:// address
-	// whose nodes give one another an http:// one, and at a load balancer whose
-	// own address the nodes give. Told only that the service redirects, the reader
-	// was not told that the node to ask is the active one.
-	if errors.As(err, &moved) && fromAStandby(moved.Reason, req) {
-		return verr.WithHint(standbyNames + "; " + verr.Hint)
-	}
-	return verr
-}
-
-func fromAStandby(why plugin.RedirectReason, req plugin.Request) bool {
-	return why == plugin.RedirectDowngrade || why == plugin.RedirectLoop ||
-		why == plugin.RedirectElsewhere && req.Tunnel() != plugin.TunnelNone
 }
 
 // naming is verr naming input (view.Error.Input) when its code is one of codes,
