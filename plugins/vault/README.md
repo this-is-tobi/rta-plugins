@@ -444,6 +444,8 @@ Always the caller's own token (Vault's own `auth/token/lookup-self`) — looking
 
 The reveal half of transit: whoever holds the ciphertext gets the plaintext back, so it needs a grant, as vault.kv.get does.
 
+A plaintext that is not text, such as a data key, comes back in base64 on a line called `plaintext (base64)`.
+
 | Field                 | Value                                                                                                                                                                                                                                                                                                                  |
 |-----------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | id                    | vault.transit.decrypt                                                                                                                                                                                                                                                                                                  |

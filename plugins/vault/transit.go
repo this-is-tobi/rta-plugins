@@ -107,7 +107,9 @@ func transitDecryptCapability() plugin.Capability {
 		// in the agent's tool text, in the record and on the consent card.
 		Reveals: true,
 		Description: "The reveal half of transit: whoever holds the ciphertext gets the plaintext " +
-			"back, so it needs a grant, as vault.kv.get does.",
+			"back, so it needs a grant, as vault.kv.get does.\n\n" +
+			"A plaintext that is not text, such as a data key, comes back in base64 on a line called " +
+			"`plaintext (base64)`.",
 		Run: runTransitDecrypt,
 	}, transitMountField(),
 		plugin.Field{Name: "key", Type: plugin.String, Positional: true, Required: true,
@@ -132,6 +134,14 @@ func runTransitDecrypt(ctx context.Context, req plugin.Request) (view.View, erro
 		plaintext, decErr := base64.StdEncoding.DecodeString(encoded)
 		if decErr != nil {
 			return nil, view.Errorf("vault.transit.malformed", "decrypted but the plaintext was not valid base64: %v", decErr)
+		}
+		// What was encrypted is bytes, a data key as often as a text, and an
+		// answer carries text: a string holding a byte that is no character of
+		// one is refused on its way to the host, and the whole page with it.
+		if !format.PlainText(plaintext) {
+			return view.KeyValue{Pairs: []view.Pair{
+				{Key: "plaintext (base64)", Value: encoded, Status: view.StatusPlain},
+			}}, nil
 		}
 		return view.KeyValue{Pairs: []view.Pair{view.Stored("plaintext", string(plaintext))}}, nil
 	})
