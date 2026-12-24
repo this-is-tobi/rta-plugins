@@ -62,6 +62,13 @@ func kvTreeCapability() plugin.Capability {
 			"list is marked and stepped over rather than ending the walk — a policy that grants " +
 			"part of a mount is the normal case, and the part you can see is still the answer " +
 			"you came for.",
+		// The versions first, since they are a read and show no value: whether
+		// there is anything to reveal, and since when, is most of what a person
+		// opens a secret to learn.
+		Actions: []plugin.Action{
+			{Key: "enter", Label: "versions", Target: "vault.kv.history", Source: plugin.ActionNode, Bare: true},
+			{Key: "v", Label: "reveal", Target: "vault.kv.get", Source: plugin.ActionNode, Confirm: true},
+		},
 		Run: runKVTree,
 	}, mountField(),
 		plugin.Field{Name: "path", Type: plugin.String, Positional: true, Default: "",
@@ -172,7 +179,13 @@ func (w *treeWalk) expand(parent string, names []string, depth int) []view.Node 
 		}
 		if !strings.HasSuffix(name, "/") {
 			w.secrets++
-			out = append(out, view.Node{Label: listedEntry(name)})
+			leaf := view.Node{Label: listedEntry(name)}
+			// The capabilities the keys on a leaf open speak v2, so a name in a
+			// v1 mount, which is listed from the mount itself, opens nothing.
+			if w.root != w.mount {
+				leaf.Ref = full
+			}
+			out = append(out, leaf)
 			continue
 		}
 
