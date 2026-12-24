@@ -494,7 +494,7 @@ func TestTheClientIsAskedItsVersion(t *testing.T) {
 	dir := t.TempDir()
 	fake := func(name, body string) string {
 		path := filepath.Join(dir, name)
-		if err := os.WriteFile(path, []byte("#!/bin/sh\n"+body+"\n"), 0o700); err != nil {
+		if err := writeTool(path, body+"\n"); err != nil {
 			t.Fatal(err)
 		}
 		return path

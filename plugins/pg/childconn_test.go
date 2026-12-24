@@ -20,12 +20,12 @@ import (
 func toolSaying(t *testing.T, code, says string) (path string, ran func() (env, args []string)) {
 	t.Helper()
 	path = filepath.Join(t.TempDir(), "tool")
-	script := "#!/bin/sh\n/usr/bin/env > \"$0.env\"\nprintf '%s\\n' \"$@\" > \"$0.args\"\n" +
+	script := "/usr/bin/env > \"$0.env\"\nprintf '%s\\n' \"$@\" > \"$0.args\"\n" +
 		"/bin/cat \"$0.says\" >&2\nexit " + code + "\n"
 	if err := os.WriteFile(path+".says", []byte(says), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(path, []byte(script), 0o700); err != nil {
+	if err := writeTool(path, script); err != nil {
 		t.Fatal(err)
 	}
 	return path, func() (env, args []string) {
