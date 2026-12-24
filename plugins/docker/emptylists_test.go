@@ -2,8 +2,6 @@ package main
 
 import (
 	"context"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -15,13 +13,7 @@ import (
 // nothing: a daemon with no container and no image.
 func emptyDocker(t *testing.T) {
 	t.Helper()
-	bin := filepath.Join(t.TempDir(), "docker")
-	if err := os.WriteFile(bin, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	old := dockerBin
-	dockerBin = bin
-	t.Cleanup(func() { dockerBin = old })
+	scriptedDocker(t, "exit 0\n")
 }
 
 func answer(t *testing.T, id string, values map[string]any) view.View {

@@ -1,8 +1,6 @@
 package main
 
 import (
-	"os"
-	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -17,21 +15,13 @@ import (
 // answers one query and not another, rather than a daemon that is down.
 func fakeDocker(t *testing.T) {
 	t.Helper()
-	bin := filepath.Join(t.TempDir(), "docker")
-	script := "#!/bin/sh\n" +
-		"for a in \"$@\"; do\n" +
-		"  case \"$a\" in\n" +
-		"    image|system) echo 'permission denied while trying to connect to the Docker daemon socket' >&2; exit 1 ;;\n" +
-		"    ps) echo '{\"Names\":\"web\",\"State\":\"running\",\"Status\":\"Up 2 hours\"}'; exit 0 ;;\n" +
-		"  esac\n" +
-		"done\n" +
-		"exit 0\n"
-	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	old := dockerBin
-	dockerBin = bin
-	t.Cleanup(func() { dockerBin = old })
+	scriptedDocker(t, "for a in \"$@\"; do\n"+
+		"  case \"$a\" in\n"+
+		"    image|system) echo 'permission denied while trying to connect to the Docker daemon socket' >&2; exit 1 ;;\n"+
+		"    ps) echo '{\"Names\":\"web\",\"State\":\"running\",\"Status\":\"Up 2 hours\"}'; exit 0 ;;\n"+
+		"  esac\n"+
+		"done\n"+
+		"exit 0\n")
 }
 
 func overviewReq(t *testing.T, values map[string]any) plugin.Request {
