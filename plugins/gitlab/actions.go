@@ -80,6 +80,18 @@ func jobRetryCapability() plugin.Capability {
 	}, idField("the job to retry, from gitlab.pipeline.show"), projectField())
 }
 
+// retryPipeline and cancelPipeline are the keys on a pipeline: a row's in a list of them,
+// and the pipeline's own on the page that is about it. Each asks first, in one line, since
+// a job run again runs with the project's CI variables and a pipeline cancelled has to be
+// started again. The retry's key is given, R being the job's on the page of its jobs.
+func retryPipeline(key string, source plugin.ActionSource) plugin.Action {
+	return plugin.Action{Key: key, Label: "retry pipeline", Target: "gitlab.pipeline.retry", Source: source, Confirm: true}
+}
+
+func cancelPipeline(source plugin.ActionSource) plugin.Action {
+	return plugin.Action{Key: "X", Label: "cancel pipeline", Target: "gitlab.pipeline.cancel", Source: source, Confirm: true}
+}
+
 func idField(help string) plugin.Field {
 	return plugin.Field{Name: "id", Type: plugin.Int, Required: true, Positional: true, Min: 1, Help: help}
 }

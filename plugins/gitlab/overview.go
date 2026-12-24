@@ -14,11 +14,16 @@ import (
 
 func overviewCapability() plugin.Capability {
 	// enter on a row opens its own page, in the project its Project column
-	// names: a bare action runs with what the row holds and nothing else.
+	// names: the lists about you cross projects, and nothing but the row says
+	// which one it is in.
 	show := func(target, section string, seed map[string]string) plugin.Action {
 		return plugin.Action{Key: "enter", Label: "show", Target: target, Source: plugin.ActionRow, Bare: true,
 			Seed: seed, Section: section}
 	}
+	// The row of `branch` is the newest pipeline that ended, and it failed: there is
+	// something to run again and nothing to cancel.
+	retry := retryPipeline("R", plugin.ActionRow)
+	retry.Section = "branch"
 	return cap(plugin.Capability{
 		ID:       "gitlab.overview",
 		Title:    "Reviews and issues",
@@ -38,7 +43,8 @@ func overviewCapability() plugin.Capability {
 			"`detail` is the page: those lines, the account and the instance's version, then the list behind each, " +
 			"`limit` rows of it and how many there are in all, the five most recently updated issues, and the " +
 			"project's facts. A red branch names the commit that broke it, a merge request of yours its pipeline, " +
-			"review and merge, and enter opens a row. A pipeline the token may not see reads as none.\n\n" +
+			"review and merge, and enter opens a row; R on a red pipeline runs its failed jobs again, once you have " +
+			"said so. A pipeline the token may not see reads as none.\n\n" +
 			"A refresh of the tile is five requests and the page nine. An instance older than GitLab 17.0 refuses " +
 			"the GraphQL query, which costs two more: it leaves out your own merge requests, and lists every one " +
 			"naming you as a reviewer.",
@@ -51,6 +57,7 @@ func overviewCapability() plugin.Capability {
 		Run: runOverview,
 		Actions: []plugin.Action{
 			show("gitlab.pipeline.show", "branch", nil),
+			retry,
 			show("gitlab.mr.show", "review", map[string]string{"number": "!"}),
 			show("gitlab.mr.show", "yours", map[string]string{"number": "!"}),
 			show("gitlab.issue.show", "incidents", map[string]string{"number": "#"}),

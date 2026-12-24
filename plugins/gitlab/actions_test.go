@@ -2,13 +2,16 @@ package main
 
 import (
 	"errors"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -200,5 +203,65 @@ func TestALimitedWriteSaysWhenItIsTakenAgain(t *testing.T) {
 		header: map[string]string{"Retry-After": "60", "RateLimit-Reset": "1800000000"}}})
 	if verr == nil || !strings.HasSuffix(verr.Hint, "at 2027-01-15T08:00:00Z") {
 		t.Errorf("refused with %+v, want the moment RateLimit-Reset names", verr)
+	}
+}
+
+// The keys on a pipeline or a job are about the one of the row, in the project of the row.
+// A write takes its project from no checkout, and a list read in one was given none to hand
+// over, so nothing but the row says it: without the column the key would act in the one the
+// configuration names, or be refused for naming none.
+func TestTheKeysOnARowReachItInItsOwnProject(t *testing.T) {
+	var sent []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			sent = append(sent, r.URL.EscapedPath())
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{}`))
+			return
+		}
+		switch r.URL.EscapedPath() {
+		case "/projects/other%2Fx/pipelines":
+			_, _ = w.Write([]byte(`[{"id":77,"ref":"main","status":"running"}]`))
+		case "/projects/other%2Fx/pipelines/77":
+			_, _ = w.Write([]byte(`{"id":77,"status":"running"}`))
+		case "/projects/other%2Fx/pipelines/77/jobs":
+			_, _ = w.Write([]byte(`[{"id":21,"name":"unit","stage":"test","status":"failed"}]`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	in := func(more map[string]any) map[string]any {
+		maps.Copy(more, map[string]any{"url": srv.URL, "token": fakeToken})
+		return more
+	}
+	for _, page := range []struct {
+		opens plugin.Capability
+		with  map[string]any
+		id    string
+	}{
+		{pipelineListCapability(), map[string]any{"project": "other/x"}, "ID"},
+		{pipelineShowCapability(), map[string]any{"project": "other/x", "id": 77}, "Job ID"},
+	} {
+		v, err := run(t, page.opens.ID, in(page.with))
+		if err != nil {
+			t.Fatal(err)
+		}
+		id, err := strconv.Atoi(cells(t, v.(view.Table), page.id)[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, a := range page.opens.Actions {
+			if !a.Confirm || a.Source != plugin.ActionRow {
+				continue
+			}
+			if _, err := run(t, a.Target, in(map[string]any{"id": id, "project": cells(t, v.(view.Table), "Project")[0]})); err != nil {
+				t.Errorf("%s: %v", a.Target, err)
+			}
+		}
+	}
+	want := []string{"/projects/other%2Fx/pipelines/77/retry", "/projects/other%2Fx/pipelines/77/cancel", "/projects/other%2Fx/jobs/21/retry"}
+	if !slices.Equal(sent, want) {
+		t.Errorf("sent %q, want %q", sent, want)
 	}
 }

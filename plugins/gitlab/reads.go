@@ -672,11 +672,12 @@ func pipelineListCapability() plugin.Capability {
 		Keywords: []string{"builds", "jobs"},
 		Examples: []plugin.Example{{Title: "failed pipelines on main", Inputs: map[string]any{"ref": "main", "status": "failed"}}},
 		Description: "Each pipeline's ref, what started it, its status and when. `status` filters as the API does " +
-			"(running, pending, success, failed, canceled, skipped, manual…).",
+			"(running, pending, success, failed, canceled, skipped, manual…). In the TUI enter on a pipeline opens " +
+			"its jobs, R runs the failed ones again and X cancels it, each asking first.",
 		Agent: "CI pipelines of `project` (full path), newest first, filtered by ref and status.",
 		Run:   runPipelineList,
 		Actions: []plugin.Action{{Key: "enter", Label: "show", Target: "gitlab.pipeline.show", Source: plugin.ActionRow,
-			Bare: true}},
+			Bare: true}, retryPipeline("R", plugin.ActionRow), cancelPipeline(plugin.ActionRow)},
 	},
 		projectField(),
 		plugin.Field{Name: "ref", Short: "r", Type: plugin.String, Default: "", Help: "only pipelines for this branch or tag"},
