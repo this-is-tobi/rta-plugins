@@ -1,8 +1,11 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"strconv"
+	"strings"
+	"time"
 
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -87,11 +90,66 @@ func runAction(ctx context.Context, req plugin.Request, action, would, done stri
 	if req.DryRun {
 		return view.Text{Body: "would " + would + " run " + id + " in " + repo + " on " + s.reached()}, nil
 	}
-	if verr := s.post(ctx, path+"/actions/runs/"+id+"/"+action); verr != nil {
-		return nil, verr
+	run := path + "/actions/runs/" + id
+	if verr := s.post(ctx, run+"/"+action); verr != nil {
+		return nil, s.whyRefused(ctx, run, action, verr)
 	}
 	return view.KeyValue{Pairs: []view.Pair{
 		{Key: done, Value: "run " + id},
 		named("repository", repo),
 	}}, nil
+}
+
+// retryWindow is how long GitHub runs a run again for: "up to 30 days after its initial
+// run" (docs.github.com, "Re-running workflows and jobs").
+const retryWindow = 30 * 24 * time.Hour
+
+// whyRefused words a write GitHub refused by what the run is doing, where that is the
+// reason. GitHub answers 409 to a cancel and 403 to a retry the run's state does not
+// allow, and the same 403 to a token without the permission, so the status says little;
+// and a key on a row acts on a run as a list last saw it, which is how most of these are
+// met. The run is asked only once the write was refused: one that is allowed costs its
+// one request, and what a run may be asked is GitHub's to decide, not this plugin's to
+// guess beforehand. A run that cannot be read, or that explains nothing, leaves the
+// refusal as it was.
+func (s *session) whyRefused(ctx context.Context, path, action string, refused *view.Error) *view.Error {
+	if refused.Code != "github.denied" && refused.Code != "github.conflict" || aboutTheCaller(refused.Message) {
+		return refused
+	}
+	var r runRep
+	if s.get(ctx, path, nil, &r) != nil {
+		return refused
+	}
+	sf := s.req.Surface()
+	_, said, _ := strings.Cut(refused.Message, ": ")
+	because := func(code, message, hint string) *view.Error {
+		return view.Errorf(code, "run %s %s", strconv.Itoa(s.req.Int("id")), message).
+			WithHint(hint + " — GitHub said: " + said).WithInput("id")
+	}
+	ended := strings.ReplaceAll(cmp.Or(r.Conclusion, r.Status), "_", " ")
+	switch finished := r.Status == "completed"; {
+	case action == "cancel" && finished:
+		return because("github.run.finished", "has finished ("+ended+"): there is nothing left to cancel",
+			sf.CapabilityName("github.run.show")+" says how each of its jobs ended")
+	case action == "cancel":
+		return refused
+	case !finished:
+		return because("github.run.unfinished", "has not finished ("+ended+"): its failed jobs can be run again once it has",
+			sf.CapabilityName("github.run.show")+" says how far it is, and "+sf.CapabilityName("github.run.cancel")+" stops it")
+	case r.Conclusion == "success":
+		return because("github.run.passed", "passed: it has no failed job to run again",
+			"only the jobs that failed or were cancelled are run again")
+	case !r.CreatedAt.IsZero() && time.Since(r.CreatedAt) > retryWindow:
+		return because("github.run.expired", "first ran on "+r.CreatedAt.UTC().Format(time.DateOnly)+
+			", and GitHub runs one again for 30 days", "a new run of its workflow is what is left")
+	}
+	return refused
+}
+
+// aboutTheCaller reports whether GitHub's reason for a refusal is who asked, and not what
+// was asked of the run: "Resource not accessible by personal access token" (or "by
+// integration") for a token without the permission, and "Must have admin rights to
+// Repository." for an account that may not write there.
+func aboutTheCaller(message string) bool {
+	return strings.Contains(message, "not accessible") || strings.Contains(message, "admin rights")
 }

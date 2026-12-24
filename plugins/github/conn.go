@@ -356,11 +356,12 @@ func (s *session) classifyStatus(resp *http.Response, body []byte) *view.Error {
 	// A query is sent as a write is, and is a read.
 	case code == http.StatusForbidden && resp.Request.Method != http.MethodGet && !strings.HasSuffix(resp.Request.URL.Path, graphqlPath):
 		return view.Errorf("github.denied", "GitHub refused it: %s", detail).
-			WithHint("a fine-grained token needs read and write access to Actions on this repository; " +
-				"GitHub also refuses to re-run a run that has not finished, or one older than a month")
+			WithHint("a fine-grained token needs read and write access to Actions on this repository, and its owner write " +
+				"access to the repository; GitHub also refuses to run a run again more than fifty times, or while its " +
+				"workflow is disabled")
 	case code == http.StatusConflict:
 		return view.Errorf("github.conflict", "GitHub refused it: %s", detail).
-			WithHint("the run's state no longer allows it: " + sf.InputName("id") + " is shown by github.run.list")
+			WithHint("the run's state does not allow it: " + sf.CapabilityName("github.run.show") + " says how far it is")
 	case code == http.StatusForbidden:
 		return view.Errorf("github.denied", "the token may not read this: %s", detail).
 			WithHint("a fine-grained token needs read access to Metadata, Issues, Pull requests and Actions " +

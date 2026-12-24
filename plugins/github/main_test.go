@@ -217,12 +217,8 @@ func TestRunActionsPostToTheRunAndCarryNothing(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
 		sent = append(sent, r.Method+" "+r.URL.Path+" "+string(body))
-		if strings.HasSuffix(r.URL.Path, "/cancel") {
-			w.WriteHeader(http.StatusConflict)
-			_, _ = w.Write([]byte(`{"message":"Cannot cancel a workflow run that is completed."}`))
-			return
-		}
-		w.WriteHeader(http.StatusCreated)
+		w.WriteHeader(map[bool]int{true: http.StatusAccepted, false: http.StatusCreated}[strings.HasSuffix(r.URL.Path, "/cancel")])
+		_, _ = w.Write([]byte(`{}`))
 	}))
 	t.Cleanup(srv.Close)
 	in := func() map[string]any {
@@ -238,9 +234,12 @@ func TestRunActionsPostToTheRunAndCarryNothing(t *testing.T) {
 	if got := lineOf(t, v.(view.KeyValue), "repository"); got.Status != view.StatusPlain {
 		t.Errorf("repository = %+v, want a name drawn as one", got)
 	}
-	_, err = run(t, "github.run.cancel", in())
-	if verr, ok := err.(*view.Error); !ok || verr.Code != "github.conflict" || !strings.Contains(verr.Message, "completed") {
-		t.Errorf("err = %v", err)
+	v, err = run(t, "github.run.cancel", in())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := v.(view.KeyValue).Pairs[0]; got.Key != "cancelled" || got.Value != "run 42" {
+		t.Errorf("receipt = %v", got)
 	}
 	want := []string{"POST /repos/o/r/actions/runs/42/rerun-failed-jobs ", "POST /repos/o/r/actions/runs/42/cancel "}
 	if strings.Join(sent, "|") != strings.Join(want, "|") {
