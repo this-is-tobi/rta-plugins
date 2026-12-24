@@ -16,8 +16,7 @@ import (
 // otherwise copies its input to its output — or misbehaves the way the file
 // "mode" beside it says. The environment it runs in is empty, so the mode
 // cannot come through it, and PATH is set before anything needs it.
-const fakePandoc = `#!/bin/sh
-here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+const fakePandoc = `here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 /usr/bin/env > "$here/env"
 PATH=/usr/bin:/bin
 export PATH
@@ -53,7 +52,7 @@ func newFixture(t *testing.T) fixture {
 		t.Fatal(err)
 	}
 	pandoc := filepath.Join(bin, "pandoc")
-	if err := os.WriteFile(pandoc, []byte(fakePandoc), 0o755); err != nil { //nolint:gosec // a test program, run by the test
+	if err := writePandoc(pandoc, fakePandoc); err != nil {
 		t.Fatal(err)
 	}
 	doc := filepath.Join(dir, "report.docx")
@@ -129,7 +128,7 @@ func pair(t *testing.T, v view.View, key string) string {
 func TestConformance(t *testing.T) {
 	sdktest.Check(t, Plugin(), sdktest.WithInputs(func(dir string) map[string]map[string]any {
 		pandoc := filepath.Join(dir, "pandoc")
-		_ = os.WriteFile(pandoc, []byte(fakePandoc), 0o755) //nolint:gosec // a test program, run by the test
+		_ = writePandoc(pandoc, fakePandoc)
 		doc := filepath.Join(dir, "report.md")
 		_ = os.WriteFile(doc, []byte("# Report\n"), 0o600)
 		return map[string]map[string]any{
