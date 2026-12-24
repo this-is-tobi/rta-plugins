@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"net/http"
@@ -806,5 +807,38 @@ func TestAListPastTenThousandSaysSoWithoutGrading(t *testing.T) {
 	issues := listOf(t, g.page(nil), "issues")
 	if len(issues.Warnings) != 1 || !issues.Warnings[0].Advisory || !strings.Contains(issues.Warnings[0].Message, "10000") {
 		t.Errorf("issues warnings = %+v, want one advisory note that the list goes past 10000", issues.Warnings)
+	}
+}
+
+// With neither, the page was one line saying who was not asking, green on a dashboard
+// that everybody who installed the plugin sees. There is nothing to ask GitLab about,
+// so nothing is asked, and the tile says what fills it in. A tracker of incidents is
+// read without a token and without a project, so a tile that names one has something to
+// show.
+func TestWithNeitherATokenNorAProjectThereIsNothingToRead(t *testing.T) {
+	asked := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		asked++
+		_, _ = w.Write([]byte(`[]`))
+	}))
+	t.Cleanup(srv.Close)
+	for _, detail := range []bool{false, true} {
+		_, err := run(t, "gitlab.overview", map[string]any{"url": srv.URL, "detail": detail})
+		var verr *view.Error
+		if !errors.As(err, &verr) || verr.Code != "gitlab.overview.empty" {
+			t.Fatalf("detail %v: err = %v, want gitlab.overview.empty", detail, err)
+		}
+		if !strings.Contains(verr.Absent, "token") || !strings.Contains(verr.Absent, "project") {
+			t.Errorf("detail %v: a tile says %q, want what is not there", detail, verr.Absent)
+		}
+		if !strings.Contains(verr.Hint, "$RTA_GITLAB_TOKEN") || !strings.Contains(verr.Hint, "--project group/name") {
+			t.Errorf("detail %v: hint = %q, want both ways to fill it in", detail, verr.Hint)
+		}
+	}
+	if asked != 0 {
+		t.Errorf("GitLab was asked %d times", asked)
+	}
+	if _, err := run(t, "gitlab.overview", map[string]any{"url": srv.URL, "incident-project": "g/incidents"}); err != nil || asked == 0 {
+		t.Errorf("a tracker alone: err = %v after %d requests, want its incidents", err, asked)
 	}
 }
