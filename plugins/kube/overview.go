@@ -235,6 +235,20 @@ func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 		return nil, verr
 	}
 	cfg, cfgErr := readConfig(ctx, req.Surface())
+	// No cluster to ask is none to give a verdict on: a page that graded one was red on
+	// every machine that has no kubectl, or no context in use. The second of them kubectl
+	// does not say: it tries localhost:8080 and answers with a client-go log line about a
+	// refused connection, which this page then put in its cluster row as "did not answer",
+	// beside a hint to check the VPN. `config view` has answered, and names none.
+	switch {
+	case cfgErr != nil && cfgErr.Code == "kube.kubectl.missing":
+		if s.Context != "" {
+			cfgErr = cfgErr.WithAbsent("")
+		}
+		return nil, cfgErr
+	case cfgErr == nil && s.Context == "" && cfg.CurrentContext == "":
+		return nil, noContext(req.Surface(), cfg)
+	}
 	where := s.Context
 	if where == "" && cfgErr == nil {
 		where = cfg.CurrentContext
@@ -279,17 +293,7 @@ func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 	// a `config view` for every namespace on top of the lists, thirty at the cap.
 	known := &cfg
 	detail := req.Bool("detail")
-	var f overviewFetch
-	if cfgErr == nil && s.Context == "" && cfg.CurrentContext == "" {
-		// No context to ask, which a current kubectl does not say: it tries
-		// localhost:8080 and answers with a client-go log line about a refused
-		// connection, which this page then put in its cluster row as "did not
-		// answer", beside a hint to check the VPN. `config view` has answered,
-		// and names none that is current, so no cluster is asked.
-		f.nsErr = noContext(req.Surface(), cfg)
-	} else {
-		f = fetchOverview(ctx, scopes, nsSel, known, detail)
-	}
+	f := fetchOverview(ctx, scopes, nsSel, known, detail)
 
 	// A cluster that did not accept the credential on any of the reads is the
 	// page's error and not a row of it, which no read's other answers soften: a
@@ -350,12 +354,12 @@ type identity struct {
 // resource "namespaces"` — a sentence that contradicts itself inside
 // its own line.
 //
-// The rest never reached a cluster at all: no kubeconfig, an unknown
-// context, kubectl not installed, the call cancelled. Those read worse
-// than the refusal did, because "did not answer" sends somebody to
-// check a VPN and a firewall over a purely local problem — and
-// `kubectl` missing is the most likely way this plugin fails on a
-// machine the first time.
+// The rest never reached a cluster at all: an unknown context, a
+// credential plugin that gave nothing, the call cancelled. Those read
+// worse than the refusal did, because "did not answer" sends somebody to
+// check a VPN and a firewall over a purely local problem. A machine with
+// no kubectl or no context in use is not one of them: it is an error, and
+// runOverview returns it before there is a page.
 //
 // classify() already draws both distinctions and hands over its own
 // hint per code; all this does is stop discarding them.
@@ -378,8 +382,7 @@ func unanswered(sf plugin.Surface, id identity, names []string, e *view.Error, d
 	switch e.Code {
 	case "kube.denied":
 		answer = "answered, and refused"
-	case "kube.noconfig", "kube.context.none", "kube.context.unknown", "kube.kubectl.missing", "kube.cancelled",
-		"kube.login", "kube.credential.missing":
+	case "kube.context.unknown", "kube.cancelled", "kube.login", "kube.credential.missing":
 		answer = "was never contacted"
 	case "kube.unreachable":
 		answer = "did not answer"

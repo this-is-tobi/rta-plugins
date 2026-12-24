@@ -347,6 +347,15 @@ func triedLocalhost(stderr string, args []string) bool {
 	return args[0] != "config" && strings.Contains(stderr, "localhost:8080") && contextInputOf(args) == ""
 }
 
+// What a tile says where there is no cluster to ask and it was pointed at none: a machine
+// without kubectl, or whose kubeconfig has no context in use, is not one where something
+// broke.
+const (
+	noKubectlTile   = "No kubectl command here — install kubectl and this tile fills in."
+	noContextTile   = "No kubeconfig context here — add one and this tile fills in."
+	noneCurrentTile = "No kubeconfig context is current — make one current and this tile fills in."
+)
+
 // noContext is the refusal of a call that names no context where the kubeconfig has none
 // current: none at all, or several of which none was chosen.
 func noContext(sf plugin.Surface, cfg kubeconfig) *view.Error {
@@ -355,7 +364,8 @@ func noContext(sf plugin.Surface, cfg kubeconfig) *view.Error {
 			WithHint(contextHint(sf,
 				"ask the operator to put a kubeconfig with a context where this machine reads one",
 				"this machine's kubeconfig lists no context — `kubectl config get-contexts` is the same question, "+
-					"and KUBECONFIG names the files it reads"))
+					"and KUBECONFIG names the files it reads")).
+			WithAbsent(noContextTile)
 	}
 	return noneCurrent(sf)
 }
@@ -363,7 +373,8 @@ func noContext(sf plugin.Surface, cfg kubeconfig) *view.Error {
 func noneCurrent(sf plugin.Surface) *view.Error {
 	return view.Errorf("kube.context.none", "no kubeconfig context is current").
 		WithHint(contextHint(sf, askWhichContext, sf.CapabilityName("kube.context.list")+" shows the contexts this machine has, and "+
-			sf.CapabilityName("kube.context.set")+" makes one current"))
+			sf.CapabilityName("kube.context.set")+" makes one current")).
+		WithAbsent(noneCurrentTile)
 }
 
 // gate bounds how many kubectl calls one answer has running, for the answer that
@@ -490,10 +501,14 @@ func classify(ctx context.Context, err error, stderr string, args []string, sf p
 	}
 	var notFound *exec.Error
 	if errors.As(err, &notFound) {
-		return view.Errorf("kube.kubectl.missing",
+		missing := view.Errorf("kube.kubectl.missing",
 			"kubectl is not on this machine's PATH").
 			WithHint("this plugin drives kubectl rather than linking a Kubernetes client, so it " +
 				"needs the binary the operator already uses — install it, or put it on PATH")
+		if contextInputOf(args) == "" {
+			missing = missing.WithAbsent(noKubectlTile)
+		}
+		return missing
 	}
 	// Ahead of the first-line switch, because the first line is then not
 	// kubectl's. A context whose user is an exec credential plugin — tsh,

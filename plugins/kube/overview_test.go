@@ -75,12 +75,6 @@ func TestOverviewNamesWhichKindOfFailureItHit(t *testing.T) {
 			want:   "did not answer",
 		},
 		{
-			name:   "kubectl is not installed",
-			stderr: "no configuration has been provided, try setting KUBERNETES_MASTER",
-			want:   "was never contacted",
-			reject: "did not answer",
-		},
-		{
 			name:   "the context does not exist",
 			stderr: `error: context "prod" does not exist`,
 			want:   "was never contacted",
