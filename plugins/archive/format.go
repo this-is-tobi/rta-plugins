@@ -641,9 +641,11 @@ type judge struct {
 func newJudge() *judge { return &judge{seen: map[string]kind{}, links: map[string]bool{}} }
 
 // problem is what judge found wrong with one entry. A fatal one refuses the
-// archive; a note is something unpacking changes, and says so.
+// archive; a note is something unpacking changes, and says so. twin marks the one that is
+// about another entry, at the same path, and not about this one.
 type problem struct {
 	fatal bool
+	twin  bool
 	text  string
 }
 
@@ -684,7 +686,7 @@ func (j *judge) check(e entry) (string, []problem) {
 		return "", out
 	}
 	if prior, ok := j.seen[clean]; ok && (prior != kindDir || e.kind != kindDir) {
-		fatal("a second entry for the same path")
+		out = append(out, problem{fatal: true, twin: true, text: "a second entry for the same path"})
 	}
 	for dir := range above(clean) {
 		if j.links[dir] {

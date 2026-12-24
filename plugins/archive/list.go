@@ -7,6 +7,7 @@ import (
 	"math"
 	"strconv"
 	"time"
+	"unicode/utf8"
 
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -35,7 +36,10 @@ func listCapability() plugin.Capability {
 			"that folder of the archive, at any depth. Writes nothing.",
 		Safety:     plugin.Read,
 		Idempotent: true,
-		Actions:    []plugin.Action{{Key: "u", Label: "unpack", Target: "archive.unpack", Source: plugin.ActionSelf}},
+		Actions: []plugin.Action{
+			opensEntry(),
+			{Key: "u", Label: "unpack", Target: "archive.unpack", Source: plugin.ActionSelf},
+		},
 		Inputs: append([]plugin.Field{
 			{Name: "file", Type: plugin.Path, Positional: true, Required: true, Help: "the archive"},
 			{Name: "folder", Type: plugin.String, Default: ".", Suggest: suggestNames(true),
@@ -57,9 +61,10 @@ func runList(ctx context.Context, req plugin.Request) (view.View, error) {
 	b := newBudget(req, src.size)
 	j := newJudge()
 	limit, onlyProblems := req.Int("limit"), req.Bool("problems")
-	t := view.Table{Columns: []view.Column{{Name: "Name", Kind: view.KindName}, col("Kind"), {Name: "Size", Kind: view.KindBytes},
+	fileCol, fileCell := fileColumn(req, src)
+	t := view.Table{Columns: append([]view.Column{{Name: "Name", Kind: view.KindName}, col("Kind"), {Name: "Size", Kind: view.KindBytes},
 		{Name: "Packed", Kind: view.KindBytes, Priority: 3}, {Name: "Modified", Kind: view.KindTimestamp, Priority: 2},
-		{Name: "Mode", Priority: 1}, {Name: "Problem", Kind: view.KindStatus}}}
+		{Name: "Mode", Priority: 1}, {Name: "Problem", Kind: view.KindStatus}}, fileCol...)}
 	folder := folderOf(req.String("folder"))
 	refused, changed, listed, shown := 0, 0, 0, 0
 	// What the entries say they hold. A zip is listed from its directory and a tar's holes
@@ -104,8 +109,8 @@ func runList(ctx context.Context, req plugin.Request) (view.View, error) {
 		if e.kind != kindFile {
 			size, e.packed = -1, -1
 		}
-		t.Add(nameCell(e), view.Plain(e.kind.String()), sizeCell(size), sizeCell(e.packed),
-			whenCell(e.mtime), view.Plain(modeText(e)), problemCell(problems))
+		t.Add(append([]view.Cell{nameCell(e), view.Plain(e.kind.String()), sizeCell(size), sizeCell(e.packed),
+			whenCell(e.mtime), view.Plain(modeText(e)), problemCell(problems)}, fileCell...)...)
 		return nil
 	})
 	t.Total = shown
@@ -159,8 +164,14 @@ var errStop = errors.New("stop")
 // nameCell is the entry's name as a list of names draws one, and where a link leads beside
 // it. Whoever made the archive chose both: a line break or an escape in one is spelled out,
 // where a terminal would show another, ordinary name.
+//
+// A name that is not UTF-8 has its drawing for a value too: no value can hold the name, and
+// archive.show finds the entry by the drawing, where a row with no value opens nothing.
 func nameCell(e entry) view.Cell {
 	c := view.Name(e.name)
+	if !utf8.ValidString(e.name) && view.ValueOK(view.KindName, c.Text) {
+		c.Value = c.Text
+	}
 	if e.kind == kindSymlink || e.kind == kindHardlink {
 		c.Text += " → " + plugin.ListedName(e.link)
 	}

@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -28,23 +29,27 @@ func TestConformance(t *testing.T) {
 		writeTar(t, arc, []item{{name: "a.txt", body: "hello"}})
 		return map[string]map[string]any{
 			"archive.list":   {"file": arc},
+			"archive.show":   {"file": arc, "entry": "a.txt"},
 			"archive.unpack": {"file": arc, "into": filepath.Join(dir, "out")},
 			"archive.pack":   {"from": src, "out": filepath.Join(dir, "made.tar.zst")},
 		}
 	}), sdktest.WithSource("."),
 		sdktest.Skip(sdktest.RuleRedaction, "archive.list", "the passphrase opens the archive; what is shown is entry names, never it or a file's content"),
+		sdktest.Skip(sdktest.RuleRedaction, "archive.show", "the passphrase opens the archive; an entry's content is what is asked for, by a person"),
 		sdktest.Skip(sdktest.RuleRedaction, "archive.unpack", "it answers with counts and paths, never a file's content"),
 		sdktest.Skip(sdktest.RuleRedaction, "archive.pack", "it answers with counts and paths, never a file's content"))
 }
 
 // The listing ends by saying whether archive.unpack would take the archive, and the
-// key is that next step. It opens the form and runs nothing, because where the files
-// land is a person's to say.
+// key is that next step, from it and from one entry. It opens the form and runs nothing,
+// because where the files land is a person's to say.
 func TestFromWhatAnArchiveHoldsAKeyUnpacksIt(t *testing.T) {
-	actions := Plugin().Capability("archive.list").Actions
-	if len(actions) != 1 || actions[0].Key != "u" || actions[0].Target != "archive.unpack" ||
-		actions[0].Source != plugin.ActionSelf || actions[0].Bare || actions[0].Confirm {
-		t.Errorf("archive.list offers %+v, want u to open archive.unpack's form", actions)
+	for _, id := range []string{"archive.list", "archive.show"} {
+		actions := Plugin().Capability(id).Actions
+		if at := slices.IndexFunc(actions, func(a plugin.Action) bool { return a.Key == "u" }); at < 0 || actions[at].Target != "archive.unpack" ||
+			actions[at].Source != plugin.ActionSelf || actions[at].Bare || actions[at].Confirm {
+			t.Errorf("%s offers %+v, want u to open archive.unpack's form", id, actions)
+		}
 	}
 }
 

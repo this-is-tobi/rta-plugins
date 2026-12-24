@@ -8,21 +8,22 @@ Archives looked into, unpacked and made safely: zip, tar, gzip, zstd, snappy, bz
 |----------------|--------|-----------------------------------------------------------------------------------|
 | archive.list   | read   | What an archive holds, and what unpacking it would refuse or change               |
 | archive.pack   | write  | Pack a file or a folder into an archive, leaving out files named like credentials |
+| archive.show   | read   | Show one entry of an archive as what it is, with nothing unpacked                 |
 | archive.unpack | write  | Unpack an archive into a folder, refusing anything that would land outside it     |
 
 ## Configuration
 
 Under `plugins: archive@<digest>:` in rta's configuration, or in a profile's `set:`. An installed plugin's section is pinned to the artifact it is for, and `rta doctor` prints the exact line. The caller always wins, so a configured value is a default, never a lock. A profile can state a lock where it matters: its `only:` list fences an input to the values that connection reaches, and a call outside it is refused.
 
-| Key              | Read By                      | Help                                                                                  |
-|------------------|------------------------------|---------------------------------------------------------------------------------------|
-| identity         | archive.list, archive.unpack | an age identity file, to open an archive sealed to its key                            |
-| list.limit       | archive.list                 | how many entries to show                                                              |
-| max-entries      | archive.list, archive.unpack | the most entries an archive may hold                                                  |
-| max-mib          | archive.list, archive.unpack | the most an archive may unpack to, in MiB                                             |
-| max-ratio        | archive.list, archive.unpack | the most an archive may unpack to, as a multiple of its own size                      |
-| recipients       | archive.pack                 | a key to seal a .age archive to — age1pq1… (post-quantum), age1… or ssh-…; repeatable |
-| with-credentials | archive.pack                 | include files named like credentials, which are otherwise left out                    |
+| Key              | Read By                                    | Help                                                                                  |
+|------------------|--------------------------------------------|---------------------------------------------------------------------------------------|
+| identity         | archive.list, archive.show, archive.unpack | an age identity file, to open an archive sealed to its key                            |
+| list.limit       | archive.list                               | how many entries to show                                                              |
+| max-entries      | archive.list, archive.show, archive.unpack | the most entries an archive may hold                                                  |
+| max-mib          | archive.list, archive.show, archive.unpack | the most an archive may unpack to, in MiB                                             |
+| max-ratio        | archive.list, archive.show, archive.unpack | the most an archive may unpack to, as a multiple of its own size                      |
+| recipients       | archive.pack                               | a key to seal a .age archive to — age1pq1… (post-quantum), age1… or ssh-…; repeatable |
+| with-credentials | archive.pack                               | include files named like credentials, which are otherwise left out                    |
 
 ## archive.list
 
@@ -52,6 +53,7 @@ Nothing is written. A tar is decompressed to be listed, counted against the same
 | input:identity    | path, local (never offered to MCP callers), from config plugins.archive.identity — an age identity file, to open an archive sealed to its key                                                                  |
 | input:passphrase  | secret, group credentials, local (never offered to MCP callers), from $RTA_ARCHIVE_PASSPHRASE — the passphrase an archive is sealed with, or opened with                                                       |
 | set a key         | rta config set plugins.archive.list.limit 500                                                                                                                                                                  |
+| action:enter      | show → archive.show, from the row, without a form, entry read from "Name"                                                                                                                                      |
 | action:u          | unpack → archive.unpack, from this record                                                                                                                                                                      |
 | dashboard         | not on the automatic dashboard — it needs to be told what to look at; \`rta dashboard add archive.list --with file=…\` puts it there, re-run every 30s                                                         |
 
@@ -80,6 +82,37 @@ Files named like credentials — .env and its variants, private keys and certifi
 | input:with-credentials | bool, group target, default false, local (never offered to MCP callers), from config plugins.archive.with-credentials — include files named like credentials, which are otherwise left out                     |
 | set a key              | rta config set plugins.archive.recipients \<value>                                                                                                                                                             |
 | dashboard              | never a tile — a tile runs on a timer with no confirmation, and this mutates                                                                                                                                   |
+
+## archive.show
+
+A text is drawn in the colours of the language its name says it is in, and markdown is laid out. A PNG, a JPEG or a GIF is a picture, and in a pipe the file. A folder is listed, one level of it, and a link says where it points and never what is there. Anything else is described: what it is by how it begins, its size and its first bytes. An archive in the archive is described too, and not opened. Of one compressed file, a `.gz` and its kind, that file is what is shown.
+
+Nothing is written. What `archive.unpack` would refuse is refused here: a path that climbs out of the folder or is absolute, a device, an entry that is encrypted or not what its header says. No more than the first MiB of a text is read.
+
+Of two entries with one name the last is shown, the one unpacking would leave, and the answer says there are two. A tar has to be read from its start to know: what comes before the entry is decompressed against the operator's bounds, and no more than 64 MiB of what comes after it, which the answer says when there is more.
+
+| Field             | Value                                                                                                                                                                                                      |
+|-------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| id                | archive.show                                                                                                                                                                                               |
+| summary           | Show one entry of an archive as what it is, with nothing unpacked                                                                                                                                          |
+| safety            | read                                                                                                                                                                                                       |
+| idempotent        | true                                                                                                                                                                                                       |
+| cli               | rta archive show \<file> \[entry\] \[--max-mib \<int>\] \[--max-entries \<int>\] \[--max-ratio \<int>\] \[--identity \<path>\] \[--passphrase \<secret>\]                                                  |
+| mcp-tool          | none — for the person at the terminal, never an agent                                                                                                                                                      |
+| profiles          | --profile \<name> runs this against a configured connection; \`only:\` in a profile's entry fences an input to the values it reaches                                                                       |
+| example           | rta archive show '~/Downloads/release.tar.gz' README.md   # read a file of an archive                                                                                                                      |
+| example           | rta archive show '~/Downloads/release.tar.gz'   # what is at the top of it                                                                                                                                 |
+| input:file        | path, required — the archive                                                                                                                                                                               |
+| input:entry       | string, default ., completes — the entry, by the name archive.list gives it; \`.\` is the top of the archive                                                                                               |
+| input:max-mib     | int, group target, default 2048, a value from 1 to 1048576, local (never offered to MCP callers), from config plugins.archive.max-mib — the most an archive may unpack to, in MiB                          |
+| input:max-entries | int, group target, default 100000, a value from 1 to 10000000, local (never offered to MCP callers), from config plugins.archive.max-entries — the most entries an archive may hold                        |
+| input:max-ratio   | int, group target, default 1000, a value from 2 to 1000000, local (never offered to MCP callers), from config plugins.archive.max-ratio — the most an archive may unpack to, as a multiple of its own size |
+| input:identity    | path, local (never offered to MCP callers), from config plugins.archive.identity — an age identity file, to open an archive sealed to its key                                                              |
+| input:passphrase  | secret, group credentials, local (never offered to MCP callers), from $RTA_ARCHIVE_PASSPHRASE — the passphrase an archive is sealed with, or opened with                                                   |
+| set a key         | rta config set plugins.archive.max-mib 2048                                                                                                                                                                |
+| action:enter      | show → archive.show, from the row, without a form, entry read from "Name"                                                                                                                                  |
+| action:u          | unpack → archive.unpack, from this record                                                                                                                                                                  |
+| dashboard         | not on the automatic dashboard — it needs to be told what to look at; \`rta dashboard add archive.show --with file=…\` puts it there, re-run every 30s                                                     |
 
 ## archive.unpack
 

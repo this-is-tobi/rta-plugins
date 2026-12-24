@@ -1,4 +1,4 @@
-// Command rta-plugin-archive looks inside, unpacks and makes archives —
+// Command rta-plugin-archive looks inside, shows, unpacks and makes archives —
 // zip, tar, and tar or a single file compressed with gzip, zstd, snappy or
 // bzip2 — and seals or opens them with age.
 //
@@ -25,6 +25,14 @@
 // only when nothing was refused, so a refused archive leaves nothing behind.
 // The writes go through the destination opened as an os.Root, so even a
 // check that missed something cannot put a file outside it.
+//
+// # Looking at one entry
+//
+// archive.show is what an entry holds, with nothing unpacked: a text, a picture, what is in
+// a folder, where a link points. The same refusals hold, and no more is read than is shown.
+// It is a person's, as the built-in fs.show is: what an agent reads of a file is for its
+// own client's rules to say, and those see a file that was unpacked and not an entry named
+// in a call.
 //
 // # Packing
 //
@@ -75,6 +83,7 @@ func Plugin() plugin.Plugin {
 		Version: version,
 		Capabilities: []plugin.Capability{
 			listCapability(),
+			showCapability(),
 			unpackCapability(),
 			packCapability(),
 		},
