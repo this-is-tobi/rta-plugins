@@ -209,11 +209,12 @@ func TestAListingSaysHowLongAgoAndKeepsWhen(t *testing.T) {
 // pipeline, for as long as nobody wants it.
 func TestAJobIsColouredByWhetherItNeedsAnybody(t *testing.T) {
 	for want, statuses := range map[string][]string{
-		"ok":   {"success"},
-		"fail": {"failed"},
-		"off":  {"skipped", "canceled", "canceling"},
-		"info": {"created", "waiting_for_resource", "waiting_for_callback", "preparing", "pending", "running", "scheduled", "manual"},
-		"warn": {"a_status_of_tomorrow"},
+		"ok":      {"success"},
+		"fail":    {"failed"},
+		"off":     {"skipped", "canceled", "canceling"},
+		"running": {"created", "waiting_for_resource", "waiting_for_callback", "preparing", "pending", "running"},
+		"info":    {"scheduled", "manual"},
+		"warn":    {"a_status_of_tomorrow"},
 	} {
 		for _, status := range statuses {
 			if got := pipelineCell(status); got.Value != want {
@@ -691,7 +692,7 @@ func TestAMergeRequestsPageGradesItsPipelineAndItsConflict(t *testing.T) {
 		pipeline, merge string
 	}{
 		{`"detailed_merge_status":"mergeable","head_pipeline":{"id":9,"status":"success"}`, "ok", view.StatusPlain},
-		{`"detailed_merge_status":"ci_still_running","head_pipeline":{"id":9,"status":"pending"}`, "info", view.StatusPlain},
+		{`"detailed_merge_status":"ci_still_running","head_pipeline":{"id":9,"status":"pending"}`, "running", view.StatusPlain},
 		{`"detailed_merge_status":"ci_must_pass","head_pipeline":{"id":9,"status":"failed"}`, "fail", view.StatusPlain},
 		{`"has_conflicts":true,"detailed_merge_status":"conflict","head_pipeline":{"id":9,"status":"success"}`, "ok", "warn"},
 		{`"detailed_merge_status":"conflict","head_pipeline":{"id":9,"status":"success"}`, "ok", "warn"},
