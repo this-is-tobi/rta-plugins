@@ -40,22 +40,12 @@ func TestTheDaemonRowSaysWhichKindOfFailureItHit(t *testing.T) {
 	}
 }
 
-func TestTheDaemonRowSaysThatAMissingDockerNeverReachedAnyDaemon(t *testing.T) {
-	old := dockerBin
-	dockerBin = "rta-test-no-docker-on-this-path"
-	t.Cleanup(func() { dockerBin = old })
-	if got, want := daemonRow(t), "was never contacted — docker is not on this machine's PATH"; got != want {
-		t.Errorf("daemon = %q, want %q", got, want)
-	}
-}
-
 // The words are kube's, one for each code that says what happened, and the
 // vaguest for the rest: a code nobody mapped may well be a daemon that answered.
 func TestTheWordsForTheDaemonAreKubesAndTheDefaultClaimsNothing(t *testing.T) {
 	for code, want := range map[string]string{
 		"docker.unreachable":     "did not answer",
 		"docker.denied":          "answered, and refused",
-		"docker.cli.missing":     "was never contacted",
 		"docker.context.unknown": "was never contacted",
 		"docker.cancelled":       "was never contacted",
 		"docker.failed":          "could not be read",

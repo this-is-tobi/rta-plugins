@@ -71,6 +71,11 @@ func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 	}
 	rows, verr := fetchContainers(ctx, c, true)
 	if verr != nil {
+		// With no docker to ask there is no daemon to give a verdict on, and a page that
+		// graded one was red on every machine that has none.
+		if verr.Code == "docker.cli.missing" {
+			return nil, verr
+		}
 		return unanswered(verr, c), nil
 	}
 	states, statesErr := fetchRunStates(ctx, c, rows)
@@ -382,18 +387,18 @@ func imagesRow(images []imageRow, imgErr *view.Error) string {
 // asked and said no, was never asked, or something else, which claims nothing.
 //
 // "did not answer" was said of every one of them, and it sends somebody to
-// start a daemon or check a network. For a docker that is not on the PATH, a
-// context that does not exist or a socket that refused this account, the daemon
-// is fine and the reader is sent the wrong way. The default is the vaguest of
-// the four for the reason kube's is: a code nobody mapped, docker.failed
-// above all, is as likely a daemon that answered as one that did not.
+// start a daemon or check a network. For a context that does not exist or a
+// socket that refused this account, the daemon is fine and the reader is sent
+// the wrong way. The default is the vaguest of the four for the reason kube's
+// is: a code nobody mapped, docker.failed above all, is as likely a daemon that
+// answered as one that did not.
 func daemonAnswer(code string) string {
 	switch code {
 	case "docker.unreachable":
 		return "did not answer"
 	case "docker.denied":
 		return "answered, and refused"
-	case "docker.cli.missing", "docker.context.unknown", "docker.cancelled":
+	case "docker.context.unknown", "docker.cancelled":
 		return "was never contacted"
 	}
 	return "could not be read"
