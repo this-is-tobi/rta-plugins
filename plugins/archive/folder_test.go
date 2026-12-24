@@ -65,6 +65,32 @@ func TestAFolderOfAnArchiveIsListedAlone(t *testing.T) {
 	}
 }
 
+// A warning beside an answer says something of it is missing, unless it says it does not, and
+// a screen heads the page as partial for it.
+func TestOnlyAListingWithSomethingMissingIsPartial(t *testing.T) {
+	arc := filepath.Join(t.TempDir(), "a.tar.gz")
+	writeTar(t, arc, treeItems)
+	for name, tc := range map[string]struct {
+		inputs  map[string]any
+		partial bool
+	}{
+		"whole":            {map[string]any{}, false},
+		"one folder of it": {map[string]any{"folder": "docs"}, false},
+		"cut by the limit": {map[string]any{"limit": 2}, true},
+		"too many entries": {map[string]any{"max-entries": 2}, true},
+	} {
+		inputs := tc.inputs
+		inputs["file"] = arc
+		v, err := run(t, "archive.list", inputs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := slices.ContainsFunc(view.WarningsOf(v), func(w view.Error) bool { return !w.Advisory }); got != tc.partial {
+			t.Errorf("%s: partial %v, want %v: %+v", name, got, tc.partial, view.WarningsOf(v))
+		}
+	}
+}
+
 func TestAnEntryIsListedWithWhenItWasChanged(t *testing.T) {
 	dir := t.TempDir()
 	when := time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)
