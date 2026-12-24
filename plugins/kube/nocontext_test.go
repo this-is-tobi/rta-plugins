@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -50,49 +51,14 @@ func TestTheSwitchToAContextLeavesItsNameForTheReader(t *testing.T) {
 	}
 }
 
-// With no kubeconfig at all, a current kubectl does not say so: it tries
-// localhost:8080 and answers with a client-go log line about a connection
-// refused. The overview put that line in its cluster row as "did not answer",
-// with a hint to check the VPN, for a machine that has no cluster to be on a VPN
-// for. `config view` has already answered, and lists no context: nothing is asked
-// of any cluster.
-func TestAnOverviewOfAMachineWithNoKubeconfigContextSaysNothingWasContacted(t *testing.T) {
-	c := newScriptedCluster(t)
-	c.write(t, "config.json", `{"kind":"Config","apiVersion":"v1","preferences":{},"clusters":null,"users":null,"contexts":null,"current-context":""}`)
-	c.write(t, "get.fail", `E1018 23:21:40.718598   43556 memcache.go:381] "Couldn't get current server API group list" `+
-		`err="Get \"http://localhost:8080/api?timeout=15s\": dial tcp [::1]:8080: connect: connection refused"`)
-
-	for _, sf := range []plugin.Surface{plugin.SurfaceCLI, plugin.SurfaceMCP} {
-		v, err := runOverview(context.Background(), saReq(sf, false, map[string]any{}))
-		if err != nil {
-			t.Fatal(err)
-		}
-		rows := keyValues(t, v)
-		if want := "was never contacted — no kubeconfig context"; rows["cluster"] != want {
-			t.Errorf("%s: cluster = %q, want %q", sf, rows["cluster"], want)
-		}
-		for _, bad := range []string{"VPN", "localhost", "memcache"} {
-			if strings.Contains(rows["what to check"], bad) || strings.Contains(rows["cluster"], bad) {
-				t.Errorf("%s: the page mentions %q: %v", sf, bad, rows)
-			}
-		}
-		if sf == plugin.SurfaceMCP && !strings.Contains(rows["what to check"], "ask the operator") {
-			t.Errorf("an agent is not told it is the operator's to fix: %q", rows["what to check"])
-		}
-		if sf == plugin.SurfaceCLI && !strings.Contains(rows["what to check"], "kubectl config get-contexts") {
-			t.Errorf("a person is not told how to see the contexts: %q", rows["what to check"])
-		}
-	}
-	if len(c.listed(t, "namespaces"))+len(c.listed(t, "pods"))+len(c.listed(t, "nodes")) != 0 {
-		t.Errorf("a cluster was asked although the kubeconfig names none:\n%s", strings.Join(c.calls(t), "\n"))
-	}
-}
-
 // What kubectl says when it has no cluster to ask, which is that the one it tried in its
 // place, on this machine, is not there.
 const nothingOnLocalhost = `E1018 23:21:40.718598   43556 memcache.go:381] "Couldn't get current server API group list" ` +
 	`err="Get \"http://localhost:8080/api?timeout=15s\": dial tcp [::1]:8080: connect: connection refused"
 The connection to the server localhost:8080 was refused - did you specify the right host or port?`
+
+// No program anywhere is called this, which is what a machine without kubectl is.
+const kubectlNowhere = "rta-test-no-kubectl-on-this-path"
 
 const twoContexts = `{"current-context":"","contexts":[{"name":"prod","context":{"cluster":"prod"}},{"name":"staging","context":{"cluster":"staging"}}],` +
 	`"clusters":[{"name":"prod","cluster":{"server":"https://prod.example:6443"}},{"name":"staging","cluster":{"server":"https://staging.example:6443"}}]}`
@@ -176,30 +142,103 @@ func TestAKubectlThatFailsTheSameWayOnItsOwnFileIsNotAskedForever(t *testing.T) 
 	}
 }
 
-func TestAnOverviewWithNoCurrentContextAsksNoCluster(t *testing.T) {
+// A machine with no kubectl, or no context to ask, has no cluster to give a verdict on, and
+// a red page about one that was never contacted said something was broken where nothing
+// is. The overview answers with the error every other call has, and a tile nobody pointed
+// at a cluster says what would fill it in. One that was given a context asked about that
+// one, and keeps its page or its error.
+func TestAnOverviewWithNoClusterToAskIsNoVerdictOnOne(t *testing.T) {
+	const noContexts = `{"kind":"Config","apiVersion":"v1","preferences":{},"clusters":null,"users":null,"contexts":null,"current-context":""}`
+	for _, tc := range []struct {
+		name, config string
+		values       map[string]any
+		code, absent string
+		person       string
+	}{
+		{"no kubectl", "", nil, "kube.kubectl.missing",
+			"No kubectl command here — install kubectl and this tile fills in.", "install it, or put it on PATH"},
+		{"no kubectl, and a context given", "", map[string]any{"context": "prod"}, "kube.kubectl.missing", "", "install it, or put it on PATH"},
+		{"no context", noContexts, nil, "kube.noconfig",
+			"No kubeconfig context here — add one and this tile fills in.", "kubectl config get-contexts"},
+		{"no context, the whole page", noContexts, map[string]any{"detail": true}, "kube.noconfig",
+			"No kubeconfig context here — add one and this tile fills in.", "kubectl config get-contexts"},
+		{"none current", twoContexts, nil, "kube.context.none",
+			"No kubeconfig context is current — make one current and this tile fills in.", "`rta kube context set` makes one current"},
+	} {
+		c := newScriptedCluster(t)
+		c.write(t, "get.fail", nothingOnLocalhost)
+		if tc.config == "" {
+			kubectlBin = kubectlNowhere
+		} else {
+			c.write(t, "config.json", tc.config)
+		}
+		for _, sf := range []plugin.Surface{plugin.SurfaceCLI, plugin.SurfaceMCP} {
+			v, err := runOverview(context.Background(), saReq(sf, false, tc.values))
+			verr := view.AsError(err, "kube.test.none")
+			if err == nil || verr.Code != tc.code {
+				t.Fatalf("%s: the overview answers %#v and %v, want %s", tc.name, v, err, tc.code)
+			}
+			if verr.Absent != tc.absent {
+				t.Errorf("%s: a tile says %q, want %q", tc.name, verr.Absent, tc.absent)
+			}
+			for _, bad := range []string{"VPN", "localhost", "memcache"} {
+				if strings.Contains(verr.Message+verr.Hint, bad) {
+					t.Errorf("%s: %s: the answer mentions %q: %+v", tc.name, sf, bad, verr)
+				}
+			}
+			if sf == plugin.SurfaceCLI && !strings.Contains(verr.Hint, tc.person) {
+				t.Errorf("%s: a person is not told %q: %q", tc.name, tc.person, verr.Hint)
+			}
+			if sf == plugin.SurfaceMCP && tc.config != "" && !strings.Contains(verr.Hint, "ask the operator") {
+				t.Errorf("%s: an agent is not told it is the operator's to fix: %q", tc.name, verr.Hint)
+			}
+		}
+		if n := len(c.listed(t, "namespaces")) + len(c.listed(t, "pods")) + len(c.listed(t, "nodes")); n != 0 {
+			t.Errorf("%s: a cluster was asked %d times:\n%s", tc.name, n, strings.Join(c.calls(t), "\n"))
+		}
+	}
+}
+
+// Every list a person may have put on the dashboard says it too, and none that names a
+// context does.
+func TestATileOfAListWithNoClusterToAskSaysWhatFillsItIn(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		given  map[string]any
+		absent bool
+	}{
+		{"nothing given", nil, true},
+		{"a context given", map[string]any{"context": "prod"}, false},
+	} {
+		c := newScriptedCluster(t)
+		kubectlBin = kubectlNowhere
+		_, err := runPodList(context.Background(), saReq(plugin.SurfaceCLI, false, tc.given))
+		if verr := view.AsError(err, "kube.test.none"); (verr.Absent != "") != tc.absent {
+			t.Errorf("no kubectl, %s: a tile says %q", tc.name, verr.Absent)
+		}
+		kubectlBin = filepath.Join(c.dir, "kubectl")
+		c.write(t, "config.json", twoContexts)
+		c.write(t, "get.fail", nothingOnLocalhost)
+		_, err = runPodList(context.Background(), saReq(plugin.SurfaceCLI, false, tc.given))
+		if verr := view.AsError(err, "kube.test.none"); (verr.Absent != "") != tc.absent {
+			t.Errorf("none current, %s: a tile says %q", tc.name, verr.Absent)
+		}
+	}
+}
+
+// A context the call or the configuration names needs none to be current.
+func TestAnOverviewOfAContextItIsGivenNeedsNoneToBeCurrent(t *testing.T) {
 	c := newScriptedCluster(t)
 	c.write(t, "config.json", twoContexts)
 	c.write(t, "get.fail", nothingOnLocalhost)
-	v, err := runOverview(context.Background(), saReq(plugin.SurfaceCLI, false, map[string]any{}))
+	v, err := runOverview(context.Background(), saReq(plugin.SurfaceCLI, false, map[string]any{"context": "prod"}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	rows := keyValues(t, v)
-	if want := "was never contacted — no kubeconfig context is current"; rows["cluster"] != want {
-		t.Errorf("cluster = %q, want %q", rows["cluster"], want)
-	}
-	if !strings.Contains(rows["what to check"], "`rta kube context set` makes one current") {
-		t.Errorf("what to check = %q, want the call that makes a context current", rows["what to check"])
-	}
-	if n := len(c.listed(t, "namespaces")) + len(c.listed(t, "pods")) + len(c.listed(t, "nodes")); n != 0 {
-		t.Errorf("a cluster was asked %d times although no context is current:\n%s", n, strings.Join(c.calls(t), "\n"))
-	}
-
-	// A context the call or the configuration names needs none to be current.
-	if _, err := runOverview(context.Background(), saReq(plugin.SurfaceCLI, false, map[string]any{"context": "prod"})); err != nil {
-		t.Fatal(err)
+	if status := keyValues(t, v)["status"]; status != "fail — the cluster did not answer" {
+		t.Errorf("status = %q, want a cluster that did not answer", status)
 	}
 	if n := len(c.listed(t, "namespaces")); n != 1 {
-		t.Errorf("the cluster of a context that was given was asked for its namespaces %d times, want once", n)
+		t.Errorf("its cluster was asked for its namespaces %d times, want once", n)
 	}
 }
