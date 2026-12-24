@@ -28,16 +28,21 @@ import (
 // the operator's own terminal, or write it to a file they name — is what
 // keys.backup already established for exactly this situation.
 
-// minTokenTTL matches the Kubernetes TokenRequest API's own hardcoded floor
-// (MinTokenExpirationSeconds upstream, 600s) — not a policy this or any
-// particular cluster chose. Every standard distribution's API server rejects
-// a shorter --duration outright: "may not specify a duration less than 10
-// minutes", confirmed directly against a real cluster rather than assumed.
-// Checked here so a too-short --ttl is refused before any cluster write, the
-// same fail-fast discipline the parse-error case already gets — without it,
+// minTokenTTL and maxTokenTTL match the Kubernetes TokenRequest API's own
+// hardcoded bounds, 600 and 2^32 seconds — not a policy this or any particular
+// cluster chose. Every standard distribution's API server rejects a --duration
+// outside them outright: "may not specify a duration less than 10 minutes",
+// confirmed directly against a real cluster rather than assumed. Declared on the
+// input, so the host refuses such a ttl before any cluster write — without it,
 // the ServiceAccount/Role/RoleBinding get created and only the token mint
 // fails, leaving a partial provision the operator has to notice and clean up.
-const minTokenTTL = 10 * time.Minute
+//
+// Inside them a cluster may have a ceiling of its own, and that one is found out
+// from the token: it is clamped without a word (grantedExpiry).
+const (
+	minTokenTTL = "10m"
+	maxTokenTTL = "49710d"
+)
 
 func serviceAccountCapabilities() []plugin.Capability {
 	return []plugin.Capability{
@@ -98,8 +103,9 @@ func serviceAccountCapabilities() []plugin.Capability {
 					// validation and the enforcement one list.
 					Options: provisionableNames(),
 					Help:    "what the identity may do: a kube.* capability ID, or logs, workloads, services, rollout — repeatable"},
-				{Name: "ttl", Type: plugin.String, Config: "serviceaccount.provision.ttl", Required: true,
-					Help: "how long the minted token should last, e.g. 15m, 1h, 24h"},
+				{Name: "ttl", Type: plugin.Duration, Config: "serviceaccount.provision.ttl", Required: true,
+					Min: minTokenTTL, Max: maxTokenTTL,
+					Help: "how long the minted token should last, such as 15m, 1h30m or 2d"},
 				{Name: "out", Type: plugin.Path, Local: true,
 					Help: "write the kubeconfig to this file (0600) instead of printing it"},
 				{Name: "force", Type: plugin.Bool, Local: true,
@@ -201,13 +207,11 @@ func runServiceAccountProvision(ctx context.Context, req plugin.Request) (view.V
 		return nil, verr
 	}
 
-	ttlStr := strings.TrimSpace(req.String("ttl"))
-	ttl, err := time.ParseDuration(ttlStr)
-	if err != nil || ttl < minTokenTTL {
-		return nil, view.Errorf("kube.serviceaccount.ttl.invalid", "%q is not a usable duration", ttlStr).
-			WithHint("use a Go-style duration of at least 10m — the TokenRequest API's own floor, " +
-				"e.g. 15m, 1h or 24h").WithInput("ttl")
-	}
+	// Go's own spelling wherever it leaves this process, 36h0m0s for 1d12h:
+	// kubectl reads --duration with Go's parser, which has no day, and so does an
+	// older version of this plugin the annotation that lists it.
+	ttl := req.Duration("ttl")
+	asked := plugin.FormatDuration(ttl)
 
 	rules, verr := rulesFor(req.Surface(), req.StringSlice("grant"))
 	if verr != nil {
@@ -228,7 +232,7 @@ func runServiceAccountProvision(ctx context.Context, req plugin.Request) (view.V
 	// created, so pointing --out at a path that already exists would burn a
 	// name, leave three objects behind, and discard a freshly minted token
 	// that cannot be recovered. That is the same shape as minting against a
-	// too-short --ttl, which is checked up here for the same reason.
+	// too-short --ttl, which the input's own bounds refuse for the same reason.
 	//
 	// So this is not a duplicate of the O_EXCL below: it is the difference
 	// between refusing and refusing *cheaply*.
@@ -244,7 +248,7 @@ func runServiceAccountProvision(ctx context.Context, req plugin.Request) (view.V
 	}
 
 	if req.DryRun {
-		return dryRunProvision(name, namespace, rules, ttlStr), nil
+		return dryRunProvision(name, namespace, rules, asked), nil
 	}
 
 	labels := provisionLabels()
@@ -255,7 +259,7 @@ func runServiceAccountProvision(ctx context.Context, req plugin.Request) (view.V
 		Metadata: objectMeta{
 			Name: name, Namespace: namespace, Labels: labels,
 			Annotations: map[string]string{
-				"rta.dev/ttl":       ttlStr,
+				"rta.dev/ttl":       ttl.String(),
 				"rta.dev/issued-at": now.Format(time.RFC3339),
 			},
 		},
@@ -294,7 +298,7 @@ func runServiceAccountProvision(ctx context.Context, req plugin.Request) (view.V
 			revokeCall(s, name, namespace) + " cleans up both")
 	}
 
-	tokenOut, verr := run(ctx, s.sf, s.args("create", "token", name, "--duration="+ttlStr)...)
+	tokenOut, verr := run(ctx, s.sf, s.args("create", "token", name, "--duration="+ttl.String())...)
 	if verr != nil {
 		return nil, verr.WithHint("the ServiceAccount, Role and RoleBinding were created but no token " +
 			"was minted — " + revokeCall(s, name, namespace) + " cleans up all three")
@@ -323,11 +327,11 @@ func runServiceAccountProvision(ctx context.Context, req plugin.Request) (view.V
 			// shows up, so surface it rather than let --ttl's promise stand
 			// unchallenged. The TUI's name for the input already carries its
 			// article, "the ttl box", and the CLI's is the bare flag.
-			asked := "the " + req.Surface().InputName("ttl")
+			input := "the " + req.Surface().InputName("ttl")
 			if req.Surface() == plugin.SurfaceTUI {
-				asked = req.Surface().InputName("ttl")
+				input = req.Surface().InputName("ttl")
 			}
-			grantedExpiry += " (shorter than " + asked +
+			grantedExpiry += " (shorter than " + input +
 				" requested — this cluster's own token expiry ceiling clamped it)"
 		}
 	}
@@ -336,7 +340,7 @@ func runServiceAccountProvision(ctx context.Context, req plugin.Request) (view.V
 		{Key: "serviceaccount", Value: name},
 		{Key: "namespace", Value: namespace},
 		{Key: "granted", Value: strings.Join(req.StringSlice("grant"), ", ")},
-		{Key: "requested ttl", Value: ttlStr},
+		{Key: "requested ttl", Value: asked},
 		{Key: "actual token expiry", Value: grantedExpiry},
 	}}
 
@@ -393,14 +397,14 @@ func revokeCall(s selection, name, namespace string) string {
 // in runServiceAccountProvision rather than only around the final write, the
 // way cert.pem's --out dry-run does: every step here is a mutation, not just
 // the last one.
-func dryRunProvision(name, namespace string, rules []policyRule, ttlStr string) view.View {
+func dryRunProvision(name, namespace string, rules []policyRule, ttl string) view.View {
 	ruleLines := make([]string, len(rules))
 	for i, r := range rules {
 		ruleLines[i] = strings.Join(r.APIGroups, ",") + "/" + strings.Join(r.Resources, ",") +
 			": " + strings.Join(r.Verbs, ",")
 	}
 	return view.Text{Body: "would create ServiceAccount/Role/RoleBinding " + name + " in namespace " +
-		namespace + ", mint a token valid for " + ttlStr + ", and return the assembled kubeconfig.\n\n" +
+		namespace + ", mint a token valid for " + ttl + ", and return the assembled kubeconfig.\n\n" +
 		"Role rules:\n  " + strings.Join(ruleLines, "\n  ")}
 }
 
@@ -511,7 +515,8 @@ func runServiceAccountList(ctx context.Context, req plugin.Request) (view.View, 
 		issuedStr := item.Metadata.Annotations["rta.dev/issued-at"]
 		status := "unknown — not stamped at provision time"
 		if ttlStr != "" && issuedStr != "" {
-			if ttl, err := time.ParseDuration(ttlStr); err == nil {
+			if ttl, err := plugin.ParseDuration(ttlStr); err == nil {
+				ttlStr = plugin.FormatDuration(ttl)
 				if issued, err := time.Parse(time.RFC3339, issuedStr); err == nil {
 					// The state first and the doubt after it: a status is graded
 					// and read by the word it leads with, and "likely" was both

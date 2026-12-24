@@ -55,9 +55,8 @@ func refusedInput(t *testing.T, id string, sf plugin.Surface, values map[string]
 // again on that box and an agent knows which argument to send again: a name
 // kubectl would read as a flag, a namespace or a node that is no DNS name, a
 // context the kubeconfig does not hold, a node the cluster does not have, more
-// namespaces than one call reads, a ttl under the TokenRequest floor, a grant
-// that maps to no rules, an out that cannot be written, a ServiceAccount that is
-// not there.
+// namespaces than one call reads, a grant that maps to no rules, an out that
+// cannot be written, a ServiceAccount that is not there.
 //
 // Beside them, the refusals that name none on purpose: a namespace beside every
 // namespace (two inputs at odds), a cluster that did not answer or refused the
@@ -163,10 +162,6 @@ func TestARefusalOfOneInputNamesIt(t *testing.T) {
 			values: provision(map[string]any{"namespace": "-team"}), code: "kube.name.invalid", input: "namespace"},
 		{why: "a namespace of white space alone", id: "kube.serviceaccount.provision",
 			values: provision(map[string]any{"namespace": " "}), code: "kube.serviceaccount.namespace.empty", input: "namespace"},
-		{why: "a ttl under the TokenRequest floor", id: "kube.serviceaccount.provision",
-			values: provision(map[string]any{"ttl": "5m"}), code: "kube.serviceaccount.ttl.invalid", input: "ttl"},
-		{why: "a ttl that is no duration", id: "kube.serviceaccount.provision",
-			values: provision(map[string]any{"ttl": "soon"}), code: "kube.serviceaccount.ttl.invalid", input: "ttl"},
 		{why: "no grant at all", id: "kube.serviceaccount.provision",
 			values: provision(map[string]any{"grant": []string{}}), code: "kube.serviceaccount.norules", input: "grant"},
 		{why: "a grant that maps to no rules", id: "kube.serviceaccount.provision",
