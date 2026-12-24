@@ -508,6 +508,25 @@ func TestConfigGetMasksCredentials(t *testing.T) {
 	}
 }
 
+// A directive's value is a setting and nobody's verdict: a server that logs at
+// the level "warning" has nothing wrong with it, and its line was drawn as one
+// that has.
+func TestASettingIsGradedByNothing(t *testing.T) {
+	srv := newFakeServer(t, map[string]string{
+		"CONFIG GET *": array(bulk("loglevel"), bulk("warning"), bulk("requirepass"), bulk("made-up")),
+	})
+	v, err := run(t, "redis.config.get", srv, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := v.(view.KeyValue)
+	for i, p := range page.Pairs {
+		if got := page.GradeWord(i); got != view.StatusPlain && !page.IsRedacted(p.Key) {
+			t.Errorf("%s is graded by %q", p.Key, got)
+		}
+	}
+}
+
 func TestServerErrorsAreClassified(t *testing.T) {
 	// refused is whether a dashboard stops asking a tile that meets it twice
 	// (view.Error.CredentialRefused): the server turning the account down, and
