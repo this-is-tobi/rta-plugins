@@ -228,6 +228,7 @@ func TestAVersionCallNamesThePathQuotedWhenItDoesNotDrawAsItself(t *testing.T) {
 		for _, verb := range []string{"data", "delete", "undelete", "destroy"} {
 			routes["/v1/secret/"+verb+"/"+name] = `{}`
 		}
+		routes["/v1/secret/metadata/"+name] = keptBody
 	}
 	srv, _ := recordingVault(t, routes)
 	for _, tc := range []struct {

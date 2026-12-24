@@ -94,14 +94,17 @@ func inMount(req plugin.Request, path string) []plugin.Arg {
 // vault.kv.history every path's metadata, both at the read tier with no
 // grant, and the call it hands on needs what the call on the drawing needed
 // for its own — for vault.kv.get, the grant naming that path.
-func pathDrawing(ctx context.Context, client *vaultapi.Client, req plugin.Request, id string) plugin.Drawing {
+//
+// more is what the call says beside the path, which the one handed on needs as
+// well.
+func pathDrawing(ctx context.Context, client *vaultapi.Client, req plugin.Request, id string, more ...plugin.Arg) plugin.Drawing {
 	return plugin.Drawing{
 		Code: "vault.notfound", Input: "path", What: "path", After: "/",
 		Exists: func(name string) bool {
 			_, err := client.KVv2(req.String("mount")).GetMetadata(ctx, name)
 			return err == nil
 		},
-		Retry: func(name string) string { return spelledCall(req, id, inMount(req, name)...) },
+		Retry: func(name string) string { return spelledCall(req, id, append(inMount(req, name), more...)...) },
 	}
 }
 
