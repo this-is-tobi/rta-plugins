@@ -253,6 +253,7 @@ The other half of vault.kv.delete: the versions named become readable again, exa
 | input:token           | secret, group credentials, local (never offered to MCP callers), from $RTA_VAULT_TOKEN — Vault token                                                                                                                                                                                                                   |
 | set a key             | rta config set plugins.vault.kv-mount secret                                                                                                                                                                                                                                                                           |
 | dashboard             | never a tile — a tile runs on a timer with no confirmation, and this mutates                                                                                                                                                                                                                                           |
+| flash                 | answers with a confirmation the launching view shows on its footer                                                                                                                                                                                                                                                     |
 
 ## vault.lease.show
 
