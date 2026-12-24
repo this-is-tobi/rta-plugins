@@ -137,7 +137,13 @@ type counted struct {
 	b *budget
 }
 
+// Read goes on refusing once the bound is crossed. The read that crosses it may have given
+// all that was asked for, and io.ReadFull and io.CopyN, by which a tar's headers are read and
+// its content skipped, drop the error that comes with the last byte they wanted.
 func (c counted) Read(p []byte) (int, error) {
+	if c.b.left < 0 {
+		return 0, errOverBudget
+	}
 	n, err := c.r.Read(p)
 	c.b.left -= int64(n)
 	if c.b.left < 0 {
