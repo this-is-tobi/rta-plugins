@@ -302,6 +302,21 @@ func (s selection) where() string {
 	return scope
 }
 
+// nowhere is the namespace cell of a cluster that was not found where s read. A key on the
+// row asks for the cluster by that cell, and a dash is no namespace: the call then reads the
+// context's own, where a cluster of that name is another one. So it is the namespace read,
+// or, of several, words that no namespace is called. A dash is left where it is true: every
+// namespace was read, or the context's own.
+func (s selection) nowhere() string {
+	switch {
+	case len(s.namespaces) > 1:
+		return "none of " + strconv.Itoa(len(s.namespaces))
+	case s.namespace != "":
+		return s.namespace
+	}
+	return "—"
+}
+
 // sf is the surface the call came through: a failure names the call to make
 // next, and only the surface knows how its reader makes one.
 func run(ctx context.Context, by caller, args ...string) ([]byte, *view.Error) {

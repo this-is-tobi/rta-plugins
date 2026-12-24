@@ -220,7 +220,7 @@ func TestTheTotalOfTheClusterListCountsClustersAndNotTheRowsThatSayWhatWasNotRea
 		t.Fatal(err)
 	}
 	tbl := v.(view.Table)
-	if got, want := clusterNames(tbl), []string{"alpha/app-db", "beta/—", "—/ghost"}; !slices.Equal(got, want) {
+	if got, want := clusterNames(tbl), []string{"alpha/app-db", "beta/—", "alpha/ghost"}; !slices.Equal(got, want) {
 		t.Fatalf("rows = %v, want the cluster, the namespace not read and the name not found", got)
 	}
 	if tbl.Total != 1 {

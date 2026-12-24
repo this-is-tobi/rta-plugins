@@ -497,7 +497,7 @@ func runList(ctx context.Context, req plugin.Request) (view.View, error) {
 	if len(names) > 1 && r.answered() {
 		for _, name := range names {
 			if !found[name] {
-				t.Rows = append(t.Rows, []string{"—", name, "warn — not found", "—", "—", "—", "not found in " + r.read.where()})
+				t.Rows = append(t.Rows, []string{r.read.nowhere(), name, "warn — not found", "—", "—", "—", "not found in " + r.read.where()})
 			}
 		}
 	}
