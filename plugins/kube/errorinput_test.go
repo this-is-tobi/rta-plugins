@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -210,6 +211,30 @@ func TestARefusalOfOneInputNamesIt(t *testing.T) {
 				t.Errorf("%s names input %q, want %q: %s", ve.Code, ve.Input, c.input, ve.Message)
 			}
 		})
+	}
+}
+
+// A name that is not there, or was left out, is answered with the call that lists the ones
+// there are, in the namespace and the cluster the refused call was made in.
+func TestARefusalOfANameSaysWhichCallListsThem(t *testing.T) {
+	for _, tc := range []struct {
+		id     string
+		sf     plugin.Surface
+		values map[string]any
+		code   string
+		want   string
+	}{
+		{"kube.serviceaccount.revoke", plugin.SurfaceCLI, map[string]any{"name": "agent-a", "namespace": "team-prod", "context": "prod"},
+			"kube.serviceaccount.notfound", "`rta kube serviceaccount list --namespace team-prod --context prod` lists"},
+		{"kube.serviceaccount.revoke", plugin.SurfaceMCP, map[string]any{"name": "agent-a", "namespace": "team-prod"},
+			"kube.serviceaccount.notfound", "`kube_serviceaccount_list {\"namespace\":[\"team-prod\"]}` lists"},
+		{"kube.context.set", plugin.SurfaceCLI, map[string]any{"name": " "}, "kube.context.empty", "`rta kube context list` lists"},
+		{"kube.context.set", plugin.SurfaceTUI, map[string]any{"name": " "}, "kube.context.empty", "`kube.context.list` lists"},
+	} {
+		refusingKubectl(t, `Error from server (NotFound): serviceaccounts "agent-a" not found`)
+		if ve := refusedInput(t, tc.id, tc.sf, tc.values, tc.code); !strings.Contains(ve.Hint, tc.want) {
+			t.Errorf("%s on %v: the hint is %q, want %q", tc.id, tc.sf, ve.Hint, tc.want)
+		}
 	}
 }
 

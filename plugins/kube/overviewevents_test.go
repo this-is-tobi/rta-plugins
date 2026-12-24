@@ -1,11 +1,14 @@
 package main
 
 import (
+	"context"
 	"fmt"
+	"maps"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -159,6 +162,47 @@ func TestACutListWithNoEventInItIsNotNone(t *testing.T) {
 	secs := detailOf(t, nil)
 	if got := pairNamed(t, secs.Items[0].View, "warning events"); !strings.HasPrefix(got.Value, "none in the part that was read") || got.Status != view.StatusPlain {
 		t.Errorf("warning events = %+v, want it said that the read was cut, and no grade", got)
+	}
+}
+
+// What a page leaves out is one call away, and it is the call for what this page read. The
+// list of events alone reads the context's own namespace, where the page read them all, or
+// those it was asked for, in the cluster it was pointed at.
+func TestACutListOfEventsNamesTheCallThatReadsTheRest(t *testing.T) {
+	cut := func(item string) string { return `{"metadata":{"continue":"abc"},"items":[` + item + `]}` }
+	event := warningFx(t, "gitea", "gitea-0", "BackOff", "x", time.Minute)
+	for _, tc := range []struct {
+		sf     plugin.Surface
+		values map[string]any
+		in     []string
+		want   string
+	}{
+		{plugin.SurfaceCLI, nil, []string{""}, "`rta kube event list --all-namespaces` reads them all"},
+		{plugin.SurfaceTUI, nil, []string{""}, "`kube.event.list all-namespaces` reads them all"},
+		{plugin.SurfaceMCP, nil, []string{""}, "`kube_event_list {\"all-namespaces\":true}` reads them all"},
+		{plugin.SurfaceCLI, map[string]any{"namespace": []string{"gitea", "rustfs"}, "context": "homelab"}, []string{"gitea", "rustfs"},
+			"`rta kube event list --namespace gitea --namespace rustfs --context homelab` reads them all"},
+	} {
+		for _, item := range []string{event, ""} {
+			c := aHomelab(t)
+			for _, ns := range tc.in {
+				c.write(t, "raw"+strings.ReplaceAll(warningsPath(ns), "/", "_")+".json", cut(item))
+			}
+			values := map[string]any{"detail": true}
+			maps.Copy(values, tc.values)
+			v, err := runOverview(context.Background(), saReq(tc.sf, false, values))
+			if err != nil {
+				t.Fatal(err)
+			}
+			secs := v.(view.Sections)
+			said := pairNamed(t, secs.Items[0].View, "warning events").Value
+			if item != "" {
+				said = sectionTable(t, secs, "events").Warnings[0].Hint
+			}
+			if !strings.Contains(said, tc.want) {
+				t.Errorf("on %v: %q, want %q", tc.sf, said, tc.want)
+			}
+		}
 	}
 }
 

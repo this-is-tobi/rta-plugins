@@ -175,7 +175,8 @@ func runContextSet(ctx context.Context, req plugin.Request) (view.View, error) {
 		return nil, verr.WithInput("name")
 	}
 	if name == "" {
-		return nil, view.Errorf("kube.context.empty", "name a context to switch to").WithInput("name")
+		return nil, view.Errorf("kube.context.empty", "name a context to switch to").
+			WithHint(req.Surface().CapabilityName("kube.context.list") + " lists the ones this machine has").WithInput("name")
 	}
 	cfg, verr := readConfig(ctx, req.Surface())
 	if verr != nil {
