@@ -490,7 +490,7 @@ func kvGetResult(key string, value []byte, version, created, modified, lease int
 	return view.KeyValue{
 		Pairs: []view.Pair{
 			{Key: "key", Value: plugin.ListedName(key)},
-			{Key: "value", Value: string(value)},
+			view.Stored("value", string(value)),
 			{Key: "size", Value: format.Bytes(len(value))},
 			{Key: "version", Value: strconv.FormatInt(version, 10)},
 			{Key: "created revision", Value: strconv.FormatInt(created, 10)},
