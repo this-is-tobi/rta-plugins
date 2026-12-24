@@ -840,10 +840,11 @@ func runRunList(ctx context.Context, req plugin.Request) (view.View, error) {
 
 // runCell is how a run or a job ended, or how far it is. One skipped, cancelled or
 // neutral has nothing wrong with it and is drawn quiet: a job another's failure
-// stopped was as amber as something to look at, and hid the one that failed.
+// stopped was as amber as something to look at, and hid the one that failed. One
+// that has not ended is neither: quiet, it was sorted behind them and read as over.
 func runCell(r runRep) view.Cell {
 	if r.Status != "completed" {
-		return view.Status(strings.ReplaceAll(r.Status, "_", " "), "info")
+		return view.Status(strings.ReplaceAll(r.Status, "_", " "), "running")
 	}
 	switch r.Conclusion {
 	case "success":
