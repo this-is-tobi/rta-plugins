@@ -95,6 +95,10 @@ func tableListCapability() plugin.Capability {
 			"The row counts are estimates the storage engine keeps, not COUNT(*). InnoDB's can " +
 			"be off by a wide margin on a busy table — they are for finding the big one, and a " +
 			"number that has to be right needs " + engine.NS + ".query.",
+		// What a table is made of, and not its rows: those need a statement to be
+		// written, and on the agents' surface a grant.
+		Actions: []plugin.Action{{Key: "enter", Label: "show", Target: engine.NS + ".schema",
+			Source: plugin.ActionRow, Bare: true}},
 		Run: func(ctx context.Context, req plugin.Request) (view.View, error) {
 			return withDB(ctx, req, func(ctx context.Context, db *sql.DB) (view.View, error) {
 				return tableTable(ctx, db, req)
@@ -205,7 +209,9 @@ func schemaCapability() plugin.Capability {
 			})
 		},
 	}, schemaField(),
-		plugin.Field{Name: "table", Short: "t", Type: plugin.String, Default: "",
+		// By its place, as the scope beside it is a flag (schemaField): the table is
+		// the record, and it is by its place that a row of the listing can fill it.
+		plugin.Field{Name: "table", Type: plugin.String, Positional: true, Default: "",
 			Help: "expand only this table", Live: true, Suggest: suggestTables},
 		plugin.Field{Name: "limit", Short: "n", Type: plugin.Int, Config: "schema.limit", Default: 100, Min: 1, Max: maxSchemaTables,
 			Help: "how many tables to expand"})
@@ -365,7 +371,7 @@ func schemaTree(ctx context.Context, db *sql.DB, req plugin.Request) (view.View,
 			root.Children = append(root.Children, view.Node{
 				Label: "…",
 				Detail: format.CountOf(len(order)-i, "more table") + "; raise " + req.Surface().InputName("limit") +
-					" or name one with " + req.Surface().InputName("table"),
+					" or name one with " + req.Surface().ArgumentName("table"),
 			})
 			break
 		}
@@ -385,8 +391,8 @@ func schemaTree(ctx context.Context, db *sql.DB, req plugin.Request) (view.View,
 	// plugins/kube's quotaView wraps its table: the shape changes only when
 	// there is something to say, and what it says is the reason.
 	//
-	// Only for the whole-schema view. With --table naming one table that was
-	// found, nothing about this answer is partial.
+	// Only for the whole-schema view. Where one table was named and found,
+	// nothing about this answer is partial.
 	if req.String("table") == "" && !schemaFullyVisible(ctx, db, schema) {
 		return view.Sections{
 			Items:    []view.Section{{ID: "schema", Title: listed(schema), View: tree}},

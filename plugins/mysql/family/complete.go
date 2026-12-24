@@ -57,7 +57,7 @@ func suggestDatabases(ctx context.Context, req plugin.Request) []string {
 }
 
 // suggestTables completes against whichever database the rest of the command
-// already names, so tabbing --table after naming a schema offers that schema's
+// already names, so tabbing the table after naming a schema offers that schema's
 // tables rather than every table on the server.
 func suggestTables(ctx context.Context, req plugin.Request) []string {
 	schema := req.String("schema")
