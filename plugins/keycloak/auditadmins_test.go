@@ -63,6 +63,37 @@ func TestARealmThatShowsNoClientOfItsAdministratorsIsNotSaidToHaveNone(t *testin
 	}
 }
 
+// The server gives as many accounts as it was asked for and does not say that there are
+// more, so a full page read as the whole of them.
+func TestMoreHoldersOfARoleThanAreReadAreNotCountedAsAllOfThem(t *testing.T) {
+	holders := func(n int) string {
+		f := newFakeKeycloak(t)
+		var users []obj
+		for i := range n {
+			users = append(users, obj{"id": fmt.Sprint(i), "username": fmt.Sprintf("user-%03d", i)})
+		}
+		f.answer("/clients/"+realmMgmt+"/roles/manage-users/users", users)
+		v, err := capability(t, "keycloak.audit").Run(t.Context(),
+			reqAt(t, f, "keycloak.audit", map[string]any{}).WithSurface(plugin.SurfaceMCP))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range f.paths() {
+			if strings.Contains(p, "/roles/manage-users/users?") && !strings.Contains(p, "max=101") {
+				t.Errorf("asked %s, want one more than is shown", p)
+			}
+		}
+		return graded(t, v)["manage-users"].detail
+	}
+	if got := holders(100); !strings.HasPrefix(got, "100 accounts hold it directly: user-000, ") || !strings.HasSuffix(got, "user-099") {
+		t.Errorf("a hundred holders: %q", got)
+	}
+	if got := holders(101); !strings.HasPrefix(got, "more than 100 accounts hold it directly, these among them: user-000, ") ||
+		strings.Contains(got, "user-100") {
+		t.Errorf("a hundred and one holders: %q", got)
+	}
+}
+
 // A detail is cut to what fits a line of a screen, and an agent has no screen: cut there,
 // the names an administrator is looked for among ended in an ellipsis.
 func TestAnAgentIsGivenEachDetailWhole(t *testing.T) {
