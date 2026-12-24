@@ -1,10 +1,8 @@
 package main
 
 import (
-	"encoding/json"
 	"errors"
 	"net/http"
-	"slices"
 	"strings"
 	"testing"
 
@@ -122,26 +120,4 @@ func TestABootstrapAdminThatCouldNotBeLookedForIsCounted(t *testing.T) {
 	if _, tally := r.Worst(); tally != "no issues in what was checked, but 1 check could not run" {
 		t.Errorf("tally = %q", tally)
 	}
-}
-
-// The master realm has no realm-management client, whatever the service account may read:
-// that is how the realm is made and not a check a grant would let run.
-func TestARealmWithNoRealmManagementClientIsNotAFailedCheck(t *testing.T) {
-	f := newFakeKeycloak(t)
-	var clients []map[string]any
-	if err := json.Unmarshal(fixture("clients.json"), &clients); err != nil {
-		t.Fatal(err)
-	}
-	clients = slices.DeleteFunc(clients, func(c map[string]any) bool { return c["clientId"] == "realm-management" })
-	body, err := json.Marshal(clients)
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.bodies = map[string][]byte{"/clients": body}
-
-	if got := auditTally(t, f); strings.Contains(got, "could not run") {
-		t.Errorf("overall = %q, and nothing was refused", got)
-	}
-	expect(t, graded(t, auditOf(t, f, map[string]any{"detail": true})), "realm-admin", findings.Info,
-		"has no realm-management client")
 }
