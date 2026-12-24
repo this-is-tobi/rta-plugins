@@ -39,7 +39,8 @@ func overviewCapability() plugin.Capability {
 			"from `incident-project` when they are filed there. With a token, across every project it sees: " +
 			"`reviews` waiting on you and how long ago the oldest was opened, `my MRs` in conflict, red or ready to " +
 			"merge, of the thirty last updated, and the issues `assigned` to you. One you approved, commented on or " +
-			"asked changes of waits on its author until they ask again.\n\n" +
+			"asked changes of waits on its author until they ask again. With neither there is nothing to read, and a " +
+			"tile says what would fill it in.\n\n" +
 			"`detail` is the page: those lines, the account and the instance's version, then the list behind each, " +
 			"`limit` rows of it and how many there are in all, the five most recently updated issues, and the " +
 			"project's facts. A red branch names the commit that broke it, a merge request of yours its pipeline, " +
@@ -96,6 +97,9 @@ func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 				return nil, verr
 			}
 			tracker = p
+		}
+		if s.token == "" && path == "" && tracker == "" {
+			return nil, nothingToRead(req)
 		}
 
 		m := &morning{s: s, rows: 1, numbers: map[string]float64{}}
@@ -181,6 +185,17 @@ func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 		page.PutAs("repository", "Project", facts)
 		return page.View(), nil
 	})
+}
+
+// nothingToRead is the overview of a machine that has given it nothing to be about: no
+// project to say how it stands, and no token to say whose reviews and issues. With
+// either one the page stands on what it can read.
+func nothingToRead(req plugin.Request) *view.Error {
+	return view.Errorf("gitlab.overview.empty", "no project named and no token: there is nothing here to say").
+		WithHint(req.Surface().InputName("project") + " group/name, or a run inside a clone of a project on this instance, says how " +
+			"that one stands; a token says what waits on you, and is read from " + tokenSources(req)).
+		WithInput("project").
+		WithAbsent("No GitLab token, and no project here — either one fills this tile in.")
 }
 
 // account is who the token is, login being "" for no token, and the instance's
