@@ -423,9 +423,9 @@ func runInspect(ctx context.Context, req plugin.Request) (view.View, error) {
 	}
 
 	pairs := []view.Pair{
-		{Key: "name", Value: strings.TrimPrefix(d.Name, "/")},
+		{Key: "name", Value: strings.TrimPrefix(d.Name, "/"), Status: view.StatusPlain},
 		{Key: "id", Value: short(d.ID)},
-		{Key: "image", Value: d.Config.Image},
+		{Key: "image", Value: d.Config.Image, Status: view.StatusPlain},
 		{Key: "state", Value: d.State.Status},
 	}
 	if !d.State.Running && d.State.FinishedAt != "" {
@@ -442,7 +442,7 @@ func runInspect(ctx context.Context, req plugin.Request) (view.View, error) {
 		pairs = append(pairs, view.Pair{Key: "restart policy", Value: p})
 	}
 	if len(d.Config.Cmd) > 0 {
-		pairs = append(pairs, view.Pair{Key: "command", Value: strings.Join(d.Config.Cmd, " ")})
+		pairs = append(pairs, view.Stored("command", strings.Join(d.Config.Cmd, " ")))
 	}
 	for name, n := range d.NetworkSettings.Networks {
 		if n.IPAddress != "" {

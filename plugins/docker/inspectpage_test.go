@@ -1,0 +1,41 @@
+package main
+
+import (
+	"testing"
+
+	"github.com/this-is-tobi/rta/pkg/view"
+)
+
+// inspectedPage is the first section of the page of one container, from what docker inspect
+// says of it.
+func inspectedPage(t *testing.T, inspect string) view.KeyValue {
+	t.Helper()
+	scriptedDocker(t, "case \"$*\" in\n  *inspect*) echo '"+inspect+"' ;;\nesac\n")
+	v, err := runInspect(t.Context(), capReq(t, "docker.container.inspect", map[string]any{"container": "failed"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return v.(view.Sections).Items[0].View.(view.KeyValue)
+}
+
+// The state and the health of a container are graded. What somebody called it, the image it
+// was made from and the command it runs are not: a worker started with "failed --requeue" was
+// a red line on the page of a container that is well.
+func TestThePageOfAContainerGradesItsStateAndNotTheWordsInIt(t *testing.T) {
+	page := inspectedPage(t, `[{"Name":"/failed","Id":"0123456789abcdef","Config":{"Image":"error","Cmd":["failed","--requeue"]},`+
+		`"State":{"Status":"running","Running":true,"Health":{"Status":"unhealthy"}}}]`)
+	graded := map[string]string{}
+	for i, p := range page.Pairs {
+		graded[p.Key] = page.GradeWord(i)
+	}
+	for _, key := range []string{"name", "image", "command"} {
+		if graded[key] != view.StatusPlain {
+			t.Errorf("%s is graded %q, want no grade", key, graded[key])
+		}
+	}
+	for key, want := range map[string]string{"state": "running", "health": "unhealthy"} {
+		if graded[key] != want {
+			t.Errorf("%s is graded %q, want %q", key, graded[key], want)
+		}
+	}
+}
