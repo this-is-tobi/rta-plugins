@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"sort"
@@ -327,9 +328,26 @@ func storedFields(data map[string]interface{}) []view.Pair {
 	sort.Strings(names)
 	pairs := make([]view.Pair, 0, len(names))
 	for _, name := range names {
-		pairs = append(pairs, view.Stored(plugin.ListedName(name), cell(data[name])))
+		pairs = append(pairs, view.Stored(plugin.ListedName(name), fieldText(data[name])))
 	}
 	return pairs
+}
+
+// fieldText is what a field of a secret holds, as text. An object or a list is
+// the JSON it was written as, without the escapes json.Marshal writes for a web
+// page: cell runs a list together for a person to read, and what is stored is
+// read by programs, to which "one, two" and two items are not the same.
+func fieldText(v interface{}) string {
+	switch v.(type) {
+	case map[string]interface{}, []interface{}:
+		var b strings.Builder
+		enc := json.NewEncoder(&b)
+		enc.SetEscapeHTML(false)
+		if enc.Encode(v) == nil {
+			return strings.TrimSuffix(b.String(), "\n")
+		}
+	}
+	return cell(v)
 }
 
 // vault.kv.set carries the overwrite risk builtin/kv's kv.set does, and needs

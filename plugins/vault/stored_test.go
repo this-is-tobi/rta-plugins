@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"testing"
 
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -64,6 +65,31 @@ func TestAStoredValueIsGradedByNothingAndDrawnInItsLanguage(t *testing.T) {
 			if p.Syntax != syntax {
 				t.Errorf("%s: %q is drawn as %q, want %q", id, value, p.Syntax, syntax)
 			}
+		}
+	}
+}
+
+// A field holds any JSON, and one that holds an object was shown as Go prints a
+// map, which no program reads and a person misreads. It is the JSON somebody
+// wrote: every name and every value of it, a character HTML would escape
+// included, and a number as it was given. A list is the same document, not its
+// items run together, where one holding a comma was two.
+func TestAFieldThatHoldsAnObjectIsItsJSON(t *testing.T) {
+	for want, value := range map[string]any{
+		`{"hosts":["a&b","c"],"port":9007199254740993,"tls":true}`: map[string]any{
+			"port": json.Number("9007199254740993"), "tls": true, "hosts": []string{"a&b", "c"}},
+		`["one, two","three"]`: []string{"one, two", "three"},
+	} {
+		shown := revealedAs(t, value)
+		for _, id := range []string{"vault.kv.get", "vault.wrap.get"} {
+			if p := shown[id]; p.Value != want || p.Syntax != "json" {
+				t.Errorf("%s: %s, drawn as %q, want %s", id, p.Value, p.Syntax, want)
+			}
+		}
+	}
+	for want, value := range map[string]any{"true": true, "300": 300, "": nil} {
+		if p := revealedAs(t, value)["vault.kv.get"]; p.Value != want {
+			t.Errorf("%v is shown as %q, want %q", value, p.Value, want)
 		}
 	}
 }
