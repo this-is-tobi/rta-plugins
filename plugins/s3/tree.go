@@ -253,7 +253,14 @@ func (w *treeRender) expand(n *treeNode, depth int) []view.Node {
 		w.nodes++
 		c := n.children[s]
 		if s.leaf {
-			out = append(out, view.Node{Label: plugin.ListedName(s.name), Detail: format.Bytes(c.bytes)})
+			leaf := view.Node{Label: plugin.ListedName(s.name), Detail: format.Bytes(c.bytes)}
+			if c.objects > 1 {
+				// logs/app.txt and logs//app.txt are two objects and one leaf,
+				// since the tree draws no level that has no name.
+				leaf.Detail = format.CountOf(c.objects, "object") + ", " + format.Bytes(c.bytes) +
+					" — their keys differ only in their slashes"
+			}
+			out = append(out, leaf)
 			continue
 		}
 
