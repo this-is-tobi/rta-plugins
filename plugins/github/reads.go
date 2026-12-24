@@ -248,8 +248,8 @@ func runIssueList(ctx context.Context, req plugin.Request) (view.View, error) {
 			{Name: "Updated", Kind: view.KindTimestamp, Priority: 1}, repoCol()}}
 		repo := listedRepo(path)
 		for _, i := range issues {
-			t.Add(view.Count(i.Number), view.Plain(format.Clip(i.Title, 80)), stateCell(i.State),
-				view.Plain(i.User.Login), view.Plain(format.Clip(labels(i.Labels), 60)), view.Count(i.Comments), stampCell(i.UpdatedAt),
+			t.Add(view.Count(i.Number), view.Plain(oneLine(i.Title)), stateCell(i.State),
+				view.Plain(i.User.Login), view.Plain(labels(i.Labels)), view.Count(i.Comments), stampCell(i.UpdatedAt),
 				view.Plain(repo))
 		}
 		if more {
@@ -600,7 +600,7 @@ func runPRList(ctx context.Context, req plugin.Request) (view.View, error) {
 			{Name: "Updated", Kind: view.KindTimestamp, Priority: 1}, repoCol()}}
 		repo := listedRepo(path)
 		for _, p := range prs {
-			t.Add(view.Count(p.Number), view.Plain(format.Clip(p.Title, 80)), stateCell(prState(p)), view.Plain(p.User.Login),
+			t.Add(view.Count(p.Number), view.Plain(oneLine(p.Title)), stateCell(prState(p)), view.Plain(p.User.Login),
 				view.Plain(p.Head.Ref), view.Plain(p.Base.Ref), view.Plain(yesNo(p.Draft)), stampCell(p.UpdatedAt),
 				view.Plain(repo))
 		}

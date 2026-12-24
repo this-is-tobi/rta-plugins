@@ -755,3 +755,43 @@ func TestACountAheadOfItsThreadSaysSo(t *testing.T) {
 		t.Errorf("comments empty = %q, want it to say the 7 the issue counts did not come back", got)
 	}
 }
+
+// A title is cut by the drawing, at the width there is, and by nothing before it: a listing
+// that cut its own did so in json, in csv and for an agent too, and each of those has no width.
+func TestAListHandsItsTextOverWhole(t *testing.T) {
+	title := strings.TrimSpace(strings.Repeat("every word of a long title ", 9))
+	labelled := `[{"name":"area/importer"},{"name":"priority/critical-urgent"},{"name":"needs-changelog"},{"name":"good first issue"}]`
+	const names = "area/importer, priority/critical-urgent, needs-changelog, good first issue"
+	srv := fakeGitHub(t, map[string]string{
+		"/search/issues":      `{"total_count":1,"items":[{"number":1,"title":"` + title + `","state":"open","labels":` + labelled + `}]}`,
+		"/repos/o/r/pulls":    `[{"number":2,"title":"` + title + `","state":"open"}]`,
+		"/repos/o/r/releases": `[{"tag_name":"v1","name":"` + title + `"}]`,
+	})
+	for id, want := range map[string]map[string]string{
+		"github.issue.list":   {"Title": title, "Labels": names},
+		"github.pr.list":      {"Title": title},
+		"github.release.list": {"Title": title},
+	} {
+		v, err := run(t, id, map[string]any{"url": srv.URL, "token": fakeToken, "repo": "o/r"})
+		if err != nil {
+			t.Fatalf("%s: %v", id, err)
+		}
+		for column, text := range want {
+			if got := cells(t, v.(view.Table), column); len(got) != 1 || got[0] != text {
+				t.Errorf("%s: %s = %q", id, column, got)
+			}
+		}
+	}
+
+	g := newMorningGitHub(t)
+	for q, body := range g.searches {
+		g.searches[q] = strings.NewReplacer("fix the probe", title, "a flaky test", title, "the database is down", title, "a typo", title).Replace(body)
+	}
+	g.graphql = strings.ReplaceAll(g.graphql, "retry the upload", title)
+	page := g.page(nil)
+	for _, id := range []string{"yours", "review", "assigned", "incidents", "issues"} {
+		if got := cells(t, listOf(t, page, id), "Title"); !slices.Contains(got, title) {
+			t.Errorf("%s holds the titles %q", id, got)
+		}
+	}
+}

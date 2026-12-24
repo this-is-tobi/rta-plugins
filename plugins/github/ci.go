@@ -211,7 +211,7 @@ func runReleaseList(ctx context.Context, req plugin.Request) (view.View, error) 
 			case r.Prerelease:
 				kind = "pre-release"
 			}
-			t.Add(view.Plain(r.TagName), view.Plain(format.Clip(r.Name, 60)), view.Plain(kind), view.Plain(r.Author.Login),
+			t.Add(view.Plain(r.TagName), view.Plain(oneLine(r.Name)), view.Plain(kind), view.Plain(r.Author.Login),
 				stampCell(r.PublishedAt))
 		}
 		if more {
