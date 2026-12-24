@@ -368,8 +368,9 @@ func databaseListView(ctx context.Context, conn querier, req plugin.Request) (vi
 // exactly the same reason and has room for a word.
 const activitySQL = `
 	select pid, usename, application_name,
-	       coalesce(state, 'not visible to this role'),
+	       coalesce(state, '` + hiddenSession + `'),
 	       extract(epoch from now() - query_start)::int,
+	       ` + connectedText + `,
 	       left(coalesce(query, ''), 80)
 	from pg_stat_activity
 	where datname = current_database() and pid <> pg_backend_pid()
@@ -391,11 +392,14 @@ func activityView(ctx context.Context, conn querier, req plugin.Request) (view.V
 	// pg_terminate_backend takes. The query heads nothing either: a pool's idle
 	// sessions all ran COMMIT last, and one this role may not see into reads
 	// "<insufficient privilege>", beside which who runs it is all there is to
-	// know. So the application is what a short line gives up, and nothing else.
+	// know. So a short line gives up the application, and before it the moment
+	// the session connected: that is there for a key to hand over with the
+	// process id (session.go), which it does from a row that does not draw it.
 	t.Columns = []view.Column{
 		{Name: "PID", Kind: view.KindNumber}, {Name: "User", Kind: view.KindName},
 		{Name: "Application", Priority: 1}, {Name: "State", Kind: view.KindStatus},
-		{Name: "Seconds", Kind: view.KindNumber}, {Name: "Query"},
+		{Name: "Seconds", Kind: view.KindNumber},
+		{Name: "Connected", Kind: view.KindTimestamp, Priority: 2}, {Name: "Query"},
 	}
 	typed(&t)
 	t.Empty = "no other sessions"
@@ -854,15 +858,81 @@ func Plugin() plugin.Plugin {
 					"stuck\" without that column: the sessions of every database that are not idle, how long " +
 					"their transaction has been open, what each is waiting on and which one is in its way, " +
 					"none of it a value anybody stored — so the glanceable form stays in the read tier and " +
-					"this one does not.",
+					"this one does not.\n\n" +
+					"`pg.session.cancel` stops what a session runs and `pg.session.end` ends it, by the process id and " +
+					"the moment it connected, which together are one session and no other.",
+				Agent: "The sessions of the connected database, idle ones included: PID, user, application, state, how " +
+					"many seconds ago the last statement began, when the session connected, and the first 80 characters " +
+					"of that statement, which may hold values, so it needs a grant from the operator. pg.overview with " +
+					"`detail` lists the sessions of every database that are not idle, with what blocks each, without the " +
+					"statements and without a grant. PID and Connected together are what pg.session.cancel and " +
+					"pg.session.end take.",
 				Run: func(ctx context.Context, req plugin.Request) (view.View, error) {
 					return withConn(ctx, req, func(ctx context.Context, conn *pgx.Conn) (view.View, error) {
 						return activityView(ctx, conn, req)
 					})
 				},
+				Actions: sessionKeys(""),
 			},
 				plugin.Field{Name: "limit", Short: "n", Type: plugin.Int, Config: "activity.limit", Default: 50, Min: 1, Max: 1000,
 					Help: "how many sessions to show"}),
+
+			cap(plugin.Capability{
+				ID:       "pg.session.cancel",
+				Title:    "Cancel a statement",
+				Summary:  "Cancel what one session runs, and leave it connected",
+				Keywords: []string{"kill", "abort", "interrupt", "backend", "stuck", "slow"},
+				Examples: []plugin.Example{
+					{Title: "cancel what one session runs", Inputs: map[string]any{"pid": 4242}},
+				},
+				// Write and not Destructive: the statement is answered with an error, and its
+				// client can run it again.
+				Safety:     plugin.Write,
+				NeedsGrant: true,
+				Scope:      "pid",
+				ScopeAlso:  []string{"connected"},
+				Flash:      true,
+				Description: "Sends the statement a session is running the signal to stop (`pg_cancel_backend`), says " +
+					"whose session it is, and looks for a moment at whether it stopped. The session stays connected, " +
+					"and a transaction it was in has failed. A session that runs nothing is refused: idle in a " +
+					"transaction, it is `pg.session.end` that lets go of its locks. So is one that finished the statement " +
+					"it was seen with: the next one is not stopped in its place.\n\n" + aboutSessions("pg.session.cancel",
+					"Without it, the session that has the process id when the call is made is the one."),
+				Agent: "The session's open transaction, if it has one, fails with the statement. Give `pid` and `connected` " +
+					"exactly as pg.overview with `detail` lists them (PID and Connected): together they name one session. A " +
+					"grant covers one value, so this takes two from the operator, or their approval of the call. Refused for " +
+					"a session that runs nothing, one that is gone, a server process, and one this role is not shown. Answers " +
+					"with whose session it was and whether the statement stopped, never with its text.",
+				Run: cancelSession.onSession,
+			}, sessionInputs("the process id of a session that ended is given to another")...),
+
+			cap(plugin.Capability{
+				ID:       "pg.session.end",
+				Title:    "End a session",
+				Summary:  "End one client's session: its connection closes and its open transaction is rolled back",
+				Keywords: []string{"kill", "terminate", "disconnect", "backend", "stuck", "lock"},
+				Examples: []plugin.Example{
+					{Title: "end one session", Inputs: map[string]any{"pid": 4242, "connected": "2026-10-31T14:02:05.123456Z"}},
+				},
+				// Destructive: what the transaction had written is gone, and an application
+				// sees its connection close.
+				Safety:     plugin.Destructive,
+				NeedsGrant: true,
+				Scope:      "pid",
+				ScopeAlso:  []string{"connected"},
+				Flash:      true,
+				Description: "Ends the session of one client (`pg_terminate_backend`): its connection closes, what its " +
+					"transaction had not committed is rolled back, and the locks it held are let go. Says whose " +
+					"session it is before and after, and how many others wait for a lock behind it, and looks for a " +
+					"moment at whether it is gone.\n\n" + aboutSessions("pg.session.end", "Without it nothing is signalled: "+
+					"the refusal says whose session has the process id now, and is the whole call that ends it."),
+				Agent: "Give `pid` and `connected` exactly as pg.overview with `detail` lists them (PID and Connected): " +
+					"together they name one session. A grant covers one value, so this takes two from the operator, or their " +
+					"approval of the call. Refused for a session that is gone, a server process such as a walsender or " +
+					"autovacuum, and one this role is not shown. Answers with whose session it was and whether it is gone, " +
+					"never with the text of a statement.",
+				Run: endSession.onSession,
+			}, sessionInputs("without it, the refusal says whose session has the pid now, and the call to make")...),
 
 			cap(plugin.Capability{
 				ID:         "pg.replication.status",
@@ -938,14 +1008,14 @@ func Plugin() plugin.Plugin {
 					"says why. With a `schema`, or the one a profile fences with `only: schema:`, only its tables " +
 					"are listed.",
 				Agent: "A status row first: ok, warn or fail with the worst fact, or partial where nothing read is " +
-					"wrong and some of it is hidden from this role. Then sessions of max_connections (active, " +
+					"wrong and some is hidden from this role. Then sessions of max_connections (active, " +
 					"idle in transaction, waiting on a lock and how long) and the oldest open transaction, with " +
 					"the pid of one left idle or open too long; both need pg_read_all_stats. Then replication " +
 					"(role, standbys, lag; PostgreSQL 14 or newer), the last WAL archived or that archiving " +
 					"fails, how near transaction ID wraparound is, up since, database count and size. `detail` " +
-					"adds the server banner, the whole replication page, the cache hit ratio, the largest tables " +
-					"(`schema` narrows them) and the longest transactions with the pid that blocks each, never " +
-					"query text or stored values.",
+					"adds the server banner, the replication page, the cache hit ratio, the largest tables " +
+					"(`schema` narrows them) and the longest transactions with the pid that blocks each and when it " +
+					"connected, never query text or values.",
 				Run: func(ctx context.Context, req plugin.Request) (view.View, error) {
 					return withConn(ctx, req, func(ctx context.Context, conn *pgx.Conn) (view.View, error) {
 						if req.Bool("detail") {
@@ -954,7 +1024,7 @@ func Plugin() plugin.Plugin {
 						return compactOverview(ctx, conn, req)
 					})
 				},
-				Actions: []plugin.Action{describeRow(tablesSection)},
+				Actions: append([]plugin.Action{describeRow(tablesSection)}, sessionKeys(activitySection)...),
 			},
 				// Declared so that a profile's `only: schema:` has something to hold
 				// the largest tables to, the one thing here that names a schema: a

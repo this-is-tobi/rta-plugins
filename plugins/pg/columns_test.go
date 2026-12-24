@@ -42,12 +42,13 @@ func kept(t view.Table, row []string) string {
 // takes: a pool holds twenty that all ran COMMIT last, and to a role without
 // pg_read_all_stats every session of another one reads "<insufficient
 // privilege>". So the process id stays and names the row, beside who runs it,
-// its state and how long it has been in it, and only the application goes.
+// its state and how long it has been in it, and what goes is the moment it connected,
+// which a key reads off the row all the same, and then the application.
 func TestASessionKeepsItsProcessIDAndWhoRunsIt(t *testing.T) {
 	session := func(pid int32, user, state string, seconds any, query string) []any {
-		return []any{pid, user, "app", state, seconds, query}
+		return []any{pid, user, "app", state, seconds, "2026-12-24T09:58:03.120456Z", query}
 	}
-	q := script{{match: "pg_stat_activity", cols: []string{"pid", "usename", "application_name", "state", "seconds", "tail"},
+	q := script{{match: "pg_stat_activity", cols: []string{"pid", "usename", "application_name", "state", "seconds", "connected", "tail"},
 		rows: [][]any{
 			session(4713, "checkout", "idle", int32(10), "COMMIT"),
 			session(4714, "checkout", "idle", int32(10), "COMMIT"),
@@ -59,7 +60,7 @@ func TestASessionKeepsItsProcessIDAndWhoRunsIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	tbl := v.(view.Table)
-	if got, want := hintsOf(tbl), (hints{title: "PID", spare: "Application"}); got != want {
+	if got, want := hintsOf(tbl), (hints{title: "PID", spare: "Connected, Application"}); got != want {
 		t.Errorf("got %+v, want %+v", got, want)
 	}
 	seen := map[string]bool{}

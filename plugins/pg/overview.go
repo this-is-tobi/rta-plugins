@@ -259,7 +259,7 @@ func detailedOverview(ctx context.Context, conn querier, req plugin.Request) (vi
 	putAs(tablesSection, "largest tables", tables, err)
 
 	sessions, err := overviewActivity(ctx, conn, req)
-	put("activity", sessions, err)
+	putAs(activitySection, "activity", sessions, err)
 
 	if !answered {
 		return nil, view.Errorf("pg.overview.unavailable", "no section could be produced")
