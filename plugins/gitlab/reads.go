@@ -723,15 +723,18 @@ func runPipelineList(ctx context.Context, req plugin.Request) (view.View, error)
 
 // pipelineCell is how a pipeline or a job ended, or how far it is. One skipped or
 // canceled has nothing wrong with it and is drawn quiet, and a manual one waits for
-// somebody to want it: a job that deploys on demand was amber in every pipeline.
+// somebody to want it: a job that deploys on demand was amber in every pipeline. One
+// under way is neither: quiet, it was sorted behind them and read as over.
 func pipelineCell(status string) view.Cell {
 	switch status {
 	case "success":
 		return view.Status(status, "ok")
 	case "failed":
 		return view.Status(status, "fail")
-	case "running", "pending", "created", "preparing", "waiting_for_resource", "waiting_for_callback", "scheduled", "manual":
-		return view.Status(strings.ReplaceAll(status, "_", " "), "info")
+	case "running", "pending", "created", "preparing", "waiting_for_resource", "waiting_for_callback":
+		return view.Status(strings.ReplaceAll(status, "_", " "), "running")
+	case "scheduled", "manual":
+		return view.Status(status, "info")
 	case "skipped", "canceled", "canceling":
 		return view.Status(status, "off")
 	}
