@@ -27,6 +27,19 @@ type login struct {
 // and the logins so far, each one kept before the client is told it is in.
 func fakePG(t *testing.T, offers *tls.Config) (port int, logins func() []login) {
 	t.Helper()
+	return fakePGServing(t, offers, func(backend *pgproto3.Backend) {
+		for backend.Flush() == nil {
+			if _, err := backend.Receive(); err != nil {
+				return
+			}
+		}
+	})
+}
+
+// fakePGServing is a fakePG that hands each connection to serve once it is logged in, with the
+// word that says so still to be flushed.
+func fakePGServing(t *testing.T, offers *tls.Config, serve func(*pgproto3.Backend)) (port int, logins func() []login) {
+	t.Helper()
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -46,7 +59,7 @@ func fakePG(t *testing.T, offers *tls.Config) (port int, logins func() []login) 
 					mu.Lock()
 					defer mu.Unlock()
 					seen = append(seen, in)
-				})
+				}, serve)
 			}()
 		}
 	}()
@@ -57,7 +70,7 @@ func fakePG(t *testing.T, offers *tls.Config) (port int, logins func() []login) 
 	}
 }
 
-func answerLogin(conn net.Conn, offers *tls.Config, keep func(login)) {
+func answerLogin(conn net.Conn, offers *tls.Config, keep func(login), serve func(*pgproto3.Backend)) {
 	var in login
 	backend := pgproto3.NewBackend(conn, conn)
 	asked, err := backend.ReceiveStartupMessage()
@@ -103,9 +116,5 @@ func answerLogin(conn net.Conn, offers *tls.Config, keep func(login)) {
 	keep(in)
 	backend.Send(&pgproto3.AuthenticationOk{})
 	backend.Send(&pgproto3.ReadyForQuery{TxStatus: 'I'})
-	for backend.Flush() == nil {
-		if _, err := backend.Receive(); err != nil {
-			return
-		}
-	}
+	serve(backend)
 }

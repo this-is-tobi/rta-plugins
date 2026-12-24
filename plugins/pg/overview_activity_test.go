@@ -12,7 +12,7 @@ import (
 // age in seconds, and the ones in its way already put in words.
 func activityAnswer(rows ...[]any) answer {
 	return answer{match: "pg_blocking_pids", rows: rows,
-		cols: []string{"pid", "datname", "usename", "application_name", "state", "age", "waiting", "blocked"}}
+		cols: []string{"pid", "datname", "usename", "application_name", "state", "age", "waiting", "blocked", "connected"}}
 }
 
 func activityOf(t *testing.T, rows ...[]any) view.Table {
@@ -22,16 +22,16 @@ func activityOf(t *testing.T, rows ...[]any) view.Table {
 
 func TestThePageSaysWhoIsWaitingForWhom(t *testing.T) {
 	got := activityOf(t,
-		[]any{int32(4121), "orders", "checkout", "worker", "idle in transaction", int64(10200), "Client ClientRead", nil},
-		[]any{int32(4200), "orders", "checkout", "worker", "active", int64(240), "Lock transactionid", "4121"},
-		[]any{int32(4300), "billing", "report", "", "active", int64(4), "", nil},
-		[]any{int32(4400), "billing", "app", "", "not visible to this role", nil, "", nil},
+		[]any{int32(4121), "orders", "checkout", "worker", "idle in transaction", int64(10200), "Client ClientRead", nil, sessionSinceText},
+		[]any{int32(4200), "orders", "checkout", "worker", "active", int64(240), "Lock transactionid", "4121", sessionSinceText},
+		[]any{int32(4300), "billing", "report", "", "active", int64(4), "", nil, sessionSinceText},
+		[]any{int32(4400), "billing", "app", "", "not visible to this role", nil, "", nil, hiddenSession},
 	)
 	want := [][]string{
-		{"4121", "orders", "checkout", "worker", "idle in transaction", "2h50m", "Client ClientRead", ""},
-		{"4200", "orders", "checkout", "worker", "active", "4m", "Lock transactionid", "4121"},
-		{"4300", "billing", "report", "", "active", "4s", "", ""},
-		{"4400", "billing", "app", "", "not visible to this role", "", "", ""},
+		{"4121", "orders", "checkout", "worker", "idle in transaction", "2h50m", "Client ClientRead", "", sessionSinceText},
+		{"4200", "orders", "checkout", "worker", "active", "4m", "Lock transactionid", "4121", sessionSinceText},
+		{"4300", "billing", "report", "", "active", "4s", "", "", sessionSinceText},
+		{"4400", "billing", "app", "", "not visible to this role", "", "", "", hiddenSession},
 	}
 	if !reflect.DeepEqual(got.Rows, want) {
 		t.Errorf("rows = %q, want %q", got.Rows, want)
@@ -45,7 +45,7 @@ func TestThePageSaysWhoIsWaitingForWhom(t *testing.T) {
 func TestAShortLineKeepsTheProcessItsStateItsAgeAndWhatBlocksIt(t *testing.T) {
 	got := activityOf(t)
 	for _, c := range got.Columns {
-		_, spare := map[string]bool{"Application": true, "Database": true, "User": true}[c.Name]
+		_, spare := map[string]bool{"Connected": true, "Application": true, "Database": true, "User": true}[c.Name]
 		if spare != (c.Priority > 0) {
 			t.Errorf("%s has priority %d", c.Name, c.Priority)
 		}

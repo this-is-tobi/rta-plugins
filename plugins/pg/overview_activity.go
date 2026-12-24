@@ -12,6 +12,9 @@ import (
 // matter are at the head.
 const blockersNamed = 3
 
+// activitySection is the overview's list of sessions, which a key on its rows names.
+const activitySection = "activity"
+
 // overviewActivitySQL is what the sessions of the server are doing, for the page of
 // pg.overview: the ones the glance counts, with the longest transaction first, since
 // that is the one the rest are held up by, and an idle session left out, since a pool
@@ -39,7 +42,7 @@ const blockersNamed = 3
 // one helps, are named first.
 const overviewActivitySQL = `
 	with everyone as (
-		select pid, datname, usename, application_name, state, wait_event_type, wait_event, xact_start, backend_type
+		select pid, datname, usename, application_name, state, wait_event_type, wait_event, xact_start, backend_type, backend_start
 		from pg_stat_activity
 	), s as (
 		select * from everyone
@@ -50,7 +53,7 @@ const overviewActivitySQL = `
 		limit $1
 	)
 	select s.pid, s.datname, s.usename, s.application_name,
-	       coalesce(s.state, 'not visible to this role'),
+	       coalesce(s.state, '` + hiddenSession + `'),
 	       extract(epoch from now() - s.xact_start)::bigint,
 	       concat_ws(' ', s.wait_event_type, s.wait_event),
 	       case when s.wait_event_type = 'Lock' then (
@@ -61,7 +64,8 @@ const overviewActivitySQL = `
 	                       else p.pid || coalesce(' (' || nullif(e.backend_type, 'client backend') || ')', '') end as who,
 	                  row_number() over (order by e.wait_event_type is not distinct from 'Lock', e.xact_start, p.pid) as n
 	           from (select distinct unnest(pg_blocking_pids(s.pid)) as pid) p left join everyone e on e.pid = p.pid
-	         ) b) end
+	         ) b) end,
+	       ` + connectedText + `
 	from s
 	order by s.xact_start nulls last, s.pid`
 
@@ -76,7 +80,8 @@ func overviewActivity(ctx context.Context, conn querier, req plugin.Request) (vi
 		return nil, classify(err, req)
 	}
 	// A short line keeps what a person acts on: which process, what it is doing and for
-	// how long, and which one is in its way.
+	// how long, and which one is in its way. When it connected is what a key hands over
+	// beside the process id (session.go), from a row that does not draw it too.
 	t.Columns = []view.Column{
 		{Name: "PID", Kind: view.KindNumber},
 		{Name: "Database", Kind: view.KindName, Priority: 2},
@@ -86,6 +91,7 @@ func overviewActivity(ctx context.Context, conn querier, req plugin.Request) (vi
 		{Name: "Open for", Kind: view.KindDuration},
 		{Name: "Waiting on", Kind: view.KindStatus},
 		{Name: "Blocked by"},
+		{Name: "Connected", Kind: view.KindTimestamp, Priority: 4},
 	}
 	typed(&t)
 	t.Empty = "no session is doing anything"

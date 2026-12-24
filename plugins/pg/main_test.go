@@ -38,7 +38,9 @@ import (
 func TestConformance(t *testing.T) {
 	sdktest.Check(t, Plugin(), sdktest.WithInputs(conformanceInputs), sdktest.WithSource("."),
 		sdktest.Skip(sdktest.RuleDryRunOffline, "pg.query", disclosed),
-		sdktest.Skip(sdktest.RuleDryRunOffline, "pg.table.rows", disclosed))
+		sdktest.Skip(sdktest.RuleDryRunOffline, "pg.table.rows", disclosed),
+		sdktest.Skip(sdktest.RuleDryRunOffline, "pg.session.cancel", "finds the session a cancel would reach"),
+		sdktest.Skip(sdktest.RuleDryRunOffline, "pg.session.end", "finds the session an end would reach"))
 }
 
 // disclosed is why a capability classified write for what it discloses
@@ -49,7 +51,8 @@ const disclosed = "classified write for what it discloses, so its dry run is the
 // a dry run that stops being dry connects there and fails, rather than
 // running against somebody's database. pg.query and pg.table.rows have no
 // dry run of their own — they change nothing, and read under --dry-run as
-// they do without — and are waived from RuleDryRunOffline for it.
+// they do without — and are waived from RuleDryRunOffline for it. The dry run of a
+// session's cancel or end reads who the session is, which is what it has to say.
 func conformanceInputs(dir string) map[string]map[string]any {
 	conn := func(m map[string]any) map[string]any {
 		m["host"], m["port"] = nowhere(dir)
@@ -63,10 +66,12 @@ func conformanceInputs(dir string) map[string]map[string]any {
 	fixture := filepath.Join(dir, "conformance.sql")
 	_ = os.WriteFile(fixture, []byte("select 1;\n"), 0o600)
 	return map[string]map[string]any{
-		"pg.query":      conn(map[string]any{"sql": "select 1"}),
-		"pg.table.rows": conn(map[string]any{"table": "public.conformance"}),
-		"pg.dump":       conn(map[string]any{"out": filepath.Join(dir, "pg.dump")}),
-		"pg.restore":    conn(map[string]any{"file": fixture}),
+		"pg.query":          conn(map[string]any{"sql": "select 1"}),
+		"pg.table.rows":     conn(map[string]any{"table": "public.conformance"}),
+		"pg.dump":           conn(map[string]any{"out": filepath.Join(dir, "pg.dump")}),
+		"pg.restore":        conn(map[string]any{"file": fixture}),
+		"pg.session.cancel": conn(map[string]any{"pid": 4242}),
+		"pg.session.end":    conn(map[string]any{"pid": 4242, "connected": sessionSinceText}),
 	}
 }
 

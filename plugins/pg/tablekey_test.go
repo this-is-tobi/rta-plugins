@@ -24,7 +24,7 @@ func TestEnterOnATableOpensItsColumns(t *testing.T) {
 	if got := findCapability(t, "pg.table.list").Actions; !reflect.DeepEqual(got, want("")) {
 		t.Errorf("pg.table.list: actions = %+v\nwant      %+v", got, want(""))
 	}
-	if got := findCapability(t, "pg.overview").Actions; !reflect.DeepEqual(got, want("tables")) {
+	if got := findCapability(t, "pg.overview").Actions[:1]; !reflect.DeepEqual(got, want("tables")) {
 		t.Errorf("pg.overview: actions = %+v\nwant      %+v", got, want("tables"))
 	}
 

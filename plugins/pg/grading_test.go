@@ -87,6 +87,12 @@ var expected = map[string]grading{
 	// keeps the glanceable form in the read tier.
 	"pg.activity": {mcp: "write", bound: "caller"},
 
+	// One session, by its process id and the moment it connected, since the id
+	// alone is somebody else's once the session is gone. The grant is held to
+	// both (session_test.go), so one to end a session ends no other.
+	"pg.session.cancel": {mcp: "write", consent: "grant", scope: "pid"},
+	"pg.session.end":    {mcp: "write", consent: "grant", scope: "pid"},
+
 	// One row per database on the server, the largest first. rta wrote the
 	// query and nobody chooses the shape, but a server with a database per
 	// tenant is a catalogue nobody expected to be this big, so the caller sizes
