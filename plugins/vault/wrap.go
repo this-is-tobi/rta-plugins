@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"sort"
+	"strings"
+	"time"
 
 	vaultapi "github.com/hashicorp/vault/api"
 
@@ -112,7 +114,9 @@ func wrapGetCapability() plugin.Capability {
 		Description: "Consumes the token: a second call against the same token gets Vault's own " +
 			"\"wrapping token is not valid or does not exist\" refusal, from Vault itself rather " +
 			"than anything this plugin tracks. A dry run does not spend the one read this token " +
-			"has: it asks Vault for the creation time, path and TTL instead, without the payload.",
+			"has: it asks Vault for the creation time, path and TTL instead, without the payload.\n\n" +
+			"What comes back is whatever was wrapped: the fields of a secret, the token a login gave, " +
+			"or a credential with the lease it ends with.",
 		Run: runWrapGet,
 	}, plugin.Field{Name: "wrapping-token", Type: plugin.Secret, Positional: true, Piped: true,
 		Help: "the token vault.wrap.set returned — not the Vault token this plugin logs in with; " +
@@ -162,6 +166,49 @@ func runWrapGet(ctx context.Context, req plugin.Request) (view.View, error) {
 		if secret == nil {
 			return nil, noAnswer(req, "the unwrap")
 		}
-		return view.KeyValue{Pairs: storedFields(secret.Data)}, nil
+		pairs := unwrapped(secret)
+		if len(pairs) == 0 {
+			return nil, noAnswer(req, "the unwrap")
+		}
+		return view.KeyValue{Pairs: pairs}, nil
 	})
+}
+
+// unwrapped is the lines of the answer a wrapping token held.
+//
+// Vault wraps any answer, and two of them keep beside the data what the call was
+// made for: a login the token it gave, and a credential Vault issued the lease it
+// ends with. Shown the data alone, a wrapped login was an empty page and the one
+// read of it was spent. The lines have the names the vault CLI gives them, which
+// no field of a secret is likely to have.
+func unwrapped(secret *vaultapi.Secret) []view.Pair {
+	pairs := storedFields(secret.Data)
+	if secret.LeaseID != "" {
+		pairs = append(pairs,
+			view.Pair{Key: "lease_id", Value: plugin.ListedName(secret.LeaseID)},
+			view.Pair{Key: "lease_duration", Value: lasting(secret.LeaseDuration)},
+			view.Pair{Key: "lease_renewable", Value: cell(secret.Renewable)})
+	}
+	if auth := secret.Auth; auth != nil {
+		policies := make([]string, len(auth.Policies))
+		for i, name := range auth.Policies {
+			policies[i] = plugin.ListedName(name)
+		}
+		pairs = append(pairs,
+			view.Stored("token", auth.ClientToken),
+			view.Pair{Key: "token_accessor", Value: auth.Accessor},
+			view.Pair{Key: "token_policies", Value: strings.Join(policies, ", "), Status: view.StatusPlain},
+			view.Pair{Key: "token_duration", Value: lasting(auth.LeaseDuration)},
+			view.Pair{Key: "token_renewable", Value: cell(auth.Renewable)})
+	}
+	return pairs
+}
+
+// lasting is a duration Vault gave in seconds, whose 0 is no end and not one
+// that has come.
+func lasting(seconds int) string {
+	if seconds == 0 {
+		return "does not expire"
+	}
+	return format.Duration(time.Duration(seconds) * time.Second)
 }

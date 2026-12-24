@@ -498,6 +498,8 @@ Nothing is revealed that the caller did not already hand over — the plaintext 
 
 Consumes the token: a second call against the same token gets Vault's own "wrapping token is not valid or does not exist" refusal, from Vault itself rather than anything this plugin tracks. A dry run does not spend the one read this token has: it asks Vault for the creation time, path and TTL instead, without the payload.
 
+What comes back is whatever was wrapped: the fields of a secret, the token a login gave, or a credential with the lease it ends with.
+
 | Field                 | Value                                                                                                                                                                                                                                                                                                                  |
 |-----------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | id                    | vault.wrap.get                                                                                                                                                                                                                                                                                                         |
