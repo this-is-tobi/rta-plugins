@@ -57,6 +57,15 @@ type Engine struct {
 	// otherHalf is the receipt's way to the users and grants a dump of one
 	// database leaves out, spelled the way this client spells it.
 	otherHalf string
+	// killPrivilege is what stopping another account's session takes, as this
+	// server spells it.
+	killPrivilege string
+	// appliesAsAnAccount is a server whose replica can apply under an account of
+	// its own, and is listed as that account while it does (session.unclear).
+	appliesAsAnAccount bool
+	// killedMayBeAStatement is a server that lists a session as Killed from a KILL
+	// QUERY on, and not only from a KILL CONNECTION on (session.toldToStop).
+	killedMayBeAStatement bool
 	// processHint is the hint for a dump the server refused PROCESS.
 	processHint string
 	// toolSkewHint is the hint for a client that does not know a flag this
@@ -147,6 +156,12 @@ var MySQL = Engine{
 	// [tables]` and the accounts are reached by naming the `mysql` database
 	// like any other.
 	otherHalf: "mysqldump has no system-tables option for them: `mysqldump mysql` is the other half",
+	// An account with SYSTEM_USER is out of reach of one without it, whatever
+	// else the second holds.
+	killPrivilege: "CONNECTION_ADMIN, or SUPER on a server older than 8.0, and SYSTEM_USER as well where the " +
+		"session's account has it",
+	// PRIVILEGE_CHECKS_USER, from 8.0.18 on.
+	appliesAsAnAccount: true,
 	processHint: "this is the server refusing a privilege, not rta — and not the tablespace " +
 		"wall, which `mysqldump --no-tablespaces` already avoids. Check SHOW GRANTS",
 	// Most often a MariaDB client answering to the mysqldump name.
@@ -206,6 +221,9 @@ var MariaDB = Engine{
 		"the installed client does not know is refused by name, since the likeliest cause is " +
 		"MySQL's own tools answering to it.\n\n",
 	otherHalf: "`mariadb-dump --system=users` is the other half",
+	// Split out of SUPER in 10.5.2, which went on allowing it until 11.0.
+	killPrivilege:         "CONNECTION ADMIN, or SUPER on a server older than 11.0",
+	killedMayBeAStatement: true,
 	processHint: "this is the server refusing a privilege, not rta — check SHOW GRANTS for " +
 		"the user this dump connects as",
 	// The likelier failure on this side: the --ssl family is MariaDB's, so a

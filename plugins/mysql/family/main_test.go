@@ -57,14 +57,16 @@ func restoreArgv(t *testing.T, r plugin.Request) []string {
 // every capability declares to the SDK's speller.
 //
 // Every read here is NoPreview, so the suite runs none of them. What it
-// drives is the four writes, under --dry-run, and two of them take an input
-// no default supplies: without one the suite fails rather than report a
-// pass for a capability it never ran.
+// drives is the writes, under --dry-run, and some of them take an input no
+// default supplies: without one the suite fails rather than report a pass for
+// a capability it never ran.
 func TestConformance(t *testing.T) {
 	forEachEngine(t, func(t *testing.T) {
 		sdktest.Check(t, Plugin(engine, "dev"), sdktest.WithInputs(conformanceInputs), sdktest.WithSource("."),
 			sdktest.Skip(sdktest.RuleDryRunOffline, engine.NS+".query", disclosed),
-			sdktest.Skip(sdktest.RuleDryRunOffline, engine.NS+".activity", disclosed))
+			sdktest.Skip(sdktest.RuleDryRunOffline, engine.NS+".activity", disclosed),
+			sdktest.Skip(sdktest.RuleDryRunOffline, engine.NS+".session.cancel", "finds the session a cancel would reach"),
+			sdktest.Skip(sdktest.RuleDryRunOffline, engine.NS+".session.end", "finds the session an end would reach"))
 	})
 }
 
@@ -77,8 +79,9 @@ const disclosed = "classified write for what it discloses, so its dry run is the
 // own — they change nothing, and read under --dry-run as they do without —
 // so left at the default host they would read whatever server the machine
 // running the tests has; they connect to Nowhere instead, and are waived
-// from RuleDryRunOffline for it. A dump's or a restore's dry run that
-// stopped being dry would connect there too, and fail.
+// from RuleDryRunOffline for it. So are a session's cancel and end, whose dry
+// run reads who the session is. A dump's or a restore's dry run that stopped
+// being dry would connect there too, and fail.
 //
 // The dump's file and the restore's fixture are inside dir, the directory
 // the suite watches: a dry run that wrote the one or touched the other is
@@ -96,10 +99,12 @@ func conformanceInputs(dir string) map[string]map[string]any {
 	fixture := filepath.Join(dir, "conformance.sql")
 	_ = os.WriteFile(fixture, []byte("select 1;\n"), 0o600)
 	return map[string]map[string]any{
-		engine.NS + ".query":    conn(map[string]any{"sql": "select 1"}),
-		engine.NS + ".activity": conn(map[string]any{}),
-		engine.NS + ".dump":     conn(map[string]any{"out": filepath.Join(dir, engine.NS+".sql")}),
-		engine.NS + ".restore":  conn(map[string]any{"file": fixture}),
+		engine.NS + ".query":          conn(map[string]any{"sql": "select 1"}),
+		engine.NS + ".activity":       conn(map[string]any{}),
+		engine.NS + ".dump":           conn(map[string]any{"out": filepath.Join(dir, engine.NS+".sql")}),
+		engine.NS + ".restore":        conn(map[string]any{"file": fixture}),
+		engine.NS + ".session.cancel": conn(map[string]any{"id": 4242}),
+		engine.NS + ".session.end":    conn(map[string]any{"id": 4242}),
 	}
 }
 
@@ -216,6 +221,10 @@ func TestSafetyClassesMatchWhatEachCapabilityDiscloses(t *testing.T) {
 		// WHERE clause is a place a value hides.
 		"query":    plugin.Write,
 		"activity": plugin.Write,
+		// Cancelling stops a statement that can be run again; ending loses a
+		// transaction and closes somebody's connection.
+		"session.cancel": plugin.Write,
+		"session.end":    plugin.Destructive,
 		// The dump/restore pair refuses MCP outright instead of taking a
 		// grant (a whole database has no blast radius a grant could name);
 		// the restore is Destructive besides — the dump's own DROP TABLE

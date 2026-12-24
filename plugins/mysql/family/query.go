@@ -217,12 +217,15 @@ func activityCapability() plugin.Capability {
 			"column carries whatever literals are in the statements currently running.\n\n" +
 			"`" + engine.NS + ".overview` with `detail` keeps the same rows without that column — state, time and " +
 			"command — which answers \"is anything stuck\" without handing back anything anybody " +
-			"stored, so the glanceable form stays in the read tier.",
+			"stored, so the glanceable form stays in the read tier.\n\n" +
+			"`" + engine.NS + ".session.cancel` stops what a session runs and `" + engine.NS + ".session.end` ends it, by " +
+			"its id and its client's address, the ID and the Host of the row.",
 		Run: func(ctx context.Context, req plugin.Request) (view.View, error) {
 			return withDB(ctx, req, func(ctx context.Context, db *sql.DB) (view.View, error) {
 				return activityView(ctx, db, req, true, true)
 			})
 		},
+		Actions: sessionKeys(""),
 	}, plugin.Field{Name: "limit", Short: "n", Type: plugin.Int, Config: "activity.limit", Default: 50, Min: 1, Max: 1000,
 		Help: "how many sessions to show"})
 }
