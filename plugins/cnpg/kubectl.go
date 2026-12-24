@@ -359,7 +359,7 @@ func refusesSecrets(args []string) *view.Error {
 // the ordinary failure and reporting it as an RBAC problem sends people to
 // argue with the wrong team.
 func classify(ctx context.Context, err error, stderr string, args []string, by caller) *view.Error {
-	s := strings.TrimSpace(stderr)
+	s := strings.TrimSpace(withoutLog(stderr))
 	// A timeout has the code of a refused connection (below), and a refusal by
 	// the cluster is cnpg.denied: plugins/kube gives the same two
 	// conditions kube.unreachable and kube.denied. A hung cluster read
@@ -387,7 +387,7 @@ func classify(ctx context.Context, err error, stderr string, args []string, by c
 	// credential the cluster turned down, and a tile that stopped asking after it
 	// would be hiding an outage. plugins/kube draws the same line with kube.login.
 	switch {
-	case credentialUnavailable(s):
+	case credentialUnavailable(stderr):
 		return view.Errorf("cnpg.login", "kubectl could not get a credential for this context").
 			WithHint("nothing was refused — the request never got that far. Whatever " +
 				"issues your cluster credentials (`tsh kube login`, `aws eks get-token`, " +
@@ -461,6 +461,7 @@ func contextRefused(stderr string, args []string) string {
 func unreachable(stderr string) bool {
 	for _, s := range []string{
 		"Unable to connect to the server",
+		"was refused - did you specify",
 		"connection refused",
 		"no route to host",
 		"i/o timeout",
@@ -502,6 +503,32 @@ func containsAny(s string, words ...string) bool {
 		}
 	}
 	return false
+}
+
+// logLine is a line of client-go's own log. kubectl writes one ahead of the sentence it ends
+// on for each try at a server that does not answer, or that turned the credential down.
+var logLine = regexp.MustCompile(`^[IWEF]\d{4} \d{2}:\d{2}:\d{2}\.\d+\s+\d+ \S+:\d+\] `)
+
+// withoutLog is stderr without those lines, and without the block a value of several lines is
+// logged as: what kubectl has to say, where the first line was a time, a process id and a
+// file of its source. All of it when there is nothing else, since that is then the reason.
+func withoutLog(stderr string) string {
+	var said strings.Builder
+	block := false
+	for line := range strings.Lines(stderr) {
+		switch {
+		case block:
+			block = !strings.HasPrefix(line, " >")
+		case logLine.MatchString(line):
+			block = strings.HasSuffix(strings.TrimSpace(line), "=<")
+		default:
+			said.WriteString(line)
+		}
+	}
+	if strings.TrimSpace(said.String()) == "" {
+		return stderr
+	}
+	return said.String()
 }
 
 func firstLine(s string) string {
