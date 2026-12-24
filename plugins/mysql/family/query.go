@@ -47,6 +47,8 @@ func queryCapability() plugin.Capability {
 			"reads does: with SELECT, WITH, TABLE, VALUES, SHOW, DESCRIBE or EXPLAIN. What the transaction would " +
 			"not hold is refused before it is sent: a procedure, which may commit and write after, and what " +
 			"changes the server and no table, a KILL or a SET GLOBAL.\n\n" +
+			"A statement may run over several lines, with its comments. A semicolon and a line break after it change " +
+			"nothing, and a second statement behind it is refused.\n\n" +
 			"The rest is the account's: one with the FILE privilege can write a file on the server with " +
 			"SELECT ... INTO OUTFILE, so connect as one that only reads.\n\n" +
 			"**Classified write for what it discloses, not what it changes.** It returns rows, and " +
@@ -68,8 +70,16 @@ func queryCapability() plugin.Capability {
 			"database, or the server answers \"No database selected\". It returns what the database " +
 			"stores, so it needs a grant from the operator.",
 		Run: runQuery,
-	}, plugin.Field{Name: "sql", Type: plugin.String, Positional: true, Required: true,
-		Help: "the statement to run"},
+	},
+		// Text, as pg.query's is: a statement worth running is one of several
+		// lines as often as not, and a form's one-line box is no place to read
+		// one back. Piped, since it is kept in a file or written by a program as
+		// often as it is typed. The text goes to the server as it came, the line
+		// break `echo` ends with included: the server drops that, its comments
+		// and a semicolon at its end, and refuses a second statement, since the
+		// driver never says it can take the answers of several.
+		plugin.Field{Name: "sql", Type: plugin.Text, Positional: true, Piped: true,
+			Help: "the statement to run, one a call"},
 		// The rows a caller's own statement may return, which is one concept
 		// in every SQL plugin and so has one default, one ceiling and one
 		// sentence: plugins/pg's. It said 50, at most 1000, and "how many rows
@@ -167,6 +177,11 @@ func statementFailure(err error, req plugin.Request) *view.Error {
 	if verr.Code == engine.NS+".query.failed" {
 		verr.Hint = "the server rejected the statement as written, not the connection — what it says above is " +
 			"what to fix, and then the statement can be run again"
+		// What a file of several statements is answered with: a syntax error at
+		// the second, which reads as if that one were wrong.
+		if errors.As(err, &myErr) && myErr.Number == 1064 {
+			verr.Hint += ". A call runs one statement: another one behind a semicolon is a syntax error too"
+		}
 	}
 	switch verr.Code {
 	case engine.NS + ".query.failed", engine.NS + ".query.readonly", engine.NS + ".table.notfound",
