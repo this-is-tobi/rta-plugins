@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.16.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/mariadb/v0.15.0...plugins/mariadb/v0.16.0) (2026-12-24)
+
+
+### ⚠ BREAKING CHANGES
+
+* **mariadb:** `rta mariadb schema --table orders` and its short form -t are gone. Write `rta mariadb schema orders`. For an agent the argument is still called table.
+
+### Features
+
+* **mariadb:** a query has to read, can be piped, and enter on a table opens its columns ([11cd133](https://github.com/this-is-tobi/rta-plugins/commit/11cd133503c84fe1f4ca7443c924ca8110e866e2))
+
 ## [0.15.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/mariadb/v0.14.1...plugins/mariadb/v0.15.0) (2026-12-24)
 
 
