@@ -1,0 +1,4 @@
+#!/bin/sh
+# What every fake pandoc of these tests runs: the script beside the link it was
+# started by (writePandoc).
+. "$0.sh"
