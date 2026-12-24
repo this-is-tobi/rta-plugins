@@ -2,19 +2,26 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/this-is-tobi/rta/pkg/findings"
+	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
-// auditOf is what keycloak.audit shows of f.
+// auditOf is what keycloak.audit shows of f on a surface that has no exit status: the page,
+// whether or not every check in it could be made.
 func auditOf(t *testing.T, f *fakeKeycloak, values map[string]any) view.View {
 	t.Helper()
-	return run(t, f, "keycloak.audit", values)
+	v, err := capability(t, "keycloak.audit").Run(t.Context(), reqAt(t, f, "keycloak.audit", values))
+	if v, err = plugin.Outcome(false, v, err); err != nil {
+		t.Fatalf("keycloak.audit: %v", err)
+	}
+	return v
 }
 
 // auditTally is the overall line of an audit of f.
@@ -69,6 +76,35 @@ func TestTheOverallLineCountsTheChecksThatCouldNotBeMade(t *testing.T) {
 	eachUnreadAudit(t, func(t *testing.T, f *fakeKeycloak, checks string) {
 		if got, want := auditTally(t, f), ", "+checks+" could not run"; !strings.HasSuffix(got, want) {
 			t.Errorf("overall = %q, want it to end %q", got, want)
+		}
+	})
+}
+
+// A job that runs the audit reads its exit status, and an audit that could not look at
+// something is not one that found nothing there. So the call fails with its page, compact
+// and detailed, and an audit that made every check does not, whatever it found.
+func TestAnAuditThatCouldNotMakeEveryCheckFailsWithItsPage(t *testing.T) {
+	audit := func(f *fakeKeycloak, values map[string]any) (view.View, error) {
+		return capability(t, "keycloak.audit").Run(t.Context(), reqAt(t, f, "keycloak.audit", values))
+	}
+	for _, values := range []map[string]any{{}, {"detail": true}, {"limit": 1}} {
+		if _, err := audit(newFakeKeycloak(t), values); err != nil {
+			t.Errorf("%v: an audit that read everything failed: %v", values, err)
+		}
+	}
+	eachUnreadAudit(t, func(t *testing.T, f *fakeKeycloak, checks string) {
+		for _, detail := range []bool{false, true} {
+			v, err := audit(f, map[string]any{"detail": detail})
+			var held *plugin.AnsweredError
+			if !errors.As(err, &held) || held.Err == nil || held.View == nil {
+				t.Fatalf("detail %v: err = %v and the page %v, want the page inside the failure", detail, err, v)
+			}
+			if held.Err.Code != "keycloak.audit.partial" || !strings.HasPrefix(held.Err.Message, checks+" of ") {
+				t.Errorf("detail %v: %s: %s, want keycloak.audit.partial to count %s", detail, held.Err.Code, held.Err.Message, checks)
+			}
+			if body := rendered(t, held.View); !strings.Contains(body, "could not be ") {
+				t.Errorf("detail %v: the page does not say what could not be read:\n%s", detail, body)
+			}
 		}
 	})
 }

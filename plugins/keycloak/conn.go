@@ -252,7 +252,11 @@ func withSession(ctx context.Context, req plugin.Request,
 	// refusal folded into a page is one it never sees and the secret goes out again at
 	// every refresh. The first read of a realm meets it first, which is why this is
 	// rare, and this is the net for the read that meets it later.
-	if err == nil && s.refused != nil {
+	//
+	// A page that came with a failure of its own (plugin.AnsweredError) is a page all
+	// the same, so it is no answer to a refused token either.
+	var held *plugin.AnsweredError
+	if s.refused != nil && (err == nil || errors.As(err, &held)) {
 		return nil, s.refused
 	}
 	return v, err

@@ -435,7 +435,7 @@ func TestEverySourceCitationLinksToWhereItIsRead(t *testing.T) {
 func TestAServiceAccountThatCouldNotBeReadIsNotCountedClean(t *testing.T) {
 	f := newFakeKeycloak(t)
 	f.deny = []string{"/service-account-user"}
-	got := graded(t, run(t, f, "keycloak.audit", map[string]any{"detail": true}))
+	got := graded(t, auditOf(t, f, map[string]any{"detail": true}))
 
 	g, ok := got["rta-audit/service-account"]
 	if !ok {
@@ -454,7 +454,7 @@ func TestAServiceAccountThatCouldNotBeReadIsNotCountedClean(t *testing.T) {
 func TestARoleWhoseHoldersCannotBeReadSaysSo(t *testing.T) {
 	f := newFakeKeycloak(t)
 	f.deny = []string{"/roles/realm-admin/users"}
-	got := graded(t, run(t, f, "keycloak.audit", map[string]any{"detail": true}))
+	got := graded(t, auditOf(t, f, map[string]any{"detail": true}))
 	expect(t, got, "realm-admin", findings.Info, "could not be read")
 }
 
@@ -466,7 +466,7 @@ func TestARoleWhoseHoldersCannotBeReadSaysSo(t *testing.T) {
 func TestUsersWhoseCredentialsCannotBeReadLeaveTheCoverageCount(t *testing.T) {
 	f := newFakeKeycloak(t)
 	f.deny = []string{"/credentials"}
-	got := graded(t, run(t, f, "keycloak.audit", map[string]any{"detail": true}))
+	got := graded(t, auditOf(t, f, map[string]any{"detail": true}))
 
 	// The fixture realm has 3 enabled users: one holds an OTP, and alice
 	// and bob do not — their WebAuthn answer is what the denial hides.

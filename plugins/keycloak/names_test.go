@@ -464,7 +464,7 @@ func TestTheAuditNamesWhoAndWhatItGradesAsAReaderCanTellApart(t *testing.T) {
 			"mappings": []obj{{"name": "view-" + n.name("viewer")}}}}})
 		f.answer("/clients/"+realmMgmt+"/roles/realm-admin/users", []obj{{"id": "a1", "username": n.name("admin")}})
 
-		n.reads(t, run(t, f, "keycloak.audit", map[string]any{"detail": true}),
+		n.reads(t, auditOf(t, f, map[string]any{"detail": true}),
 			n.seen("nofactor"), n.seen("unread"), n.seen("otp"),
 			n.within("http://clear.example/", "clear"), n.within("https://*.example/", "wild"),
 			n.within("manage-", "manage"), n.within("view-", "viewer"), n.seen("admin"),
