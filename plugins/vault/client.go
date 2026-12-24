@@ -341,6 +341,18 @@ func spelledCall(req plugin.Request, id string, args ...plugin.Arg) string {
 	return req.Surface().Call(id, args...)
 }
 
+// trimmed is an input that holds no white space of its own, without what is
+// round it: the line break a pipe ends with, the indent it was copied with. One
+// that is nothing else was left out, whatever printed it, and is refused in the
+// host's words for that.
+func trimmed(c plugin.Capability, input string, req plugin.Request) (string, *view.Error) {
+	if value := strings.TrimSpace(req.String(input)); value != "" {
+		return value, nil
+	}
+	i := slices.IndexFunc(c.Inputs, func(f plugin.Field) bool { return f.Name == input })
+	return "", plugin.MissingInput(c, c.Inputs[i], req.Surface())
+}
+
 // dataHint says how data carries a secret's fields: on the CLI a flag repeated
 // once per field, and elsewhere a list with one field per value.
 func dataHint(sf plugin.Surface) string {

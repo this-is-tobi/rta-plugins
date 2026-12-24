@@ -51,8 +51,12 @@ func transitEncryptCapability() plugin.Capability {
 		// was written verbatim into the sealed agent log on every MCP call
 		// and into the completion shortlist from a terminal. The mask costs
 		// nothing here: nothing completes a value nobody has typed before.
-		plugin.Field{Name: "plaintext", Type: plugin.Secret, Required: true,
-			Help: "the value to encrypt"})
+		//
+		// Piped, since an argument is in the shell's history and the process
+		// table. Every byte is encrypted: a file that ends in a line break has
+		// to come back as that file, and nothing here says whether it is one.
+		plugin.Field{Name: "plaintext", Type: plugin.Secret, Piped: true,
+			Help: "the value to encrypt, to the byte: a line break it ends with, as echo writes one, is encrypted too"})
 }
 
 func runTransitEncrypt(ctx context.Context, req plugin.Request) (view.View, error) {
@@ -114,15 +118,19 @@ func transitDecryptCapability() plugin.Capability {
 	}, transitMountField(),
 		plugin.Field{Name: "key", Type: plugin.String, Positional: true, Required: true,
 			Help: "the transit key's name", Live: true, Suggest: suggestTransitKeys},
-		plugin.Field{Name: "ciphertext", Type: plugin.Text, Required: true,
-			Help: "the vault:v#:... ciphertext to decrypt"})
+		plugin.Field{Name: "ciphertext", Type: plugin.Text, Piped: true,
+			Help: "the vault:v#:... ciphertext to decrypt; white space round it is dropped"})
 }
 
 func runTransitDecrypt(ctx context.Context, req plugin.Request) (view.View, error) {
+	ciphertext, verr := trimmed(transitDecryptCapability(), "ciphertext", req)
+	if verr != nil {
+		return nil, verr
+	}
 	return withClient(req, func(client *vaultapi.Client) (view.View, error) {
 		path := req.String("mount") + "/decrypt/" + req.String("key")
 		secret, err := client.Logical().WriteWithContext(ctx, path, map[string]interface{}{
-			"ciphertext": req.String("ciphertext"),
+			"ciphertext": ciphertext,
 		})
 		if err != nil {
 			return nil, classify(err, req)

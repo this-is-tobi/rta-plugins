@@ -114,15 +114,22 @@ func wrapGetCapability() plugin.Capability {
 			"than anything this plugin tracks. A dry run does not spend the one read this token " +
 			"has: it asks Vault for the creation time, path and TTL instead, without the payload.",
 		Run: runWrapGet,
-	}, plugin.Field{Name: "wrapping-token", Type: plugin.Secret, Positional: true, Required: true,
-		Help: "the token vault.wrap.set returned — not the Vault token this plugin logs in with"})
+	}, plugin.Field{Name: "wrapping-token", Type: plugin.Secret, Positional: true, Piped: true,
+		Help: "the token vault.wrap.set returned — not the Vault token this plugin logs in with; " +
+			"white space round it is dropped"})
 }
 
 func runWrapGet(ctx context.Context, req plugin.Request) (view.View, error) {
+	// Never sent on empty: the library unwraps the token rta logs in with where
+	// it is given none.
+	token, verr := trimmed(wrapGetCapability(), "wrapping-token", req)
+	if verr != nil {
+		return nil, verr
+	}
 	return withClient(req, func(client *vaultapi.Client) (view.View, error) {
 		if req.DryRun {
 			secret, err := client.Logical().WriteWithContext(ctx, "sys/wrapping/lookup",
-				map[string]interface{}{"token": req.String("wrapping-token")})
+				map[string]interface{}{"token": token})
 			if err != nil {
 				return nil, naming(classify(err, req), "wrapping-token", "vault.badrequest")
 			}
@@ -148,7 +155,7 @@ func runWrapGet(ctx context.Context, req plugin.Request) (view.View, error) {
 
 		// A token that is spent, or never was, is Vault's 400 "wrapping token
 		// is not valid or does not exist", to the lookup above and to this.
-		secret, err := client.Logical().UnwrapWithContext(ctx, req.String("wrapping-token"))
+		secret, err := client.Logical().UnwrapWithContext(ctx, token)
 		if err != nil {
 			return nil, naming(classify(err, req), "wrapping-token", "vault.badrequest")
 		}
