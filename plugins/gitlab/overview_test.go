@@ -526,8 +526,7 @@ func TestAGitLabThatCannotTellReviewsApartListsEveryReviewer(t *testing.T) {
 }
 
 // enter on a row opens its page, in the project the row is in: the lists
-// about you cross projects, and a tile's rows carry nothing of the page they
-// came from but what their cells hold.
+// about you cross projects, and nothing but the row says which one.
 func TestEveryListOnThePageOpensItsRow(t *testing.T) {
 	show := func(target, section string, seed map[string]string) plugin.Action {
 		return plugin.Action{Key: "enter", Label: "show", Target: target, Source: plugin.ActionRow, Bare: true,
@@ -535,6 +534,8 @@ func TestEveryListOnThePageOpensItsRow(t *testing.T) {
 	}
 	want := []plugin.Action{
 		show("gitlab.pipeline.show", "branch", nil),
+		// No key to cancel it: the row of this list is a pipeline that ended.
+		{Key: "R", Label: "retry pipeline", Target: "gitlab.pipeline.retry", Source: plugin.ActionRow, Section: "branch", Confirm: true},
 		show("gitlab.mr.show", "review", map[string]string{"number": "!"}),
 		show("gitlab.mr.show", "yours", map[string]string{"number": "!"}),
 		show("gitlab.issue.show", "incidents", map[string]string{"number": "#"}),

@@ -552,13 +552,15 @@ func TestAnIssueWithoutCommentsIsOneRequest(t *testing.T) {
 }
 
 func TestEveryListOpensItsRowsDetail(t *testing.T) {
-	want := map[string]plugin.Action{
-		"gitlab.issue.list": {Key: "enter", Label: "show", Target: "gitlab.issue.show", Source: plugin.ActionRow, Bare: true,
-			Seed: map[string]string{"number": "#"}},
-		"gitlab.mr.list": {Key: "enter", Label: "show", Target: "gitlab.mr.show", Source: plugin.ActionRow, Bare: true,
-			Seed: map[string]string{"number": "!"}},
-		"gitlab.pipeline.list": {Key: "enter", Label: "show", Target: "gitlab.pipeline.show", Source: plugin.ActionRow,
-			Bare: true},
+	want := map[string][]plugin.Action{
+		"gitlab.issue.list": {{Key: "enter", Label: "show", Target: "gitlab.issue.show", Source: plugin.ActionRow, Bare: true,
+			Seed: map[string]string{"number": "#"}}},
+		"gitlab.mr.list": {{Key: "enter", Label: "show", Target: "gitlab.mr.show", Source: plugin.ActionRow, Bare: true,
+			Seed: map[string]string{"number": "!"}}},
+		"gitlab.pipeline.list": {
+			{Key: "enter", Label: "show", Target: "gitlab.pipeline.show", Source: plugin.ActionRow, Bare: true},
+			{Key: "R", Label: "retry pipeline", Target: "gitlab.pipeline.retry", Source: plugin.ActionRow, Confirm: true},
+			{Key: "X", Label: "cancel pipeline", Target: "gitlab.pipeline.cancel", Source: plugin.ActionRow, Confirm: true}},
 	}
 	for _, c := range Plugin().Capabilities {
 		w, listed := want[c.ID]
@@ -566,7 +568,7 @@ func TestEveryListOpensItsRowsDetail(t *testing.T) {
 			continue
 		}
 		delete(want, c.ID)
-		if len(c.Actions) != 1 || !reflect.DeepEqual(c.Actions[0], w) {
+		if !reflect.DeepEqual(c.Actions, w) {
 			t.Errorf("%s actions = %+v, want %+v", c.ID, c.Actions, w)
 		}
 	}
@@ -575,12 +577,12 @@ func TestEveryListOpensItsRowsDetail(t *testing.T) {
 	}
 }
 
-// A row's enter runs with what the row holds and nothing of the listing it
-// came from, and the TUI fills an input from the column named for it. So each
-// list names its rows' project: without that column, enter on a list read with
-// --project other/x opened the record of that number in the project the
-// checkout or the config names. A narrow screen gives the column up first,
-// since every row of one listing says the same, and the row still holds it.
+// A key on a row fills an input from the column named for it, and a listing read in a
+// checkout was given no project to hand over beside it. So each list names its rows'
+// project: without that column, a key onto a write or a log, which takes its project
+// from no checkout, went to the one the configuration names or to none. A narrow screen
+// gives the column up first, since every row of one listing says the same, and the row
+// still holds it.
 func TestEveryListNamesItsRowsProject(t *testing.T) {
 	srv := fakeGitLab(t, map[string]string{
 		"/projects/g%2Fsub%2Fp/issues?state=opened":         `[{"iid":1,"title":"t","state":"opened","author":{"username":"ann"}}]`,
@@ -713,11 +715,17 @@ func TestAMergeRequestsPageGradesItsPipelineAndItsConflict(t *testing.T) {
 // A pipeline's page is opened to find what failed, and the log says why: L on a
 // job reads it, with the job's own id and the project it is in. log.get names its
 // project in a grant and so takes it from no checkout: a row without that column
-// would open a form asking for what the page already knew.
+// would be refused for want of what the page already knew.
 func TestAJobsRowOpensItsLog(t *testing.T) {
 	at := slices.IndexFunc(Plugin().Capabilities, func(c plugin.Capability) bool { return c.ID == "gitlab.pipeline.show" })
-	want := []plugin.Action{{Key: "L", Label: "log", Target: "gitlab.log.get", Source: plugin.ActionRow, Bare: true,
-		Seed: map[string]string{"id": "Job ID"}}}
+	want := []plugin.Action{
+		{Key: "L", Label: "log", Target: "gitlab.log.get", Source: plugin.ActionRow, Bare: true,
+			Seed: map[string]string{"id": "Job ID"}},
+		{Key: "R", Label: "retry job", Target: "gitlab.job.retry", Source: plugin.ActionRow, Confirm: true,
+			Seed: map[string]string{"id": "Job ID"}},
+		// About the pipeline, whatever job the cursor is on.
+		{Key: "P", Label: "retry pipeline", Target: "gitlab.pipeline.retry", Source: plugin.ActionSelf, Confirm: true},
+		{Key: "X", Label: "cancel pipeline", Target: "gitlab.pipeline.cancel", Source: plugin.ActionSelf, Confirm: true}}
 	if got := Plugin().Capabilities[at].Actions; !reflect.DeepEqual(got, want) {
 		t.Errorf("actions = %+v, want %+v", got, want)
 	}
