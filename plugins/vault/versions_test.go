@@ -174,15 +174,24 @@ func TestDestroyRefusesAnAgent(t *testing.T) {
 	}
 }
 
-// A version that is not a number is refused before any call, naming the
-// capability that numbers them.
+// A version that is not a number is refused before any call, with the call that lists the
+// ones this secret has, spelled for whoever asked.
 func TestAVersionThatIsNotANumberIsRefusedBeforeAnyCall(t *testing.T) {
 	srv, asked := recordingVault(t, nil)
-	_, err := runKVUndelete(context.Background(),
-		vaultReq(t, "vault.kv.undelete", srv.URL, map[string]any{"path": "app/db", "versions": []string{"latest"}}))
-	verr, ok := err.(*view.Error)
-	if !ok || verr.Code != "vault.kv.version.invalid" {
-		t.Fatalf("err = %v, want vault.kv.version.invalid", err)
+	for id, run := range map[string]func(context.Context, plugin.Request) (view.View, error){
+		"vault.kv.delete": runKVDelete, "vault.kv.undelete": runKVUndelete, "vault.kv.destroy": runKVDestroy,
+	} {
+		for sf, want := range map[plugin.Surface]string{
+			plugin.SurfaceCLI: "`rta vault kv history app/db --mount team",
+			plugin.SurfaceTUI: "`vault.kv.history path=app/db mount=team",
+		} {
+			_, err := run(context.Background(), vaultReq(t, id, srv.URL,
+				map[string]any{"path": "app/db", "mount": "team", "versions": []string{"latest"}}).WithSurface(sf))
+			verr, ok := err.(*view.Error)
+			if !ok || verr.Code != "vault.kv.version.invalid" || !strings.Contains(verr.Hint, want) {
+				t.Errorf("%s on %v: %+v, want vault.kv.version.invalid with %q", id, sf, err, want)
+			}
+		}
 	}
 	if len(asked()) != 0 {
 		t.Errorf("a bad version reached Vault: %v", asked())
