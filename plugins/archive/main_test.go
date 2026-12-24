@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"filippo.io/age"
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -61,6 +62,7 @@ type item struct {
 	name, body, link string
 	typ              byte
 	mode             int64
+	when             time.Time
 }
 
 // writeTar writes a gzipped tar of exactly the headers given: the archives
@@ -79,7 +81,7 @@ func writeTar(t *testing.T, path string, items []item) {
 		if mode == 0 {
 			mode = 0o644
 		}
-		h := &tar.Header{Name: it.name, Typeflag: typ, Linkname: it.link, Mode: mode, Format: tar.FormatPAX}
+		h := &tar.Header{Name: it.name, Typeflag: typ, Linkname: it.link, Mode: mode, ModTime: it.when, Format: tar.FormatPAX}
 		if typ == tar.TypeReg {
 			h.Size = int64(len(it.body))
 		}
@@ -425,7 +427,7 @@ func TestAZipEntryThatClimbsOutIsListedAndRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	tbl := v.(view.Table)
-	if len(tbl.Rows) != 1 || tbl.Rows[0][0] != "../../evil.txt" || !strings.Contains(tbl.Rows[0][5], "climbs out") {
+	if len(tbl.Rows) != 1 || tbl.Rows[0][0] != "../../evil.txt" || !strings.Contains(tbl.Rows[0][len(tbl.Columns)-1], "climbs out") {
 		t.Errorf("rows = %v", tbl.Rows)
 	}
 	if _, err := run(t, "archive.unpack", map[string]any{"file": arc, "into": filepath.Join(dir, "o")}); code(err) != "archive.refused" {

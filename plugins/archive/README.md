@@ -26,7 +26,7 @@ Under `plugins: archive@<digest>:` in rta's configuration, or in a profile's `se
 
 ## archive.list
 
-Every entry — name, kind, size, and for a zip what it is compressed to — with what `archive.unpack` would refuse about it: a path that climbs out of the folder or is absolute, a link that leads out or that a later entry is written through, a device file, a zip entry that is encrypted or compressed in a way this does not read, a second entry for the same path. Below the table, the verdict, and what the archive unpacks to against the operator's bounds.
+Every entry — name, kind, size, when it was changed, and for a zip what it is compressed to — with what `archive.unpack` would refuse about it: a path that climbs out of the folder or is absolute, a link that leads out or that a later entry is written through, a device file, a zip entry that is encrypted or compressed in a way this does not read, a second entry for the same path. Below the table, the verdict, and what the archive unpacks to against the operator's bounds: on the whole of it, whatever `folder` and `problems` leave out of the table.
 
 Nothing is written. A tar is decompressed to be listed, counted against the same bounds as an unpacking, so a bomb is stopped here too.
 
@@ -36,12 +36,14 @@ Nothing is written. A tar is decompressed to be listed, counted against the same
 | summary           | What an archive holds, and what unpacking it would refuse or change                                                                                                                                            |
 | safety            | read                                                                                                                                                                                                           |
 | idempotent        | true                                                                                                                                                                                                           |
-| cli               | rta archive list \<file> \[--problems\] \[--limit \<int>\] \[--max-mib \<int>\] \[--max-entries \<int>\] \[--max-ratio \<int>\] \[--identity \<path>\] \[--passphrase \<secret>\]                              |
+| cli               | rta archive list \<file> \[--folder \<string>\] \[--problems\] \[--limit \<int>\] \[--max-mib \<int>\] \[--max-entries \<int>\] \[--max-ratio \<int>\] \[--identity \<path>\] \[--passphrase \<secret>\]       |
 | mcp-tool          | archive_list                                                                                                                                                                                                   |
 | profiles          | --profile \<name> runs this against a configured connection; over MCP that always needs \`rta grant allow archive --profile \<name>\`; \`only:\` in a profile's entry fences an input to the values it reaches |
 | example           | rta archive list '~/Downloads/release.tar.gz'   # look inside before unpacking                                                                                                                                 |
 | example           | rta archive list '~/Downloads/bundle.zip' --problems   # only what is wrong with it                                                                                                                            |
+| example           | rta archive list '~/Downloads/release.tar.gz' --folder docs   # one folder of a large one                                                                                                                      |
 | input:file        | path, required — the archive                                                                                                                                                                                   |
+| input:folder      | string, default ., completes — only what is in this folder of the archive, at any depth                                                                                                                        |
 | input:problems    | bool, default false — only the entries unpacking would refuse or change                                                                                                                                        |
 | input:limit       | int, default 500, a value from 1 to 100000, from config plugins.archive.list.limit — how many entries to show                                                                                                  |
 | input:max-mib     | int, group target, default 2048, a value from 1 to 1048576, local (never offered to MCP callers), from config plugins.archive.max-mib — the most an archive may unpack to, in MiB                              |
