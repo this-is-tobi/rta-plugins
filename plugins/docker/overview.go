@@ -255,7 +255,7 @@ func (p overviewPage) problemsRow() string {
 	}
 	names := make([]string, len(p.problems))
 	for i, pr := range p.problems {
-		names[i] = pr.row.Names + " (" + pr.kind.word(pr.row, p.states[pr.row.ID], p.now) + ")"
+		names[i] = pr.row.name() + " (" + pr.kind.word(pr.row, p.states[pr.row.ID], p.now) + ")"
 	}
 	return fitList(names, rowRoom, worstContainers, moreWords)
 }

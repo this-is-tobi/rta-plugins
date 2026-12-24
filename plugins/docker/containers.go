@@ -41,8 +41,21 @@ func fetchContainers(ctx context.Context, c connection, all bool) ([]containerRo
 	if verr != nil {
 		return nil, verr
 	}
-	sort.Slice(rows, func(i, j int) bool { return rows[i].Names < rows[j].Names })
+	sort.Slice(rows, func(i, j int) bool { return rows[i].name() < rows[j].name() })
 	return rows, nil
+}
+
+// name is what the container is called. Docker lists it under every name it goes by, and
+// each container started with a `--link` to it adds one that has a slash in it and may come
+// first: its own is the one without.
+func (r containerRow) name() string {
+	names := strings.Split(r.Names, ",")
+	for _, n := range names {
+		if !strings.Contains(n, "/") {
+			return strings.TrimSpace(n)
+		}
+	}
+	return strings.TrimSpace(names[0])
 }
 
 // health folds the healthcheck into one readable cell.
@@ -297,7 +310,7 @@ func containerTable(rows []containerRow) view.Table {
 	out := make([][]string, 0, len(rows))
 	for _, r := range rows {
 		out = append(out, []string{
-			r.Names, short(r.ID), r.Image, r.State, health(r), r.Status, r.Ports,
+			r.name(), short(r.ID), r.Image, r.State, health(r), r.Status, r.Ports,
 		})
 	}
 	return view.Table{
@@ -673,11 +686,11 @@ func runStop(ctx context.Context, req plugin.Request) (view.View, error) {
 			if !r.down() {
 				return ""
 			}
-			return fmt.Sprintf("%s is not running (%s), so there is nothing to stop", r.Names, strings.ToLower(r.State))
+			return fmt.Sprintf("%s is not running (%s), so there is nothing to stop", r.name(), strings.ToLower(r.State))
 		},
 		preview: func(r containerRow) string {
 			line := fmt.Sprintf("would stop %s (%s), giving it %ds to exit before the daemon kills it",
-				r.Names, r.Image, stopSeconds)
+				r.name(), r.Image, stopSeconds)
 			if removes {
 				line += " — it was started to remove itself when it stops (AutoRemove), so the daemon " +
 					"removes it, with its writable layer and anonymous volumes, and it cannot be started again"
@@ -685,12 +698,12 @@ func runStop(ctx context.Context, req plugin.Request) (view.View, error) {
 			return line
 		},
 		done: func(r containerRow) []view.Pair {
-			reversible := "yes — `" + c.startLine(r.Names) + "` brings it back unchanged"
+			reversible := "yes — `" + c.startLine(r.name()) + "` brings it back unchanged"
 			if removes {
 				reversible = "no — it was started to remove itself when it stops (AutoRemove), and the daemon removed it"
 			}
 			return []view.Pair{
-				{Key: "stopped", Value: r.Names},
+				{Key: "stopped", Value: r.name()},
 				{Key: "image", Value: r.Image},
 				{Key: "reversible", Value: reversible},
 			}
@@ -730,11 +743,11 @@ func runRestart(ctx context.Context, req plugin.Request) (view.View, error) {
 		verb: "restart", args: []string{fmt.Sprintf("--time=%d", stopSeconds)},
 		preview: func(r containerRow) string {
 			return fmt.Sprintf("would restart %s (%s) — it keeps its id, volumes and configuration, "+
-				"and loses whatever was only in memory", r.Names, r.Image)
+				"and loses whatever was only in memory", r.name(), r.Image)
 		},
 		done: func(r containerRow) []view.Pair {
 			return []view.Pair{
-				{Key: "restarted", Value: r.Names},
+				{Key: "restarted", Value: r.name()},
 				{Key: "image", Value: r.Image},
 			}
 		},
@@ -765,21 +778,21 @@ func runRemove(ctx context.Context, req plugin.Request) (view.View, error) {
 	// second one is the one they will remember consenting to.
 	if found.up() {
 		return nil, view.Errorf("docker.container.running",
-			"%s is %s, and this removes stopped containers only", found.Names, strings.ToLower(found.State)).
+			"%s is %s, and this removes stopped containers only", found.name(), strings.ToLower(found.State)).
 			WithHint("stop it first: `" + req.Surface().Call("docker.container.stop",
-				append([]plugin.Arg{{Name: "container", Value: found.Names, Positional: true}},
+				append([]plugin.Arg{{Name: "container", Value: found.name(), Positional: true}},
 					c.callArgs()...)...) + "`")
 	}
 	if req.DryRun {
 		return view.Text{Body: fmt.Sprintf(
 			"would remove %s (%s, %s) — its writable layer goes with it, so anything written "+
-				"inside it that was not on a volume is gone for good", found.Names, found.Image, found.Status)}, nil
+				"inside it that was not on a volume is gone for good", found.name(), found.Image, found.Status)}, nil
 	}
 	if _, verr := run(ctx, c, "rm", name); verr != nil {
 		return nil, ofContainer(verr)
 	}
 	return view.KeyValue{Pairs: []view.Pair{
-		{Key: "removed", Value: found.Names},
+		{Key: "removed", Value: found.name()},
 		{Key: "image", Value: found.Image},
 		{Key: "gone with it", Value: "the container's writable layer — named volumes are untouched"},
 	}}, nil
@@ -801,7 +814,7 @@ func suggestContainers(ctx context.Context, req plugin.Request) []string {
 	}
 	out := make([]string, 0, len(rows))
 	for _, r := range rows {
-		name := strings.TrimSpace(strings.Split(r.Names, ",")[0])
+		name := r.name()
 		if name == "" {
 			continue
 		}
