@@ -116,28 +116,35 @@ func TestTheDetailedOverviewWarnsAboutTheImageQuery(t *testing.T) {
 	}
 }
 
-// i on a container opens inspect on a form the row has filled, from the list
-// and from the containers the detailed overview names. inspect is classified
-// write for the command line it shows, so the form is the step between a row
-// and what it discloses, the way kv's reveal is one. The conformance suite
-// reaches no daemon, so it never sees a page to hold the column to: an action
-// reading a column the page does not draw, or a section the page does not
-// name, filled nothing, and this is where that is caught.
-func TestEveryListOfContainersInspectsTheContainer(t *testing.T) {
-	want := plugin.Action{Key: "i", Label: "inspect", Target: "docker.container.inspect", Source: plugin.ActionRow,
-		Seed: map[string]string{"container": "name"}}
-	onOverview := want
-	onOverview.Section = "containers"
-	for id, w := range map[string]plugin.Action{"docker.container.list": want, "docker.overview": onOverview} {
-		var got []plugin.Action
-		for _, c := range Plugin().Capabilities {
-			if c.ID == id {
-				got = c.Actions
-			}
-		}
-		if len(got) != 1 || !reflect.DeepEqual(got[0], w) {
-			t.Errorf("%s actions = %+v, want %+v", id, got, w)
-		}
+// What a person does to a container is on the row it is in, in the list and among the
+// containers the detailed overview names. Restart and stop ask in one line. Inspect opens a
+// form, being classified write for the command line it shows, the way kv's reveal does; and
+// a removal is asked about on the page that says what goes with the container, so neither
+// may run at once.
+//
+// The conformance suite reaches no daemon, so it never sees a page to hold the column to: a
+// key reading a column the page does not draw, or a section the page does not name, filled
+// nothing, and this is where that is caught.
+func TestEveryListOfContainersActsOnTheContainerOfTheRow(t *testing.T) {
+	key := func(key, label, target string, confirm bool) plugin.Action {
+		return plugin.Action{Key: key, Label: label, Target: target, Source: plugin.ActionRow,
+			Seed: map[string]string{"container": "name"}, Confirm: confirm}
+	}
+	want := []plugin.Action{
+		key("R", "restart", "docker.container.restart", true),
+		key("X", "stop", "docker.container.stop", true),
+		key("i", "inspect", "docker.container.inspect", false),
+		key("x", "remove", "docker.container.rm", false),
+	}
+	if got := capabilityNamed(t, "docker.container.list").Actions; !reflect.DeepEqual(got, want) {
+		t.Errorf("docker.container.list actions = %+v, want %+v", got, want)
+	}
+	onOverview := slices.Clone(want)
+	for i := range onOverview {
+		onOverview[i].Section = "containers"
+	}
+	if got := capabilityNamed(t, "docker.overview").Actions; !reflect.DeepEqual(got, onOverview) {
+		t.Errorf("docker.overview actions = %+v, want %+v", got, onOverview)
 	}
 
 	scriptedDocker(t, "case \"$*\" in\n"+
@@ -153,7 +160,7 @@ func TestEveryListOfContainersInspectsTheContainer(t *testing.T) {
 	}
 	var listed view.View
 	for _, s := range page.(view.Sections).Items {
-		if s.ID == onOverview.Section {
+		if s.ID == "containers" {
 			listed = s.View
 		}
 	}
@@ -161,10 +168,25 @@ func TestEveryListOfContainersInspectsTheContainer(t *testing.T) {
 		tbl, ok := v.(view.Table)
 		col := -1
 		if ok {
-			col = slices.IndexFunc(tbl.Columns, func(c view.Column) bool { return c.Name == want.Seed["container"] })
+			col = slices.IndexFunc(tbl.Columns, func(c view.Column) bool { return c.Name == "name" })
 		}
 		if col < 0 || len(tbl.Rows) == 0 || tbl.Rows[0][col] != "web" {
-			t.Errorf("%s: a container is read from its %s column, and the page is %#v", where, want.Seed["container"], v)
+			t.Errorf("%s: a container is read from its name column, and the page is %#v", where, v)
 		}
+	}
+}
+
+// A container is acted on from the list, and the person is back on it: the list is read
+// again under the word that it is done. What `x` removes is a stopped container, and the
+// list opens without them, so a key shows them.
+func TestAContainerIsActedOnWithoutLeavingTheList(t *testing.T) {
+	for _, id := range []string{"docker.container.restart", "docker.container.stop", "docker.container.rm"} {
+		if !capabilityNamed(t, id).Flash {
+			t.Errorf("%s opens its receipt as a page over the list it was run from", id)
+		}
+	}
+	want := []plugin.Toggle{{Key: "A", Label: "stopped too", Input: "all"}}
+	if got := capabilityNamed(t, "docker.container.list").Toggles; !reflect.DeepEqual(got, want) {
+		t.Errorf("docker.container.list toggles = %+v, want %+v", got, want)
 	}
 }

@@ -80,15 +80,28 @@ func nameInput(help string) plugin.Field {
 	}
 }
 
-// inspectRow opens docker.container.inspect on the container a row names, in
-// the list or in the section of a page named section. It opens a form, not
-// the page: inspect is classified write for the command line it shows, and a
-// key on a row that put that in front of whoever stands at the screen, with
-// nothing between, is the reveal kv's `v` stops on a form for too. It is `i`
-// and not enter for the same reason: enter opens without a form.
-func inspectRow(section string) plugin.Action {
-	return plugin.Action{Key: "i", Label: "inspect", Target: "docker.container.inspect", Source: plugin.ActionRow,
-		Seed: map[string]string{"container": "name"}, Section: section}
+// containerKeys are what a person does to the container a row names, in the list or in the
+// section of a page named section.
+//
+// Restart and stop say in one line what they are about to do and do it on enter, which is
+// what keeps a slip of a finger from being an outage. The other two do not:
+//
+//   - inspect opens a form, not the page: it is classified write for the command line it
+//     shows, and a key on a row that put that in front of whoever stands at the screen, with
+//     nothing between, is the reveal kv's `v` stops on a form for too. It is `i` and not
+//     enter for the same reason: enter opens without a form.
+//   - remove is destructive, and the page that asks first says what goes with the container.
+func containerKeys(section string) []plugin.Action {
+	key := func(key, label, verb string, confirm bool) plugin.Action {
+		return plugin.Action{Key: key, Label: label, Target: "docker.container." + verb, Source: plugin.ActionRow,
+			Seed: map[string]string{"container": "name"}, Confirm: confirm, Section: section}
+	}
+	return []plugin.Action{
+		key("R", "restart", "restart", true),
+		key("X", "stop", "stop", true),
+		key("i", "inspect", "inspect", false),
+		key("x", "remove", "rm", false),
+	}
 }
 
 // version is what this build claims to be, stamped by whatever built it:
@@ -118,8 +131,10 @@ func Plugin() plugin.Plugin {
 					"from state because a container can be up and failing its own healthcheck.",
 				Safety:     plugin.Read,
 				Idempotent: true,
-				Actions:    []plugin.Action{inspectRow("")},
-				Run:        runContainerList,
+				Actions:    containerKeys(""),
+				// What `x` removes is a stopped container, and the list opens without them.
+				Toggles: []plugin.Toggle{{Key: "A", Label: "stopped too", Input: "all"}},
+				Run:     runContainerList,
 			}, plugin.Field{Name: "all", Short: "a", Type: plugin.Bool, Config: "all",
 				Help: "include stopped containers"}),
 			cap(plugin.Capability{
@@ -171,7 +186,7 @@ func Plugin() plugin.Plugin {
 				Idempotent: true,
 				Detailed:   true,
 				Refresh:    overviewRefresh,
-				Actions:    []plugin.Action{inspectRow("containers")},
+				Actions:    containerKeys("containers"),
 				Run:        runOverview,
 			}),
 			cap(plugin.Capability{
@@ -253,6 +268,7 @@ func Plugin() plugin.Plugin {
 				Idempotent: true,
 				NeedsGrant: true,
 				Scope:      "container",
+				Flash:      true,
 				Inputs:     []plugin.Field{nameInput("the container to stop")},
 				Run:        runStop,
 			}),
@@ -276,6 +292,7 @@ func Plugin() plugin.Plugin {
 				Idempotent: false,
 				NeedsGrant: true,
 				Scope:      "container",
+				Flash:      true,
 				Inputs:     []plugin.Field{nameInput("the container to restart")},
 				Run:        runRestart,
 			}),
@@ -299,6 +316,7 @@ func Plugin() plugin.Plugin {
 				Safety:     plugin.Destructive,
 				NeedsGrant: true,
 				Scope:      "container",
+				Flash:      true,
 				Inputs:     []plugin.Field{nameInput("the container to remove — it must be stopped")},
 				Run:        runRemove,
 			}),
