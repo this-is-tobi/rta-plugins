@@ -7,29 +7,29 @@
 #
 # Regenerate with `rta plugin manifest` rather than editing.
 name: openstack
-version: 0.7.0
+version: 0.7.1
 summary: "OpenStack: servers, networks, security groups, addresses, volumes and quotas; power and snapshots behind a grant"
 homepage: https://github.com/this-is-tobi/rta-plugins/tree/main/plugins/openstack
 platforms:
 - os: darwin
   arch: amd64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fopenstack%2Fv0.7.0/rta-plugin-openstack_0.7.0_darwin_amd64.tar.gz
-  sha256: b12ed2ec56127ade3900bfed90405fbef4662d1b75ffbd363935d978b9645f6c
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fopenstack%2Fv0.7.1/rta-plugin-openstack_0.7.1_darwin_amd64.tar.gz
+  sha256: af374454b5886e1a61af3579eed245370f87acab69aa868b5dc18fab81e05c03
   bin: rta-plugin-openstack
 - os: darwin
   arch: arm64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fopenstack%2Fv0.7.0/rta-plugin-openstack_0.7.0_darwin_arm64.tar.gz
-  sha256: b0c161510f00d3f96985dc52cebe0f092178c47f4e7b374f9ac397055090cb30
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fopenstack%2Fv0.7.1/rta-plugin-openstack_0.7.1_darwin_arm64.tar.gz
+  sha256: 4d2156715ed818f09b5b91add8102194217d6b4b2b77b86ed966453c72686e06
   bin: rta-plugin-openstack
 - os: linux
   arch: amd64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fopenstack%2Fv0.7.0/rta-plugin-openstack_0.7.0_linux_amd64.tar.gz
-  sha256: 6d860a4eb39c2c8f86f0cdb3cb02c2f296b076a0df338ace5d71782b6d4be86a
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fopenstack%2Fv0.7.1/rta-plugin-openstack_0.7.1_linux_amd64.tar.gz
+  sha256: 86afc93cd6b7aec3a82f457e342d81dcbd380feb061b0d3ef7f9157dc524b200
   bin: rta-plugin-openstack
 - os: linux
   arch: arm64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fopenstack%2Fv0.7.0/rta-plugin-openstack_0.7.0_linux_arm64.tar.gz
-  sha256: d7d731ae3f5a4c718641aa05f161fb99f43e9ec7a3c61ab637db3ca9ac063abc
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fopenstack%2Fv0.7.1/rta-plugin-openstack_0.7.1_linux_arm64.tar.gz
+  sha256: 686e940b6dc8651ca0f40bd3d7d99721822135fc0308b3a32517379cf2eacf70
   bin: rta-plugin-openstack
 capabilities:
 - id: openstack.overview
