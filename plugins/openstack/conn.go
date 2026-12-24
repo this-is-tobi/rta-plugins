@@ -108,9 +108,13 @@ func withSession(ctx context.Context, req plugin.Request,
 // so one through it gets its /v3 here as well.
 func keystoneURL(req plugin.Request) (*url.URL, *view.Error) {
 	if strings.TrimSpace(req.String("url")) == "" {
-		return nil, view.Errorf("openstack.url.missing", "no Keystone address").
+		missing := view.Errorf("openstack.url.missing", "no Keystone address").
 			WithHint(req.Surface().SettingName("url") + " — the OS_AUTH_URL of the cloud's openrc, ending in /v3").
 			WithInput("url")
+		if !partlyConfigured(req) {
+			missing = missing.WithAbsent("No cloud configured — its Keystone url in the config fills this tile in.")
+		}
+		return nil, missing
 	}
 	target, verr := service.Target(req)
 	if verr != nil {
@@ -120,6 +124,20 @@ func keystoneURL(req plugin.Request) (*url.URL, *view.Error) {
 		target = target.JoinPath("v3")
 	}
 	return target, nil
+}
+
+// partlyConfigured is whether somebody has stated something of a cloud beside its address:
+// whom to be there, or where in it to look. What has a default says nothing of the kind.
+func partlyConfigured(req plugin.Request) bool {
+	if req.Profile() != "" {
+		return true
+	}
+	for _, setting := range []string{"application-credential-id", "username", "project", "region"} {
+		if strings.TrimSpace(req.String(setting)) != "" {
+			return true
+		}
+	}
+	return false
 }
 
 // prepare is the session before anything is sent: every setting read, and one

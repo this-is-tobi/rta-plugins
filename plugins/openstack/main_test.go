@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/sdk/sdktest"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -204,6 +205,46 @@ func TestNoCredentialsIsRefusedBeforeAnyRequest(t *testing.T) {
 	_, err := run(t, "openstack.server.list", map[string]any{"url": "http://127.0.0.1:1/v3"})
 	if verr, ok := err.(*view.Error); !ok || verr.Code != "openstack.credentials.missing" {
 		t.Errorf("err = %v, want openstack.credentials.missing", err)
+	}
+}
+
+// A machine nobody pointed at a cloud has nothing broken on it, and a tile there says what
+// would fill it in. A cloud half stated, its credential without its address, is a setting
+// somebody got wrong, and that is an error on a tile as anywhere.
+func TestATileWithNoCloudConfiguredSaysWhatFillsItIn(t *testing.T) {
+	const absent = "No cloud configured — its Keystone url in the config fills this tile in."
+	for _, tc := range []struct {
+		name string
+		in   map[string]any
+		want string
+	}{
+		{"nothing set", nil, absent},
+		{"a default stated again", map[string]any{"interface": "public"}, absent},
+		{"a credential and no address", map[string]any{"application-credential-id": "ac"}, ""},
+		{"a user and no address", map[string]any{"username": "ann"}, ""},
+		{"a region and no address", map[string]any{"region": "RegionOne"}, ""},
+		{"a project and no address", map[string]any{"project": "demo"}, ""},
+	} {
+		for _, id := range []string{"openstack.overview", "openstack.server.list"} {
+			_, err := run(t, id, tc.in)
+			verr, ok := err.(*view.Error)
+			if !ok || verr.Code != "openstack.url.missing" || verr.Hint == "" {
+				t.Errorf("%s with %s: err = %v, want openstack.url.missing with what to set", id, tc.name, err)
+				continue
+			}
+			if verr.Absent != tc.want {
+				t.Errorf("%s with %s: a tile says %q, want %q", id, tc.name, verr.Absent, tc.want)
+			}
+		}
+	}
+	// A profile is a cloud somebody named, whatever its entry leaves out.
+	if _, verr := reach(t, "openstack.overview", plugin.Inputs{ProfileName: "lab"}); verr == nil || verr.Absent != "" {
+		t.Errorf("a profile that states no address: %+v, want an error a tile shows", verr)
+	}
+	// An address that is no address was given, and is wrong.
+	_, err := run(t, "openstack.overview", map[string]any{"url": "ftp://cloud.example"})
+	if verr, ok := err.(*view.Error); !ok || verr.Absent != "" {
+		t.Errorf("a wrong address: %+v, want an error a tile shows", err)
 	}
 }
 
