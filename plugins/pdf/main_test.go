@@ -11,6 +11,7 @@ import (
 	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -303,6 +304,24 @@ func TestInspectSaysWhatThePDFIs(t *testing.T) {
 		if got := pair(t, v, key); !strings.Contains(got, want) {
 			t.Errorf("%s = %q, want it to hold %q", key, got, want)
 		}
+	}
+}
+
+// What a document states about itself is the words of whoever made it. A report called
+// "Failed deliveries of March" is no failure of the page that names it, and was drawn as one.
+func TestADocumentsOwnWordsAreNotReadAsAVerdict(t *testing.T) {
+	const title = "Failed deliveries of March"
+	doc := write(t, t.TempDir(), "report.pdf", spec{pages: []string{"a"}, title: title})
+	v, err := run(t, "pdf.inspect", map[string]any{"file": doc})
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := slices.IndexFunc(v.(view.KeyValue).Pairs, func(p view.Pair) bool { return p.Key == "title" })
+	if at < 0 {
+		t.Fatal("inspect shows no title")
+	}
+	if got := v.(view.KeyValue).Pairs[at]; got.Value != title || got.Status != view.StatusPlain {
+		t.Errorf("title = %q graded %q, want the document's words graded by nothing", got.Value, got.Status)
 	}
 }
 

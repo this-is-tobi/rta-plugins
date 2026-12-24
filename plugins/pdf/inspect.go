@@ -123,7 +123,7 @@ func metadata(p pdfium.Pdfium, d *document) []view.Pair {
 		if tag.Tag == "CreationDate" || tag.Tag == "ModDate" {
 			value = pdfDate(value)
 		}
-		pairs = append(pairs, view.Pair{Key: key, Value: value})
+		pairs = append(pairs, view.Stored(key, value))
 	}
 	return pairs
 }
