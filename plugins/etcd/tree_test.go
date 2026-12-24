@@ -20,7 +20,7 @@ func treeFrom(t *testing.T, depth int, keys ...string) view.Node {
 	t.Helper()
 	root := &treeNode{}
 	for _, k := range keys {
-		root.insert(splitKey(k))
+		root.insert(splitKey(k), k)
 	}
 	w := &treeRender{maxDepth: depth}
 	return view.Node{
