@@ -29,6 +29,10 @@ var service = plugin.Service{
 	Reach:     plugin.EndpointURL,
 	Switch:    plugin.TLSByScheme,
 	Default:   "https://api.github.com",
+	URLForm:   "the REST API's base, https://<host>/api/v3 for a GitHub Enterprise Server",
+	// A log is served from storage at an address of its own (stored), and an
+	// enterprise's own CA may have issued both servers' certificates.
+	CA: plugin.CAForEveryHost,
 }
 
 // connFields are where the API is and what it is read with. All Local: the
@@ -36,20 +40,7 @@ var service = plugin.Service{
 // never a remote caller's — an agent naming url would be choosing where the
 // token goes.
 func connFields() []plugin.Field {
-	fields := service.Fields()
-	for i := range fields {
-		switch fields[i].Name {
-		case "url":
-			fields[i].Help += " — the REST API's base, https://<host>/api/v3 for a GitHub Enterprise Server"
-		case "ca-file":
-			// Whole, and not a clause after Service's, which says an https:// url
-			// is what reads it: here a log's storage does, beside an http:// one.
-			fields[i].Help = "PEM bundle of the CA that the certificates of GitHub, and of the storage a job's log is " +
-				"served from, are checked against, in place of this machine's own trust store — read for whichever " +
-				"of the two answers over https"
-		}
-	}
-	return append(fields, plugin.Field{Name: "token", Type: plugin.Secret, Local: true, EnvFallback: true,
+	return append(service.Fields(), plugin.Field{Name: "token", Type: plugin.Secret, Local: true, EnvFallback: true,
 		Help: "a token to act as; without one, public repositories read at sixty requests an hour"})
 }
 
@@ -71,25 +62,9 @@ func connect(req plugin.Request) (*session, *view.Error) {
 	if verr != nil {
 		return nil, verr
 	}
-	// Service takes a CA beside an http:// url for one nothing reads, and
-	// refuses it. Here a log's storage reads it (storageClient), over https
-	// though the server answers in the clear on a private network. So does an
-	// https:// proxy on the way to that server, whose certificate is the only
-	// one such a call meets.
-	toAPI, inTheClear := req, strings.HasPrefix(base, "http://")
-	if inTheClear {
-		toAPI = req.With(map[string]any{"ca-file": ""})
-	}
-	client, verr := service.HTTPClient(toAPI)
+	client, verr := service.HTTPClient(req)
 	if verr != nil {
 		return nil, verr
-	}
-	if inTheClear {
-		transport, verr := caTransport(req)
-		if verr != nil {
-			return nil, verr
-		}
-		client.Transport = transport
 	}
 	return &session{req: req, base: base, http: client, token: req.String("token")}, nil
 }
@@ -104,7 +79,7 @@ func connect(req plugin.Request) (*session, *view.Error) {
 func apiBase(req plugin.Request) (string, *view.Error) {
 	target, verr := service.Target(req)
 	if verr != nil {
-		return "", verr.WithHint(verr.Hint + "; a GitHub Enterprise Server has its API at https://<host>/api/v3")
+		return "", verr
 	}
 	if req.Tunnel() != plugin.TunnelNone && target.Path == "" &&
 		!strings.HasPrefix(strings.TrimSpace(req.String("tls-server-name")), "api.") {
@@ -405,38 +380,19 @@ func (s *session) spent(header http.Header) *view.Error {
 	return view.Errorf("github.rate.limited", "%s has spent %s", s.who(), budget).WithHint(hint)
 }
 
-// refused words a call to GitHub that ended before an answer came back, as
-// service does, and adds what service cannot know.
+// refused words a call to GitHub that ended before an answer came back.
 func (s *session) refused(err error) *view.Error {
-	sf := s.req.Surface()
-	verr := service.Refusal(s.req, err)
-	if verr == nil {
-		// The reason alone: Go puts the address of the request before it, which a
-		// redirect within the server may have signed.
-		var urlErr *url.Error
-		if errors.As(err, &urlErr) {
-			err = urlErr.Err
-		}
-		return view.Errorf("github.conn.failed", "could not reach %s: %v", s.base, err).WithHint(sf.SettingsHint("github.overview"))
+	if verr := service.Refusal(s.req, err); verr != nil {
+		return verr
 	}
-	var moved *plugin.RedirectRefusal
-	switch {
-	// Service names url and offers no address for it when the redirect does not
-	// say where the API is, as one to a page that signs somebody in does not.
-	// What such an address looks like is GitHub's own to say.
-	case errors.As(err, &moved) && strings.Contains(verr.Hint, sf.SettingName("url")) && !strings.Contains(verr.Hint, moved.To.String()):
-		return verr.WithHint(verr.Hint + "; " + sf.SettingName("url") + " is the REST API's base, https://<host>/api/v3 for a " +
-			"GitHub Enterprise Server")
-	// Service refuses ca-file beside an http:// url, and so sends every reader to
-	// this machine's own trust store for a proxy's CA. Here ca-file stands in for
-	// that store on the way to such a url (connect), and a CA added to the store
-	// changes nothing.
-	case plugin.AtProxy(err) && plugin.CertUntrusted(err) && strings.TrimSpace(s.req.String("ca-file")) != "":
-		return verr.WithHint("the CA that issued it belongs in " + sf.SettingName("ca-file") + ", which is what the proxy is checked " +
-			"against in place of this machine's own trust store; and NO_PROXY naming " + plugin.HostOf(s.base) +
-			" reaches GitHub without the proxy")
+	// The reason alone: Go puts the address of the request before it, which a
+	// redirect within the server may have signed.
+	var urlErr *url.Error
+	if errors.As(err, &urlErr) {
+		err = urlErr.Err
 	}
-	return verr
+	return view.Errorf("github.conn.failed", "could not reach %s: %v", s.base, err).
+		WithHint(s.req.Surface().SettingsHint("github.overview"))
 }
 
 // tokenSources says where the token is read from, in the words of the

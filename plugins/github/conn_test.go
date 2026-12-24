@@ -742,8 +742,8 @@ func TestAFailureToReachALogsStorageSaysWhichItWas(t *testing.T) {
 		{"a certificate for another name", &tls.CertificateVerificationError{Err: x509.HostnameError{
 			Certificate: &x509.Certificate{DNSNames: []string{"other.internal"}}, Host: "logs.internal"}}, "github.tls.name", "other.internal"},
 		{"a revoked certificate", sdktest.SystemVerdict("logs.internal", sdktest.VerdictRevoked), "github.tls.rejected", "certificate is revoked"},
-		{"a proxy that is down", proxy(dial(syscall.ECONNREFUSED)), "github.conn.failed", "10.0.0.9:3128"},
-		{"a proxy's certificate", proxy(&tls.CertificateVerificationError{Err: x509.UnknownAuthorityError{}}), "github.conn.failed", "proxyconnect"},
+		{"a proxy that is down", proxy(dial(syscall.ECONNREFUSED)), "github.conn.refused", "the proxy the call goes through did not take the call"},
+		{"a proxy's certificate", proxy(&tls.CertificateVerificationError{Err: x509.UnknownAuthorityError{}}), "github.proxy.tls", "the proxy the call goes through presented"},
 		{"anything else", io.ErrUnexpectedEOF, "github.conn.failed", "unexpected EOF"},
 	} {
 		got := s.unstored(u, &url.Error{Op: "Get", URL: signed, Err: tc.err})
@@ -841,8 +841,8 @@ func TestAnExpiredCopyOfTheStoragesCAIsNotSaidToBeTheStorages(t *testing.T) {
 	}
 	_, verr := reach(t, "github.log.get", plugin.Inputs{Caller: map[string]any{"url": ghe.URL, "ca-file": both,
 		"token": fakeToken, "repo": "o/r", "id": 9}})
-	if code(verr) != "github.tls.rejected" || !strings.Contains(verr.Hint, "--ca-file") {
-		t.Errorf("%s, want github.tls.rejected and a hint naming --ca-file", told(verr))
+	if code(verr) != "github.tls.ca.expired" || verr.Input != "ca-file" {
+		t.Errorf("%s, want github.tls.ca.expired on ca-file", told(verr))
 	}
 }
 
