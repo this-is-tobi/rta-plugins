@@ -33,6 +33,11 @@ func (q withArgs) Query(ctx context.Context, sql string, args ...any) (pgx.Rows,
 	return q.script.Query(ctx, sql, args...)
 }
 
+func (q withArgs) QueryRow(ctx context.Context, sql string, args ...any) pgx.Row {
+	*q.sent = append(*q.sent, sentQuery{sql, args})
+	return q.script.QueryRow(ctx, sql, args...)
+}
+
 func (q withArgs) argsOf(t *testing.T, fragment string) []any {
 	t.Helper()
 	for _, s := range *q.sent {

@@ -218,16 +218,17 @@ func detailedOverview(ctx context.Context, conn querier, req plugin.Request) (vi
 	o := readOverview(ctx, conn)
 	p := plugin.NewPage(ctx, req)
 	answered := o.answered()
-	put := func(title string, v view.View, err error) {
+	putAs := func(id, title string, v view.View, err error) {
 		if err != nil {
 			why := classify(err, req)
 			p.Warn(why)
-			p.Put(title, view.Text{Body: view.CouldNotRead(why.Message)})
+			p.PutAs(id, title, view.Text{Body: view.CouldNotRead(why.Message)})
 			return
 		}
 		answered = true
-		p.Put(title, v)
+		p.PutAs(id, title, v)
 	}
+	put := func(title string, v view.View, err error) { putAs("", title, v, err) }
 
 	p.Put("summary", o.summary(req))
 
@@ -255,7 +256,7 @@ func detailedOverview(ctx context.Context, conn querier, req plugin.Request) (vi
 	put("cache", cache, err)
 
 	tables, err := tableListView(ctx, conn, req.With(map[string]any{"limit": overviewTableLimit}), false)
-	put("largest tables", tables, err)
+	putAs(tablesSection, "largest tables", tables, err)
 
 	sessions, err := overviewActivity(ctx, conn, req)
 	put("activity", sessions, err)
