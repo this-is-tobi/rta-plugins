@@ -780,11 +780,12 @@ func runListCapability() plugin.Capability {
 		Keywords: []string{"ci", "workflows", "builds", "pipelines"},
 		Examples: []plugin.Example{{Title: "failed runs on main", Inputs: map[string]any{"branch": "main", "status": "failure"}}},
 		Description: "Each run's workflow, branch, triggering event, status and outcome. `status` filters by either " +
-			"(queued, in_progress, completed, success, failure, cancelled…), as the API does.",
+			"(queued, in_progress, completed, success, failure, cancelled…), as the API does. In the TUI enter on a " +
+			"run opens its jobs, R runs the failed ones again and X cancels it, each asking first.",
 		Agent: "Actions runs of `repo` (owner/name), newest first, filtered by branch and status/conclusion.",
 		Run:   runRunList,
 		Actions: []plugin.Action{{Key: "enter", Label: "show", Target: "github.run.show", Source: plugin.ActionRow,
-			Bare: true}},
+			Bare: true}, retryRun(plugin.ActionRow), cancelRun(plugin.ActionRow)},
 	},
 		repoField(),
 		plugin.Field{Name: "branch", Short: "b", Type: plugin.String, Default: "", Help: "only runs on this branch"},

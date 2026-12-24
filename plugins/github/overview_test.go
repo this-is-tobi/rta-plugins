@@ -400,9 +400,8 @@ func TestThePageSpendsFiveSearches(t *testing.T) {
 	}
 }
 
-// enter on a row opens its page, in the repository the row is in: the
-// lists about you cross repositories, and a tile's rows carry nothing of
-// the page they came from but what their cells hold.
+// enter on a row opens its page, in the repository the row is in: the lists
+// about you cross repositories, and nothing but the row says which one.
 func TestEveryListOnThePageOpensItsRow(t *testing.T) {
 	show := func(target, section string, seed map[string]string) plugin.Action {
 		return plugin.Action{Key: "enter", Label: "show", Target: target, Source: plugin.ActionRow, Bare: true,
@@ -411,6 +410,8 @@ func TestEveryListOnThePageOpensItsRow(t *testing.T) {
 	number := map[string]string{"number": "#"}
 	want := []plugin.Action{
 		show("github.run.show", "branch", nil),
+		// No key to cancel one: a row of this list is a run that ended.
+		{Key: "R", Label: "retry run", Target: "github.run.retry", Source: plugin.ActionRow, Section: "branch", Confirm: true},
 		show("github.pr.show", "review", number),
 		show("github.pr.show", "yours", number),
 		show("github.issue.show", "incidents", number),

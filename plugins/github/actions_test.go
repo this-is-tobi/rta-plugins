@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -131,5 +132,42 @@ func TestARefusalTheRunDoesNotExplainKeepsGitHubsWords(t *testing.T) {
 	verr, asked := refusal(t, "github.run.cancel", http.StatusNotFound, "Not Found", runBody("completed", "success", recent))
 	if verr.Code != "github.notfound" || !slices.Equal(asked, []string{"POST /repos/o/r/actions/runs/42/cancel"}) {
 		t.Errorf("a run that is not there: %s, asked %q", verr.Code, asked)
+	}
+}
+
+// The keys on a run are about the run of the row, in the repository of the row. A write
+// takes its repository from no checkout, and a list read in one was given none to hand
+// over, so nothing but the row says it: without the column the key would act in the one
+// the configuration names, or be refused for naming none.
+func TestTheKeysOnARunReachItInItsOwnRepository(t *testing.T) {
+	var sent []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			sent = append(sent, r.URL.Path)
+			w.WriteHeader(http.StatusCreated)
+			return
+		}
+		_, _ = w.Write([]byte(`{"total_count":1,"workflow_runs":[{"id":77,"name":"ci","status":"completed","conclusion":"failure"}]}`))
+	}))
+	t.Cleanup(srv.Close)
+	v, err := run(t, "github.run.list", map[string]any{"url": srv.URL, "token": fakeToken, "repo": "other/x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := strconv.Atoi(cells(t, v.(view.Table), "ID")[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range runListCapability().Actions {
+		if !a.Confirm {
+			continue
+		}
+		if _, err := run(t, a.Target, map[string]any{"url": srv.URL, "token": fakeToken, "id": id,
+			"repo": cells(t, v.(view.Table), "Repo")[0]}); err != nil {
+			t.Errorf("%s: %v", a.Target, err)
+		}
+	}
+	if want := []string{"/repos/other/x/actions/runs/77/rerun-failed-jobs", "/repos/other/x/actions/runs/77/cancel"}; !slices.Equal(sent, want) {
+		t.Errorf("sent %q, want %q", sent, want)
 	}
 }

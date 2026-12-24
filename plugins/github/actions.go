@@ -61,6 +61,17 @@ func runCancelCapability() plugin.Capability {
 	}, runIDField("the run to cancel, from github.run.list"), repoField())
 }
 
+// retryRun and cancelRun are the keys on a run: a row's in a list of runs, and the run's
+// own on the page that is about it. Each asks first, in one line, since a job run again
+// runs with the repository's secrets and a run cancelled has to be started again.
+func retryRun(source plugin.ActionSource) plugin.Action {
+	return plugin.Action{Key: "R", Label: "retry run", Target: "github.run.retry", Source: source, Confirm: true}
+}
+
+func cancelRun(source plugin.ActionSource) plugin.Action {
+	return plugin.Action{Key: "X", Label: "cancel run", Target: "github.run.cancel", Source: source, Confirm: true}
+}
+
 func runIDField(help string) plugin.Field {
 	return plugin.Field{Name: "id", Type: plugin.Int, Required: true, Positional: true, Min: 1, Help: help}
 }
