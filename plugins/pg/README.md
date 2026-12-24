@@ -187,6 +187,8 @@ Runs inside a READ ONLY transaction, so the server refuses any statement that wo
 
 A statement may run over several lines, with its comments. A semicolon and a line break after it change nothing, and a second statement behind it is refused.
 
+The rest is the role's: a READ ONLY transaction refuses a write to a table and not every effect. A superuser can write a file on the server or start a program there with COPY ... TO, and a role can call any function it was given, one that ends a session among them. So connect as a role that only reads.
+
 **Classified write for what it discloses, not what it changes.** It returns rows, and there is no table it may read by default because there is no table known to be safe — orders carry addresses, events carry payloads, application logs carry tokens. So it needs a grant a person issued, which is the operator saying that this agent may read this database's contents; the read tier below it describes the database and hands back nothing stored in it. Where the connection is a named profile, every call in this namespace needs one, the read tier included.
 
 | Field                 | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |

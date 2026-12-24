@@ -482,6 +482,10 @@ func Plugin() plugin.Plugin {
 					"the SQL, PostgreSQL enforces it.\n\n" +
 					"A statement may run over several lines, with its comments. A semicolon and a line " +
 					"break after it change nothing, and a second statement behind it is refused.\n\n" +
+					"The rest is the role's: a READ ONLY transaction refuses a write to a table and not every " +
+					"effect. A superuser can write a file on the server or start a program there with COPY ... TO, " +
+					"and a role can call any function it was given, one that ends a session among them. So connect " +
+					"as a role that only reads.\n\n" +
 					"**Classified write for what it discloses, not what it changes.** It returns rows, " +
 					"and there is no table it may read by default because there is no table known to " +
 					"be safe — orders carry addresses, events carry payloads, application logs carry " +
@@ -490,8 +494,8 @@ func Plugin() plugin.Plugin {
 					"tier below it describes the database and hands back nothing stored in it. Where the " +
 					"connection is a named profile, every call in this namespace needs one, the read " +
 					"tier included.",
-				Agent: "Runs one SQL statement in a READ ONLY transaction: the server refuses anything that " +
-					"writes, so this cannot change data. Returns the rows as a table, up to `limit` rows " +
+				Agent: "Runs one SQL statement in a READ ONLY transaction: the server refuses any write to a " +
+					"table. Send only statements that read. Returns the rows as a table, up to `limit` rows " +
 					"(default 200, at most 10000); a larger result, or one over the size bound, is refused " +
 					"rather than shortened, so add a LIMIT or select fewer columns; an answer too big for one tool " +
 					"result is cut to its first rows, with the true total and a warning. It returns what the " +
