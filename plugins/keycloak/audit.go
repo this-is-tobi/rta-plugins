@@ -68,7 +68,8 @@ func auditCapability() plugin.Capability {
 			"policy; every client's grants, redirect URIs, origins, PKCE and service-account " +
 			"roles; token and session lifetimes and refresh-token rotation; whether login and " +
 			"admin events are recorded; SSL requirement, self-registration, the master realm and " +
-			"the bootstrap admin; and who holds realm-admin. Every finding cites an OWASP Top 10 " +
+			"the bootstrap admin; and who administers the realm: the holders of realm-admin and the manage-* " +
+			"roles, and in the master realm of admin. Every finding cites an OWASP Top 10 " +
 			"category and CWE, or RFC 9700 (OAuth 2.0 Security BCP), or the Keycloak guide. " +
 			"Compact by default; `detail` is the work list, grouped, with the references at the end.\n\n" +
 			"A check whose read the service account may not make is a row that says so, and the first line " +
@@ -78,7 +79,7 @@ func auditCapability() plugin.Capability {
 		Agent: "Reads the realm and grades it: whether a second factor is required and how many users have " +
 			"one, brute-force detection, the password policy, each client's grants, redirect URIs, PKCE and " +
 			"service-account roles, token and session lifetimes, event recording, the SSL requirement, " +
-			"self-registration, and who holds realm-admin. One row a finding, with its status and the OWASP, " +
+			"self-registration, and who holds realm-admin, or admin in the master realm. One row a finding, with its status and the OWASP, " +
 			"CWE or RFC 9700 control it is graded against. The first row is the overall grade and counts the " +
 			"checks this service account may not make. `detail` groups the rows and says more in each.",
 		Run: runAudit,
@@ -740,60 +741,94 @@ func auditEvents(r *findings.Report, realm realmRep) {
 
 // --- administrators ----------------------------------------------------------
 
-// auditAdmins names who holds the realm-management roles that administer
-// the realm — directly assigned, which is what the API's per-role listing
-// answers; a role reached through a group or a composite is not in it, and
-// the detail says so.
+// administration is where a realm keeps the roles that administer it: the client
+// that holds them, and the one role that holds them all.
+type administration struct {
+	client clientRep
+	top    string // the role above the others
+	above  string // the path of that role's holders
+	reach  string // what the top role administers, when that is more than the realm
+}
+
+// administration finds those roles.
+//
+// **The realm that administers the server is made otherwise than the rest.** Every
+// other realm has a realm-management client with realm-admin above the roles in it.
+// This one, named master, has none: its roles are in a client called after the realm,
+// as each realm it administers has one there, and what is above them is a role of
+// the realm itself, admin, which holds the roles of every one of those clients. It
+// is told by that client and not by its name.
+func (s *session) administration(ctx context.Context) (administration, *view.Error) {
+	c, verr := s.client(ctx, "realm-management", "")
+	if verr == nil {
+		return administration{client: c, top: "realm-admin",
+			above: "clients/" + segment(c.ID) + "/roles/realm-admin/users"}, nil
+	}
+	if verr.Code != "keycloak.client.unknown" {
+		return administration{}, verr
+	}
+	if c, verr = s.client(ctx, s.realm+"-realm", ""); verr != nil {
+		return administration{}, verr
+	}
+	return administration{client: c, top: "admin", above: "roles/admin/users",
+		reach: ", and with it every realm of this server"}, nil
+}
+
+// auditAdmins names who holds the roles that administer the realm —
+// directly assigned, which is what the API's per-role listing answers; a
+// role reached through a group or a composite is not in it, and the detail
+// says so.
 func (s *session) auditAdmins(ctx context.Context, r *findings.Report) {
-	rm, verr := s.client(ctx, "realm-management", "")
+	at, verr := s.administration(ctx)
 	switch {
 	case verr != nil && verr.Code == "keycloak.client.unknown":
-		// The master realm's own shape, and so no check that failed: nothing the
-		// service account could be given would let this one run there.
-		r.Add(grpAdmins, "realm-admin", findings.Info,
-			"this realm has no realm-management client, as the master realm has none — who administers it was not examined",
-			findings.Reference{})
+		// One of the two is in every realm, so this is a list the service account
+		// was not given whole, and no realm without administrators.
+		r.AddUnchecked(grpAdmins, "realm-admin", "neither realm-management nor "+listed(s.realm+"-realm")+
+			" is among the clients this service account is shown — who administers the realm was not examined", findings.Reference{})
 		return
 	case verr != nil:
-		r.AddUnchecked(grpAdmins, "realm-admin", "the realm-management client could not be read: "+verr.Message, findings.Reference{})
+		r.AddUnchecked(grpAdmins, "realm-admin", "the client that holds the administrative roles could not be read: "+verr.Message,
+			findings.Reference{})
 		return
 	}
-	for _, role := range []string{"realm-admin", "manage-users", "manage-clients", "manage-realm", "impersonation"} {
-		var users []userRep
-		if verr := s.get(ctx, "clients/"+segment(rm.ID)+"/roles/"+segment(role)+"/users", query("max", "100"), &users); verr != nil {
-			// Said rather than skipped: this group answers "who administers
-			// this realm", and a role whose holders could not be listed
-			// leaves that question open — while a group with no rows at all
-			// gets no heading, so silence here removes the question too.
-			r.AddUnchecked(grpAdmins, role,
-				"who holds "+role+" could not be read: "+verr.Message, findings.Reference{})
-			continue
-		}
-		if len(users) == 0 {
-			if role == "realm-admin" {
-				r.Add(grpAdmins, role, findings.Info, "nobody holds realm-admin directly", refExcessivePriv)
-			}
-			continue
-		}
-		names := make([]string, 0, len(users))
-		serviceAccounts := 0
-		for _, u := range users {
-			names = append(names, u.Username)
-			if strings.HasPrefix(u.Username, "service-account-") {
-				serviceAccounts++
-			}
-		}
-		sort.Strings(names)
-		holds := "hold"
-		if len(users) == 1 {
-			holds = "holds"
-		}
-		detail := fmt.Sprintf("%s %s it directly: %s", findings.Plural(len(users), "account"), holds, listedAll(names))
-		status := findings.Info
-		if serviceAccounts > 0 {
-			status = findings.Warn
-			detail += fmt.Sprintf(" — %s among them", findings.Plural(serviceAccounts, "service account"))
-		}
-		r.Add(grpAdmins, role, status, detail, refExcessivePriv)
+	s.auditHolders(ctx, r, at.top, at.above, at.reach)
+	for _, role := range []string{"manage-users", "manage-clients", "manage-realm", "impersonation"} {
+		s.auditHolders(ctx, r, role, "clients/"+segment(at.client.ID)+"/roles/"+segment(role)+"/users", "")
 	}
+}
+
+// auditHolders names the accounts at path, the holders of role.
+func (s *session) auditHolders(ctx context.Context, r *findings.Report, role, path, reach string) {
+	var users []userRep
+	if verr := s.get(ctx, path, query("max", "100"), &users); verr != nil {
+		// Said rather than skipped: this group answers "who administers
+		// this realm", and a role whose holders could not be listed
+		// leaves that question open — while a group with no rows at all
+		// gets no heading, so silence here removes the question too.
+		r.AddUnchecked(grpAdmins, role, "who holds "+role+" could not be read: "+verr.Message, findings.Reference{})
+		return
+	}
+	if len(users) == 0 {
+		if role == "realm-admin" || role == "admin" {
+			r.Add(grpAdmins, role, findings.Info, "nobody holds "+role+" directly", refExcessivePriv)
+		}
+		return
+	}
+	names := make([]string, 0, len(users))
+	serviceAccounts := 0
+	for _, u := range users {
+		names = append(names, u.Username)
+		if strings.HasPrefix(u.Username, "service-account-") {
+			serviceAccounts++
+		}
+	}
+	sort.Strings(names)
+	detail := findings.Plural(len(users), "account") + " " + format.Plural(len(users), "holds", "hold") + " it directly" + reach + ": " + listedAll(names)
+	status := findings.Info
+	if serviceAccounts > 0 {
+		status = findings.Warn
+		detail += fmt.Sprintf(" — %s among them", findings.Plural(serviceAccounts, "service account"))
+	}
+	r.Add(grpAdmins, role, status, detail, refExcessivePriv)
 }
