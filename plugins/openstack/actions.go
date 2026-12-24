@@ -125,6 +125,9 @@ func serverAction(action, verb, doing string) func(context.Context, plugin.Reque
 				body = map[string]any{"reboot": map[string]string{"type": kind}}
 			}
 			if verr := s.post(ctx, computeTypes, "servers/"+url.PathEscape(sv.ID)+"/action", body, nil); verr != nil {
+				if verr.Code == "openstack.conflict" {
+					verr = s.notInThisState(verr, action, hard, sv)
+				}
 				return nil, verr
 			}
 			// The names are other people's, and what the server was is what this
@@ -137,6 +140,54 @@ func serverAction(action, verb, doing string) func(context.Context, plugin.Reque
 			}}, nil
 		})
 	}
+}
+
+// broughtBackBy is the command of OpenStack's own client that undoes each state a server is
+// put in by hand and that nothing here changes.
+var broughtBackBy = map[string]string{"PAUSED": "unpause", "SUSPENDED": "resume", "SHELVED": "unshelve", "SHELVED_OFFLOADED": "unshelve"}
+
+// notInThisState is Nova's refusal of an act, said of the server by its name and with what
+// to do next, where the state the server was in a moment before is the reason. Nova says
+// "Cannot 'start' instance 3fa85f64-… while it is in vm_state active", which is true and
+// leaves the reader to look up both.
+//
+// Only where the state is the reason: a server that is locked, or busy with something else,
+// is refused the same way in a state that allows the act, and there Nova's words are the
+// ones that say why.
+func (s *session) notInThisState(refused *view.Error, action string, hard bool, sv namedRep) *view.Error {
+	sf := s.req.Surface()
+	next := func(id string, args ...plugin.Arg) string {
+		args = append([]plugin.Arg{{Name: "server", Value: sv.Name, Positional: true}}, args...)
+		return "`" + sf.Call(id, append(args, s.req.ReachArgs()...)...) + "`"
+	}
+	say := func(state, hint string) *view.Error {
+		return view.Errorf(refused.Code, "%s is %s", sv.Name, state).WithHint(hint)
+	}
+	status := strings.ToUpper(sv.Status)
+	state := map[string]string{"SHUTOFF": "stopped", "ERROR": "in ERROR", "PAUSED": "paused", "SUSPENDED": "suspended",
+		"SHELVED": "shelved", "SHELVED_OFFLOADED": "shelved"}[status]
+	bringBack := "`openstack server " + broughtBackBy[status] + "` brings it back"
+	const soft = ", and only a running server takes a soft reboot"
+	switch {
+	case action == "start" && status == "ACTIVE":
+		return say("running already", next("openstack.server.restart")+" reboots it")
+	case action == "stop" && status == "SHUTOFF":
+		return say("stopped already", next("openstack.server.start")+" starts it")
+	case action == "start" && status == "ERROR":
+		return say(state+", and only a stopped server starts",
+			next("openstack.server.restart", plugin.Arg{Name: "hard", Value: true})+" power-cycles it")
+	case action == "reboot" && !hard && status == "SHUTOFF":
+		return say(state+soft, next("openstack.server.start")+" starts it")
+	case action == "reboot" && !hard && status == "ERROR":
+		return say(state+soft, sf.InputName("hard")+" power-cycles it as it is").WithInput("hard")
+	case action == "reboot" && !hard && (status == "PAUSED" || status == "SUSPENDED"):
+		return say(state+soft, bringBack+" as it was, and "+sf.InputName("hard")+" power-cycles it as it is").WithInput("hard")
+	// A hard reboot is taken by a server that is paused or suspended, so its refusal is
+	// for something else.
+	case strings.HasPrefix(status, "SHELVED"), broughtBackBy[status] != "" && action != "reboot":
+		return say(state+", and has to be brought back first", bringBack)
+	}
+	return refused
 }
 
 var uuidShape = regexp.MustCompile(`^[0-9a-fA-F]{8}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{12}$`)
@@ -277,6 +328,12 @@ func runVolumeSnapshot(ctx context.Context, req plugin.Request) (view.View, erro
 			Snapshot namedRep `json:"snapshot"`
 		}
 		if verr := s.post(ctx, volumeTypes, "snapshots", map[string]any{"snapshot": snap}, &made); verr != nil {
+			// Cinder says the volume must be available, which it is not while a server has it.
+			if verr.Code == "openstack.conflict" && vol.Status == "in-use" && !req.Bool("attached") {
+				verr = view.Errorf(verr.Code, "%s is attached to a server", firstOf(vol.Name, vol.ID)).
+					WithHint(req.Surface().InputName("attached") + " takes the snapshot all the same, of what a power cut " +
+						"would have left on the disk").WithInput("attached")
+			}
 			return nil, verr
 		}
 		return view.KeyValue{Pairs: []view.Pair{
