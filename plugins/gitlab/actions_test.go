@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -128,5 +129,76 @@ func TestAWriteGoesOutWhereItsPipelineMayNotBeRead(t *testing.T) {
 		if verr == nil || verr.Code != "gitlab.notfound" || len(sent) != 1 {
 			t.Errorf("%s of a pipeline that is not there: %v, asked %q", action, verr, sent)
 		}
+	}
+}
+
+// GitLab says "Job is not retryable" of a job still running, of one waiting for somebody to
+// start it and of one that has been run again already, and three different things follow.
+func TestAJobThatCannotBeRunAgainSaysWhy(t *testing.T) {
+	refused := answer{status: http.StatusForbidden, body: `{"message":"403 Forbidden  - Job is not retryable"}`}
+	for _, tc := range []struct{ status, code, says string }{
+		{"running", "gitlab.job.unfinished", "job 7 has not finished (running)"},
+		{"waiting_for_resource", "gitlab.job.unfinished", "job 7 has not finished (waiting for resource)"},
+		{"scheduled", "gitlab.job.unfinished", "job 7 has not finished (scheduled)"},
+		{"manual", "gitlab.job.unstarted", "job 7 waits for somebody to start it"},
+		{"skipped", "gitlab.job.skipped", "job 7 was skipped"},
+		{"failed", "gitlab.job.unretriable", "job 7 has ended (failed) and GitLab does not run it again"},
+	} {
+		_, verr, sent := asked(t, "gitlab.job.retry", 7, map[string]answer{
+			"POST /jobs/7/retry": refused,
+			"GET /jobs/7":        {status: http.StatusOK, body: `{"id":7,"status":"` + tc.status + `"}`},
+		})
+		if verr == nil || verr.Code != tc.code || !strings.Contains(verr.Message, tc.says) || verr.Hint == "" {
+			t.Errorf("%s: refused with %+v, want %s saying %q", tc.status, verr, tc.code, tc.says)
+		}
+		if !slices.Equal(sent, []string{"POST /jobs/7/retry", "GET /jobs/7"}) {
+			t.Errorf("%s: asked %q", tc.status, sent)
+		}
+	}
+	for _, job := range []answer{{status: http.StatusNotFound, body: `{}`}, {status: http.StatusOK, body: `{"id":7}`}} {
+		_, verr, _ := asked(t, "gitlab.job.retry", 7, map[string]answer{"POST /jobs/7/retry": refused, "GET /jobs/7": job})
+		if verr == nil || verr.Code != "gitlab.refused" || !strings.Contains(verr.Message, "not retryable") ||
+			strings.Contains(verr.Hint, "scope") {
+			t.Errorf("a job that says nothing (%d): %+v, want GitLab's own refusal and nothing on the token", job.status, verr)
+		}
+	}
+}
+
+// What the token or its user may not do is about them, and what the job is doing is not
+// asked. A pipeline somebody else is retrying is about neither.
+func TestARefusedWriteSaysWhoseTheReasonIs(t *testing.T) {
+	_, verr, sent := asked(t, "gitlab.job.retry", 7, map[string]answer{
+		"POST /jobs/7/retry": {status: http.StatusForbidden, body: `{"message":"403 Forbidden"}`}})
+	if verr == nil || verr.Code != "gitlab.refused" || !strings.Contains(verr.Hint, "api scope") ||
+		!strings.Contains(verr.Hint, "protected branch") || len(sent) != 1 {
+		t.Errorf("a token without the right: %+v, asked %q", verr, sent)
+	}
+	_, verr, _ = asked(t, "gitlab.pipeline.retry", 5, map[string]answer{
+		"GET /pipelines/5/jobs":   {status: http.StatusOK, body: `[{"id":7,"status":"failed"}]`},
+		"POST /pipelines/5/retry": {status: http.StatusConflict, body: `{"message":"Pipeline is already being retried"}`}})
+	if verr == nil || verr.Code != "gitlab.conflict" || !strings.Contains(verr.Message, "already being retried") ||
+		strings.Contains(verr.Hint, "scope") {
+		t.Errorf("a pipeline being retried: %+v, want it said without a word on the token", verr)
+	}
+}
+
+// GitLab counts retries and cancels apart from its other limits, and says when the next one
+// is taken in Retry-After alone, in seconds.
+func TestALimitedWriteSaysWhenItIsTakenAgain(t *testing.T) {
+	_, verr, _ := asked(t, "gitlab.job.retry", 7, map[string]answer{"POST /jobs/7/retry": {status: http.StatusTooManyRequests,
+		body: `{"message":"429 Too Many Requests"}`, header: map[string]string{"Retry-After": "60"}}})
+	if verr == nil || verr.Code != "gitlab.rate.limited" {
+		t.Fatalf("refused with %+v, want gitlab.rate.limited", verr)
+	}
+	_, when, _ := strings.Cut(verr.Hint, " at ")
+	at, err := time.Parse(time.RFC3339, when)
+	if err != nil || time.Until(at) < 30*time.Second || time.Until(at) > time.Minute {
+		t.Errorf("hint = %q, want the moment a minute from now", verr.Hint)
+	}
+	// The limit on every request names the moment itself.
+	_, verr, _ = asked(t, "gitlab.job.retry", 7, map[string]answer{"POST /jobs/7/retry": {status: http.StatusTooManyRequests,
+		header: map[string]string{"Retry-After": "60", "RateLimit-Reset": "1800000000"}}})
+	if verr == nil || !strings.HasSuffix(verr.Hint, "at 2027-01-15T08:00:00Z") {
+		t.Errorf("refused with %+v, want the moment RateLimit-Reset names", verr)
 	}
 }

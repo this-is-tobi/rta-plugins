@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/url"
 	"strconv"
+	"strings"
 
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -118,13 +119,17 @@ func act(ctx context.Context, req plugin.Request, kind, action, would, done stri
 	if req.DryRun {
 		return view.Text{Body: "would " + would + " " + id + " in " + project + " on " + s.reached()}, nil
 	}
+	item := path + "/" + kind + "/" + id
 	if kind == "pipelines" {
-		if verr := s.nothingToDo(ctx, path+"/pipelines/"+id, action); verr != nil {
+		if verr := s.nothingToDo(ctx, item, action); verr != nil {
 			return nil, verr
 		}
 	}
 	var acted actedRep
-	if verr := s.post(ctx, path+"/"+kind+"/"+id+"/"+action, &acted); verr != nil {
+	if verr := s.post(ctx, item+"/"+action, &acted); verr != nil {
+		if kind == "jobs" && strings.Contains(verr.Message, notRetryable) {
+			verr = s.whyNotRetried(ctx, item, verr)
+		}
 		return nil, verr
 	}
 	pairs := []view.Pair{{Key: done, Value: id}, named("project", project)}
@@ -187,4 +192,35 @@ func unlessDenied(verr *view.Error) *view.Error {
 		return nil
 	}
 	return verr
+}
+
+// notRetryable is what GitLab says, under a 403, of a job it does not run again.
+const notRetryable = "not retryable"
+
+// whyNotRetried words the refusal of a job GitLab does not run again by what the job is
+// doing. One of GitLab's sentences stands for every state it cannot be run again from, and
+// what a person does next is not the same for a job still running, one nobody started and
+// one that already has a newer try. The job is asked only once it was refused.
+func (s *session) whyNotRetried(ctx context.Context, job string, refused *view.Error) *view.Error {
+	sf := s.req.Surface()
+	show, name := sf.CapabilityName("gitlab.pipeline.show"), "job "+strconv.Itoa(s.req.Int("id"))
+	var j pipelineJobRep
+	if s.get(ctx, job, nil, &j) != nil || j.Status == "" {
+		return refused.WithHint(show + " says how far each job of a pipeline is")
+	}
+	status := strings.ReplaceAll(j.Status, "_", " ")
+	switch j.Status {
+	case "manual":
+		return view.Errorf("gitlab.job.unstarted", "%s waits for somebody to start it: it has no run to do again", name).
+			WithHint("starting a manual job is done in GitLab; this plugin starts none").WithInput("id")
+	case "skipped":
+		return view.Errorf("gitlab.job.skipped", "%s was skipped: it has no run to do again", name).
+			WithHint("it runs once the jobs before it pass, and " + sf.CapabilityName("gitlab.pipeline.retry") +
+				" runs again those that failed").WithInput("id")
+	case "success", "failed", "canceled":
+		return view.Errorf("gitlab.job.unretriable", "%s has ended (%s) and GitLab does not run it again", name, status).
+			WithHint("it has a newer try, or its pipeline is archived: " + show + " lists the newest try of each job").WithInput("id")
+	}
+	return view.Errorf("gitlab.job.unfinished", "%s has not finished (%s): it can be run again once it has", name, status).
+		WithHint(show + " says how far each job of a pipeline is").WithInput("id")
 }
