@@ -94,12 +94,14 @@ func TestAPageIsDrawnWithItsFormAndItsNotes(t *testing.T) {
 	}
 }
 
-func TestFromWhatAPDFIsAKeyShowsItsPages(t *testing.T) {
+func TestFromWhatAPDFIsAKeyShowsItsPagesAndAnotherItsText(t *testing.T) {
 	c := Plugin().Capability("pdf.inspect")
-	if !slices.ContainsFunc(c.Actions, func(a plugin.Action) bool {
-		return a.Target == "pdf.show" && a.Source == plugin.ActionSelf && a.Bare
-	}) {
-		t.Errorf("pdf.inspect offers %v", c.Actions)
+	for key, target := range map[string]string{"v": "pdf.show", "t": "pdf.text"} {
+		if !slices.ContainsFunc(c.Actions, func(a plugin.Action) bool {
+			return a.Key == key && a.Target == target && a.Source == plugin.ActionSelf && a.Bare
+		}) {
+			t.Errorf("pdf.inspect offers %v, want %s on %s", c.Actions, target, key)
+		}
 	}
 }
 

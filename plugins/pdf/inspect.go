@@ -28,10 +28,15 @@ func inspectCapability() plugin.Capability {
 		Agent: "Pages, version, text or scan, encryption, metadata and attachments of the PDF `file`; not its text.",
 		// Read: the answer is about the file, and none of its text but the
 		// short metadata fields it states about itself.
-		Safety:  plugin.Read,
-		Actions: []plugin.Action{{Key: "v", Label: "view", Target: "pdf.show", Source: plugin.ActionSelf, Bare: true}},
-		Inputs:  append([]plugin.Field{fileField("the PDF to look at")}, engineFields()...),
-		Run:     runInspect,
+		Safety: plugin.Read,
+		// The two ways on from what a PDF is: how a page looks, and what it says,
+		// which the page has just told whether there is any of.
+		Actions: []plugin.Action{
+			{Key: "v", Label: "view", Target: "pdf.show", Source: plugin.ActionSelf, Bare: true},
+			{Key: "t", Label: "text", Target: "pdf.text", Source: plugin.ActionSelf, Bare: true},
+		},
+		Inputs: append([]plugin.Field{fileField("the PDF to look at")}, engineFields()...),
+		Run:    runInspect,
 	}
 }
 

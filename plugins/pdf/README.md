@@ -70,6 +70,7 @@ Not the text: `pdf.text` reads that, behind a grant.
 | input:timeout  | duration, group target, default 2m, a value from 1s to 1h, local (never offered to MCP callers), from config plugins.pdf.timeout — how long one call may take                                              |
 | set a key      | rta config set plugins.pdf.max-mib 64                                                                                                                                                                      |
 | action:v       | view → pdf.show, from this record, without a form                                                                                                                                                          |
+| action:t       | text → pdf.text, from this record, without a form                                                                                                                                                          |
 | dashboard      | not on the automatic dashboard — it needs to be told what to look at; \`rta dashboard add pdf.inspect --with file=…\` puts it there, re-run every 30s                                                      |
 
 ## pdf.merge
