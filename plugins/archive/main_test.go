@@ -563,3 +563,25 @@ func TestALinkThatLeadsOutThroughAnotherIsRefused(t *testing.T) {
 		t.Errorf("fine: %v", err)
 	}
 }
+
+// Where a file system takes two spellings for one name, as macOS does of upper and lower
+// case, a link is made below another that the archive spells otherwise, in a folder that is
+// not the one its target was judged from. Where they are two names it is where it says.
+func TestALinkBelowAnotherSpelledOtherwiseDoesNotLeadOut(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "private"), []byte("not yours"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	arc, into := filepath.Join(dir, "a.tar.gz"), filepath.Join(dir, "out")
+	writeTar(t, arc, []item{{name: "a/b/c/TOP", typ: tar.TypeSymlink, link: "../../.."},
+		{name: "a/b/c/top/peek", typ: tar.TypeSymlink, link: "../private"}})
+	_, err := run(t, "archive.unpack", map[string]any{"file": arc, "into": into})
+	for _, at := range []string{"peek", "a/b/c/top/peek"} {
+		if raw, rerr := os.ReadFile(filepath.Join(into, at)); rerr == nil {
+			t.Errorf("read through %s: %q (unpacked: %v)", at, raw, err)
+		}
+	}
+	if _, oneName := os.Lstat(filepath.Join(into, "a/b/c/top")); err != nil && (code(err) != "archive.refused" || oneName != nil) {
+		t.Errorf("err = %v", err)
+	}
+}
