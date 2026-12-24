@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.8.1](https://github.com/this-is-tobi/rta-plugins/compare/plugins/gitlab/v0.8.0...plugins/gitlab/v0.8.1) (2026-12-24)
+
+
+### Code Refactoring
+
+* **gitlab:** the form of the address and the CA of a proxy are declared ([1930240](https://github.com/this-is-tobi/rta-plugins/commit/19302406804a496f0e3ebeda5e80e373af547eb9))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.83.0 ([2d0ae9d](https://github.com/this-is-tobi/rta-plugins/commit/2d0ae9daa71b1f9f7e8a2f596166556985074ca5))
+
 ## [0.8.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/gitlab/v0.7.0...plugins/gitlab/v0.8.0) (2026-12-24)
 
 

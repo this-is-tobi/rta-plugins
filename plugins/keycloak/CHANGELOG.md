@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.17.1](https://github.com/this-is-tobi/rta-plugins/compare/plugins/keycloak/v0.17.0...plugins/keycloak/v0.17.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* **keycloak:** an agent is given each detail of the audit whole ([dfe8d38](https://github.com/this-is-tobi/rta-plugins/commit/dfe8d38e7fcf9d8f7fe8567e32dd52b69a3340a4))
+* **keycloak:** more than a hundred holders of a role are not counted as a hundred ([e78fe79](https://github.com/this-is-tobi/rta-plugins/commit/e78fe79071fb291e8b9fa9b0aea42e46fd20024b))
+* **keycloak:** the audit names who administers the master realm ([ae837d9](https://github.com/this-is-tobi/rta-plugins/commit/ae837d92a5bca2f614be3924ffb3612144ccccd1))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.83.0 ([2d0ae9d](https://github.com/this-is-tobi/rta-plugins/commit/2d0ae9daa71b1f9f7e8a2f596166556985074ca5))
+
 ## [0.17.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/keycloak/v0.16.0...plugins/keycloak/v0.17.0) (2026-12-24)
 
 

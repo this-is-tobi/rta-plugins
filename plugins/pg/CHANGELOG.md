@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.24.1](https://github.com/this-is-tobi/rta-plugins/compare/plugins/pg/v0.24.0...plugins/pg/v0.24.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* **pg:** a query is held to the statements that read ([3924468](https://github.com/this-is-tobi/rta-plugins/commit/392446864b72e3fc68fe468ddf0885429c539ad5))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.83.0 ([2d0ae9d](https://github.com/this-is-tobi/rta-plugins/commit/2d0ae9daa71b1f9f7e8a2f596166556985074ca5))
+
 ## [0.24.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/pg/v0.23.0...plugins/pg/v0.24.0) (2026-12-24)
 
 
