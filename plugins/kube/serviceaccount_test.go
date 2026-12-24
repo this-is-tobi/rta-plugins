@@ -5,11 +5,14 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/this-is-tobi/rta/pkg/plugin"
+	"github.com/this-is-tobi/rta/pkg/sdk/sdktest"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -194,48 +197,100 @@ func TestRevokeIsReachableOverMCPUnlikeProvision(t *testing.T) {
 // general form of this check, which covers this capability along with every
 // other gated one that adds the same shape of container field.
 
-func TestProvisionRejectsAMalformedTTLBeforeAnyClusterCall(t *testing.T) {
+// The API server refuses a token that lasts under ten minutes, or over 2^32 seconds, and it is
+// asked for one last: a ttl that got that far left a ServiceAccount, a Role and a RoleBinding
+// behind it. Every one of these is refused before the cluster is touched, a typo among them.
+func TestProvisionRefusesATTLNoTokenIsMintedForBeforeAnyClusterCall(t *testing.T) {
 	failIfInvoked(t)
-	_, err := runServiceAccountProvision(context.Background(), saReq(plugin.SurfaceCLI, false, map[string]any{
-		"name": "agent-a", "namespace": "team-prod",
-		"grant": []string{"kube.pod.list"}, "ttl": "not-a-duration",
-	}))
-	ve := view.AsError(err, "x")
-	if ve == nil || ve.Code != "kube.serviceaccount.ttl.invalid" || ve.Hint == "" {
-		t.Errorf("want a coded, hinted kube.serviceaccount.ttl.invalid, got %v", err)
-	}
-}
-
-func TestProvisionRejectsZeroOrNegativeTTL(t *testing.T) {
-	failIfInvoked(t)
-	for _, ttl := range []string{"0s", "-15m"} {
-		_, err := runServiceAccountProvision(context.Background(), saReq(plugin.SurfaceCLI, false, map[string]any{
-			"name": "agent-a", "namespace": "team-prod",
-			"grant": []string{"kube.pod.list"}, "ttl": ttl,
-		}))
-		ve := view.AsError(err, "x")
-		if ve == nil || ve.Code != "kube.serviceaccount.ttl.invalid" {
-			t.Errorf("ttl %q: want kube.serviceaccount.ttl.invalid, got %v", ttl, err)
+	for _, ttl := range []string{"not-a-duration", "15", "0s", "-15m", "1m", "9m59s", "49711d"} {
+		_, err := sdktest.Run(context.Background(), Plugin(), "kube.serviceaccount.provision", map[string]any{
+			"name": "agent-a", "namespace": "team-prod", "grant": []string{"kube.pod.list"}, "ttl": ttl}, false)
+		if ve := view.AsError(err, "x"); ve == nil || ve.Input != "ttl" || ve.Hint == "" {
+			t.Errorf("ttl %q: want a refusal of ttl that says what one is, got %v", ttl, err)
 		}
 	}
 }
 
-// Found by an actual provision against a real cluster: kubectl create token
-// fails outright below Kubernetes' own 10-minute TokenRequest floor, and
-// before this fix that failure only surfaced after the ServiceAccount, Role
-// and RoleBinding were already created — a partial provision the zero/negative
-// check above never would have caught.
-func TestProvisionRejectsATTLBelowTheTokenRequestFloor(t *testing.T) {
-	failIfInvoked(t)
-	for _, ttl := range []string{"1m", "9m59s"} {
-		_, err := runServiceAccountProvision(context.Background(), saReq(plugin.SurfaceCLI, false, map[string]any{
-			"name": "agent-a", "namespace": "team-prod",
-			"grant": []string{"kube.pod.list"}, "ttl": ttl,
-		}))
-		ve := view.AsError(err, "x")
-		if ve == nil || ve.Code != "kube.serviceaccount.ttl.invalid" {
-			t.Errorf("ttl %q: want kube.serviceaccount.ttl.invalid, got %v", ttl, err)
+// A ttl is written the way a person says it, a day or a week with it, and kubectl reads Go's
+// own durations, which have neither. What is stamped on the ServiceAccount is Go's too: an
+// older version of this plugin may be the one that lists it.
+func TestATTLReachesTheClusterInTheSpellingItReads(t *testing.T) {
+	logPath := mintingCluster(t)
+	for ttl, want := range map[string]struct{ goes, shown string }{
+		"15m": {"15m0s", "15m"}, "1h30m": {"1h30m0s", "1h30m"}, "2d": {"48h0m0s", "2d"}, "1w": {"168h0m0s", "7d"},
+	} {
+		if err := os.WriteFile(logPath, nil, 0o600); err != nil {
+			t.Fatal(err)
 		}
+		v, err := sdktest.Run(context.Background(), Plugin(), "kube.serviceaccount.provision", map[string]any{
+			"name": "agent-a", "namespace": "team-prod", "grant": []string{"kube.pod.list"}, "ttl": ttl}, false)
+		if err != nil {
+			t.Fatalf("%s: %v", ttl, err)
+		}
+		log, err := os.ReadFile(logPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, sent := range []string{"create token agent-a --duration=" + want.goes, `"rta.dev/ttl":"` + want.goes + `"`} {
+			if !strings.Contains(string(log), sent) {
+				t.Errorf("%s: kubectl was not given %q:\n%s", ttl, sent, log)
+			}
+		}
+		said := ""
+		for _, p := range v.(view.Sections).Items[0].View.(view.KeyValue).Pairs {
+			if p.Key == "requested ttl" {
+				said = p.Value
+			}
+		}
+		if said != want.shown {
+			t.Errorf("%s: the receipt says %q was asked for, want %q", ttl, said, want.shown)
+		}
+	}
+}
+
+// mintingCluster is a kubectl that creates whatever it is handed and mints a token, and the
+// path of its log: each command line, and the manifest it came with.
+func mintingCluster(t *testing.T) (logPath string) {
+	t.Helper()
+	dir := t.TempDir()
+	logPath = filepath.Join(dir, "log")
+	config := filepath.Join(dir, "config")
+	if err := os.WriteFile(config, []byte(rawConfigFixture), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	script := filepath.Join(dir, "kubectl")
+	if err := writeKubectl(script, "#!/bin/sh\necho \"$*\" >> '"+logPath+"'\ncase \"$*\" in\n"+
+		"*\"create token\"*) echo made-up ;;\n"+
+		"*\"config view\"*) cat '"+config+"' ;;\n"+
+		"*) cat >> '"+logPath+"' ;;\nesac\n"); err != nil {
+		t.Fatal(err)
+	}
+	orig := kubectlBin
+	kubectlBin = script
+	t.Cleanup(func() { kubectlBin = orig })
+	return logPath
+}
+
+// The listing says how long each token was asked for as it is asked for, whichever spelling
+// it was stamped in, and works out from it whether the token is past.
+func TestTheListingReadsEveryTTLThatWasStamped(t *testing.T) {
+	c := newScriptedCluster(t)
+	stamped := func(name, ttl string, ago time.Duration) string {
+		return jsonOf(t, obj{"metadata": obj{"name": name, "namespace": "team-prod", "creationTimestamp": threeDaysAgo(),
+			"annotations": obj{"rta.dev/ttl": ttl, "rta.dev/issued-at": time.Now().Add(-ago).UTC().Format(time.RFC3339)}}})
+	}
+	c.listIn(t, "serviceaccounts", "team-prod", stamped("a", "48h0m0s", time.Hour), stamped("b", "24h", 25*time.Hour), stamped("c", "soon", 0))
+	v, err := runServiceAccountList(context.Background(), saReq(plugin.SurfaceCLI, false, map[string]any{"namespace": []string{"team-prod"}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got [][]string
+	for _, row := range v.(view.Table).Rows {
+		got = append(got, []string{row[1], row[3], row[4]})
+	}
+	want := [][]string{{"a", "2d", "active (likely)"}, {"b", "1d", "expired (likely)"}, {"c", "soon", "unknown — not stamped at provision time"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("listed %v, want %v", got, want)
 	}
 }
 
