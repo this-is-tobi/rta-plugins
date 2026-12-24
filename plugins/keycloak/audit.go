@@ -70,7 +70,17 @@ func auditCapability() plugin.Capability {
 			"admin events are recorded; SSL requirement, self-registration, the master realm and " +
 			"the bootstrap admin; and who holds realm-admin. Every finding cites an OWASP Top 10 " +
 			"category and CWE, or RFC 9700 (OAuth 2.0 Security BCP), or the Keycloak guide. " +
-			"Compact by default; `detail` is the work list, grouped, with the references at the end.",
+			"Compact by default; `detail` is the work list, grouped, with the references at the end.\n\n" +
+			"A check whose read the service account may not make is a row that says so, and the first line " +
+			"counts them. On the command line such an audit is shown and then fails, so that a job reading the " +
+			"exit status is not told that all is well by an audit that could not look. What the audit finds " +
+			"does not change the status.",
+		Agent: "Reads the realm and grades it: whether a second factor is required and how many users have " +
+			"one, brute-force detection, the password policy, each client's grants, redirect URIs, PKCE and " +
+			"service-account roles, token and session lifetimes, event recording, the SSL requirement, " +
+			"self-registration, and who holds realm-admin. One row a finding, with its status and the OWASP, " +
+			"CWE or RFC 9700 control it is graded against. The first row is the overall grade and counts the " +
+			"checks this service account may not make. `detail` groups the rows and says more in each.",
 		Run: runAudit,
 	},
 		limitField("audit.limit", 200, 5000, "how many users to examine for a second factor"),
@@ -101,15 +111,37 @@ func runAudit(ctx context.Context, req plugin.Request) (view.View, error) {
 		s.auditAdmins(ctx, r)
 
 		if !req.Bool("detail") {
-			return r.Table(true), nil
+			return s.audited(r, r.Table(true))
 		}
 		summary := []view.Pair{{Key: "realm", Value: s.realm + " on " + s.base, Status: view.StatusPlain}}
 		if version != "" {
 			summary = append(summary, view.Pair{Key: "keycloak", Value: version})
 		}
 		summary = append(summary, r.Grade()...)
-		return r.Page(ctx, req, auditGroupOrder, view.KeyValue{Pairs: summary}), nil
+		return s.audited(r, r.Page(ctx, req, auditGroupOrder, view.KeyValue{Pairs: summary}))
 	})
+}
+
+// audited is the audit's page, and its failure too where a check could not be made.
+//
+// **The exit status says whether the audit looked at everything**, and not what it found: a
+// realm with no brute-force detection is a finding in its row, and a job built on the status
+// would otherwise pass on a service account that lost a role and reads none of it. The page
+// comes with it (plugin.AnsweredError), since the checks that were made stand.
+func (s *session) audited(r *findings.Report, page view.View) (view.View, error) {
+	var missed int
+	for _, f := range r.Findings {
+		if f.Unchecked {
+			missed++
+		}
+	}
+	if missed == 0 {
+		return page, nil
+	}
+	return nil, &plugin.AnsweredError{View: page, Err: view.Errorf("keycloak.audit.partial",
+		"%s of realm %s could not be made", findings.Plural(missed, "check"), listed(s.realm)).
+		WithHint("the rows that say what could not be read say why. Where the service account may not read it, grant " +
+			"it the realm-management roles view-users, view-clients, view-realm and view-events")}
 }
 
 // --- realm -----------------------------------------------------------------
