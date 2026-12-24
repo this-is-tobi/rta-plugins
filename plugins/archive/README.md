@@ -50,6 +50,7 @@ Nothing is written. A tar is decompressed to be listed, counted against the same
 | input:identity    | path, local (never offered to MCP callers), from config plugins.archive.identity — an age identity file, to open an archive sealed to its key                                                                  |
 | input:passphrase  | secret, group credentials, local (never offered to MCP callers), from $RTA_ARCHIVE_PASSPHRASE — the passphrase an archive is sealed with, or opened with                                                       |
 | set a key         | rta config set plugins.archive.list.limit 500                                                                                                                                                                  |
+| action:u          | unpack → archive.unpack, from this record                                                                                                                                                                      |
 | dashboard         | not on the automatic dashboard — it needs to be told what to look at; \`rta dashboard add archive.list --with file=…\` puts it there, re-run every 30s                                                         |
 
 ## archive.pack

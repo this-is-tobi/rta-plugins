@@ -31,6 +31,7 @@ func listCapability() plugin.Capability {
 			"and a verdict. `problems` shows only the entries with one. Writes nothing.",
 		Safety:     plugin.Read,
 		Idempotent: true,
+		Actions:    []plugin.Action{{Key: "u", Label: "unpack", Target: "archive.unpack", Source: plugin.ActionSelf}},
 		Inputs: append([]plugin.Field{
 			{Name: "file", Type: plugin.Path, Positional: true, Required: true, Help: "the archive"},
 			{Name: "problems", Type: plugin.Bool, Default: false, Help: "only the entries unpacking would refuse or change"},

@@ -36,6 +36,17 @@ func TestConformance(t *testing.T) {
 		sdktest.Skip(sdktest.RuleRedaction, "archive.pack", "it answers with counts and paths, never a file's content"))
 }
 
+// The listing ends by saying whether archive.unpack would take the archive, and the
+// key is that next step. It opens the form and runs nothing, because where the files
+// land is a person's to say.
+func TestFromWhatAnArchiveHoldsAKeyUnpacksIt(t *testing.T) {
+	actions := Plugin().Capability("archive.list").Actions
+	if len(actions) != 1 || actions[0].Key != "u" || actions[0].Target != "archive.unpack" ||
+		actions[0].Source != plugin.ActionSelf || actions[0].Bare || actions[0].Confirm {
+		t.Errorf("archive.list offers %+v, want u to open archive.unpack's form", actions)
+	}
+}
+
 func run(t *testing.T, id string, inputs map[string]any) (view.View, error) {
 	t.Helper()
 	return sdktest.Run(context.Background(), Plugin(), id, inputs, false)
