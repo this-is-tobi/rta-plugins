@@ -180,3 +180,34 @@ func TestACompletionIsBounded(t *testing.T) {
 		t.Errorf("folders = %q, want the ones near the start", got)
 	}
 }
+
+// A tar holds a path of any length, and each folder on the way of one is looked up: one entry
+// of a few hundred bytes compressed held archive.list for minutes.
+func TestAPathNoFileSystemTakesIsRefusedAndNotWalked(t *testing.T) {
+	dir := t.TempDir()
+	for name, path := range map[string]string{
+		"deep":   strings.Repeat("d/", 20_000) + "a.txt",
+		"folded": strings.Repeat("d/../", 20_000) + "a.txt",
+	} {
+		arc := filepath.Join(dir, name+".tar.gz")
+		writeTar(t, arc, []item{{name: "fine.txt", body: "ok"}, {name: path, body: "x"}})
+		into := filepath.Join(dir, "out-"+name)
+		_, err := run(t, "archive.unpack", map[string]any{"file": arc, "into": into})
+		if code(err) != "archive.refused" || !strings.Contains(err.Error(), "a path longer than a file system takes") {
+			t.Errorf("%s: %v", name, err)
+		}
+		if got := entries(t, into); len(got) != 0 {
+			t.Errorf("%s: written: %v", name, got)
+		}
+		if got := strings.Join(suggestionsOf(t, "archive.list", "folder", map[string]any{"file": arc}), " "); got != "" {
+			t.Errorf("%s: %d bytes of folders are offered", name, len(got))
+		}
+	}
+	// The longest there is, as deep as it goes.
+	longest := strings.Repeat("d/", maxPath/2-1) + "ab"
+	arc := filepath.Join(dir, "longest.tar.gz")
+	writeTar(t, arc, []item{{name: longest, body: "x"}})
+	if got := verdictOf(t, map[string]any{"file": arc}); !strings.Contains(got, "would unpack it: 1 entry") {
+		t.Errorf("%d bytes: %q", len(longest), got)
+	}
+}
