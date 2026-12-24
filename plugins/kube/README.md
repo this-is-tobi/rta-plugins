@@ -96,6 +96,7 @@ Reads the kubeconfig only — no cluster is contacted, so this answers even when
 | cli                  | rta kube context list                                                                                                                                       |
 | mcp-tool             | kube_context_list                                                                                                                                           |
 | grant required (mcp) | yes — a person must run \`rta grant allow kube.context.list\`                                                                                               |
+| action:u             | switch to → kube.context.set, from the row, once a line saying what it does is confirmed, name read from "context"                                          |
 | dashboard            | not on the automatic dashboard — it declines to run unasked; \`rta dashboard add kube.context.list\`, or + on it in the TUI, puts it there, re-run every 5s |
 
 ## kube.context.set
@@ -114,6 +115,7 @@ Rewrites current-context in the kubeconfig, which is what `kubectl config use-co
 | example              | rta kube context set staging   # switch to another cluster's context                                                                 |
 | input:name           | string, required, completes — the context to switch to — \`kube.context.list\` shows them, but needs a grant of its own for an agent |
 | dashboard            | never a tile — a tile runs on a timer with no confirmation, and this mutates                                                         |
+| flash                | answers with a confirmation the launching view shows on its footer                                                                   |
 
 ## kube.deployment.list
 

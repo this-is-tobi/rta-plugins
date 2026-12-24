@@ -216,7 +216,11 @@ func Plugin() plugin.Plugin {
 			// operator, who knows which context it should be using.
 			NeedsGrant: true,
 			NoPreview:  true,
-			Run:        runContextList,
+			// Asked in a line and not run at the press: every later command on this machine
+			// follows it, and the row beside the one meant is another cluster.
+			Actions: []plugin.Action{{Key: "u", Label: "switch to", Target: "kube.context.set", Source: plugin.ActionRow,
+				Seed: map[string]string{"name": "context"}, Confirm: true}},
+			Run: runContextList,
 		},
 		cap(plugin.Capability{
 			ID:       "kube.context.get",
@@ -581,6 +585,7 @@ func Plugin() plugin.Plugin {
 			NeedsGrant: true,
 			Scope:      "name",
 			NoPreview:  true,
+			Flash:      true,
 			Inputs: []plugin.Field{
 				{Name: "name", Type: plugin.String, Positional: true, Required: true,
 					Help:    "the context to switch to — `kube.context.list` shows them, but needs a grant of its own for an agent",
