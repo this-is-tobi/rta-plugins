@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -444,9 +446,9 @@ func runInspect(ctx context.Context, req plugin.Request) (view.View, error) {
 	if len(d.Config.Cmd) > 0 {
 		pairs = append(pairs, view.Stored("command", strings.Join(d.Config.Cmd, " ")))
 	}
-	for name, n := range d.NetworkSettings.Networks {
-		if n.IPAddress != "" {
-			pairs = append(pairs, view.Pair{Key: "network " + name, Value: n.IPAddress})
+	for _, network := range slices.Sorted(maps.Keys(d.NetworkSettings.Networks)) {
+		if ip := d.NetworkSettings.Networks[network].IPAddress; ip != "" {
+			pairs = append(pairs, view.Pair{Key: "network " + network, Value: ip})
 		}
 	}
 

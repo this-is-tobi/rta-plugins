@@ -1,6 +1,8 @@
 package main
 
 import (
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -36,6 +38,26 @@ func TestThePageOfAContainerGradesItsStateAndNotTheWordsInIt(t *testing.T) {
 	for key, want := range map[string]string{"state": "running", "health": "unhealthy"} {
 		if graded[key] != want {
 			t.Errorf("%s is graded %q, want %q", key, graded[key], want)
+		}
+	}
+}
+
+// A container on several networks is read again and again, and its networks moved about the
+// page at each reading.
+func TestTheNetworksOfAContainerKeepTheirOrder(t *testing.T) {
+	const inspect = `[{"Name":"/web","Id":"0123456789abcdef","State":{"Status":"running","Running":true},"NetworkSettings":{"Networks":{` +
+		`"shop":{"IPAddress":"10.0.0.4"},"admin":{"IPAddress":"10.0.0.1"},"metrics":{"IPAddress":"10.0.0.3"},"cache":{"IPAddress":"10.0.0.2"},` +
+		`"idle":{"IPAddress":""}}}}]`
+	want := []string{"network admin 10.0.0.1", "network cache 10.0.0.2", "network metrics 10.0.0.3", "network shop 10.0.0.4"}
+	for range 5 {
+		var got []string
+		for _, p := range inspectedPage(t, inspect).Pairs {
+			if strings.HasPrefix(p.Key, "network ") {
+				got = append(got, p.Key+" "+p.Value)
+			}
+		}
+		if !slices.Equal(got, want) {
+			t.Fatalf("networks = %q, want %q", got, want)
 		}
 	}
 }
