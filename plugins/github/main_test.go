@@ -649,8 +649,10 @@ func TestAJobIsColouredByWhetherItNeedsAnybody(t *testing.T) {
 			}
 		}
 	}
-	if got := runCell(runRep{Status: "in_progress"}); got.Value != "info" {
-		t.Errorf("a run still going is graded %q", got.Value)
+	for _, status := range []string{"queued", "in_progress", "waiting", "requested", "pending"} {
+		if got := runCell(runRep{Status: status}); got.Value != "running" || got.Text != strings.ReplaceAll(status, "_", " ") {
+			t.Errorf("a run that is %s is %q, graded %q", status, got.Text, got.Value)
+		}
 	}
 }
 
