@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -145,7 +144,7 @@ func runServerList(ctx context.Context, req plugin.Request) (view.View, error) {
 				flavor = sv.Flavor.ID
 			}
 			t.Add(append([]view.Cell{nameCell(sv.Name), serverCell(sv.Status), view.Plain(flavor), view.Plain(addresses(sv)),
-				view.Plain(sv.Zone), stampCell(time.Time(sv.Created)), view.Plain(format.Clip(sv.reason(), 100)), view.Plain(sv.ID)},
+				view.Plain(sv.Zone), stampCell(time.Time(sv.Created)), view.Plain(sv.reason()), view.Plain(sv.ID)},
 				s.placeCells(computeTypes)...)...)
 		}
 		if hasNext(answer.Links) {

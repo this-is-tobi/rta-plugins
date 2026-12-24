@@ -271,14 +271,15 @@ func TestSecurityGroupRulesNameTheirRemoteAndPorts(t *testing.T) {
 func TestAServerInErrorSaysWhy(t *testing.T) {
 	f := newFakeCloud(t, map[string]string{
 		"/compute/v2.1/servers/detail": `{"servers":[{"id":"1","name":"db","status":"ERROR","flavor":{"original_name":"m1"},
-			"fault":{"message":"No valid host was found. There are not enough hosts available."}}]}`,
+			"fault":{"message":"No valid host was found.\nThere are not enough hosts available for the flavor m1 in the zone nova, with the server group db kept apart."}}]}`,
 		"/network/v2.0/floatingips": `{"floatingips":[{"id":"f","floating_ip_address":"203.0.113.7","status":"DOWN"}]}`,
 	})
 	v, err := run(t, "openstack.server.list", appCred(f))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := v.(view.Table).Rows[0][6]; !strings.HasPrefix(got, "No valid host was found") {
+	if got := v.(view.Table).Rows[0][6]; got != "No valid host was found. There are not enough "+
+		"hosts available for the flavor m1 in the zone nova, with the server group db kept apart." {
 		t.Errorf("fault = %q", got)
 	}
 	v, err = run(t, "openstack.floatingip.list", appCred(f))
