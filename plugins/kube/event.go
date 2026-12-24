@@ -3,11 +3,13 @@ package main
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
 	"unicode"
 
+	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -141,6 +143,68 @@ func oneLine(s string) string {
 	}, s)), " ")
 }
 
+// kubeletSays are the starts of what the kubelet writes itself of a probe that failed:
+// one over the network, whose answer it read, and not a command, whose output it copies
+// (https://github.com/kubernetes/kubernetes/tree/master/pkg/probe).
+var kubeletSays = []string{
+	"HTTP probe failed with", `Get "`, "dial tcp", "service unhealthy (responded with", "timeout: health rpc did not complete",
+	"error: failed to connect service at", "error: this server does not implement the grpc health protocol",
+}
+
+// withoutOutput is an event's message without what a container's program printed, nor
+// the command it was run with, either of which can hold a password.
+//
+// The kubelet puts them there in four places: a probe that runs a command says what
+// the command wrote, or which one ran out of time; one that could not be run has the
+// runtime's error, with what was printed until then; one that was sent to another host
+// has the body it was answered with; and a lifecycle hook says what its command wrote.
+// That a probe over the network failed is the kubelet's own sentence and stays, and so
+// does the code of a runtime's error.
+func withoutOutput(e eventItem) string {
+	msg := oneLine(e.Message)
+	switch e.Reason {
+	case "Unhealthy":
+		if probe, said, failed := strings.Cut(msg, " probe failed: "); failed {
+			const late = "command timed out"
+			switch {
+			case strings.HasPrefix(said, late):
+				return probe + " probe failed: " + late
+			case slices.ContainsFunc(kubeletSays, func(lead string) bool { return strings.HasPrefix(said, lead) }):
+				return msg
+			}
+			return probe + " probe failed"
+		}
+		if probe, _, errored := strings.Cut(msg, " probe errored"); errored {
+			said, why, _ := strings.Cut(msg[len(probe):], ": ")
+			if code, _, coded := strings.Cut(why, " desc = "); coded && strings.HasPrefix(code, "rpc error: code = ") {
+				return probe + said + ": " + code
+			}
+			return probe + said
+		}
+	case "ProbeWarning":
+		probe, _, _ := strings.Cut(msg, " probe warning: ")
+		return probe + " probe warning"
+	case "FailedPostStartHook", "FailedPreStopHook":
+		return "the hook's command failed"
+	}
+	return msg
+}
+
+// withheld is events without what a container's program printed in them (withoutOutput),
+// and how many had any. For an agent: this list asks for no grant, and a password in it
+// would be read with nobody's leave. A person has the terminal it was printed on, or
+// can have, and what a probe printed is most of what there is to read of its failure.
+func withheld(events []eventItem) ([]eventItem, int) {
+	out, n := slices.Clone(events), 0
+	for i, e := range out {
+		if short := withoutOutput(e); short != oneLine(e.Message) {
+			out[i].Message = short
+			n++
+		}
+	}
+	return out, n
+}
+
 func fetchEvents(ctx context.Context, s selection) ([]eventItem, *view.Error) {
 	var out list[eventItem]
 	if verr := getJSON(ctx, s, "events", &out); verr != nil {
@@ -181,7 +245,18 @@ func runEventList(ctx context.Context, req plugin.Request) (view.View, error) {
 	if !req.Bool("normal") {
 		empty = "no warning events in " + l.scopeWords() + " — " + req.Surface().InputName("normal") + " includes the routine ones"
 	}
+	left := 0
+	if req.Surface() == plugin.SurfaceMCP {
+		items, left = withheld(items)
+	}
 	t := withEmpty(eventTable(items, l.wide(), true), empty)
+	if left > 0 {
+		t.Warnings = append(t.Warnings, view.Error{
+			Code:    "kube.events.output",
+			Message: format.CountOf(left, "event") + " shown without what a container's command printed, which can hold a password",
+			Hint:    plugin.AskOperator("kube event list") + ", which shows it to them",
+		})
+	}
 	// The message is the widest column of a table of events and the one a row
 	// that cannot be read has the most to say in.
 	return withUnread(t, unread, len(t.Columns)-1), nil

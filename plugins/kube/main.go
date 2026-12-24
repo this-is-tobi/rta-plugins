@@ -328,12 +328,14 @@ func Plugin() plugin.Plugin {
 				"from a one-off thirty seconds ago, and last-seen alone renders them the same. " +
 				"It also means the usual \"events only go back an hour\" is true only for " +
 				"problems that stopped: the TTL runs from last-seen, so anything still recurring " +
-				"is never collected and its first-seen can be weeks old.\n\n" + namespaceWords,
+				"is never collected and its first-seen can be weeks old.\n\n" +
+				"When a probe or a lifecycle hook runs a command, its event says what the command printed. " +
+				"That can hold a password, so an agent is given the event without it, and told so.\n\n" + namespaceWords,
 			Agent: "Warnings only unless `normal` is set: Normal events are routine narration. An Event is a " +
 				"counter, not a log line, so first-seen and count come with last-seen: an event first seen " +
 				"eleven days ago with thirteen thousand occurrences is not a one-off from thirty seconds ago. " +
 				"A problem that keeps recurring is never collected, so its first-seen can be weeks old. " +
-				agentNamespaceWords,
+				"What a probe's command printed is left out, and said to be. " + agentNamespaceWords,
 			Safety:     plugin.Read,
 			Idempotent: true,
 			Scope:      "namespace",

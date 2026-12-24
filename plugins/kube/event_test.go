@@ -1,10 +1,15 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/this-is-tobi/rta/pkg/plugin"
+	"github.com/this-is-tobi/rta/pkg/view"
 )
 
 func eventFrom(t *testing.T, body string) eventItem {
@@ -141,5 +146,44 @@ func TestObjectRendersWithoutAStraySeparator(t *testing.T) {
 	noKind := eventFrom(t, `{"involvedObject":{"name":"api-0"}}`)
 	if got := noKind.object(); got != "api-0" {
 		t.Errorf("object = %q, want a bare name with no separator", got)
+	}
+}
+
+// What a container's program printed can hold a password, and no grant is asked for this
+// list: a program is not given it, and is told that it was left out and who can read it.
+// The person at the terminal reads the event as the cluster has it.
+func TestAnAgentIsNotGivenWhatAProbesCommandPrinted(t *testing.T) {
+	const printed = "ERROR 1045: access denied for app, password hunter2"
+	c := newScriptedCluster(t)
+	c.list(t, "events",
+		warningFx(t, "apps", "db-0", "Unhealthy", "Readiness probe failed: "+printed, time.Minute),
+		warningFx(t, "apps", "web-0", "BackOff", "Back-off restarting failed container", time.Hour))
+	for _, tc := range []struct {
+		sf      plugin.Surface
+		message string
+		told    bool
+	}{
+		{plugin.SurfaceMCP, "Readiness probe failed", true},
+		{plugin.SurfaceCLI, "Readiness probe failed: " + printed, false},
+		{plugin.SurfaceTUI, "Readiness probe failed: " + printed, false},
+	} {
+		v, err := runEventList(context.Background(), saReq(tc.sf, false, map[string]any{"namespace": []string{"apps"}}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		table := v.(view.Table)
+		last := len(table.Columns) - 1
+		if got := table.Rows[0][last]; got != tc.message {
+			t.Errorf("%s reads %q, want %q", tc.sf, got, tc.message)
+		}
+		if got := table.Rows[1][last]; got != "Back-off restarting failed container" {
+			t.Errorf("%s reads %q of an event no program wrote in", tc.sf, got)
+		}
+		told := slices.ContainsFunc(table.Warnings, func(e view.Error) bool {
+			return e.Code == "kube.events.output" && strings.HasPrefix(e.Message, "1 event ") && strings.Contains(e.Hint, "rta kube event list")
+		})
+		if told != tc.told {
+			t.Errorf("%s: told that something was left out = %v, want %v: %+v", tc.sf, told, tc.told, table.Warnings)
+		}
 	}
 }

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
-	"strings"
 
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -113,29 +112,4 @@ func (p overviewPage) warningTable() view.Table {
 		})
 	}
 	return t
-}
-
-// withoutOutput is an event's message without what a container's program printed.
-// The kubelet puts it there in three places: a probe that runs a command says what
-// the command wrote, one that was sent to another host has the body it was answered
-// with, and a lifecycle hook says what its command wrote. That a probe over the
-// network failed is the kubelet's own sentence and stays.
-func withoutOutput(e eventItem) string {
-	msg := oneLine(e.Message)
-	switch e.Reason {
-	case "Unhealthy":
-		probe, said, failed := strings.Cut(msg, " probe failed: ")
-		if !failed || slices.ContainsFunc([]string{"HTTP probe failed with", `Get "`, "dial tcp"}, func(lead string) bool {
-			return strings.HasPrefix(said, lead)
-		}) {
-			return msg
-		}
-		return probe + " probe failed"
-	case "ProbeWarning":
-		probe, _, _ := strings.Cut(msg, " probe warning: ")
-		return probe + " probe warning"
-	case "FailedPostStartHook", "FailedPreStopHook":
-		return "the hook's command failed"
-	}
-	return msg
 }
