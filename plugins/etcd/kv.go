@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"go.etcd.io/etcd/api/v3/mvccpb"
 	clientv3 "go.etcd.io/etcd/client/v3"
@@ -173,15 +174,22 @@ func kvListTable(kvs []*mvccpb.KeyValue, limit int, sf plugin.Surface) view.Tabl
 	last := ""
 	for i, kv := range kvs {
 		if i == limit {
-			t.Page = &view.Cursor{Next: last}
 			// The cursor alone is a bare string with no input named beside
 			// it, which left an agent with a key it could neither pass back
 			// nor tell was a continuation. Said where it reads the table.
+			//
+			// A key that is not text gets neither: as the cursor it would be
+			// refused on its way to the host with the whole page, and as
+			// `after` on its way back.
+			hint := "narrow it with " + sf.ArgumentName("prefix") + " or raise " + sf.InputName("limit")
+			if utf8.ValidString(last) {
+				t.Page = &view.Cursor{Next: last}
+				hint = "pass " + sf.InputTo("after", last) + " for the next page, or " + hint
+			}
 			t.Warnings = append(t.Warnings, view.Error{
 				Code:    "etcd.kv.list.partial",
 				Message: fmt.Sprintf("stopped after %s; more keys follow %s", format.CountOf(limit, "key"), quoted(last)),
-				Hint: "pass " + sf.InputTo("after", last) + " for the next page, or narrow it with " +
-					sf.ArgumentName("prefix") + " or raise " + sf.InputName("limit"),
+				Hint:    hint,
 			})
 			break
 		}
@@ -422,6 +430,9 @@ func kvGetCapability() plugin.Capability {
 			"holding a grant for the key has it in its context from then on. The read tier — " +
 			"etcd.kv.list and etcd.kv.tree — shows names and sizes instead, which is usually the " +
 			"question and costs none of this.\n\n" +
+			"A value that is not text, as most of a Kubernetes cluster's objects are not, comes " +
+			"back on a line called `value (escaped)`: in double quotes, with every byte that is no " +
+			"character of a text written out, as in \\xff.\n\n" +
 			"**Classified write for what it discloses, not what it changes.** A Kubernetes " +
 			"cluster keeps its Secrets in etcd base64-encoded rather than encrypted, unless " +
 			"encryption at rest was turned on — so reading an arbitrary key here can be reading " +
@@ -500,6 +511,20 @@ func quoted(name string) string {
 	return strconv.Quote(name)
 }
 
+// valueLine is the line of what a key holds: the text itself, or, where it is
+// not one, the bytes written out.
+//
+// A Kubernetes cluster keeps most of its objects here as protobuf, and an answer
+// carries text: a string holding a byte that is no character of one is refused
+// on its way to the host, and the whole page with it. The other name on the
+// line is what keeps a program from taking the writing for the value.
+func valueLine(value []byte) view.Pair {
+	if format.PlainText(value) {
+		return view.Stored("value", string(value))
+	}
+	return view.Pair{Key: "value (escaped)", Value: strconv.Quote(string(value)), Status: view.StatusPlain}
+}
+
 // kvGetResult is split from the fetch so the shape of the answer — and in
 // particular that it marks nothing redacted, being the reveal — is assertable
 // without a cluster.
@@ -511,7 +536,7 @@ func kvGetResult(key string, value []byte, version, created, modified, lease int
 	return view.KeyValue{
 		Pairs: []view.Pair{
 			{Key: "key", Value: plugin.ListedName(key)},
-			view.Stored("value", string(value)),
+			valueLine(value),
 			{Key: "size", Value: format.Bytes(len(value))},
 			{Key: "version", Value: strconv.FormatInt(version, 10)},
 			{Key: "created revision", Value: strconv.FormatInt(created, 10)},
