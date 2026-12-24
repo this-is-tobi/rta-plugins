@@ -38,16 +38,15 @@ func wrapSetCapability() plugin.Capability {
 			"long the token waits unread.",
 		Run: runWrapSet,
 	}, dataField(),
-		plugin.Field{Name: "ttl", Type: plugin.String, Config: "wrap.set.ttl", Default: "5m", Suggest: suggestWrapTTL,
+		plugin.Field{Name: "ttl", Type: plugin.Duration, Config: "wrap.set.ttl", Default: "5m", Min: "1s", Suggest: suggestWrapTTL,
 			Help: "how long the token stays valid, unread — not the data's own lifetime"})
 }
 
 // suggestWrapTTL offers the windows a wrapping token is usually given.
 //
-// Free text, because Vault takes any duration it understands and this plugin
-// does not get to narrow that. What it removes is the round trip through a
-// rejected call: an unparseable ttl is refused by the server, after the
-// request, which is a slow way to find out about a typo.
+// Only a floor bounds them: a ttl of zero is Vault's way to ask for no wrapping
+// at all, and how long a token may wait at most is for the server and its
+// policies to say.
 func suggestWrapTTL(context.Context, plugin.Request) []string {
 	return []string{
 		"60s\thanded over immediately",
@@ -64,7 +63,7 @@ func runWrapSet(ctx context.Context, req plugin.Request) (view.View, error) {
 		return nil, verr
 	}
 	return withClient(req, func(client *vaultapi.Client) (view.View, error) {
-		ttl := req.String("ttl")
+		ttl := req.Duration("ttl")
 		// Wrapping mints a live single-use token in a real cubbyhole and this
 		// prints it, so a preview that went through would hand out the
 		// credential it was meant to be rehearsing — and burn a use of it.
@@ -72,9 +71,11 @@ func runWrapSet(ctx context.Context, req plugin.Request) (view.View, error) {
 		// same rule on the other half of the pair.
 		if req.DryRun {
 			return view.Text{Body: fmt.Sprintf("would wrap %s into a single-use token valid for %s",
-				format.CountOf(len(data), "field"), ttl)}, nil
+				format.CountOf(len(data), "field"), plugin.FormatDuration(ttl))}, nil
 		}
-		client.SetWrappingLookupFunc(func(operation, path string) string { return ttl })
+		// Go's own spelling, 36h0m0s for 1d12h: the header is read by a parser that
+		// takes a day alone and refuses it beside anything else, and knows no week.
+		client.SetWrappingLookupFunc(func(operation, path string) string { return ttl.String() })
 		secret, err := client.Logical().WriteWithContext(ctx, "sys/wrapping/wrap", data)
 		if err != nil {
 			return nil, classify(err, req)
@@ -87,7 +88,7 @@ func runWrapSet(ctx context.Context, req plugin.Request) (view.View, error) {
 		}
 		return view.KeyValue{Pairs: []view.Pair{
 			{Key: "token", Value: secret.WrapInfo.Token},
-			{Key: "ttl", Value: cell(secret.WrapInfo.TTL) + "s"},
+			{Key: "ttl", Value: plugin.FormatDuration(time.Duration(secret.WrapInfo.TTL) * time.Second)},
 		}}, nil
 	})
 }
