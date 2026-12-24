@@ -500,9 +500,11 @@ func Plugin() plugin.Plugin {
 					"start a program there, and a DO block can do the same, in a transaction that reads only.\n\n" +
 					"A statement may run over several lines, with its comments. A semicolon and a line " +
 					"break after it change nothing, and a second statement behind it is refused.\n\n" +
-					"The rest is the role's: a SELECT can call any function the role was given, one that ends a " +
-					"session among them, or for a superuser one that reaches the server's own files. So connect as a " +
-					"role that only reads.\n\n" +
+					"A statement that calls `pg_terminate_backend` or `pg_cancel_backend` by its name is refused too: " +
+					"`pg.session.end` and `pg.session.cancel` do that, to one session, and say whose it is.\n\n" +
+					"The rest is the role's: a SELECT can call any function the role was given, one of its own that " +
+					"ends a session among them, or for a superuser one that reaches the server's own files. So connect " +
+					"as a role that only reads.\n\n" +
 					"**Classified write for what it discloses, not what it changes.** It returns rows, " +
 					"and there is no table it may read by default because there is no table known to " +
 					"be safe — orders carry addresses, events carry payloads, application logs carry " +

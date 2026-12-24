@@ -24,8 +24,9 @@ import (
 // the transaction and the server's to refuse, which is why nothing after the first word
 // is read here.
 //
-// What is left is a function a SELECT calls, which is the role's: one that ends a session
-// or writes through a connection of its own is refused by no first word (readOnly).
+// What is left is a function a SELECT calls, which is the role's: one that writes through a
+// connection of its own is refused by no first word (readOnly), and one that ends a session
+// only where the statement calls it by its name (signalCalled).
 var readingWords = map[string]bool{
 	"SELECT": true, "WITH": true, "TABLE": true, "VALUES": true, "(": true,
 	"SHOW": true, "EXPLAIN": true,
@@ -34,8 +35,15 @@ var readingWords = map[string]bool{
 // checkStatement refuses a statement that is not one of those that read, and a text that
 // holds none, before anything is connected to.
 func checkStatement(req plugin.Request) *view.Error {
-	word := firstWord(req.String("sql"))
+	sql := req.String("sql")
+	word := firstWord(sql)
+	function, instead := signalCalled(sql)
 	switch {
+	case readingWords[word] && instead != "":
+		return view.Errorf("pg.query.signal", "the statement calls %s, which signals a session and reads nothing", function).
+			WithHint(req.Surface().CapabilityName(instead) + " does that, to one session by its process id and the " +
+				"moment it connected, and says whose it is first").
+			WithInput("sql")
 	case readingWords[word]:
 		return nil
 	case word == "":
@@ -48,6 +56,47 @@ func checkStatement(req plugin.Request) *view.Error {
 			"transaction it runs in keeps those from writing to a table: a COPY can write a file on the server " +
 			"or start a program there, and a DO block can do the same — by design, whatever the role may do").
 		WithInput("sql")
+}
+
+// signalCalled is the function that ends a session, or cancels what one runs, that sql calls
+// by its name, and the capability that does the same: "" and "" for none.
+//
+// **It is a signpost and no fence.** Somebody who may run a query is told where a session is
+// ended, by a capability that says whose it is and that grants can hold to one, in place of
+// finding that a grant to read rows ends sessions too. It does not stop one who means to: the
+// name can be written in escapes (U&"..."), a function of the role's own can call it, and
+// query_to_xml runs a text that no reading of this one finds. That is the role's, as the rest
+// of what a function does is, and the description says so.
+//
+// A name that no bracket opens behind is a word in a text or a column, and is let through.
+// One that a bracket opens behind is taken for a call inside a text too, where it may be no
+// more than what a search looks for: a refusal that is wrong there costs a rewording, and a
+// text is what query_to_xml runs.
+// One with a comment behind it is taken for a call without reading what follows the comment,
+// which a text made of nothing but such names would have read to its end for each of them.
+func signalCalled(sql string) (function, instead string) {
+	for i := 0; i < len(sql); {
+		if !inWord(sql[i]) {
+			i++
+			continue
+		}
+		word := leadingWord(sql[i:])
+		i += len(word)
+		capability, signals := signalling[word]
+		if !signals {
+			continue
+		}
+		behind := strings.TrimLeft(strings.TrimPrefix(sql[i:], `"`), " \t\n\v\f\r")
+		if strings.HasPrefix(behind, "(") || strings.HasPrefix(behind, "/*") || strings.HasPrefix(behind, "--") {
+			return strings.ToLower(word), capability
+		}
+	}
+	return "", ""
+}
+
+var signalling = map[string]string{
+	"PG_TERMINATE_BACKEND": "pg.session.end",
+	"PG_CANCEL_BACKEND":    "pg.session.cancel",
 }
 
 // firstWord is the first word of text past its blanks, its comments and the statements

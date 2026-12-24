@@ -94,3 +94,35 @@ func TestATextWithNoStatementInItSaysSo(t *testing.T) {
 		}
 	}
 }
+
+// A session is ended by the capability that says whose it is and asks for that one alone, and
+// not in passing by a statement that reads: the transaction it runs in lets the function
+// through, since a signal writes to no table.
+func TestAStatementThatSignalsASessionIsSentToTheCapabilityForIt(t *testing.T) {
+	for sql, instead := range map[string]string{
+		"select pg_terminate_backend(4242)":                                              "pg session end",
+		"SELECT PG_TERMINATE_BACKEND ( 4242 )":                                           "pg session end",
+		`select pg_catalog."pg_terminate_backend"(4242, 1000)`:                           "pg session end",
+		"select pg_terminate_backend/* now */\n-- it\n(pid) from pg_stat_activity":       "pg session end",
+		"explain analyze select pg_terminate_backend(4242)":                              "pg session end",
+		"with x as (select pg_cancel_backend(4242)) select * from x":                     "pg session cancel",
+		"values (pg_cancel_backend(4242))":                                               "pg session cancel",
+		"select 1 -- a comment'\n, pg_cancel_backend(4242)":                              "pg session cancel",
+		"select pg_cancel_backend from t, lateral (select pg_terminate_backend(1)) as l": "pg session end",
+	} {
+		verr := asked(t, sql)
+		if verr.Code != "pg.query.signal" || verr.Input != "sql" || !strings.Contains(verr.Hint, instead) {
+			t.Errorf("%q is %s naming %q with the hint %q, want pg.query.signal and %s", sql, verr.Code, verr.Input,
+				verr.Hint, instead)
+		}
+	}
+	for _, sql := range []string{
+		"select proname from pg_proc where proname = 'pg_terminate_backend'",
+		"select my_pg_terminate_backend(1)", "select pg_terminate_backend" + eAcute + "(1)",
+		"select has_function_privilege('pg_cancel_backend', 'execute')", "select pg_backend_pid()",
+	} {
+		if verr := asked(t, sql); strings.HasPrefix(verr.Code, "pg.query.") {
+			t.Errorf("%q calls neither and is refused: %s: %s", sql, verr.Code, verr.Message)
+		}
+	}
+}
