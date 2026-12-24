@@ -110,6 +110,29 @@ func TestAListingThatFitsCarriesNoCursor(t *testing.T) {
 	}
 }
 
+// A key is bytes to the servers that do not hold it to text, and what is sent to the
+// host is text: a cursor that is not failed the whole call, rows and all.
+func TestAPageThatEndsOnAKeyThatIsNotTextIsStillShown(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/xml")
+		_, _ = w.Write([]byte(`<ListBucketResult><Name>test-bucket</Name><EncodingType>url</EncodingType>` +
+			`<Contents><Key>a%FF</Key><Size>1</Size></Contents><Contents><Key>b</Key><Size>1</Size></Contents></ListBucketResult>`))
+	}))
+	t.Cleanup(srv.Close)
+
+	tbl := listTable(t, srv, map[string]any{"limit": 1})
+	if len(tbl.Rows) != 1 || len(tbl.Warnings) != 1 || !strings.Contains(tbl.Warnings[0].Message, `"a\xff"`) {
+		t.Errorf("the page is %+v, want its one row and the sentence that says where it stopped", tbl)
+	}
+	if tbl.Page != nil {
+		t.Errorf("the page carries the cursor %q, which is no text and fails the whole answer", tbl.Page.Next)
+	}
+	// Nor does the hint send anybody there: the host takes no input that is not text.
+	if len(tbl.Warnings) == 1 && (strings.Contains(tbl.Warnings[0].Hint, "after") || !strings.Contains(tbl.Warnings[0].Hint, "--limit")) {
+		t.Errorf("the hint is %q, want the ways on that work", tbl.Warnings[0].Hint)
+	}
+}
+
 // An exactly-full page is the case a count cannot tell apart from a truncated
 // one, which is why the handler reads one past the limit rather than counting.
 func TestAnExactlyFullPageIsNotReportedAsTruncated(t *testing.T) {
