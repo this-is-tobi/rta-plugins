@@ -171,3 +171,29 @@ func TestTheKeysOnARunReachItInItsOwnRepository(t *testing.T) {
 		t.Errorf("sent %q, want %q", sent, want)
 	}
 }
+
+// What a key on a run did is a line over the list it was pressed on, and the list is read
+// again under it. The line is the receipt's first pair and nothing else of it, so that pair
+// says what was done and to which run. GitHub takes a cancel and stops the run later, so
+// the list under the line may still have it running, and the line does not say it is over.
+func TestARunIsActedOnWithoutLeavingTheList(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusAccepted)
+	}))
+	t.Cleanup(srv.Close)
+	for id, want := range map[string]string{
+		"github.run.retry":  "retried run 42",
+		"github.run.cancel": "cancelling run 42",
+	} {
+		if !declared(t, id).Flash {
+			t.Errorf("%s opens its receipt as a page over the list it was run from", id)
+		}
+		v, err := run(t, id, map[string]any{"url": srv.URL, "token": fakeToken, "repo": "o/r", "id": 42})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if first := v.(view.KeyValue).Pairs[0]; first.Key+" "+first.Value != want {
+			t.Errorf("%s says %q over the list, want %q", id, first.Key+" "+first.Value, want)
+		}
+	}
+}

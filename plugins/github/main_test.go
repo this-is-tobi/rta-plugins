@@ -238,7 +238,7 @@ func TestRunActionsPostToTheRunAndCarryNothing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := v.(view.KeyValue).Pairs[0]; got.Key != "cancelled" || got.Value != "run 42" {
+	if got := v.(view.KeyValue).Pairs[0]; got.Key != "cancelling" || got.Value != "run 42" {
 		t.Errorf("receipt = %v", got)
 	}
 	want := []string{"POST /repos/o/r/actions/runs/42/rerun-failed-jobs ", "POST /repos/o/r/actions/runs/42/cancel "}
