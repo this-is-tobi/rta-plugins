@@ -246,6 +246,10 @@ func TestPipelineAndJobActionsPostAndCarryNothing(t *testing.T) {
 		case strings.HasSuffix(r.URL.Path, "/cancel"):
 			w.WriteHeader(http.StatusForbidden)
 			_, _ = w.Write([]byte(`{"message":"403 Forbidden"}`))
+		case strings.HasSuffix(r.URL.Path, "/pipelines/5/jobs"):
+			_, _ = w.Write([]byte(`[{"id":7,"status":"failed"}]`))
+		case r.Method == http.MethodGet:
+			_, _ = w.Write([]byte(`{"id":5,"status":"running"}`))
 		default:
 			w.WriteHeader(http.StatusCreated)
 			_, _ = w.Write([]byte(`{"id":5,"status":"running"}`))
@@ -279,12 +283,13 @@ func TestPipelineAndJobActionsPostAndCarryNothing(t *testing.T) {
 	if verr, ok := err.(*view.Error); !ok || verr.Code != "gitlab.refused" || !strings.Contains(verr.Hint, "api scope") {
 		t.Errorf("err = %v", err)
 	}
-	want := []string{"POST /projects/g%2Fp/jobs/7/retry ", "POST /projects/g%2Fp/pipelines/5/retry ",
-		"POST /projects/g%2Fp/pipelines/5/cancel "}
+	want := []string{"POST /projects/g%2Fp/jobs/7/retry ",
+		"GET /projects/g%2Fp/pipelines/5/jobs ", "POST /projects/g%2Fp/pipelines/5/retry ",
+		"GET /projects/g%2Fp/pipelines/5 ", "POST /projects/g%2Fp/pipelines/5/cancel "}
 	if strings.Join(sent, "|") != strings.Join(want, "|") {
 		t.Errorf("sent %q, want %q", sent, want)
 	}
-	if _, err := sdktest.Run(context.Background(), Plugin(), "gitlab.job.retry", in(7), true); err != nil || len(sent) != 3 {
+	if _, err := sdktest.Run(context.Background(), Plugin(), "gitlab.job.retry", in(7), true); err != nil || len(sent) != len(want) {
 		t.Errorf("a dry run sent a request or failed: %v, %q", err, sent)
 	}
 }

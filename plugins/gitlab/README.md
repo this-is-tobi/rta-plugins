@@ -229,7 +229,7 @@ A refresh of the tile is five requests and the page nine. An instance older than
 
 ## gitlab.pipeline.cancel
 
-Cancels every pending or running job of the pipeline. Jobs that already finished keep their result, and `gitlab.pipeline.retry` runs the cancelled ones again.
+Cancels every pending or running job of the pipeline. Jobs that already finished keep their result, and `gitlab.pipeline.retry` runs the cancelled ones again. A pipeline that has finished is refused: there is nothing left to cancel.
 
 | Field                 | Value                                                                                                                                                                                                                                                                                                                                                                      |
 |-----------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
@@ -279,7 +279,7 @@ Each pipeline's ref, what started it, its status and when. `status` filters as t
 
 ## gitlab.pipeline.retry
 
-Retries every failed or cancelled job of the pipeline, in the same pipeline; the jobs that passed keep their result. A manual job is not started by it.
+Retries every failed or cancelled job of the pipeline, in the same pipeline; the jobs that passed keep their result. A manual job is not started by it, and a pipeline with no failed or cancelled job is refused.
 
 **Behind a grant naming the project**: a job run again runs with the project's CI variables, and a job that deploys deploys again.
 
