@@ -688,11 +688,11 @@ func (j *judge) check(e entry) (string, []problem) {
 	}
 	for dir := range above(clean) {
 		if j.links[dir] {
-			fatal("written through " + dir + ", a link the same archive made")
+			fatal("written through " + named(dir) + ", a link the same archive made")
 			break
 		}
 		if k, ok := j.seen[dir]; ok && k != kindDir {
-			fatal("below " + dir + ", which the archive made a " + k.String())
+			fatal("below " + named(dir) + ", which the archive made a " + k.String())
 			break
 		}
 	}
@@ -711,9 +711,9 @@ func (j *judge) check(e entry) (string, []problem) {
 		case target == "" || strings.ContainsRune(target, 0) || strings.ContainsRune(target, '\\'):
 			fatal("a link with no usable target")
 		case strings.HasPrefix(target, "/"):
-			fatal("a link to an absolute path, " + format.Clip(target, 60))
+			fatal("a link to an absolute path, " + named(target))
 		case !filepath.IsLocal(path.Join(path.Dir(clean), target)):
-			fatal("a link that leads out of the folder, to " + format.Clip(target, 60))
+			fatal("a link that leads out of the folder, to " + named(target))
 		}
 		j.links[clean] = true
 	case kindHardlink:
@@ -733,6 +733,10 @@ func (j *judge) check(e entry) (string, []problem) {
 	j.seen[clean] = e.kind
 	return clean, out
 }
+
+// named is a path of the archive's own in a sentence, drawn as a list draws a name: whoever
+// made the archive chose it.
+func named(p string) string { return format.Clip(plugin.ListedName(p), 60) }
 
 // above is each folder clean is in, the nearest first. Cut from clean, a path judge gave,
 // where path.Dir reads and copies the whole of one for every folder of it.

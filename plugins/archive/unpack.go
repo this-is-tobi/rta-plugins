@@ -233,7 +233,7 @@ func existing(root *os.Root, name string, k kind, linked map[string]bool) []prob
 			linked[dir] = is
 		}
 		if is {
-			return []problem{{fatal: true, text: "would be written through " + dir + ", a link already in the folder"}}
+			return []problem{{fatal: true, text: "would be written through " + named(dir) + ", a link already in the folder"}}
 		}
 	}
 	info, err := root.Lstat(name)
