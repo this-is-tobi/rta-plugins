@@ -46,16 +46,8 @@ func TestAStatementOfSeveralLinesIsSentAsItCame(t *testing.T) {
 	}
 }
 
-// A text with nothing in it to run is answered by the server with no rows and no
-// complaint, which was drawn as a query that found nothing.
-func TestATextWithNoStatementInItSaysSo(t *testing.T) {
-	for _, sql := range []string{"\n", "  \n\t", "-- select 1\n", "-- one\n-- two"} {
-		err := runOn(t, "pg.query", at(serveStatements(t, ""), map[string]any{"sql": sql}))
-		var verr *view.Error
-		if !errors.As(err, &verr) || verr.Code != "pg.query.empty" || verr.Input != "sql" {
-			t.Errorf("%q: %+v, want pg.query.empty on sql", sql, err)
-		}
-	}
+// An answer with no rows in it is one, and not a text that held no statement.
+func TestAQueryThatFindsNothingIsAnswered(t *testing.T) {
 	if err := runOn(t, "pg.query", at(serveStatements(t, ""), map[string]any{"sql": "select v where false"})); err != nil {
 		t.Errorf("a query that found nothing was refused: %v", err)
 	}

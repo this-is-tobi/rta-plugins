@@ -552,13 +552,14 @@ func loopback(host string) bool {
 // for the whole call: a function, a DO block or a procedure is held to it too,
 // can neither commit inside the transaction nor turn it writable once it runs.
 //
-// **It holds the tables, and not everything a statement can do.** A read only
-// transaction runs whatever function the role may call, and one that ends a
-// session (pg_terminate_backend) or writes through another connection (dblink)
-// writes to no table of this one; and it runs COPY ... TO, which writes a file
-// on the server or starts a program there, for a superuser or a role given
-// that. None of it is this transaction's to refuse, so it is the role that
-// decides it, and pg.query says so to whoever grants it.
+// **It holds the tables, and not everything a statement can do.** It runs
+// COPY ... TO, which writes a file on the server or starts a program there, for
+// a superuser or a role given that, so the caller's own statement is held to
+// the words that begin one that reads (checkStatement). And it runs whatever
+// function the role may call, where one that ends a session
+// (pg_terminate_backend) or writes through another connection (dblink) writes
+// to no table of this one: that is nobody's to refuse but the role's, and
+// pg.query says so to whoever grants it.
 func readOnly(ctx context.Context, conn *pgx.Conn, fn func(pgx.Tx) error) error {
 	tx, err := conn.BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
 	if err != nil {

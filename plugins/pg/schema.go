@@ -30,8 +30,8 @@ import (
 // and nothing that PostgreSQL would have to evaluate. It needs no parsing,
 // no heuristics and no guessing at what looks sensitive, which matters
 // because scanning text for secrets is the game nobody wins; the same reason
-// pg.query does not inspect SQL and lets the server enforce read-only
-// instead.
+// pg.query leaves a write to the server to refuse, and looks for none in the
+// SQL.
 //
 // What it costs: the output is a description, not a restorable dump. That is
 // said out loud in the header rather than left for somebody to discover when

@@ -185,11 +185,11 @@ The full page (`detail`) opens with the same rows and adds the server banner, th
 
 ## pg.query
 
-Runs inside a READ ONLY transaction, so the server refuses any statement that would write — including the ones that do not look like writes, such as a SELECT over a data-modifying CTE. rta does not inspect the SQL, PostgreSQL enforces it.
+Runs one statement inside a READ ONLY transaction, so the server refuses any that would write to a table — including the ones that do not look like writes, such as a SELECT over a data-modifying CTE. PostgreSQL enforces that; rta reads the statement's first word alone, and refuses one that does not begin with SELECT, WITH, TABLE, VALUES, SHOW or EXPLAIN: a COPY can write a file on the server or start a program there, and a DO block can do the same, in a transaction that reads only.
 
 A statement may run over several lines, with its comments. A semicolon and a line break after it change nothing, and a second statement behind it is refused.
 
-The rest is the role's: a READ ONLY transaction refuses a write to a table and not every effect. A superuser can write a file on the server or start a program there with COPY ... TO, and a role can call any function it was given, one that ends a session among them. So connect as a role that only reads.
+The rest is the role's: a SELECT can call any function the role was given, one that ends a session among them, or for a superuser one that reaches the server's own files. So connect as a role that only reads.
 
 **Classified write for what it discloses, not what it changes.** It returns rows, and there is no table it may read by default because there is no table known to be safe — orders carry addresses, events carry payloads, application logs carry tokens. So it needs a grant a person issued, which is the operator saying that this agent may read this database's contents; the read tier below it describes the database and hands back nothing stored in it. Where the connection is a named profile, every call in this namespace needs one, the read tier included.
 
@@ -293,7 +293,7 @@ All-or-nothing by default: one transaction that rolls back entirely on failure, 
 
 The shape of a schema in one call: tables, columns, types, nullability, primary and unique keys, foreign keys and plain indexes, written the way pg_dump writes them.
 
-**Zero rows is not zero values, and the difference is where a schema leaks.** A default can be an API key, a check constraint can enumerate customer tiers, and a view or function body carries whatever WHERE clause and connection string somebody wrote in it. So one mechanical rule decides what crosses: an expression is a place a value can hide, and no expression crosses. No scanning for what looks sensitive, which is the game nobody wins — the same reason pg.query does not inspect SQL and lets the server enforce read-only instead.
+**Zero rows is not zero values, and the difference is where a schema leaks.** A default can be an API key, a check constraint can enumerate customer tiers, and a view or function body carries whatever WHERE clause and connection string somebody wrote in it. So one mechanical rule decides what crosses: an expression is a place a value can hide, and no expression crosses. No scanning for what looks sensitive, which is the game nobody wins — the same reason pg.query leaves a write to the server to refuse, and looks for none in the SQL.
 
 What that costs is stated in the output rather than left to be discovered: this is a description, not a restorable dump, everything omitted is counted in the header, and `pg_dump --schema-only` is named for the person who needs the rest. Ungated because anyone holding pg.query can already read information_schema.columns, so refusing it would be theatre; what it changes is the record, one ledger line instead of a dozen catalogue queries nobody will reconstruct.
 
