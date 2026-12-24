@@ -86,7 +86,7 @@ func TestTheListingIsTheSameTableWhateverTheBackupsRecord(t *testing.T) {
 	if !isTable {
 		t.Fatalf("view is %T, want the bare table", v)
 	}
-	if got := strings.Join(columnNames(tbl), ","); got != "Backup,Cluster,Status,Phase,Method,Took,Age,Where" {
+	if got := strings.Join(columnNames(tbl), ","); got != "Namespace,Backup,Cluster,Status,Phase,Method,Took,Age,Where" {
 		t.Errorf("the listing's columns = %s: the table changed", got)
 	}
 	if len(tbl.Rows) != 3 {

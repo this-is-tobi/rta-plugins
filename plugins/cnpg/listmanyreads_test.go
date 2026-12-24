@@ -78,9 +78,6 @@ func TestBackupsOfOneNamespaceInAListAreTheSinglePageItAlwaysWas(t *testing.T) {
 	if pages[0] != pages[1] {
 		t.Errorf("a list of one answers\n%s\nwant what the bare name answers\n%s", pages[1], pages[0])
 	}
-	if strings.Contains(pages[0], `"Namespace"`) {
-		t.Error("one namespace led with a Namespace column")
-	}
 }
 
 // withoutTimes is v with the values of its time columns left out: two reads

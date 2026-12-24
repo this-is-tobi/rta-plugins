@@ -247,8 +247,8 @@ func backupListCapability() plugin.Capability {
 			"`cnpg.backup.show` gives the range of the newest completed one.\n\n" +
 			"The context's own namespace by default; `namespace` is a list of at most 30, " +
 			"each read with one call of its own (so a Role per namespace is enough), and " +
-			"`all-namespaces` reads every one in one call. Over several namespaces a leading Namespace " +
-			"column says which, and a namespace that cannot be read is a row of what " +
+			"`all-namespaces` reads every one in one call. A leading Namespace column says " +
+			"where each backup is, and a namespace of several that cannot be read is a row of what " +
 			"failed, and a warning, while the others answer. `cluster` is a list of at " +
 			"most 30 and keeps the backups of the clusters it names, from the backups of " +
 			"each namespace, which are listed whole. " + listsBelongInTheCall + " Bounded by " +
@@ -260,20 +260,36 @@ func backupListCapability() plugin.Capability {
 			"credential references its cluster was configured with, and this decodes none " +
 			"of them — the names of the secrets holding your keys are not part of any " +
 			"question a backup listing answers.",
-		Agent: "One row per Backup object, newest first: the cluster, status, phase, method, how long it " +
+		Agent: "One row per Backup object, newest first: its namespace, the cluster, status, phase, method, how long it " +
 			"took, its age and where it went, with a failed backup's error in its own section. This is the " +
 			"record for a cluster that backs up through a plugin, which cnpg.status cannot see. `namespace` and " +
 			"`cluster` are arrays of at most 30, none meaning the context's own namespace and every cluster; " +
-			"each namespace is one call, `all-namespaces` reads every one, and over several a Namespace column " +
-			"leads and one that could not be read is a row of What failed. Bounded by `limit`: `total` is the " +
+			"each namespace is one call, `all-namespaces` reads every one, and over several " +
+			"one that could not be read is a row of What failed. Bounded by `limit`: `total` is the " +
 			"exact count, and a cut list warns it is partial and puts the failed first. No credentials are read.",
-		Run: runBackupList,
+		// What the row is a backup of, by the cluster and the namespace it names: how
+		// that cluster's backups are set up at once, since it is a read, and another
+		// backup once the line that asks has said of what, since each is a full copy.
+		// The rows are the page, or a section of it beside what failed.
+		Actions: slices.Concat(backupKeys(""), backupKeys(backupsSection)),
+		Run:     runBackupList,
 	},
 		clustersField("only these clusters' backups — every cluster's when omitted"),
 		namespacesField(),
 		allNamespacesField(),
 		plugin.Field{Name: "limit", Type: plugin.Int, Config: "limit", Default: backupListLimit, Min: 1, Max: 10000,
 			Help: "how many backups to list; a cut list puts the failed ones first"})
+}
+
+// backupsSection is the listing's own section, on the page it shares with what failed.
+const backupsSection = "backups"
+
+func backupKeys(section string) []plugin.Action {
+	of := map[string]string{"cluster": "Cluster", "namespace": "Namespace"}
+	return []plugin.Action{
+		{Key: "enter", Label: "set-up", Target: "cnpg.backup.show", Source: plugin.ActionRow, Bare: true, Seed: of, Section: section},
+		{Key: "B", Label: "back up", Target: "cnpg.backup.request", Source: plugin.ActionRow, Confirm: true, Seed: of, Section: section},
+	}
 }
 
 func runBackupList(ctx context.Context, req plugin.Request) (view.View, error) {
@@ -302,18 +318,26 @@ func runBackupList(ctx context.Context, req plugin.Request) (view.View, error) {
 	if len(names) == 1 {
 		inCluster.Priority = 5
 	}
-	t := view.Table{Columns: s.leading(
-		view.Column{Name: "Backup", Role: view.RoleTitle}, inCluster, view.Column{Name: "Status", Kind: view.KindStatus},
-		view.Column{Name: "Phase", Priority: 1}, view.Column{Name: "Method", Priority: 2},
-		view.Column{Name: "Took", Kind: view.KindDuration, Priority: 3},
-		view.Column{Name: "Age", Kind: view.KindDuration}, view.Column{Name: "Where", Priority: 4},
-	)}
+	// The namespace is on the rows of one namespace too, where it says nothing a
+	// reader does not know and is the first to go: a key on a row acts in it, and
+	// has nowhere else to read it.
+	inNamespace := view.Column{Name: "Namespace"}
+	if !s.wide() {
+		inNamespace.Priority = 6
+	}
+	t := view.Table{Columns: []view.Column{
+		inNamespace,
+		{Name: "Backup", Role: view.RoleTitle}, inCluster, {Name: "Status", Kind: view.KindStatus},
+		{Name: "Phase", Priority: 1}, {Name: "Method", Priority: 2},
+		{Name: "Took", Kind: view.KindDuration, Priority: 3},
+		{Name: "Age", Kind: view.KindDuration}, {Name: "Where", Priority: 4},
+	}}
 	for _, b := range rows {
-		t.Add(lead(s, view.Plain(b.Metadata.Namespace),
+		t.Add(view.Plain(b.Metadata.Namespace),
 			view.Plain(b.Metadata.Name), view.Plain(b.Spec.Cluster.Name), view.Plain(b.status()),
 			view.Plain(orDash(b.Status.Phase)), view.Plain(orDash(b.resolvedMethod())), b.took(),
 			ageCell(b.Metadata.CreationTimestamp), view.Plain(b.where()),
-		)...)
+		)
 	}
 	// The total is every backup there is, not the rows on hand, so a cut list
 	// says how much of the whole it is.
@@ -336,9 +360,9 @@ func runBackupList(ctx context.Context, req plugin.Request) (view.View, error) {
 	// select a row in and to read as one JSON shape would become something else
 	// for every healthy cluster. It is the reference for the one backup somebody
 	// restores from, and cnpg.backup.show gives it for the newest completed one.
-	sections := []view.Section{{Title: "Backups", View: t}}
+	sections := []view.Section{{ID: backupsSection, Title: "Backups", View: t}}
 	if problems := backupErrors(s, rows, r.unread); len(problems.Rows) > 0 {
-		sections = append(sections, view.Section{Title: "What failed", View: problems})
+		sections = append(sections, view.Section{ID: "failed", Title: "What failed", View: problems})
 	}
 	if len(sections) == 1 {
 		return t, nil
