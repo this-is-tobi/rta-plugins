@@ -1,9 +1,7 @@
 package main
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"slices"
 	"sort"
 
@@ -199,16 +197,6 @@ func noPolicy(bucket string) *view.Error {
 		WithHint("an absent policy is not the same as a deny-all one — access still follows IAM/bucket ACLs")
 }
 
-// indented is a policy a line for each of its parts. A store keeps it as one line,
-// whatever was sent, and a policy is read to find the one statement that opens a bucket.
-func indented(policy string) string {
-	var out bytes.Buffer
-	if json.Indent(&out, []byte(policy), "", "  ") != nil {
-		return policy
-	}
-	return out.String()
-}
-
 func runPolicyGet(ctx context.Context, req plugin.Request) (view.View, error) {
 	return withClient(ctx, req, func(ctx context.Context, client *minio.Client) (view.View, error) {
 		policy, err := client.GetBucketPolicy(ctx, req.String("bucket"))
@@ -218,6 +206,6 @@ func runPolicyGet(ctx context.Context, req plugin.Request) (view.View, error) {
 		if policy == "" {
 			return nil, noPolicy(req.String("bucket"))
 		}
-		return view.Text{Body: indented(policy), Syntax: "json"}, nil
+		return view.Text{Body: policy, Syntax: "json"}, nil
 	})
 }
