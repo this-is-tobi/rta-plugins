@@ -343,10 +343,10 @@ func TestTreeIsAReadCapability(t *testing.T) {
 // both too.
 func TestAnObjectThatIsAlsoAPrefixIsDrawnAsBoth(t *testing.T) {
 	root := &treeNode{}
-	root.insert(splitKey("logs"), 1000)
-	root.insert(splitKey("logs/app.txt"), 2000)
+	root.insert(splitKey("logs"), "logs", 1000)
+	root.insert(splitKey("logs/app.txt"), "logs/app.txt", 2000)
 	root.ensure(splitKey("cache"))
-	root.insert(splitKey("cache"), 10)
+	root.insert(splitKey("cache"), "cache", 10)
 	nodes := (&treeRender{maxDepth: 4, sf: plugin.SurfaceCLI}).expand(root, 1)
 	var labels []string
 	for _, n := range nodes {

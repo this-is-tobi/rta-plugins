@@ -71,6 +71,14 @@ func s3ObjectTreeCapability() plugin.Capability {
 			"One request, however deep the result: the folders are built here from the keys, " +
 			"not fetched a level at a time. Bounded on how much of the stream is read, and it " +
 			"says when it stopped rather than looking like a smaller bucket.",
+		// Neither can be Bare or ask in one line: both need the bucket, which is no
+		// part of a node. The host hands on what the page was read with, so it is in
+		// its box where a form opens, and the one that reveals always opens its
+		// form, where a person may name the file the content goes to.
+		Actions: []plugin.Action{
+			{Key: "enter", Label: "show", Target: "s3.object.show", Source: plugin.ActionNode},
+			{Key: "v", Label: "reveal", Target: "s3.object.get", Source: plugin.ActionNode},
+		},
 		Run: runObjectTree,
 	}, bucketField("bucket to walk"),
 		plugin.Field{Name: "prefix", Short: "p", Type: plugin.String, Config: "prefix", Help: "start here rather than at the root",
@@ -123,7 +131,7 @@ func runObjectTree(ctx context.Context, req plugin.Request) (view.View, error) {
 				root.ensure(splitKey(strings.TrimSuffix(rel, "/")))
 				continue
 			}
-			root.insert(splitKey(rel), obj.Size)
+			root.insert(splitKey(rel), obj.Key, obj.Size)
 		}
 		if verr := ctxErr(ctx, req); verr != nil {
 			return nil, verr
@@ -173,6 +181,10 @@ type treeNode struct {
 	children map[segment]*treeNode
 	objects  int
 	bytes    int64
+	// key is the object a leaf is, as the bucket has it. The levels above the
+	// leaf do not spell it: the prefix asked for is not among them, nor is a
+	// second separator.
+	key string
 }
 
 // segment is one level's name, and whether an object ends there. A key that is
@@ -196,13 +208,14 @@ func (n *treeNode) child(s segment) *treeNode {
 	return c
 }
 
-func (n *treeNode) insert(parts []string, size int64) {
+func (n *treeNode) insert(parts []string, key string, size int64) {
 	n.objects++
 	n.bytes += size
 	if len(parts) == 0 {
+		n.key = key
 		return
 	}
-	n.child(segment{name: parts[0], leaf: len(parts) == 1}).insert(parts[1:], size)
+	n.child(segment{name: parts[0], leaf: len(parts) == 1}).insert(parts[1:], key, size)
 }
 
 // ensure creates the path without counting anything, which is what a
@@ -253,12 +266,13 @@ func (w *treeRender) expand(n *treeNode, depth int) []view.Node {
 		w.nodes++
 		c := n.children[s]
 		if s.leaf {
-			leaf := view.Node{Label: plugin.ListedName(s.name), Detail: format.Bytes(c.bytes)}
+			leaf := view.Node{Label: plugin.ListedName(s.name), Detail: format.Bytes(c.bytes), Ref: c.key}
 			if c.objects > 1 {
 				// logs/app.txt and logs//app.txt are two objects and one leaf,
-				// since the tree draws no level that has no name.
-				leaf.Detail = format.CountOf(c.objects, "object") + ", " + format.Bytes(c.bytes) +
-					" — their keys differ only in their slashes"
+				// since the tree draws no level that has no name. Nothing on the
+				// screen says which of them a person means, so neither is offered.
+				leaf.Detail, leaf.Ref = format.CountOf(c.objects, "object")+", "+format.Bytes(c.bytes)+
+					" — their keys differ only in their slashes", ""
 			}
 			out = append(out, leaf)
 			continue

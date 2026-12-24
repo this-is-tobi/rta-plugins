@@ -98,7 +98,10 @@ func bucketListCapability() plugin.Capability {
 		Keywords:   []string{"ls", "storage", "minio", "stores"},
 		Safety:     plugin.Read,
 		Idempotent: true,
-		Run:        runBucketList,
+		// As a bucket of s3.overview opens, for the reason given there.
+		Actions: []plugin.Action{{Key: "enter", Label: "open", Target: "s3.object.tree", Source: plugin.ActionRow,
+			Bare: true, Seed: map[string]string{"bucket": "Name"}}},
+		Run: runBucketList,
 		Description: "Every bucket the credentials can see, with age, and region where the server reports one. " +
 			"`bucket` is a list: the buckets named, or the ones a profile fences with `only: bucket:`, and no others. " +
 			"A name the credentials do not see is a row that says it was not found. A list goes in the call, " +
