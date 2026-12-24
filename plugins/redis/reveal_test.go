@@ -1,8 +1,11 @@
 package main
 
 import (
+	"reflect"
+	"strings"
 	"testing"
 
+	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -51,5 +54,88 @@ func TestAStoredValueIsGradedByNothingAndDrawnInItsLanguage(t *testing.T) {
 				t.Errorf("%s: %q is drawn as %q, want %q", line, value, p.Syntax, syntax)
 			}
 		}
+	}
+}
+
+// One key reveals what is under the cursor, in the listing and in the tree, and
+// asks in the footer first: the call shows a session or a token on a screen
+// somebody may be sharing, and changes nothing that would have to be undone.
+func TestTheKeyOnAListedKeyRevealsIt(t *testing.T) {
+	declared := map[string]plugin.Capability{}
+	for _, c := range Plugin().Capabilities {
+		declared[c.ID] = c
+	}
+	for id, source := range map[string]plugin.ActionSource{
+		"redis.key.list": plugin.ActionRow,
+		"redis.key.tree": plugin.ActionNode,
+	} {
+		want := []plugin.Action{{Key: "v", Label: "reveal", Target: "redis.key.get", Source: source, Confirm: true}}
+		if got := declared[id].Actions; !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: actions = %+v, want %+v", id, got, want)
+		}
+	}
+
+	// The key asks for nothing the row does not carry: the one input
+	// redis.key.get requires is the column of its own name, holding the key as
+	// the server has it and not as the listing draws it. The row that says the
+	// listing stopped is no key and names none.
+	srv := newFakeServer(t, map[string]string{
+		"SCAN 0 MATCH * COUNT 200": array(bulk("0"), array(bulk(oddName), bulk("zz"))),
+		"TYPE " + oddName:          "+string\r\n", "TTL " + oddName: ":-1\r\n",
+	})
+	v, err := run(t, "redis.key.list", srv, map[string]any{"limit": 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tbl := v.(view.Table)
+	for _, f := range declared["redis.key.get"].Inputs {
+		if !f.Required {
+			continue
+		}
+		col := -1
+		for i, c := range tbl.Columns {
+			if strings.EqualFold(c.Name, f.Name) {
+				col = i
+			}
+		}
+		if col < 0 || tbl.Value(0, col) != oddName || tbl.Value(1, col) != "" {
+			t.Errorf("the rows do not give redis.key.get its %q: %+v %q", f.Name, tbl.Columns, tbl.Values)
+		}
+	}
+}
+
+// A node of the tree is one segment of a key, so the key on it is what the tree
+// knows and the label does not say: the whole key, as the server holds it. A
+// level is not a key. A doubled separator is part of a key's name and no level
+// of the tree, so two keys can be drawn at one leaf, and revealing either would
+// be a guess: that leaf says it is two and opens neither.
+func TestALeafOfTheTreeKnowsItsWholeKey(t *testing.T) {
+	srv := newFakeServer(t, map[string]string{
+		"SCAN 0 MATCH * COUNT 200": array(bulk("0"), array(bulk("user:42"), bulk("user:42:"+oddName),
+			bulk("job:7"), bulk("job::7"), bulk(":lead"))),
+	})
+	v, err := run(t, "redis.key.tree", srv, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	details := map[string]string{}
+	var walk func(string, []view.Node)
+	walk = func(at string, nodes []view.Node) {
+		for _, n := range nodes {
+			got[at+n.Label], details[at+n.Label] = n.Ref, n.Detail
+			walk(at+n.Label, n.Children)
+		}
+	}
+	walk("", v.(view.Tree).Roots[0].Children)
+	want := map[string]string{
+		"user:": "", "user:42": "user:42", "user:42:": "", "user:42:" + oddShown: "user:42:" + oddName,
+		"job:": "", "job:7": "", "lead": ":lead",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("the nodes open %q\nwant           %q", got, want)
+	}
+	if !strings.Contains(details["job:7"], "2 keys") {
+		t.Errorf("the leaf of two keys says %q", details["job:7"])
 	}
 }

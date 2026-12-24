@@ -670,7 +670,7 @@ func pairValue(kv view.KeyValue, key string) string {
 func TestAKeyThatIsAlsoALevelIsDrawnAsBoth(t *testing.T) {
 	root := &treeNode{}
 	for _, k := range []string{"user:42", "user:42:sessions"} {
-		root.insert(splitKey(k, ":"))
+		root.insert(splitKey(k, ":"), k)
 	}
 	nodes := (&treeRender{maxDepth: 4, sep: ":", sf: plugin.SurfaceCLI}).expand(root, 1)
 	if len(nodes) != 1 || nodes[0].Label != "user:" {
