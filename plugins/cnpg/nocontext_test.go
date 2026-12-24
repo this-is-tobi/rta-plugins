@@ -70,6 +70,43 @@ func TestAListingWithNoCurrentContextSaysThatAndNotThatAClusterIsSilent(t *testi
 	}
 }
 
+// The listing is this plugin's tile, and on a machine with no kubectl or no context in use it
+// was red about something nobody had set up. It says what would fill it in, unless it was
+// pointed at a cluster: then what is missing is a mistake, and so is a cluster that does not
+// answer.
+func TestATileWithNoClusterToAskSaysWhatFillsItIn(t *testing.T) {
+	const noKubectl = "rta-test-no-kubectl-on-this-path"
+	for _, tc := range []struct {
+		name, config string
+		given        map[string]any
+		code, absent string
+	}{
+		{"no kubectl", noKubectl, nil, "cnpg.kubectl.missing", "No kubectl command here — install kubectl and this tile fills in."},
+		{"no kubectl, and a context given", noKubectl, map[string]any{"context": "prod"}, "cnpg.kubectl.missing", ""},
+		{"no context", `{"current-context":"","contexts":null}`, nil, "cnpg.context.none",
+			"No kubeconfig context here — add one and this tile fills in."},
+		{"none current", twoContexts, nil, "cnpg.context.none",
+			"No kubeconfig context is current — make one current and this tile fills in."},
+		{"none current, in several namespaces", twoContexts, map[string]any{"namespace": []string{"shop", "crm"}}, "cnpg.context.none",
+			"No kubeconfig context is current — make one current and this tile fills in."},
+		{"none current, and a context given", twoContexts, map[string]any{"context": "prod"}, "cnpg.unreachable", ""},
+		{"a cluster that does not answer", `{"current-context":"proxy","contexts":[{"name":"proxy"}]}`, nil, "cnpg.unreachable", ""},
+	} {
+		kubectlWith(t, tc.config, nothingOnLocalhost)
+		if tc.config == noKubectl {
+			kubectlBin = noKubectl
+		}
+		_, err := runList(context.Background(), req(tc.given))
+		verr := view.AsError(err, "cnpg.test.none")
+		if err == nil || verr.Code != tc.code || verr.Hint == "" {
+			t.Errorf("%s: %+v, want %s with what to do", tc.name, verr, tc.code)
+		}
+		if verr.Absent != tc.absent {
+			t.Errorf("%s: a tile says %q, want %q", tc.name, verr.Absent, tc.absent)
+		}
+	}
+}
+
 // Only that address says kubectl had no cluster to ask. Any other that refused is a server
 // the kubeconfig names, and the file is not read to be told so.
 func TestAServerThatRefusedIsNotPutDownToTheContext(t *testing.T) {
