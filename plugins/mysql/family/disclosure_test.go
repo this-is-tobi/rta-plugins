@@ -141,10 +141,11 @@ func TestALongStatementIsCutBetweenCharactersAndNotThroughOne(t *testing.T) {
 
 // **The transaction must be opened READ ONLY.**
 //
-// That is the entire enforcement for mysql.query: rta does not inspect the SQL
-// and should not — a blocklist against a language with this many ways to spell
-// a write is a promise nobody can keep. The server refusing writes is the real
-// mechanism, and it only exists if the option is actually set.
+// That is what refuses a write behind the words a reading statement begins with,
+// a DELETE after a WITH: rta does not look for one in the SQL and should not — a
+// blocklist against a language with this many ways to spell a write is a promise
+// nobody can keep. The server refusing it is the real mechanism, and it only
+// exists if the option is actually set.
 func TestQueryRunsInsideAReadOnlyTransaction(t *testing.T) {
 	lastTxOptions = driver.TxOptions{}
 	db := fakeDB(t, []string{"n"}, [][]driver.Value{{int64(1)}})

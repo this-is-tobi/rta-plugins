@@ -26,8 +26,9 @@ func queryCapability() plugin.Capability {
 			{Title: "the latest rows of a table", Inputs: map[string]any{"sql": "select * from orders order by created_at desc", "limit": 20}},
 		},
 		// **Write, because it returns rows.** Nothing here mutates: the
-		// transaction below is opened READ ONLY and the server refuses any
-		// statement that would write. That is true, and it is the wrong axis.
+		// statement has to begin as one that reads does (checkStatement), and
+		// the transaction below is opened READ ONLY, so the server refuses the
+		// write in it. That is true, and it is the wrong axis.
 		//
 		// Almost every table in a database can hold something sensitive, not
 		// only the one called `users`. Once that is taken seriously there is no
@@ -41,9 +42,13 @@ func queryCapability() plugin.Capability {
 		// value anybody stored in it. The write tier is where rows live.
 		Safety:     plugin.Write,
 		Idempotent: true,
-		Description: "Runs inside a READ ONLY transaction, so the server refuses any statement " +
-			"that would write. rta does not inspect the SQL and does not try to — " + engine.Product + " enforces " +
-			"it, which is the only place the enforcement is worth trusting.\n\n" +
+		Description: "Runs one statement inside a READ ONLY transaction, so " + engine.Product + " refuses a write " +
+			"to a table however it is spelled, a DELETE behind a WITH included. The statement begins as one that " +
+			"reads does: with SELECT, WITH, TABLE, VALUES, SHOW, DESCRIBE or EXPLAIN. What the transaction would " +
+			"not hold is refused before it is sent: a procedure, which may commit and write after, and what " +
+			"changes the server and no table, a KILL or a SET GLOBAL.\n\n" +
+			"The rest is the account's: one with the FILE privilege can write a file on the server with " +
+			"SELECT ... INTO OUTFILE, so connect as one that only reads.\n\n" +
 			"**Classified write for what it discloses, not what it changes.** It returns rows, and " +
 			"there is no table it may read by default because there is no table known to be safe. " +
 			"So it needs a grant a person issued, which is the " +
@@ -54,7 +59,8 @@ func queryCapability() plugin.Capability {
 			"different answer wearing the right shape.\n\n" +
 			"Name a table as `database.table` unless the operator's connection selects a database — " +
 			"without one the server answers an unqualified name with \"No database selected\".",
-		Agent: "Runs one statement in a READ ONLY transaction: the server refuses anything that writes. " +
+		Agent: "Runs one statement that reads, in a READ ONLY transaction: it begins with SELECT, WITH, TABLE, " +
+			"VALUES, SHOW, DESCRIBE or EXPLAIN, and anything else is refused, a CALL, a SET and a KILL as a write is. " +
 			"Returns the rows as a table. Over `limit` rows (default 200, at most 10000) it is refused " +
 			"rather than shortened, and so is a result over the size bound, so select fewer columns or add a " +
 			"LIMIT; an answer too big for one tool result is cut to its first rows, with the true total and a " +
@@ -76,6 +82,9 @@ func queryCapability() plugin.Capability {
 }
 
 func runQuery(ctx context.Context, req plugin.Request) (view.View, error) {
+	if verr := checkStatement(req); verr != nil {
+		return nil, verr
+	}
 	return withDB(ctx, req, func(ctx context.Context, db *sql.DB) (view.View, error) {
 		return queryView(ctx, db, req)
 	})
@@ -91,9 +100,10 @@ func queryView(ctx context.Context, db *sql.DB, req plugin.Request) (view.View, 
 
 	// READ ONLY at the transaction level, which is what makes this safe
 	// against statements that do not look like writes — a SELECT calling a
-	// procedure that mutates, for one. Inspecting the SQL here would be a
-	// blocklist, and a blocklist against a language with this many ways to
-	// spell a write is a promise nobody can keep.
+	// function that mutates, for one. Looking for the write in the SQL would
+	// be a blocklist, and a blocklist against a language with this many ways
+	// to spell a write is a promise nobody can keep. What the transaction
+	// does not hold never gets here (checkStatement).
 	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
 	if err != nil {
 		return nil, classify(err, req)
@@ -146,8 +156,8 @@ func queryView(ctx context.Context, db *sql.DB, req plugin.Request) (view.View, 
 // none: no other statement in that box would cure either.
 func statementFailure(err error, req plugin.Request) *view.Error {
 	verr := classify(err, req)
-	// A statement's 1049 is about a database the statement names, USE nope or
-	// SHOW TABLES FROM nope, and classify words 1049 as the connection's: "has
+	// A statement's 1049 is about a database the statement names, as SHOW
+	// TABLES FROM nope does, and classify words 1049 as the connection's: "has
 	// no database <the connection's>", which was there. The server's own words
 	// name the one that is not.
 	var myErr *mysql.MySQLError
