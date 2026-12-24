@@ -10,6 +10,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -207,4 +208,22 @@ func TestADumpThatCannotBeLookedAtIsNotSaidToBeMissing(t *testing.T) {
 	if verr == nil || verr.Code != "mysql.restore.unreadable" || verr.Input != "" {
 		t.Errorf("a dump that cannot be looked at = %+v, want mysql.restore.unreadable naming no input", verr)
 	}
+}
+
+// The receipt of a restore leads its `into` with the name of the database, which
+// somebody chose, and a line with no status of its own is graded by its first word:
+// into a database called errors, a restore that worked read as one that failed.
+func TestADatabaseNamedLikeAGradeDoesNotColourTheReceipt(t *testing.T) {
+	r := req(t, "mysql.restore", map[string]any{"database": "errors"})
+	receipt := restoreReceipt(r, "app.sql", "errors", time.Second)
+	for i, p := range receipt.Pairs {
+		if p.Key != "into" {
+			continue
+		}
+		if got := receipt.GradeWord(i); got != view.StatusPlain {
+			t.Errorf("into: %s is graded %q", p.Value, got)
+		}
+		return
+	}
+	t.Fatalf("the receipt does not say into what: %+v", receipt.Pairs)
 }

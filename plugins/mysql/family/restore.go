@@ -140,16 +140,20 @@ func runRestore(ctx context.Context, req plugin.Request) (view.View, error) {
 		return nil, verr
 	}
 
+	return restoreReceipt(req, path, database, time.Since(started)), nil
+}
+
+func restoreReceipt(req plugin.Request, path, database string, took time.Duration) view.KeyValue {
 	return view.KeyValue{Pairs: []view.Pair{
 		{Key: "restored", Value: path},
-		{Key: "into", Value: database + " on " + req.Reached(address(req))},
-		{Key: "took", Value: time.Since(started).Round(time.Millisecond).String()},
+		{Key: "into", Value: database + " on " + req.Reached(address(req)), Status: view.StatusPlain},
+		{Key: "took", Value: took.Round(time.Millisecond).String()},
 		// pg's restore can promise a rollback; this one cannot, and saying so
 		// here is what keeps the difference from being discovered during an
 		// incident.
 		{Key: "guarantee", Value: "stopped at the first error — " + engine.Product + " DDL commits implicitly, " +
 			"so a failure leaves a partial restore, and a fresh database is the clean way back"},
-	}}, nil
+	}}
 }
 
 // checkDumpFile refuses the two files that would waste a destructive call:
