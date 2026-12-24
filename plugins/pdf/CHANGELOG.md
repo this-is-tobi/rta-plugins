@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.3.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/pdf/v0.2.0...plugins/pdf/v0.3.0) (2026-12-24)
+
+
+### Features
+
+* **pdf:** t on the page of a PDF reads its text ([e0c099c](https://github.com/this-is-tobi/rta-plugins/commit/e0c099c7f3c37b169a4f4c369412ee226827c1bc))
+
+
+### Bug Fixes
+
+* **pdf:** the title a document gives itself is not read as a verdict ([cb9495e](https://github.com/this-is-tobi/rta-plugins/commit/cb9495e97c3a3c8a2dfa6ea08561e575019611cf))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.82.0 ([1223826](https://github.com/this-is-tobi/rta-plugins/commit/1223826b64844cb508d0dd323f9bce19715f5d79))
+
 ## [0.2.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/pdf/v0.1.10...plugins/pdf/v0.2.0) (2026-12-23)
 
 

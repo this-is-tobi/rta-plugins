@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.17.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/keycloak/v0.16.0...plugins/keycloak/v0.17.0) (2026-12-24)
+
+
+### Features
+
+* **keycloak:** an audit that could not make every check fails after its page ([ca8dac3](https://github.com/this-is-tobi/rta-plugins/commit/ca8dac3e6559820e7010dbd2af991ddf7cad7640))
+
+
+### Bug Fixes
+
+* **keycloak:** the audit's overall line counts the checks that could not be made ([12ed0e9](https://github.com/this-is-tobi/rta-plugins/commit/12ed0e9a75435199d23a0a3f4c32480c72017e10))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.82.0 ([1223826](https://github.com/this-is-tobi/rta-plugins/commit/1223826b64844cb508d0dd323f9bce19715f5d79))
+
 ## [0.16.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/keycloak/v0.15.0...plugins/keycloak/v0.16.0) (2026-12-23)
 
 

@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.20.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/s3/v0.19.0...plugins/s3/v0.20.0) (2026-12-24)
+
+
+### Features
+
+* **s3:** a bucket opens from its list, and an object from the tree ([ba9ca0d](https://github.com/this-is-tobi/rta-plugins/commit/ba9ca0d59da440913468ccdde3539cf0005f963a))
+
+
+### Bug Fixes
+
+* **s3:** a page that ends on a key that is not text is shown ([034857b](https://github.com/this-is-tobi/rta-plugins/commit/034857bbc7eba0122594b490ce1bba3907fda21e))
+* **s3:** a policy in a pipe is the document the bucket keeps ([ab0b9dd](https://github.com/this-is-tobi/rta-plugins/commit/ab0b9dd06f4b286bc6ea69f76e2bdbd458175f2e))
+* **s3:** two objects at one place in the tree are said to be two ([25fdcac](https://github.com/this-is-tobi/rta-plugins/commit/25fdcac4756bb121e30dc96ca7e8d151c3c2c0f6))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.82.0 ([1223826](https://github.com/this-is-tobi/rta-plugins/commit/1223826b64844cb508d0dd323f9bce19715f5d79))
+
 ## [0.19.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/s3/v0.18.0...plugins/s3/v0.19.0) (2026-12-23)
 
 

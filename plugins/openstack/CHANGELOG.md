@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.7.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/openstack/v0.6.0...plugins/openstack/v0.7.0) (2026-12-24)
+
+
+### Features
+
+* **openstack:** a tile with no cloud configured says what fills it in ([4129a29](https://github.com/this-is-tobi/rta-plugins/commit/4129a29906d604b54cc7ea74374ea1fe49f1d004))
+* **openstack:** restart, stop and start the server of a row, in the project it says ([bb9a911](https://github.com/this-is-tobi/rta-plugins/commit/bb9a911013155562b25715fa8707297f2583d5a4))
+* **openstack:** take a snapshot of the volume of a row ([2305bb3](https://github.com/this-is-tobi/rta-plugins/commit/2305bb334211c1207e299462e528d574efccf7d6))
+
+
+### Bug Fixes
+
+* **openstack:** a refused act says what state the server is in and what to do next ([293ac2f](https://github.com/this-is-tobi/rta-plugins/commit/293ac2fd3766cbed0c78df985ea8678acaf7d63c))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.82.0 ([1223826](https://github.com/this-is-tobi/rta-plugins/commit/1223826b64844cb508d0dd323f9bce19715f5d79))
+
 ## [0.6.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/openstack/v0.5.0...plugins/openstack/v0.6.0) (2026-12-23)
 
 

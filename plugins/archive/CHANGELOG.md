@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.3.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/archive/v0.2.3...plugins/archive/v0.3.0) (2026-12-24)
+
+
+### Features
+
+* **archive:** u on the list of an archive unpacks it ([f25b1ae](https://github.com/this-is-tobi/rta-plugins/commit/f25b1ae3b66183a8043af86bf76f4d09f8fd9f89))
+
+
+### Bug Fixes
+
+* **archive:** an entry is named as it is, and its size is a number to a program ([ea608b2](https://github.com/this-is-tobi/rta-plugins/commit/ea608b22d9aae7599f868e2ce9253e2706dab446))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.82.0 ([1223826](https://github.com/this-is-tobi/rta-plugins/commit/1223826b64844cb508d0dd323f9bce19715f5d79))
+
 ## [0.2.3](https://github.com/this-is-tobi/rta-plugins/compare/plugins/archive/v0.2.2...plugins/archive/v0.2.3) (2026-12-23)
 
 

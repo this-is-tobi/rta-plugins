@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.16.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/redis/v0.15.0...plugins/redis/v0.16.0) (2026-12-24)
+
+
+### Features
+
+* **redis:** the value of a key is drawn in the language it is written in ([3991fc7](https://github.com/this-is-tobi/rta-plugins/commit/3991fc7c8e3ab15500addc1bbbb4d02d5addf330))
+* **redis:** v on a listed key reveals what it holds ([c82316e](https://github.com/this-is-tobi/rta-plugins/commit/c82316e367d2800148ac7f9fa82cfb8697e7caaf))
+
+
+### Bug Fixes
+
+* **redis:** a directive's value is not coloured as a verdict ([d4e34cf](https://github.com/this-is-tobi/rta-plugins/commit/d4e34cf84bd5a2111b5770a9d79ed50e39dca997))
+* **redis:** a value that is not text is shown, where the call failed ([600ad00](https://github.com/this-is-tobi/rta-plugins/commit/600ad000cebdaa9a0a47707041f157eb6262a669))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.82.0 ([1223826](https://github.com/this-is-tobi/rta-plugins/commit/1223826b64844cb508d0dd323f9bce19715f5d79))
+
 ## [0.15.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/redis/v0.14.0...plugins/redis/v0.15.0) (2026-12-23)
 
 

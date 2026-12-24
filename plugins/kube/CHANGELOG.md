@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.18.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/kube/v0.17.0...plugins/kube/v0.18.0) (2026-12-24)
+
+
+### Features
+
+* **kube:** a tile with no cluster to ask says what fills it in ([6d3dfb9](https://github.com/this-is-tobi/rta-plugins/commit/6d3dfb9726f3a2c67b96040d82caacbb2532eeea))
+* **kube:** switch to the context of a row ([ca1e71c](https://github.com/this-is-tobi/rta-plugins/commit/ca1e71c7776f7bcfa69c92986b3e3c067fb36d46))
+
+
+### Bug Fixes
+
+* **kube:** a certificate file the kubeconfig names is not taken for the kubeconfig ([36a4da9](https://github.com/this-is-tobi/rta-plugins/commit/36a4da9ca874d5a031d23def86251cdb23749913))
+* **kube:** a cluster that does not answer is told in kubectl's sentence, not in a line of its log ([0598381](https://github.com/this-is-tobi/rta-plugins/commit/0598381ff7702cf0c321a39a46195f009b122d43))
+* **kube:** a kubeconfig with no current context is no longer a cluster that did not answer ([9ec230e](https://github.com/this-is-tobi/rta-plugins/commit/9ec230eb7dafc00fcd614dff47fae03396458aa2))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.82.0 ([1223826](https://github.com/this-is-tobi/rta-plugins/commit/1223826b64844cb508d0dd323f9bce19715f5d79))
+
 ## [0.17.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/kube/v0.16.2...plugins/kube/v0.17.0) (2026-12-23)
 
 

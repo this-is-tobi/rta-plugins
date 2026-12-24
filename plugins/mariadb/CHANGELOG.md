@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.15.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/mariadb/v0.14.1...plugins/mariadb/v0.15.0) (2026-12-24)
+
+
+### Features
+
+* **mariadb:** the overview leads with what is wrong, and names a session that holds locks ([0a8a110](https://github.com/this-is-tobi/rta-plugins/commit/0a8a1102014b07e147448d182554d02a28c0018b))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.82.0 ([1223826](https://github.com/this-is-tobi/rta-plugins/commit/1223826b64844cb508d0dd323f9bce19715f5d79))
+
 ## [0.14.1](https://github.com/this-is-tobi/rta-plugins/compare/plugins/mariadb/v0.14.0...plugins/mariadb/v0.14.1) (2026-12-23)
 
 

@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.4.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/convert/v0.3.0...plugins/convert/v0.4.0) (2026-12-24)
+
+
+### Features
+
+* **convert:** a tile on a machine without pandoc says what fills it in ([dc8995c](https://github.com/this-is-tobi/rta-plugins/commit/dc8995c4ac04cdb47639dd91d96bd4bb032729f2))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.82.0 ([1223826](https://github.com/this-is-tobi/rta-plugins/commit/1223826b64844cb508d0dd323f9bce19715f5d79))
+
 ## [0.3.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/convert/v0.2.4...plugins/convert/v0.3.0) (2026-12-23)
 
 

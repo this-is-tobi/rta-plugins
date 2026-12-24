@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.24.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/pg/v0.23.0...plugins/pg/v0.24.0) (2026-12-24)
+
+
+### ⚠ BREAKING CHANGES
+
+* **pg:** `rta pg schema billing` now names a table. Write `rta pg schema --schema billing` for a whole schema. Without either it still describes public.
+
+### Features
+
+* **pg:** a statement can be piped to pg.query ([7f5b84a](https://github.com/this-is-tobi/rta-plugins/commit/7f5b84a08323a5c14d24ba8fad195eb8c329b14f))
+* **pg:** enter on a table opens its columns, and a schema fence holds pg.schema ([0dec91a](https://github.com/this-is-tobi/rta-plugins/commit/0dec91a48e1a3f2a4b695ca4615c63d9240b1c3e))
+
+
+### Bug Fixes
+
+* **pg:** pg.query says what a read only transaction leaves to the role ([c94bf31](https://github.com/this-is-tobi/rta-plugins/commit/c94bf310d7451a7b387307a22f81f45357eb0c9b))
+* **pg:** the name of a database is not read as a verdict on its restore ([9e3af4e](https://github.com/this-is-tobi/rta-plugins/commit/9e3af4eec9c875e6fd6328a722d363918d4bd30e))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.82.0 ([1223826](https://github.com/this-is-tobi/rta-plugins/commit/1223826b64844cb508d0dd323f9bce19715f5d79))
+
 ## [0.23.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/pg/v0.22.0...plugins/pg/v0.23.0) (2026-12-23)
 
 

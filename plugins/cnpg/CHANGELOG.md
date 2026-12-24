@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.20.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/cnpg/v0.19.0...plugins/cnpg/v0.20.0) (2026-12-24)
+
+
+### Features
+
+* **cnpg:** a tile with no cluster to ask says what fills it in ([c7dab44](https://github.com/this-is-tobi/rta-plugins/commit/c7dab4429c35d9dde98882e7e6173616eaa16405))
+* **cnpg:** back up the cluster of a row, or of the page ([6a68fd8](https://github.com/this-is-tobi/rta-plugins/commit/6a68fd8e278bbcc95a6c42ce167ed1ed6aeedac4))
+
+
+### Bug Fixes
+
+* **cnpg:** a cluster that does not answer is told in kubectl's sentence, not in a line of its log ([686505d](https://github.com/this-is-tobi/rta-plugins/commit/686505d6e8ca75ab447d03630c73c005d8287619))
+* **cnpg:** a kubeconfig with no current context is no longer a cluster that did not answer ([c4ce136](https://github.com/this-is-tobi/rta-plugins/commit/c4ce1361799f50bcd691f57ca4df53cbe4376093))
+* **cnpg:** enter on a cluster that was not found no longer opens one of another namespace ([7f5fa21](https://github.com/this-is-tobi/rta-plugins/commit/7f5fa216e7befce63028c8f4607ad9a98ecbf039))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.82.0 ([1223826](https://github.com/this-is-tobi/rta-plugins/commit/1223826b64844cb508d0dd323f9bce19715f5d79))
+
 ## [0.19.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/cnpg/v0.18.2...plugins/cnpg/v0.19.0) (2026-12-23)
 
 

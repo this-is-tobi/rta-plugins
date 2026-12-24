@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.16.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/etcd/v0.15.1...plugins/etcd/v0.16.0) (2026-12-24)
+
+
+### Features
+
+* **etcd:** the value of a key is drawn in the language it is written in ([5fd7441](https://github.com/this-is-tobi/rta-plugins/commit/5fd7441e146f0f112e07c937f5c11e5f22ee9ce3))
+* **etcd:** v on a listed key reveals what it holds ([50e78f6](https://github.com/this-is-tobi/rta-plugins/commit/50e78f6584e8e07c987b2452e339b428aedbea60))
+
+
+### Bug Fixes
+
+* **etcd:** a value that is not text is shown, where the call failed ([31a6c28](https://github.com/this-is-tobi/rta-plugins/commit/31a6c28139a01dc7a21822d8c072e0f0f3857216))
+* **etcd:** the help no longer promises sizes that the listings do not show ([7f27c59](https://github.com/this-is-tobi/rta-plugins/commit/7f27c59d92f2003bcf71eceab0b10f6f0213a6dd))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.82.0 ([1223826](https://github.com/this-is-tobi/rta-plugins/commit/1223826b64844cb508d0dd323f9bce19715f5d79))
+
 ## [0.15.1](https://github.com/this-is-tobi/rta-plugins/compare/plugins/etcd/v0.15.0...plugins/etcd/v0.15.1) (2026-12-23)
 
 
