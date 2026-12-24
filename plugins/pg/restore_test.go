@@ -407,7 +407,7 @@ func TestTheDumpsWriterIsReadOffTheDump(t *testing.T) {
 	fake := filepath.Join(dir, "pg_restore")
 	listing := "echo ';     Dumped from database version: 16.15'\n" +
 		"echo ';     Dumped by pg_dump version: 18.6 (Homebrew)'"
-	if err := os.WriteFile(fake, []byte("#!/bin/sh\n"+listing+"\n"), 0o700); err != nil {
+	if err := writeTool(fake, listing+"\n"); err != nil {
 		t.Fatal(err)
 	}
 	if got := archiveDumpedBy(context.Background(), fake, filepath.Join(dir, "app.dump")); got != 18 {

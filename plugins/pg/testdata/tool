@@ -1,0 +1,4 @@
+#!/bin/sh
+# What every fake client tool of these tests runs: the script beside the link it was
+# started by (writeTool).
+. "$0.sh"
