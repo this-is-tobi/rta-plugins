@@ -276,21 +276,17 @@ func TestAFailureToReachAServiceIsSaidOfTheService(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		err  error
-		says string
+		code string
 	}{
 		{"a proxy that is down", &net.OpError{Op: "dial", Net: "tcp", Addr: &net.TCPAddr{IP: net.IPv4(10, 0, 0, 9), Port: 3128},
-			Err: os.NewSyscallError("connect", syscall.ECONNREFUSED)}, "10.0.0.9:3128"},
-		{"a proxy's certificate", &tls.CertificateVerificationError{Err: x509.UnknownAuthorityError{}}, "proxyconnect"},
+			Err: os.NewSyscallError("connect", syscall.ECONNREFUSED)}, "openstack.conn.refused"},
+		{"a proxy's certificate", &tls.CertificateVerificationError{Err: x509.UnknownAuthorityError{}}, "openstack.proxy.tls"},
 	} {
 		got := failing(t, "https://nova.internal:8774/v2.1/servers", &net.OpError{Op: "proxyconnect", Net: "tcp", Err: tc.err})
-		if got.Code != "openstack.conn.failed" || !strings.Contains(got.Message, tc.says) || len(got.Presented) != 0 ||
-			!strings.Contains(got.Hint, "the proxy HTTPS_PROXY names") || !strings.Contains(got.Hint, "NO_PROXY naming nova.internal ") {
-			t.Errorf("%s: %s, want openstack.conn.failed saying %q and the way round the proxy", tc.name, told(got), tc.says)
+		if got.Code != tc.code || !strings.HasPrefix(got.Message, "the proxy the call goes through ") || len(got.Presented) != 0 ||
+			!strings.Contains(got.Hint, "NO_PROXY naming nova.internal reaches it without the proxy") {
+			t.Errorf("%s: %s, want %s and the way round the proxy", tc.name, told(got), tc.code)
 		}
-	}
-	plain := failing(t, "http://nova.internal:8774/v2.1/servers", &net.OpError{Op: "proxyconnect", Net: "tcp", Err: dial(syscall.ECONNREFUSED)})
-	if !strings.Contains(plain.Hint, "the proxy HTTP_PROXY names") {
-		t.Errorf("a proxy on the way to a service in the clear: %s, want HTTP_PROXY named", told(plain))
 	}
 }
 
@@ -715,8 +711,8 @@ func TestAnExpiredCopyOfAServicesCAIsNotSaidToBeTheServices(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, verr := reach(t, "openstack.server.list", plugin.Inputs{Caller: credentials(map[string]any{"url": keystone.URL, "ca-file": both})})
-	if code(verr) != "openstack.tls.rejected" || !strings.Contains(verr.Hint, "--ca-file") {
-		t.Errorf("%s, want openstack.tls.rejected and a hint naming --ca-file", told(verr))
+	if code(verr) != "openstack.tls.ca.expired" || verr.Input != "ca-file" {
+		t.Errorf("%s, want openstack.tls.ca.expired on ca-file", told(verr))
 	}
 }
 

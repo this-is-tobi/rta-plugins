@@ -29,32 +29,22 @@ var service = plugin.Service{
 	Reach:     plugin.EndpointURL,
 	Switch:    plugin.TLSByScheme,
 	Port:      5000,
+	URLForm: "Keystone's v3 address, such as https://keystone.example.com:5000/v3, which a cloud's openrc calls " +
+		"OS_AUTH_URL",
+	// A private cloud's one CA has issued the certificate of every service its
+	// catalog names, and a Keystone answering in the clear on a private network has
+	// a catalog of https:// addresses all the same.
+	CA: plugin.CAForEveryHost,
 }
 
 // connFields are which cloud, which project, and what to authenticate with.
 // All Local: the Keystone a call authenticates against and the credentials it
 // sends are the operator's to choose, never a remote caller's.
 func connFields() []plugin.Field {
-	fields := service.Fields()
-	for i := range fields {
-		switch fields[i].Name {
-		case "url":
-			fields[i].Help += " — the v3 address, such as https://keystone.example.com:5000/v3, which a cloud's openrc " +
-				"calls OS_AUTH_URL"
-		case "ca-file":
-			// Whole, and not a clause after Service's, which says an https:// url
-			// is what reads it: here the services do, beside an http:// one.
-			fields[i].Help = "PEM bundle of the CA that the certificates of Keystone, and of every service the catalog " +
-				"names, are checked against, in place of this machine's own trust store — read for whichever of them " +
-				"answer over https"
-		case "tls-server-name":
-			fields[i].Help += "; Keystone's alone, each other service being checked for its own host"
-		}
-	}
 	local := func(name, def, help string) plugin.Field {
 		return plugin.Field{Name: name, Type: plugin.String, Default: def, Config: name, Local: true, Help: help}
 	}
-	return append(fields,
+	return append(service.Fields(),
 		local("region", "", "the region whose endpoints to use — the catalog's first when omitted"),
 		local("interface", "public", "which endpoint of each service to call: public, internal or admin"),
 		local("application-credential-id", "", "an application credential's id; the recommended way in"),
@@ -118,7 +108,7 @@ func keystoneURL(req plugin.Request) (*url.URL, *view.Error) {
 	}
 	target, verr := service.Target(req)
 	if verr != nil {
-		return nil, verr.WithHint(verr.Hint + "; a cloud's openrc states Keystone's as OS_AUTH_URL")
+		return nil, verr
 	}
 	if !strings.HasSuffix(target.Path, "/v3") {
 		target = target.JoinPath("v3")
@@ -147,25 +137,13 @@ func prepare(req plugin.Request) (*session, *view.Error) {
 	if verr != nil {
 		return nil, verr
 	}
-	services, verr := catalogClient(req)
+	keystone, verr := service.HTTPClient(req)
 	if verr != nil {
 		return nil, verr
 	}
-	// Service takes a CA beside an http:// url for one nothing reads, and
-	// refuses it. Here the services read it: a Keystone answering in the clear
-	// on a private network has a catalog of https:// addresses all the same.
-	toKeystone, inTheClear := req, base.Scheme == "http"
-	if inTheClear {
-		toKeystone = req.With(map[string]any{"ca-file": ""})
-	}
-	keystone, verr := service.HTTPClient(toKeystone)
+	services, verr := service.ElsewhereClient(req)
 	if verr != nil {
 		return nil, verr
-	}
-	// The only certificate a call to such a Keystone meets is an https://
-	// proxy's, which ca-file vouches for on the way to every other service.
-	if inTheClear {
-		keystone.Transport = services.Transport
 	}
 	return &session{req: req, base: base, keystone: keystone, services: services,
 		region: strings.TrimSpace(req.String("region"))}, nil
@@ -454,9 +432,8 @@ func (s *session) classifyWrite(u *url.URL, code int, body []byte) *view.Error {
 	return s.classifyStatus(u, code, body)
 }
 
-// refused words a call that ended before an answer came back: as service does
-// for Keystone, with what service cannot know added, and in this plugin's own
-// words for another service (unanswered).
+// refused words a call that ended before an answer came back, from Keystone or from
+// another service.
 func (s *session) refused(u *url.URL, err error) *view.Error {
 	// A service at Keystone's own address is on that server, and what fails
 	// there is said as Keystone's. Not where a redirect leads: Keystone answered
@@ -464,36 +441,19 @@ func (s *session) refused(u *url.URL, err error) *view.Error {
 	// is the one that is not.
 	var moved *plugin.RedirectRefusal
 	if !s.isKeystone(u) || s.token != "" && errors.As(err, &moved) {
-		return s.unanswered(u, err)
+		return service.ElsewhereRefusal(s.req, u, s.listed(), err)
 	}
-	sf := s.req.Surface()
-	verr := service.Refusal(s.req, err)
-	if verr == nil {
-		// The reason alone: Go puts the address of the request before it, which a
-		// redirect within the server may have signed.
-		var urlErr *url.Error
-		if errors.As(err, &urlErr) {
-			err = urlErr.Err
-		}
-		return view.Errorf("openstack.conn.failed", "could not reach %s: %v", s.reached(u), err).
-			WithHint(sf.SettingsHint("openstack.overview"))
+	if verr := service.Refusal(s.req, err); verr != nil {
+		return verr
 	}
-	switch {
-	// Service names url and offers no address for it when the redirect does not
-	// say where Keystone is, as one to a page that signs somebody in does not.
-	// Where a cloud states that address is OpenStack's own to say.
-	case errors.As(err, &moved) && strings.Contains(verr.Hint, sf.SettingName("url")) && !strings.Contains(verr.Hint, moved.To.String()):
-		return verr.WithHint(verr.Hint + "; " + sf.SettingName("url") + " is Keystone's v3 address, the OS_AUTH_URL of the cloud's openrc")
-	// Service refuses ca-file beside an http:// url, and so sends every reader to
-	// this machine's own trust store for a proxy's CA. Here ca-file stands in for
-	// that store on the way to such a url (prepare), and a CA added to the store
-	// changes nothing.
-	case plugin.AtProxy(err) && plugin.CertUntrusted(err) && strings.TrimSpace(s.req.String("ca-file")) != "":
-		return verr.WithHint("the CA that issued it belongs in " + sf.SettingName("ca-file") + ", which is what the proxy is checked " +
-			"against in place of this machine's own trust store; and NO_PROXY naming " + s.base.Hostname() +
-			" reaches Keystone without the proxy")
+	// The reason alone: Go puts the address of the request before it, which a
+	// redirect within the server may have signed.
+	var urlErr *url.Error
+	if errors.As(err, &urlErr) {
+		err = urlErr.Err
 	}
-	return verr
+	return view.Errorf("openstack.conn.failed", "could not reach %s: %v", s.reached(u), err).
+		WithHint(s.req.Surface().SettingsHint("openstack.overview"))
 }
 
 func secretSources(req plugin.Request, input string) string {
