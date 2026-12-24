@@ -176,6 +176,28 @@ func TestEveryListOfContainersActsOnTheContainerOfTheRow(t *testing.T) {
 	}
 }
 
+// The page of a container masks what its variables are set to and names the call that shows
+// them, and the key makes that call for the container of the page. It asks first: the values
+// are on a screen from then on that somebody may be sharing.
+func TestTheValuesAPageMasksAreRevealedFromIt(t *testing.T) {
+	want := []plugin.Action{{Key: "v", Label: "reveal", Target: "docker.container.env", Source: plugin.ActionSelf, Confirm: true}}
+	if got := capabilityNamed(t, "docker.container.inspect").Actions; !reflect.DeepEqual(got, want) {
+		t.Errorf("docker.container.inspect actions = %+v, want %+v", got, want)
+	}
+	// The page hands over what it was run with, to an input of the same name and type.
+	of := func(id string) plugin.Field {
+		inputs := capabilityNamed(t, id).Inputs
+		at := slices.IndexFunc(inputs, func(f plugin.Field) bool { return f.Name == "container" })
+		if at < 0 {
+			t.Fatalf("%s takes no container", id)
+		}
+		return inputs[at]
+	}
+	if page, asked := of("docker.container.inspect"), of("docker.container.env"); page.Type != asked.Type {
+		t.Errorf("the container is %v on the page and %v where its variables are read", page.Type, asked.Type)
+	}
+}
+
 // A container is acted on from the list, and the person is back on it: the list is read
 // again under the word that it is done. What `x` removes is a stopped container, and the
 // list opens without them, so a key shows them.
