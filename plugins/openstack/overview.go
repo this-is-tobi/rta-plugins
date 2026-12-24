@@ -23,6 +23,7 @@ func overviewCapability() plugin.Capability {
 		Keywords: []string{"summary", "status", "limits", "quota"},
 		Refresh:  5 * time.Minute,
 		Detailed: true,
+		Actions:  erroredKeys(),
 		Description: "The first row, `status`, is the verdict: ok, or warn with the first thing to look at — a server " +
 			"in ERROR, a quota nearly spent, or a part that could not be read. Then the servers in ERROR, each with " +
 			"how long ago it failed and, for one alone, the fault Nova recorded; the instances, cores, RAM, volumes " +
@@ -44,6 +45,21 @@ func overviewCapability() plugin.Capability {
 	})
 }
 
+// erroredKeys are what is done to a server in ERROR: it is stopped, or power-cycled. Not
+// started, which only a stopped one is.
+//
+// The restart opens its form and does not ask in a line: the soft reboot that a line would
+// ask about is refused by a server that is not running, so there is a box to tick first.
+func erroredKeys() []plugin.Action {
+	restart := rowKey("R", "restart", "openstack.server.restart", "server", "Server")
+	restart.Confirm = false
+	keys := []plugin.Action{restart, rowKey("X", "stop", "openstack.server.stop", "server", "Server")}
+	for i := range keys {
+		keys[i].Section = "servers"
+	}
+	return keys
+}
+
 func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 	return withSession(ctx, req, func(ctx context.Context, s *session) (view.View, error) {
 		o := s.readOverview(ctx)
@@ -58,6 +74,8 @@ func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 // overview is what one run read of a project, and what it could not.
 type overview struct {
 	project, region string
+	// place is the cells of the two columns that say where each server is, for its keys.
+	place []view.Cell
 
 	servers []serverRep
 	// moreServers is that there are more servers in ERROR than were read.
@@ -96,6 +114,7 @@ type limits struct {
 func (s *session) readOverview(ctx context.Context) *overview {
 	o := &overview{project: s.project, region: s.region}
 	if _, missing := s.endpoint(computeTypes...); missing == nil {
+		o.place = s.placeCells(computeTypes)
 		s.readCompute(ctx, o)
 	}
 	if _, missing := s.endpoint(volumeTypes...); missing == nil {
@@ -456,12 +475,13 @@ func nameCell(name string) view.Cell {
 func (o *overview) serverTable(sf plugin.Surface) view.Table {
 	t := view.Table{Columns: []view.Column{{Name: "Server", Kind: view.KindName}, {Name: "Since", Kind: view.KindTimestamp},
 		col("Reason"), idCol(o.servers, func(sv serverRep) string { return sv.Name })}}
+	t.Columns = append(t.Columns, placeColumns()...)
 	for _, sv := range o.servers {
 		since := view.Plain("")
 		if at := sv.failedAt(); !at.IsZero() {
 			since = view.Ago(at)
 		}
-		t.Add(nameCell(sv.Name), since, view.Plain(sv.reason()), view.Plain(sv.ID))
+		t.Add(append([]view.Cell{nameCell(sv.Name), since, view.Plain(sv.reason()), view.Plain(sv.ID)}, o.place...)...)
 	}
 	if o.moreServers {
 		t.Warnings = append(t.Warnings, view.Error{Code: "openstack.list.partial",

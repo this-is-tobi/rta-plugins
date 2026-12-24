@@ -249,11 +249,11 @@ func (s *session) authBody() (map[string]any, map[string]any, *view.Error) {
 	return identity, scope, nil
 }
 
-// endpoint is the catalog's address for one service type, in the region and
+// endpoint is the catalog's entry for one service type, in the region and
 // interface asked for. The catalog is what the Keystone the operator named
 // answered, so its addresses are that cloud's own, and the token goes to them
 // as every OpenStack client sends it.
-func (s *session) endpoint(types ...string) (string, *view.Error) {
+func (s *session) endpoint(types ...string) (endpoint, *view.Error) {
 	want := s.req.String("interface")
 	var regions []string
 	for _, t := range types {
@@ -267,18 +267,26 @@ func (s *session) endpoint(types ...string) (string, *view.Error) {
 				}
 				regions = append(regions, ep.Region)
 				if s.region == "" || ep.Region == s.region {
-					return strings.TrimRight(ep.URL, "/"), nil
+					ep.URL = strings.TrimRight(ep.URL, "/")
+					return ep, nil
 				}
 			}
 		}
 	}
 	verr := view.Errorf("openstack.service.missing", "the catalog has no %s %s endpoint", want, types[0])
 	if len(regions) > 0 {
-		return "", verr.WithHint("it has one in " + strings.Join(regions, ", ") + "; " +
+		return endpoint{}, verr.WithHint("it has one in " + strings.Join(regions, ", ") + "; " +
 			s.req.Surface().SettingName("region") + " names the region").WithInput("region")
 	}
-	return "", verr.WithHint("this cloud does not offer " + types[0] + " to this project, or " +
+	return endpoint{}, verr.WithHint("this cloud does not offer " + types[0] + " to this project, or " +
 		s.req.Surface().SettingName("interface") + " names an interface it does not publish")
+}
+
+// regionOf is the region the service of one of types is asked in, which is the
+// catalog's first where the settings name none, and "" where it has no such service.
+func (s *session) regionOf(types []string) string {
+	ep, _ := s.endpoint(types...)
+	return ep.Region
 }
 
 // address is where path is on the service of one of types. An address of the
@@ -286,15 +294,15 @@ func (s *session) endpoint(types ...string) (string, *view.Error) {
 // what a server wrote there, a credential among it, is not for a refusal to
 // print.
 func (s *session) address(types []string, path string) (string, *view.Error) {
-	base, verr := s.endpoint(types...)
+	at, verr := s.endpoint(types...)
 	if verr != nil {
 		return "", verr
 	}
-	if u, err := url.Parse(base); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+	if u, err := url.Parse(at.URL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		return "", view.Errorf("openstack.endpoint.invalid", "the catalog's address for %s is not an http:// or https:// URL", types[0]).
 			WithHint(s.listed())
 	}
-	return base + "/" + strings.TrimLeft(path, "/"), nil
+	return at.URL + "/" + strings.TrimLeft(path, "/"), nil
 }
 
 // get reads path from the service of one of types.

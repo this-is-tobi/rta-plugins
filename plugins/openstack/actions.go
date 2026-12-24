@@ -18,6 +18,70 @@ import (
 // group, are not here — each reaches past the one thing a grant names, or
 // cannot be taken back.
 
+// These servers are somebody's, and two projects have a web-1 as often as not. Which one a
+// call reaches is settled by credentials and a region nobody reads at the moment they press
+// a key, so a write takes both by name, and a list says of each of its rows which they are:
+// the key on the row hands them over, the line that asks says them, and a call whose
+// credentials turn out to be for another project changes nothing.
+//
+// Not the `project` and `region` settings, which choose: those are the operator's, and
+// these only ever refuse, so whoever may make the call may state them.
+const (
+	inProject = "in-project"
+	inRegion  = "in-region"
+)
+
+func placeFields() []plugin.Field {
+	return []plugin.Field{
+		{Name: inProject, Type: plugin.String, Help: "act only if the credentials are for this project, by name or id"},
+		{Name: inRegion, Type: plugin.String, Help: "act only if this is the region that is asked"},
+	}
+}
+
+// rowKey is a key on the row of a list, for the one the column named record names, in the
+// project and the region the row says.
+func rowKey(key, label, target, input, record string) plugin.Action {
+	return plugin.Action{Key: key, Label: label, Target: target, Source: plugin.ActionRow, Confirm: true,
+		Seed: map[string]string{input: record, inProject: projectColumn, inRegion: regionColumn}}
+}
+
+// elsewhere refuses a call meant for another project or region than the one this session
+// acts in with the service of types.
+func (s *session) elsewhere(types []string) *view.Error {
+	sf := s.req.Surface()
+	if want := strings.TrimSpace(s.req.String(inProject)); want != "" && want != s.project && want != s.projectID {
+		return view.Errorf("openstack.project.other", "the credentials are for project %s, and this call is for %s",
+			firstOf(s.project, s.projectID), want).
+			WithHint("nothing was changed: " + sf.SettingName("application-credential-id") + ", or " + sf.SettingName("project") +
+				" with a password, says which project").WithInput(inProject)
+	}
+	want := strings.TrimSpace(s.req.String(inRegion))
+	if want == "" {
+		return nil
+	}
+	asked, verr := s.endpoint(types...)
+	if verr == nil && asked.Region != want {
+		verr = view.Errorf("openstack.region.other", "the region asked is %s, and this call is for %s", asked.Region, want).
+			WithHint("nothing was changed: " + sf.SettingName("region") + " says which region").WithInput(inRegion)
+	}
+	return verr
+}
+
+// meantFor is what a preview says of the project and the region a call was given, which it
+// has not checked: it asked the cloud nothing.
+func meantFor(req plugin.Request) string {
+	project, region := strings.TrimSpace(req.String(inProject)), strings.TrimSpace(req.String(inRegion))
+	switch {
+	case project != "" && region != "":
+		return ", if its credentials are for project " + project + " and its region is " + region
+	case project != "":
+		return ", if its credentials are for project " + project
+	case region != "":
+		return ", if its region is " + region
+	}
+	return ""
+}
+
 func serverField(help string) plugin.Field {
 	return plugin.Field{Name: "server", Type: plugin.String, Required: true, Positional: true,
 		Help: help + ", by name or id"}
@@ -38,7 +102,7 @@ func serverStartCapability() plugin.Capability {
 		NeedsGrant: true,
 		Scope:      "server",
 		Run:        serverAction("start", "start", "starting"),
-	}, serverField("the server to start"))
+	}, append([]plugin.Field{serverField("the server to start")}, placeFields()...)...)
 }
 
 func serverStopCapability() plugin.Capability {
@@ -57,7 +121,7 @@ func serverStopCapability() plugin.Capability {
 		NeedsGrant: true,
 		Scope:      "server",
 		Run:        serverAction("stop", "stop", "stopping"),
-	}, serverField("the server to stop"))
+	}, append([]plugin.Field{serverField("the server to stop")}, placeFields()...)...)
 }
 
 func serverRestartCapability() plugin.Capability {
@@ -78,11 +142,9 @@ func serverRestartCapability() plugin.Capability {
 		NeedsGrant: true,
 		Scope:      "server",
 		Run:        serverAction("reboot", "reboot", "rebooting"),
-	},
-		serverField("the server to reboot"),
-		plugin.Field{Name: "hard", Type: plugin.Bool, Default: false,
-			Help: "power-cycle rather than ask the guest — for one that does not answer"},
-	)
+	}, append([]plugin.Field{serverField("the server to reboot"),
+		{Name: "hard", Type: plugin.Bool, Default: false,
+			Help: "power-cycle rather than ask the guest — for one that does not answer"}}, placeFields()...)...)
 }
 
 // serverAction is the Run of one server action. A dry run checks the inputs
@@ -104,9 +166,12 @@ func serverAction(action, verb, doing string) func(context.Context, plugin.Reque
 			if hard {
 				what = "power-cycle"
 			}
-			return view.Text{Body: "would " + what + " server " + ref + " on the cloud at " + req.Reached(base.Host)}, nil
+			return view.Text{Body: "would " + what + " server " + ref + " on the cloud at " + req.Reached(base.Host) + meantFor(req)}, nil
 		}
 		return withSession(ctx, req, func(ctx context.Context, s *session) (view.View, error) {
+			if verr := s.elsewhere(computeTypes); verr != nil {
+				return nil, verr
+			}
 			sv, verr := s.findServer(ctx, ref)
 			if verr != nil {
 				return nil, verr
@@ -137,6 +202,7 @@ func serverAction(action, verb, doing string) func(context.Context, plugin.Reque
 				{Key: "id", Value: sv.ID},
 				{Key: "was", Value: sv.Status, Status: view.StatusPlain},
 				{Key: "project", Value: s.project, Status: view.StatusPlain},
+				{Key: "region", Value: s.regionOf(computeTypes), Status: view.StatusPlain},
 			}}, nil
 		})
 	}

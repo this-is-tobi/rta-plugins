@@ -26,7 +26,7 @@ func hintsOf(tbl view.Table) hints {
 }
 
 // The id beside a name is declared as one, and is the first thing a line too
-// short does without. What is wrong with a row, its status or its fault, is
+// short does without, after what every row says alike: where the servers are. What is wrong with a row, its status or its fault, is
 // never given up.
 func TestAListingSaysWhichColumnIsTheIDAndWhatGoesFirst(t *testing.T) {
 	f := newFakeCloud(t, map[string]string{
@@ -37,7 +37,7 @@ func TestAListingSaysWhichColumnIsTheIDAndWhatGoesFirst(t *testing.T) {
 		"/network/v2.0/security-groups": `{"security_groups":[]}`,
 	})
 	for id, want := range map[string]hints{
-		"openstack.server.list":     {"Name", "ID", "ID, Zone, Created, Flavor"},
+		"openstack.server.list":     {"Name", "ID", "Project, Region, ID, Zone, Created, Flavor"},
 		"openstack.volume.list":     {"Name", "ID", "ID, Bootable, Created, Type, Attached to"},
 		"openstack.network.list":    {"Name", "ID", "ID"},
 		"openstack.floatingip.list": {title: "Address", ids: "ID"},
@@ -74,7 +74,7 @@ func TestTheIDsStayWhereANameDoesNotSayWhichRowItIs(t *testing.T) {
 				t.Fatal(err)
 			}
 			got := hintsOf(v.(view.Table))
-			if strings.HasPrefix(got.spare, "ID") != given || (got.ids == "ID") != given {
+			if strings.Contains(got.spare, "ID") != given || (got.ids == "ID") != given {
 				t.Errorf("%s of %s: got %+v, want the ids given up: %v", id, rows, got, given)
 			}
 		}
