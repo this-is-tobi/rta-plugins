@@ -68,9 +68,15 @@ func (fakeDriver) Open(string) (driver.Conn, error) { return fakeConn{}, nil }
 
 type fakeConn struct{}
 
-func (fakeConn) Prepare(q string) (driver.Stmt, error) { return fakeStmt{query: q}, nil }
-func (fakeConn) Close() error                          { return nil }
-func (fakeConn) Begin() (driver.Tx, error)             { return fakeTx{}, nil }
+func (fakeConn) Prepare(q string) (driver.Stmt, error) {
+	lastStatement = q
+	return fakeStmt{query: q}, nil
+}
+func (fakeConn) Close() error              { return nil }
+func (fakeConn) Begin() (driver.Tx, error) { return fakeTx{}, nil }
+
+// lastStatement is the text the last statement was sent as.
+var lastStatement string
 
 // lastTxOptions records what the query path asked for, so a test can assert
 // the transaction was opened READ ONLY. Without ConnBeginTx here, database/sql
