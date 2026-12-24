@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/this-is-tobi/rta/pkg/format"
+	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -161,7 +162,7 @@ func (s *session) readYou(ctx context.Context, reviews, own int) (you, *view.Err
 		if uerr := s.get(ctx, "user", nil, &me); uerr != nil {
 			return you{}, uerr
 		}
-		return you{login: me.Username, unfiltered: verr.Message, unread: withoutYours(verr.Message)}, nil
+		return you{login: me.Username, unfiltered: verr.Message, unread: withoutYours(s.req.Surface(), verr.Message)}, nil
 	}
 
 	y := you{login: a.CurrentUser.Username}
@@ -177,7 +178,7 @@ func (s *session) readYou(ctx context.Context, reviews, own int) (you, *view.Err
 	}
 	m := a.CurrentUser.Mine
 	if m == nil {
-		y.unread = withoutYours(noList)
+		y.unread = withoutYours(s.req.Surface(), noList)
 		return y, nil
 	}
 	y.mine = m.Count
@@ -197,9 +198,10 @@ func (s *session) readYou(ctx context.Context, reviews, own int) (you, *view.Err
 
 const noList = "it answered no list"
 
-func withoutYours(why string) *view.Error {
+func withoutYours(sf plugin.Surface, why string) *view.Error {
 	verr := view.Errorf("gitlab.overview.yours", "your own merge requests could not be read: the GraphQL API has them, and %s", why).
-		WithHint("an instance has every field this asks for since GitLab 17.0; `gitlab.mr.list` reads one project's without it")
+		WithHint("an instance has every field this asks for since GitLab 17.0; " + sf.CapabilityName("gitlab.mr.list") +
+			" reads one project's without it")
 	verr.Advisory = true
 	return verr
 }

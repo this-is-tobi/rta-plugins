@@ -526,6 +526,20 @@ func TestAGitLabThatCannotTellReviewsApartListsEveryReviewer(t *testing.T) {
 	}
 }
 
+// Where the page cannot have your merge requests, its note names the list that can, as the
+// caller would ask for it: a command where there is one to type, and a tool for an agent.
+func TestTheNoteOnYourMergeRequestsNamesTheListAsItIsCalled(t *testing.T) {
+	for sf, want := range map[plugin.Surface]string{
+		plugin.SurfaceCLI: "`rta gitlab mr list` reads one project's",
+		plugin.SurfaceTUI: "`gitlab.mr.list` reads one project's",
+		plugin.SurfaceMCP: "the `gitlab_mr_list` tool reads one project's",
+	} {
+		if got := withoutYours(sf, "it said no").Hint; !strings.Contains(got, want) {
+			t.Errorf("on surface %v the note says %q, want %q", sf, got, want)
+		}
+	}
+}
+
 // enter on a row opens its page, in the project the row is in: the lists
 // about you cross projects, and nothing but the row says which one.
 func TestEveryListOnThePageOpensItsRow(t *testing.T) {
