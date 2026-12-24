@@ -38,6 +38,7 @@ func runRetryCapability() plugin.Capability {
 		Idempotent: false,
 		NeedsGrant: true,
 		Scope:      "repo",
+		Flash:      true,
 		Run:        runRunRetry,
 	}, runIDField("the run to retry, from github.run.list"), repoField())
 }
@@ -57,6 +58,7 @@ func runCancelCapability() plugin.Capability {
 		Idempotent: true,
 		NeedsGrant: true,
 		Scope:      "repo",
+		Flash:      true,
 		Run:        runRunCancel,
 	}, runIDField("the run to cancel, from github.run.list"), repoField())
 }
@@ -81,7 +83,7 @@ func runRunRetry(ctx context.Context, req plugin.Request) (view.View, error) {
 }
 
 func runRunCancel(ctx context.Context, req plugin.Request) (view.View, error) {
-	return runAction(ctx, req, "cancel", "cancel", "cancelled")
+	return runAction(ctx, req, "cancel", "cancel", "cancelling")
 }
 
 // runAction posts one action on one run. A dry run checks what it can without
