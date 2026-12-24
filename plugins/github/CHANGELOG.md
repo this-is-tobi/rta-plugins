@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.8.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/github/v0.7.0...plugins/github/v0.8.0) (2026-12-24)
+
+
+### Features
+
+* **github:** an overview with no token and no repository says what fills it in ([e3630ef](https://github.com/this-is-tobi/rta-plugins/commit/e3630ef6b55bbdfae002acc2641fcc3d86195de0))
+* **github:** run a workflow run again or cancel it from the list it is in ([17f21bb](https://github.com/this-is-tobi/rta-plugins/commit/17f21bb04e52a68406f93154fb2ce4f823424bdf))
+
+
+### Bug Fixes
+
+* **github:** a retry or a cancel that is refused says what the run is doing ([45f17d2](https://github.com/this-is-tobi/rta-plugins/commit/45f17d28d39e99e6579c7347e43c1e427f8f1a33))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.82.0 ([1223826](https://github.com/this-is-tobi/rta-plugins/commit/1223826b64844cb508d0dd323f9bce19715f5d79))
+
 ## [0.7.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/github/v0.6.0...plugins/github/v0.7.0) (2026-12-23)
 
 

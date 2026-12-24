@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.13.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/docker/v0.12.0...plugins/docker/v0.13.0) (2026-12-24)
+
+
+### Features
+
+* **docker:** a machine without docker says what would fill the overview's tile in ([812cbaa](https://github.com/this-is-tobi/rta-plugins/commit/812cbaa751d561b3c696fae15d37362f625110fe))
+* **docker:** restart, stop and remove the container of a row ([b035bfe](https://github.com/this-is-tobi/rta-plugins/commit/b035bfe2be197c5493f3ebdb7022eb130704999a))
+
+
+### Bug Fixes
+
+* **docker:** a container another one links to is listed under its own name ([738ff19](https://github.com/this-is-tobi/rta-plugins/commit/738ff1990f970f5cd6c1b37c69c0eeb0c3344eb6))
+* **docker:** a container called "failed" is not drawn as a failure on its own page ([eb348c9](https://github.com/this-is-tobi/rta-plugins/commit/eb348c90ab0a395ccd6ffd1a85f58a6e65b363ce))
+* **docker:** a stop of a container that is not running says there is nothing to stop ([3d8814a](https://github.com/this-is-tobi/rta-plugins/commit/3d8814a19e05d21361b3ae18842c3c37e8bc3ddc))
+* **docker:** the networks of a container keep their order ([6a754cf](https://github.com/this-is-tobi/rta-plugins/commit/6a754cf07711adeb32384ea0b96792f897d64eee))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.82.0 ([1223826](https://github.com/this-is-tobi/rta-plugins/commit/1223826b64844cb508d0dd323f9bce19715f5d79))
+
 ## [0.12.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/docker/v0.11.2...plugins/docker/v0.12.0) (2026-12-23)
 
 

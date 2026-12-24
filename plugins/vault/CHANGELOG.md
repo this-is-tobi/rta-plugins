@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.17.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/vault/v0.16.0...plugins/vault/v0.17.0) (2026-12-24)
+
+
+### Features
+
+* **vault:** a plaintext, a ciphertext and a wrapping token can be piped ([c47b1d5](https://github.com/this-is-tobi/rta-plugins/commit/c47b1d5699c27c8f85e5be18818ea61cd726b7ed))
+* **vault:** a secret opens from the tree, and comes back from its versions ([3f2aec7](https://github.com/this-is-tobi/rta-plugins/commit/3f2aec731c7f73b9ec47961319a05bcb84821692))
+* **vault:** a stored value is drawn in the language it is written in ([7ae1c39](https://github.com/this-is-tobi/rta-plugins/commit/7ae1c393bab2efe929fb26f28199f5d909642e52))
+* **vault:** the fields of a secret can be piped ([cbe88a1](https://github.com/this-is-tobi/rta-plugins/commit/cbe88a1c55c0ee37c539320fc58c9225bb4ef960))
+
+
+### Bug Fixes
+
+* **vault:** a delete, an undelete or a destroy that did nothing says so ([c405887](https://github.com/this-is-tobi/rta-plugins/commit/c4058876c1083713991232d2d8dc051e365c8cb2))
+* **vault:** a field that holds an object or a list is shown as its JSON ([cf7d1c3](https://github.com/this-is-tobi/rta-plugins/commit/cf7d1c32848273fc083ac3faaf563bf4db240b17))
+* **vault:** a plaintext that is not text comes back, where the call failed ([d720982](https://github.com/this-is-tobi/rta-plugins/commit/d720982bd9b8453a9a9542ec484449402c5c7e9c))
+* **vault:** unwrapping a login or an issued credential keeps all of it ([2454eab](https://github.com/this-is-tobi/rta-plugins/commit/2454eabc77e58cca02509683784a1e72e6bee6dd))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.82.0 ([1223826](https://github.com/this-is-tobi/rta-plugins/commit/1223826b64844cb508d0dd323f9bce19715f5d79))
+
 ## [0.16.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/vault/v0.15.0...plugins/vault/v0.16.0) (2026-12-23)
 
 

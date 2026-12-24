@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.20.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/mysql/v0.19.0...plugins/mysql/v0.20.0) (2026-12-24)
+
+
+### ⚠ BREAKING CHANGES
+
+* **mysql:** `rta mysql schema --table orders` and its short form -t are gone. Write `rta mysql schema orders`.
+
+### Features
+
+* **mysql:** a statement can be piped to mysql.query ([a15b37b](https://github.com/this-is-tobi/rta-plugins/commit/a15b37bf26a271ee5ee654c9519f4b52fd8ff2eb))
+* **mysql:** enter on a table opens its columns, and mysql.schema takes the table by its place ([1f2557b](https://github.com/this-is-tobi/rta-plugins/commit/1f2557b02482424955439caec97a32d8fd355c5b))
+
+
+### Bug Fixes
+
+* **mysql:** a query is held to the statements that read ([430f109](https://github.com/this-is-tobi/rta-plugins/commit/430f1099fb342fb78ea04af3cdc7de72e16b7ff3))
+* **mysql:** the name of a database is not read as a verdict on its restore ([86dbf1b](https://github.com/this-is-tobi/rta-plugins/commit/86dbf1b3d04add43090636cea80547ef98dde0c9))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.82.0 ([1223826](https://github.com/this-is-tobi/rta-plugins/commit/1223826b64844cb508d0dd323f9bce19715f5d79))
+
 ## [0.19.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/mysql/v0.18.0...plugins/mysql/v0.19.0) (2026-12-23)
 
 

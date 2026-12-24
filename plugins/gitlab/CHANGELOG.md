@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.8.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/gitlab/v0.7.0...plugins/gitlab/v0.8.0) (2026-12-24)
+
+
+### Features
+
+* **gitlab:** an overview with no token and no project says what fills it in ([76fa868](https://github.com/this-is-tobi/rta-plugins/commit/76fa868f4728625fa2dbdbef935393985aeba765))
+* **gitlab:** run a pipeline or a job again, or cancel a pipeline, from where it is listed ([37d77ef](https://github.com/this-is-tobi/rta-plugins/commit/37d77ef2993d7cee88b62b0ebd819e2e9596ba76))
+
+
+### Bug Fixes
+
+* **gitlab:** a cancel or a retry with nothing to do no longer answers as done ([4a345f9](https://github.com/this-is-tobi/rta-plugins/commit/4a345f94d016626283bc7c1259d245e68720da70))
+* **gitlab:** a job that cannot be run again says why, and a limited write says until when ([0368e3b](https://github.com/this-is-tobi/rta-plugins/commit/0368e3b7314f6b85700823542ea6890b797cc6ce))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.82.0 ([1223826](https://github.com/this-is-tobi/rta-plugins/commit/1223826b64844cb508d0dd323f9bce19715f5d79))
+
 ## [0.7.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/gitlab/v0.6.0...plugins/gitlab/v0.7.0) (2026-12-23)
 
 

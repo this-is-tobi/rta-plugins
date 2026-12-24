@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.6.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/terraform/v0.5.0...plugins/terraform/v0.6.0) (2026-12-24)
+
+
+### Features
+
+* **terraform:** an output that holds a document is drawn in its own language ([7389d2a](https://github.com/this-is-tobi/rta-plugins/commit/7389d2a62b5ae5bc37f6f1efdbe33aa73727f27a))
+* **terraform:** an overview with nothing to read says what fills it in ([5ac5833](https://github.com/this-is-tobi/rta-plugins/commit/5ac5833f393d3a938b49cde7d34f2d108ede25b9))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.82.0 ([1223826](https://github.com/this-is-tobi/rta-plugins/commit/1223826b64844cb508d0dd323f9bce19715f5d79))
+
 ## [0.5.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/terraform/v0.4.2...plugins/terraform/v0.5.0) (2026-12-23)
 
 

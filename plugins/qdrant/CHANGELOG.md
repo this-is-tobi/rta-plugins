@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.16.1](https://github.com/this-is-tobi/rta-plugins/compare/plugins/qdrant/v0.16.0...plugins/qdrant/v0.16.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* **qdrant:** the name of a collection is not read as a verdict on its count ([7ed9870](https://github.com/this-is-tobi/rta-plugins/commit/7ed987033df4b10af3f870c7c84418e0d1bc6816))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.82.0 ([1223826](https://github.com/this-is-tobi/rta-plugins/commit/1223826b64844cb508d0dd323f9bce19715f5d79))
+
 ## [0.16.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/qdrant/v0.15.0...plugins/qdrant/v0.16.0) (2026-12-23)
 
 
