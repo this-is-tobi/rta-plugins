@@ -34,7 +34,8 @@ func versionsField(required bool, help string) plugin.Field {
 	return plugin.Field{Name: "versions", Type: plugin.StringSlice, Required: required, Help: help}
 }
 
-func parseVersions(raw []string) ([]int, *view.Error) {
+func parseVersions(req plugin.Request) ([]int, *view.Error) {
+	raw := req.StringSlice("versions")
 	out := make([]int, 0, len(raw))
 	for _, r := range raw {
 		for _, part := range strings.Split(r, ",") {
@@ -45,7 +46,8 @@ func parseVersions(raw []string) ([]int, *view.Error) {
 			n, err := strconv.Atoi(part)
 			if err != nil || n < 1 {
 				return nil, view.Errorf("vault.kv.version.invalid", "%q is not a version number", part).
-					WithHint("vault.kv.history numbers them, from 1").WithInput("versions")
+					WithHint(nextCall(req, "vault.kv.history", inMount(req, req.String("path"))...) + " numbers them, from 1").
+					WithInput("versions")
 			}
 			out = append(out, n)
 		}
@@ -257,7 +259,7 @@ func kvDeleteCapability() plugin.Capability {
 }
 
 func runKVDelete(ctx context.Context, req plugin.Request) (view.View, error) {
-	versions, verr := parseVersions(req.StringSlice("versions"))
+	versions, verr := parseVersions(req)
 	if verr != nil {
 		return nil, verr
 	}
@@ -307,7 +309,7 @@ func kvUndeleteCapability() plugin.Capability {
 }
 
 func runKVUndelete(ctx context.Context, req plugin.Request) (view.View, error) {
-	versions, verr := parseVersions(req.StringSlice("versions"))
+	versions, verr := parseVersions(req)
 	if verr != nil {
 		return nil, verr
 	}
@@ -356,7 +358,7 @@ func runKVDestroy(ctx context.Context, req plugin.Request) (view.View, error) {
 			"hides one and takes a grant naming the path; this takes the person"); verr != nil {
 		return nil, verr
 	}
-	versions, verr := parseVersions(req.StringSlice("versions"))
+	versions, verr := parseVersions(req)
 	if verr != nil {
 		return nil, verr
 	}
