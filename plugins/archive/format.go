@@ -659,8 +659,11 @@ func (j *judge) check(e entry) (string, []problem) {
 		return "", out
 	}
 	clean := path.Clean(strings.TrimSuffix(name, "/"))
-	if clean == "." && e.kind == kindDir {
-		return "", nil
+	if clean == "." {
+		if e.kind != kindDir {
+			fatal("a " + e.kind.String() + " in place of the folder it would unpack into")
+		}
+		return "", out
 	}
 	if !filepath.IsLocal(clean) {
 		fatal("climbs out of the folder")

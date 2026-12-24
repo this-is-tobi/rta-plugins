@@ -132,6 +132,7 @@ func TestAnEntryThatClimbsOutRefusesTheWholeArchive(t *testing.T) {
 		"device":    {name: "dev", typ: tar.TypeChar},
 		"pipe":      {name: "fifo", typ: tar.TypeFifo},
 		"hard out":  {name: "h", typ: tar.TypeLink, link: "../outside"},
+		"no name":   {name: "a/..", body: "x"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
