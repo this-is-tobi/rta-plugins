@@ -444,6 +444,39 @@ func TestARefusedActSaysWhatStateTheServerIsInAndWhatToDo(t *testing.T) {
 	}
 }
 
+// A refusal of the server or the volume that was named says which list has them, in the
+// words of the caller's surface: a command where there is one to type, and a tool for an
+// agent. The same holds where none was named at all.
+func TestARefusalOfAServerOrAVolumeNamesTheListThatHasThem(t *testing.T) {
+	for _, tc := range []struct {
+		id, input, ref string
+		code           string
+		cli, mcp       string
+	}{
+		{"openstack.server.stop", "server", "web", "openstack.server.unknown", "`rta openstack server list` lists them", "the `openstack_server_list` tool lists them"},
+		{"openstack.server.stop", "server", " ", "openstack.server.missing", "`rta openstack server list` lists them", "the `openstack_server_list` tool lists them"},
+		{"openstack.volume.snapshot", "volume", "db", "openstack.volume.unknown", "`rta openstack volume list` lists them", "the `openstack_volume_list` tool lists them"},
+		{"openstack.volume.snapshot", "volume", " ", "openstack.volume.missing", "`rta openstack volume list` lists them", "the `openstack_volume_list` tool lists them"},
+		{"openstack.server.stop", "server", "web-1", "openstack.conflict", "`rta openstack server list` and `rta openstack volume list` show the state",
+			"the `openstack_server_list` tool and the `openstack_volume_list` tool show the state"},
+	} {
+		for sf, want := range map[plugin.Surface]string{plugin.SurfaceCLI: tc.cli, plugin.SurfaceMCP: tc.mcp} {
+			f := newFakeCloud(t, map[string]string{
+				"/compute/v2.1/servers/detail": `{"servers":[{"id":"s1","name":"web-1","status":"ACTIVE"}]}`,
+				"/volume/v3/p1/volumes/detail": `{"volumes":[{"id":"v1","name":"db-data","status":"available"}]}`,
+			})
+			f.codes = map[string]int{"/compute/v2.1/servers/s1/action": http.StatusConflict}
+			c := declared(t, tc.id)
+			req := plugin.ResolveRequest(c, plugin.Inputs{Caller: with(appCred(f), tc.input, tc.ref)}, false, false).WithSurface(sf)
+			_, err := c.Run(context.Background(), req)
+			verr, ok := err.(*view.Error)
+			if !ok || verr.Code != tc.code || !strings.Contains(verr.Hint, want) {
+				t.Errorf("%s of %q on %v: %+v, want %s saying %q", tc.id, tc.ref, sf, err, tc.code, want)
+			}
+		}
+	}
+}
+
 // Nova answers a state the act does not fit with 409. What it refuses for another reason
 // is not the state's doing, whatever state the server is in.
 func TestARefusalThatIsNotAboutTheStateIsNotPutDownToIt(t *testing.T) {

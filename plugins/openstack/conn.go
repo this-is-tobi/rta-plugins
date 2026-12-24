@@ -420,14 +420,14 @@ func (s *session) classifyStatus(u *url.URL, code int, body []byte) *view.Error 
 // else: a 403 is a role short of member, and a 409 is a server or volume whose
 // state does not allow the act — Nova's own message says which.
 func (s *session) classifyWrite(u *url.URL, code int, body []byte) *view.Error {
-	detail := apiMessage(body)
+	detail, sf := apiMessage(body), s.req.Surface()
 	switch code {
 	case http.StatusForbidden:
 		return view.Errorf("openstack.denied", "the credentials may not do this: %s", detail).
 			WithHint("acting on a server or a volume needs the member role on the project; reader is not enough")
 	case http.StatusConflict, http.StatusBadRequest:
 		return view.Errorf("openstack.conflict", "%s refused it: %s", s.reached(u), detail).
-			WithHint("its state does not allow it now: openstack.server.list and openstack.volume.list show the state")
+			WithHint("its state does not allow it now: " + sf.CapabilityName(serverList) + " and " + sf.CapabilityName(volumeList) + " show the state")
 	}
 	return s.classifyStatus(u, code, body)
 }

@@ -157,7 +157,8 @@ func serverAction(action, verb, doing string) func(context.Context, plugin.Reque
 	return func(ctx context.Context, req plugin.Request) (view.View, error) {
 		ref := strings.TrimSpace(req.String("server"))
 		if ref == "" {
-			return nil, view.Errorf("openstack.server.missing", "no server named").WithInput("server")
+			return nil, view.Errorf("openstack.server.missing", "no server named").
+				WithHint(listsThem(req, serverList)).WithInput("server")
 		}
 		hard := action == "reboot" && req.Bool("hard")
 		if req.DryRun {
@@ -290,7 +291,7 @@ func (s *session) findServer(ctx context.Context, ref string) (namedRep, *view.E
 	if verr := s.get(ctx, computeTypes, "servers/detail", q, &answer); verr != nil {
 		return namedRep{}, verr
 	}
-	return pickOne(answer.Servers, ref, "server", "openstack.server.list")
+	return pickOne(answer.Servers, ref, "server", listsThem(s.req, serverList))
 }
 
 func (s *session) findVolume(ctx context.Context, ref string) (namedRep, *view.Error) {
@@ -310,10 +311,21 @@ func (s *session) findVolume(ctx context.Context, ref string) (namedRep, *view.E
 	if verr := s.get(ctx, volumeTypes, "volumes/detail", url.Values{"name": {ref}}, &answer); verr != nil {
 		return namedRep{}, verr
 	}
-	return pickOne(answer.Volumes, ref, "volume", "openstack.volume.list")
+	return pickOne(answer.Volumes, ref, "volume", listsThem(s.req, volumeList))
 }
 
-func pickOne(found []namedRep, ref, noun, lister string) (namedRep, *view.Error) {
+const (
+	serverList = "openstack.server.list"
+	volumeList = "openstack.volume.list"
+)
+
+// listsThem is where a server or a volume that was not found is looked up, spelled for the
+// caller.
+func listsThem(req plugin.Request, lister string) string {
+	return req.Surface().CapabilityName(lister) + " lists them, with their ids"
+}
+
+func pickOne(found []namedRep, ref, noun, lookup string) (namedRep, *view.Error) {
 	var exact []namedRep
 	for _, f := range found {
 		if f.Name == ref {
@@ -325,7 +337,7 @@ func pickOne(found []namedRep, ref, noun, lister string) (namedRep, *view.Error)
 		return exact[0], nil
 	case 0:
 		return namedRep{}, view.Errorf("openstack."+noun+".unknown", "no %s named %q in the project", noun, ref).
-			WithHint(lister + " lists them, with their ids").WithInput(noun)
+			WithHint(lookup).WithInput(noun)
 	}
 	ids := make([]string, len(exact))
 	for i, e := range exact {
@@ -367,7 +379,8 @@ func volumeSnapshotCapability() plugin.Capability {
 func runVolumeSnapshot(ctx context.Context, req plugin.Request) (view.View, error) {
 	ref := strings.TrimSpace(req.String("volume"))
 	if ref == "" {
-		return nil, view.Errorf("openstack.volume.missing", "no volume named").WithInput("volume")
+		return nil, view.Errorf("openstack.volume.missing", "no volume named").
+			WithHint(listsThem(req, volumeList)).WithInput("volume")
 	}
 	if req.DryRun {
 		base, verr := keystoneURL(req)
