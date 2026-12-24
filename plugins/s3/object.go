@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/minio/minio-go/v7"
 
@@ -79,17 +80,25 @@ func runObjectList(ctx context.Context, req plugin.Request) (view.View, error) {
 				// One past the limit is what tells a full page from a page that
 				// happens to end on the boundary — the difference between "here
 				// is the rest" and "there is more" cannot be guessed from a count.
-				t.Page = &view.Cursor{Next: last}
+				//
 				// The cursor alone is a bare string over MCP, with no input
 				// named beside it, so an agent holding it could neither pass
 				// it back nor tell it was a continuation. Said where it reads
 				// the table, in the words of the surface reading it.
+				//
+				// A key that is not text, which some servers take, gets neither:
+				// as the cursor it would be refused on its way to the host with
+				// the whole page, and as `after` on its way back.
 				sf := req.Surface()
+				hint := "narrow it with " + sf.InputName("prefix") + " or raise " + sf.InputName("limit")
+				if utf8.ValidString(last) {
+					t.Page = &view.Cursor{Next: last}
+					hint = "pass " + sf.InputTo("after", last) + " for the next page, or " + hint
+				}
 				t.Warnings = append(t.Warnings, view.Error{
 					Code:    "s3.object.list.partial",
 					Message: fmt.Sprintf("stopped after %s; more keys follow %s", format.CountOf(limit, "object"), quoted(last)),
-					Hint: "pass " + sf.InputTo("after", last) + " for the next page, or narrow it with " +
-						sf.InputName("prefix") + " or raise " + sf.InputName("limit"),
+					Hint:    hint,
 				})
 				break
 			}
