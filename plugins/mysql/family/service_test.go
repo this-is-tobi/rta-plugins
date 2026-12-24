@@ -18,7 +18,6 @@ import (
 	"io"
 	"math/big"
 	stdnet "net"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -686,7 +685,7 @@ func TestAChildIsPinnedToTheCertificateTrustedOnFirstUse(t *testing.T) {
 	r := req(t, "mariadb.dump", map[string]any{"host": "127.0.0.1", "port": tlsServer(t, generated),
 		"database": "app", "tls": "verify-full"}).WithTrusted([][]byte{generated.Certificate[0]})
 	client := filepath.Join(t.TempDir(), "mariadb-dump")
-	if err := os.WriteFile(client, []byte("#!/bin/sh\necho '  --ssl-fp=name'\n"), 0o755); err != nil {
+	if err := writeClient(client, "echo '  --ssl-fp=name'\n"); err != nil {
 		t.Fatal(err)
 	}
 	if !pins(context.Background(), client, planOf(t, r)) {
