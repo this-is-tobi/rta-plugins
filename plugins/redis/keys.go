@@ -353,6 +353,9 @@ func keyGetCapability() plugin.Capability {
 			"the key has it in its context from then on. The read tier — redis.key.list and " +
 			"redis.key.tree — shows names, types and TTLs instead, which is usually the question " +
 			"and costs none of this.\n\n" +
+			"A value that is not text, a compressed page or a serialised object, is written in " +
+			"double quotes with every byte that is no character of a text spelled out, as in " +
+			"\\xff, and its line ends in `(escaped)`.\n\n" +
 			"**Classified write for what it discloses, not what it changes.** A session store " +
 			"keeps tokens and a cache keeps whatever the application cached, so reading an " +
 			"arbitrary key can be reading somebody's session.",
@@ -432,7 +435,7 @@ func keyGetView(ctx context.Context, c *client, req plugin.Request) (view.View, 
 				pairs = append(pairs, view.Pair{Key: "…", Value: format.CountOf(len(kv)-maxValueItems, "more field") + " not shown"})
 				break
 			}
-			pairs = append(pairs, view.Stored("field "+plugin.ListedName(p[0]), p[1]))
+			pairs = append(pairs, valueLine("field "+plugin.ListedName(p[0]), p[1]))
 		}
 		return view.KeyValue{Pairs: pairs}, nil
 	case "list":
@@ -441,14 +444,14 @@ func keyGetView(ctx context.Context, c *client, req plugin.Request) (view.View, 
 			return nil, classify(err, c.addr, c.req)
 		}
 		n, _ := c.do(ctx, "LLEN", key)
-		return collectionView(pairs, r.strings(), n.num), nil
+		return collectionView(pairs, members(r), n.num), nil
 	case "set":
 		r, err := c.do(ctx, "SRANDMEMBER", key, strconv.Itoa(maxValueItems+1))
 		if err != nil {
 			return nil, classify(err, c.addr, c.req)
 		}
 		n, _ := c.do(ctx, "SCARD", key)
-		return collectionView(pairs, r.strings(), n.num), nil
+		return collectionView(pairs, members(r), n.num), nil
 	case "zset":
 		r, err := c.do(ctx, "ZRANGE", key, "0", strconv.Itoa(maxValueItems), "WITHSCORES")
 		if err != nil {
@@ -456,7 +459,7 @@ func keyGetView(ctx context.Context, c *client, req plugin.Request) (view.View, 
 		}
 		items := make([]string, 0, len(r.items)/2)
 		for _, p := range r.pairs() {
-			items = append(items, p[0]+" ("+p[1]+")")
+			items = append(items, written(p[0])+" ("+p[1]+")")
 		}
 		n, _ := c.do(ctx, "ZCARD", key)
 		return collectionView(pairs, items, n.num), nil
@@ -464,8 +467,40 @@ func keyGetView(ctx context.Context, c *client, req plugin.Request) (view.View, 
 		return nil, view.Errorf("redis.key.type", "%s is a %s, which this does not render", quotedName(key), typ.text()).
 			WithHint("streams and modules' own types need their own client")
 	}
-	pairs = append(pairs, view.Stored("value", value))
+	pairs = append(pairs, valueLine("value", value))
 	return view.KeyValue{Pairs: pairs}, nil
+}
+
+// valueLine is the line of a stored value, a key's own or a field's: the text
+// itself, or, where it is not one, the bytes written out.
+//
+// An answer carries text: a string holding a byte that is no character of one is
+// refused on its way to the host, and the whole page with it. The other name on
+// the line is what keeps a program from taking the writing for the value.
+func valueLine(name, value string) view.Pair {
+	if format.PlainText([]byte(value)) {
+		return view.Stored(name, value)
+	}
+	return view.Pair{Key: name + " (escaped)", Value: written(value), Status: view.StatusPlain}
+}
+
+// written is a stored value as text: itself, or its bytes in double quotes, as
+// redis-cli shows them, where it is not one. A member of a list that is that very
+// spelling reads the same, since a row has no name to tell them apart as a line has.
+func written(value string) string {
+	if format.PlainText([]byte(value)) {
+		return value
+	}
+	return strconv.Quote(value)
+}
+
+// members is what a list or a set answered with, each as text.
+func members(r reply) []string {
+	out := r.strings()
+	for i, m := range out {
+		out[i] = written(m)
+	}
+	return out
 }
 
 // collectionView is a list, set or sorted set: the metadata pairs, then the

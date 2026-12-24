@@ -2,8 +2,10 @@ package main
 
 import (
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -137,5 +139,60 @@ func TestALeafOfTheTreeKnowsItsWholeKey(t *testing.T) {
 	}
 	if !strings.Contains(details["job:7"], "2 keys") {
 		t.Errorf("the leaf of two keys says %q", details["job:7"])
+	}
+}
+
+// An application keeps what it likes under a key, a compressed page or a
+// serialised object as often as a text, and an answer carries text: a value
+// holding a byte that is no character of one failed the whole call, with an
+// error about the plugin's transport that said nothing of the key. It is
+// written out instead, every byte of it, and a line that says so is no line a
+// program reads a text from.
+func TestAValueThatIsNotTextIsWrittenOut(t *testing.T) {
+	const packed = "\x80\x04\x95caf\xe9 au lait\x00"
+	written := strconv.Quote(packed)
+	srv := newFakeServer(t, map[string]string{
+		"TYPE one": "+string\r\n", "TTL one": ":-1\r\n", "GET one": bulk(packed),
+		"TYPE hash": "+hash\r\n", "TTL hash": ":-1\r\n", "HGETALL hash": array(bulk("page"), bulk(packed), bulk("n"), bulk("3")),
+		"TYPE list": "+list\r\n", "TTL list": ":-1\r\n", "LRANGE list 0 100": array(bulk("text"), bulk(packed)), "LLEN list": ":2\r\n",
+		"TYPE set": "+set\r\n", "TTL set": ":-1\r\n", "SRANDMEMBER set 101": array(bulk("text"), bulk(packed)), "SCARD set": ":2\r\n",
+		"TYPE zset": "+zset\r\n", "TTL zset": ":-1\r\n",
+		"ZRANGE zset 0 100 WITHSCORES": array(bulk("text"), bulk("1"), bulk(packed), bulk("2")), "ZCARD zset": ":2\r\n",
+	})
+	get := func(key string) view.View {
+		t.Helper()
+		v, err := run(t, "redis.key.get", srv, map[string]any{"key": key})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+
+	for key, line := range map[string]string{"one": "value", "hash": "field page"} {
+		page := get(key).(view.KeyValue)
+		for _, p := range page.Pairs {
+			if p.Key == line {
+				t.Errorf("%s: what is no text is shown as the text %q", key, p.Value)
+			}
+		}
+		if p := lineOf(t, page, line+" (escaped)"); p.Value != written || p.Status != view.StatusPlain {
+			t.Errorf("%s: %s, graded %q, want %s and no grade", key, p.Value, p.Status, written)
+		}
+	}
+	if p := lineOf(t, get("hash").(view.KeyValue), "field n"); p.Value != "3" {
+		t.Errorf("the text beside it is %q", p.Value)
+	}
+
+	for key, want := range map[string][]string{
+		"list": {"text", written},
+		"set":  {"text", written},
+		"zset": {"text (1)", written + " (2)"},
+	} {
+		tbl := sectionOf(t, get(key).(view.Sections), "members").(view.Table)
+		for i, row := range tbl.Rows {
+			if row[0] != want[i] || !utf8.ValidString(row[0]) {
+				t.Errorf("%s: member %d is %q, want %q", key, i, row[0], want[i])
+			}
+		}
 	}
 }
