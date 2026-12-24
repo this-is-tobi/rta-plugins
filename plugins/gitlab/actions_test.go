@@ -265,3 +265,32 @@ func TestTheKeysOnARowReachItInItsOwnProject(t *testing.T) {
 		t.Errorf("sent %q, want %q", sent, want)
 	}
 }
+
+// What a key on a pipeline or a job did is a line over the list it was pressed on, and the
+// list is read again under it: the pipeline of a job run again then lists the new try by an
+// id of its own, so nothing the footer leaves out of the receipt is lost.
+func TestAPipelineIsActedOnWithoutLeavingTheList(t *testing.T) {
+	routes := map[string]answer{
+		"GET /pipelines/5":         {status: http.StatusOK, body: `{"id":5,"status":"running"}`},
+		"GET /pipelines/5/jobs":    {status: http.StatusOK, body: `[{"id":7,"status":"failed"}]`},
+		"POST /pipelines/5/retry":  {status: http.StatusCreated, body: `{"id":5,"status":"running"}`},
+		"POST /pipelines/5/cancel": {status: http.StatusOK, body: `{"id":5,"status":"canceled"}`},
+		"POST /jobs/5/retry":       {status: http.StatusCreated, body: `{"id":8,"status":"pending"}`},
+	}
+	for id, want := range map[string]string{
+		"gitlab.pipeline.retry":  "retried pipeline 5",
+		"gitlab.pipeline.cancel": "cancelled pipeline 5",
+		"gitlab.job.retry":       "retried job 5",
+	} {
+		if !declared(t, id).Flash {
+			t.Errorf("%s opens its receipt as a page over the list it was run from", id)
+		}
+		v, verr, _ := asked(t, id, 5, routes)
+		if verr != nil {
+			t.Fatal(verr)
+		}
+		if first := v.(view.KeyValue).Pairs[0]; first.Key+" "+first.Value != want {
+			t.Errorf("%s says %q over the list, want %q", id, first.Key+" "+first.Value, want)
+		}
+	}
+}

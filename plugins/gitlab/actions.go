@@ -37,6 +37,7 @@ func pipelineRetryCapability() plugin.Capability {
 		Idempotent: false,
 		NeedsGrant: true,
 		Scope:      "project",
+		Flash:      true,
 		Run:        runPipelineRetry,
 	}, idField("the pipeline to retry, from gitlab.pipeline.list"), projectField())
 }
@@ -56,6 +57,7 @@ func pipelineCancelCapability() plugin.Capability {
 		Idempotent: true,
 		NeedsGrant: true,
 		Scope:      "project",
+		Flash:      true,
 		Run:        runPipelineCancel,
 	}, idField("the pipeline to cancel, from gitlab.pipeline.list"), projectField())
 }
@@ -76,6 +78,7 @@ func jobRetryCapability() plugin.Capability {
 		Idempotent: false,
 		NeedsGrant: true,
 		Scope:      "project",
+		Flash:      true,
 		Run:        runJobRetry,
 	}, idField("the job to retry, from gitlab.pipeline.show"), projectField())
 }
