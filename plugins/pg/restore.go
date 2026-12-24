@@ -109,14 +109,18 @@ func runRestore(ctx context.Context, req plugin.Request) (view.View, error) {
 		return nil, verr
 	}
 
+	return restoreReceipt(req, path, format, time.Since(started), src), nil
+}
+
+func restoreReceipt(req plugin.Request, path string, format dumpFormat, took time.Duration, target source) view.KeyValue {
 	return view.KeyValue{Pairs: []view.Pair{
 		{Key: "restored", Value: path},
-		{Key: "into", Value: req.String("database") + " on " + req.Reached(address(req))},
+		{Key: "into", Value: req.String("database") + " on " + req.Reached(address(req)), Status: view.StatusPlain},
 		{Key: "format", Value: describeRestore(req, format)},
-		{Key: "took", Value: time.Since(started).Round(time.Millisecond).String()},
+		{Key: "took", Value: took.Round(time.Millisecond).String()},
 		{Key: "guarantee", Value: restoreGuarantee(req)},
-		{Key: "target", Value: src.describe(req)},
-	}}, nil
+		{Key: "target", Value: target.describe(req)},
+	}}
 }
 
 // detectFormat reads what the artifact is rather than trusting its name.

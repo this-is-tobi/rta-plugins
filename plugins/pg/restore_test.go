@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -457,4 +458,22 @@ func TestADumpThatCannotBeLookedAtIsNotSaidToBeMissing(t *testing.T) {
 	if verr == nil || verr.Code != "pg.restore.unreadable" || verr.Input != "" {
 		t.Errorf("a dump that cannot be looked at = %+v, want pg.restore.unreadable naming no input", verr)
 	}
+}
+
+// The receipt of a restore leads its `into` with the name of the database, which
+// somebody chose, and a line with no status of its own is graded by its first word:
+// into a database called errors, a restore that worked read as one that failed.
+func TestADatabaseNamedLikeAGradeDoesNotColourTheReceipt(t *testing.T) {
+	r := reqFor(t, "pg.restore", map[string]any{"database": "errors"})
+	receipt := restoreReceipt(r, "app.sql", formatPlain, time.Second, source{role: "primary", version: 170011})
+	for i, p := range receipt.Pairs {
+		if p.Key != "into" {
+			continue
+		}
+		if got := receipt.GradeWord(i); got != view.StatusPlain {
+			t.Errorf("into: %s is graded %q", p.Value, got)
+		}
+		return
+	}
+	t.Fatalf("the receipt does not say into what: %+v", receipt.Pairs)
 }
