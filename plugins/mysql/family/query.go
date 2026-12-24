@@ -49,8 +49,10 @@ func queryCapability() plugin.Capability {
 			"changes the server and no table, a KILL or a SET GLOBAL.\n\n" +
 			"A statement may run over several lines, with its comments. A semicolon and a line break after it change " +
 			"nothing, and a second statement behind it is refused.\n\n" +
-			"The rest is the account's: one with the FILE privilege can write a file on the server with " +
-			"SELECT ... INTO OUTFILE, so connect as one that only reads.\n\n" +
+			"So is one that holds the word OUTFILE or DUMPFILE, in a string too: a SELECT ... INTO OUTFILE writes a " +
+			"file on the server, for an account with the FILE privilege. The rest is the account's: a SELECT can " +
+			"call any function it was given, and with that privilege one that reads a file there, so connect as " +
+			"one that only reads.\n\n" +
 			"**Classified write for what it discloses, not what it changes.** It returns rows, and " +
 			"there is no table it may read by default because there is no table known to be safe. " +
 			"So it needs a grant a person issued, which is the " +
