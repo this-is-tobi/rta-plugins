@@ -283,10 +283,10 @@ func TestAListOfClustersNarrowsWithinTheNamespacesAndAMissingOneIsARow(t *testin
 		t.Fatal(err)
 	}
 	tbl := v.(view.Table)
-	if got, want := clusterNames(tbl), []string{"alpha/app-db", "alpha/cache", "beta/app-db", "—/ghost"}; !slices.Equal(got, want) {
+	if got, want := clusterNames(tbl), []string{"alpha/app-db", "alpha/cache", "beta/app-db", "none of 2/ghost"}; !slices.Equal(got, want) {
 		t.Errorf("rows = %v, want the named clusters where they are, then the one that is nowhere", got)
 	}
-	ghost := clusterRow(t, tbl, "—/ghost")
+	ghost := clusterRow(t, tbl, "none of 2/ghost")
 	if ghost[2] != "warn — not found" || !strings.Contains(ghost[6], "not found in namespaces alpha, beta") {
 		t.Errorf("the missing cluster reads %v, want a warn row saying where it was looked for", ghost)
 	}
@@ -313,6 +313,43 @@ func TestOneClusterIsStillAskedOfTheAPIServerInEachNamespace(t *testing.T) {
 	}
 	if got := clusterNames(v.(view.Table)); !slices.Equal(got, []string{"alpha/app-db", "beta/app-db"}) {
 		t.Errorf("rows = %v", got)
+	}
+}
+
+// The two cells that name a cluster are what a key on its row asks for it by. A dash for the
+// namespace of one that was not found left that input out, and the call read the context's own
+// namespace: enter on "ghost, not found in shop" opened the ghost of another namespace.
+func TestAKeyOnAClusterThatWasNotFoundDoesNotReachOneOfAnotherNamespace(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		namespaces []string
+		refused    bool
+	}{
+		{"one namespace, where it is asked for again", []string{"shop"}, false},
+		{"several, where there is no one place to ask", []string{"shop", "crm"}, true},
+	} {
+		stub := servesPerNamespace(t, map[string]any{
+			"shop": backupItems(aCluster("app-db", "shop")), "crm": backupItems(aCluster("app-db", "crm")),
+		}, nil, "")
+		v, err := runList(context.Background(), req(map[string]any{"namespace": tc.namespaces, "cluster": []string{"app-db", "ghost"}}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		rows := v.(view.Table).Rows
+		ghost := rows[len(rows)-1]
+		listed := len(stub.calls())
+		given := map[string]any{"cluster": ghost[1]}
+		if ghost[0] != "—" {
+			given["namespace"] = ghost[0]
+		}
+		_, err = runStatus(context.Background(), req(given))
+		if refused := err != nil && view.AsError(err, "cnpg.test.none").Code == "cnpg.name.invalid"; refused != tc.refused {
+			t.Errorf("%s: the row %v is answered %v", tc.name, ghost, err)
+		}
+		asked := strings.Join(stub.calls()[listed:], "\n")
+		if tc.refused && asked != "" || !tc.refused && !strings.Contains(asked, "--namespace="+tc.namespaces[0]) {
+			t.Errorf("%s: the row %v had the cluster asked for with %q", tc.name, ghost, asked)
+		}
 	}
 }
 
