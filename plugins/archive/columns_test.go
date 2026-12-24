@@ -1,6 +1,7 @@
 package main
 
 import (
+	"archive/tar"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -50,6 +51,30 @@ func TestAnEntryIsNamedAsItIsAndItsSizeIsANumber(t *testing.T) {
 	} {
 		if tbl.Rows[i][0] != want.text || tbl.Value(i, 0) != want.name || tbl.Rows[i][2] != want.size || tbl.Value(i, 2) != want.bytes {
 			t.Errorf("row %d is %q named %q, of %q valued %q, want %+v", i, tbl.Rows[i][0], tbl.Value(i, 0), tbl.Rows[i][2], tbl.Value(i, 2), want)
+		}
+	}
+}
+
+// The reason an archive is refused for holds paths its maker chose, in the one line a person
+// reads before deciding.
+func TestAPathInWhatIsWrongIsDrawnAsANameIs(t *testing.T) {
+	arc := filepath.Join(t.TempDir(), "a.tar.gz")
+	writeTar(t, arc, []item{
+		{name: "abs", typ: tar.TypeSymlink, link: "/etc/\x1b[1mhosts"}, {name: "out", typ: tar.TypeSymlink, link: "../a\x1b[1mb"},
+		{name: "l\x1b[1mk", typ: tar.TypeSymlink, link: "sub"}, {name: "l\x1b[1mk/x", body: "x"},
+		{name: "f\x1b[1me", body: "x"}, {name: "f\x1b[1me/x", body: "x"},
+	})
+	v, err := run(t, "archive.list", map[string]any{"file": arc, "problems": true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tbl := v.(view.Table)
+	for i, want := range []string{`"/etc/\u001b[1mhosts"`, `"../a\u001b[1mb"`, `through "l\u001b[1mk"`, `below "f\u001b[1me"`} {
+		if i >= len(tbl.Rows) {
+			t.Fatalf("%d rows", len(tbl.Rows))
+		}
+		if got := tbl.Rows[i][len(tbl.Columns)-1]; !strings.Contains(got, want) || strings.Contains(got, "\x1b") {
+			t.Errorf("problem = %q, want %s in it", got, want)
 		}
 	}
 }
