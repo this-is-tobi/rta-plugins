@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.7.1](https://github.com/this-is-tobi/rta-plugins/compare/plugins/openstack/v0.7.0...plugins/openstack/v0.7.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* **openstack:** a failure on the way to a service names the proxy or the CA that caused it ([d5cbac7](https://github.com/this-is-tobi/rta-plugins/commit/d5cbac72961afec7e35ef1017efd836694ca6f97))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.83.0 ([2d0ae9d](https://github.com/this-is-tobi/rta-plugins/commit/2d0ae9daa71b1f9f7e8a2f596166556985074ca5))
+
 ## [0.7.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/openstack/v0.6.0...plugins/openstack/v0.7.0) (2026-12-24)
 
 

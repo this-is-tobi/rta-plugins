@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.20.1](https://github.com/this-is-tobi/rta-plugins/compare/plugins/mysql/v0.20.0...plugins/mysql/v0.20.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* **mysql:** a query that writes a file on the server is refused ([a4bc594](https://github.com/this-is-tobi/rta-plugins/commit/a4bc594afb7f620b28560bf8ca9ce3c775e4feb8))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.83.0 ([2d0ae9d](https://github.com/this-is-tobi/rta-plugins/commit/2d0ae9daa71b1f9f7e8a2f596166556985074ca5))
+
 ## [0.20.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/mysql/v0.19.0...plugins/mysql/v0.20.0) (2026-12-24)
 
 

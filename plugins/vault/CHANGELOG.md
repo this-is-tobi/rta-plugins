@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.17.1](https://github.com/this-is-tobi/rta-plugins/compare/plugins/vault/v0.17.0...plugins/vault/v0.17.1) (2026-12-24)
+
+
+### Code Refactoring
+
+* **vault:** why a standby node redirects is declared ([e015d20](https://github.com/this-is-tobi/rta-plugins/commit/e015d20c1d5f9174451179b8aacf4df65dca5664))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.83.0 ([2d0ae9d](https://github.com/this-is-tobi/rta-plugins/commit/2d0ae9daa71b1f9f7e8a2f596166556985074ca5))
+
 ## [0.17.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/vault/v0.16.0...plugins/vault/v0.17.0) (2026-12-24)
 
 

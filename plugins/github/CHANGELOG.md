@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.8.1](https://github.com/this-is-tobi/rta-plugins/compare/plugins/github/v0.8.0...plugins/github/v0.8.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* **github:** a failure on the way to a job's log names the proxy or the CA that caused it ([24b82f6](https://github.com/this-is-tobi/rta-plugins/commit/24b82f6971e6f708b3899d8ed9fa287d2ea64e85))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.83.0 ([2d0ae9d](https://github.com/this-is-tobi/rta-plugins/commit/2d0ae9daa71b1f9f7e8a2f596166556985074ca5))
+
 ## [0.8.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/github/v0.7.0...plugins/github/v0.8.0) (2026-12-24)
 
 
