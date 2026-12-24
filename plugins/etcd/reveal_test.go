@@ -2,8 +2,10 @@ package main
 
 import (
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"go.etcd.io/etcd/api/v3/mvccpb"
 
@@ -136,5 +138,57 @@ func TestALeafThatIsTwoKeysOffersNeither(t *testing.T) {
 	}
 	if c := child(t, root.Children, "a/", "c"); c.Ref != "/a/c/" || c.Detail != "" {
 		t.Errorf("a key that ends in a slash is %q, %q", c.Ref, c.Detail)
+	}
+}
+
+// A Kubernetes cluster keeps its objects in etcd as protobuf, and an answer
+// carries text: a value holding a byte that is no character of one failed the
+// whole call, with an error about the plugin's transport that said nothing of
+// the key. It is written out instead, every byte of it, on a line that says so
+// and not on the one a program reads a text from.
+func TestAValueThatIsNotTextIsWrittenOut(t *testing.T) {
+	for _, value := range []string{"k8s\x00\n\x0c\n\x02v1\x12\x06Secret\xff\xfe", "caf\xe9", "\x00"} {
+		page := kvGetResult("/registry/x", []byte(value), 1, 1, 1, 0).(view.KeyValue)
+		written := ""
+		for _, p := range page.Pairs {
+			if !utf8.ValidString(p.Value) {
+				t.Errorf("%s of %q does not cross to the host: %q", p.Key, value, p.Value)
+			}
+			switch p.Key {
+			case "value":
+				t.Errorf("%q is shown as the text %q", value, p.Value)
+			case "value (escaped)":
+				written = p.Value
+				if p.Status != view.StatusPlain {
+					t.Errorf("the value is graded %q", p.Status)
+				}
+			}
+		}
+		if back, err := strconv.Unquote(written); err != nil || back != value {
+			t.Errorf("%q is written out as %s, which reads back as %q", value, written, back)
+		}
+	}
+}
+
+// A cursor is text as well, so a page that ends on a key that is not carries
+// none: it failed the listing of every key before it. The warning still says
+// where the page stopped, and what to do instead.
+func TestAPageThatEndsOnAKeyThatIsNotTextIsStillShown(t *testing.T) {
+	kvs := []*mvccpb.KeyValue{{Key: []byte("/bin/\xff"), Version: 1}, {Key: []byte("/c"), Version: 1}}
+	for _, sf := range []plugin.Surface{plugin.SurfaceCLI, plugin.SurfaceTUI, plugin.SurfaceMCP} {
+		tbl := kvListTable(kvs, 1, sf)
+		if tbl.Page != nil && !utf8.ValidString(tbl.Page.Next) {
+			t.Errorf("%s: the page carries the cursor %q", sf, tbl.Page.Next)
+		}
+		if len(tbl.Warnings) != 1 {
+			t.Fatalf("%s: warnings = %+v, want the one that says it stopped", sf, tbl.Warnings)
+		}
+		if w := tbl.Warnings[0]; !utf8.ValidString(w.Message+w.Hint) || !strings.Contains(w.Message, `"/bin/\xff"`) {
+			t.Errorf("%s: %q, %q", sf, w.Message, w.Hint)
+		}
+		// `after` is not a way on: the host takes no input that is not text.
+		if hint := tbl.Warnings[0].Hint; strings.Contains(hint, "after") || !strings.Contains(hint, "limit") {
+			t.Errorf("%s: the hint is %q, want the ways on that work", sf, hint)
+		}
 	}
 }
