@@ -168,7 +168,7 @@ func (s *session) auditBootstrapAdmin(ctx context.Context, r *findings.Report) {
 	var users []userRep
 	q := query("q", "is_temporary_admin:true", "briefRepresentation", "false", "max", "10")
 	if verr := s.get(ctx, "users", q, &users); verr != nil {
-		r.Add(grpRealm, "bootstrap-admin", findings.Info, "could not be checked: "+verr.Message, findings.Reference{})
+		r.AddUnchecked(grpRealm, "bootstrap-admin", "could not be checked: "+verr.Message, findings.Reference{})
 		return
 	}
 	var names []string
@@ -202,7 +202,7 @@ var secondFactorSteps = map[string]bool{
 func (s *session) auditSecondFactor(ctx context.Context, r *findings.Report, realm realmRep, max int) {
 	execs, verr := s.executions(ctx, realm.BrowserFlow, "")
 	if verr != nil {
-		r.Add(grpMFA, "browser-flow", findings.Info, "the browser flow could not be read: "+verr.Message, findings.Reference{})
+		r.AddUnchecked(grpMFA, "browser-flow", "the browser flow could not be read: "+verr.Message, findings.Reference{})
 	} else {
 		status, detail := gradeBrowserFlow(execs)
 		r.Add(grpMFA, "browser-flow", status, detail, refMFA)
@@ -210,7 +210,7 @@ func (s *session) auditSecondFactor(ctx context.Context, r *findings.Report, rea
 
 	var actions []requiredActionRep
 	if verr := s.get(ctx, "authentication/required-actions", nil, &actions); verr != nil {
-		r.Add(grpMFA, "otp-setup", findings.Info, "required actions could not be read: "+verr.Message, findings.Reference{})
+		r.AddUnchecked(grpMFA, "otp-setup", "required actions could not be read: "+verr.Message, findings.Reference{})
 	} else {
 		status, detail, ref := gradeOTPSetup(actions)
 		r.Add(grpMFA, "otp-setup", status, detail, ref)
@@ -218,7 +218,7 @@ func (s *session) auditSecondFactor(ctx context.Context, r *findings.Report, rea
 
 	users, verr := s.users(ctx, "", max)
 	if verr != nil {
-		r.Add(grpMFA, "coverage", findings.Info, "users could not be listed: "+verr.Message, findings.Reference{})
+		r.AddUnchecked(grpMFA, "coverage", "users could not be listed: "+verr.Message, findings.Reference{})
 		return
 	}
 	var examined, with int
@@ -263,7 +263,9 @@ func (s *session) auditSecondFactor(ctx context.Context, r *findings.Report, rea
 		if len(unread) > 5 {
 			who += fmt.Sprintf(" and %d more", len(unread)-5)
 		}
-		r.Add(grpMFA, "coverage-unread", findings.Info,
+		// One check, of however many people: the row says how many, and the
+		// overall line counts what the audit did not establish.
+		r.AddUnchecked(grpMFA, "coverage-unread",
 			fmt.Sprintf("%s left out of the count above — their credentials could not be read: %s",
 				findings.Plural(len(unread), "user"), who), findings.Reference{})
 	}
@@ -455,7 +457,7 @@ func passwordRules(policy string) map[string]string {
 func (s *session) auditClients(ctx context.Context, r *findings.Report, master bool) {
 	var clients []clientRep
 	if verr := s.get(ctx, "clients", nil, &clients); verr != nil {
-		r.Add(grpClients, "clients", findings.Info, "clients could not be listed: "+verr.Message, findings.Reference{})
+		r.AddUnchecked(grpClients, "clients", "clients could not be listed: "+verr.Message, findings.Reference{})
 		return
 	}
 	sort.Slice(clients, func(i, j int) bool { return clients[i].ClientID < clients[j].ClientID })
@@ -586,7 +588,7 @@ func localhostURL(u string) bool {
 // nobody managed to look at.
 func (s *session) auditServiceAccount(ctx context.Context, r *findings.Report, c clientRep) {
 	unread := func(what string, verr *view.Error) {
-		r.Add(grpClients, listed(c.ClientID)+"/service-account", findings.Info,
+		r.AddUnchecked(grpClients, listed(c.ClientID)+"/service-account",
 			what+" could not be read: "+verr.Message+" — what it may do was not examined",
 			findings.Reference{})
 	}
@@ -718,8 +720,16 @@ func auditEvents(r *findings.Report, realm realmRep) {
 // the detail says so.
 func (s *session) auditAdmins(ctx context.Context, r *findings.Report) {
 	rm, verr := s.client(ctx, "realm-management", "")
-	if verr != nil {
-		r.Add(grpAdmins, "realm-admin", findings.Info, "the realm-management client could not be read: "+verr.Message, findings.Reference{})
+	switch {
+	case verr != nil && verr.Code == "keycloak.client.unknown":
+		// The master realm's own shape, and so no check that failed: nothing the
+		// service account could be given would let this one run there.
+		r.Add(grpAdmins, "realm-admin", findings.Info,
+			"this realm has no realm-management client, as the master realm has none — who administers it was not examined",
+			findings.Reference{})
+		return
+	case verr != nil:
+		r.AddUnchecked(grpAdmins, "realm-admin", "the realm-management client could not be read: "+verr.Message, findings.Reference{})
 		return
 	}
 	for _, role := range []string{"realm-admin", "manage-users", "manage-clients", "manage-realm", "impersonation"} {
@@ -729,7 +739,7 @@ func (s *session) auditAdmins(ctx context.Context, r *findings.Report) {
 			// this realm", and a role whose holders could not be listed
 			// leaves that question open — while a group with no rows at all
 			// gets no heading, so silence here removes the question too.
-			r.Add(grpAdmins, role, findings.Info,
+			r.AddUnchecked(grpAdmins, role,
 				"who holds "+role+" could not be read: "+verr.Message, findings.Reference{})
 			continue
 		}
