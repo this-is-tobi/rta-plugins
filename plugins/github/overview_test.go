@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"net/http"
@@ -652,6 +653,46 @@ func TestWithoutARepositoryOnlyTheListsAboutYouAreShown(t *testing.T) {
 	}
 	if status := statusOf(t, page); status != "ok" {
 		t.Errorf("status = %q", status)
+	}
+}
+
+// With neither, the page was one line saying who was not asking, green on a dashboard
+// that everybody who installed the plugin sees. There is nothing to ask GitHub about,
+// so nothing is asked, and the tile says what fills it in.
+func TestWithNeitherATokenNorARepositoryThereIsNothingToRead(t *testing.T) {
+	for _, detail := range []bool{false, true} {
+		g := newMorningGitHub(t)
+		g.token = ""
+		_, err := run(t, "github.overview", map[string]any{"url": g.serve().URL, "detail": detail})
+		var verr *view.Error
+		if !errors.As(err, &verr) || verr.Code != "github.overview.empty" {
+			t.Fatalf("detail %v: err = %v, want github.overview.empty", detail, err)
+		}
+		if !strings.Contains(verr.Absent, "token") || !strings.Contains(verr.Absent, "repository") {
+			t.Errorf("detail %v: a tile says %q, want what is not there", detail, verr.Absent)
+		}
+		if !strings.Contains(verr.Hint, "$RTA_GITHUB_TOKEN") || !strings.Contains(verr.Hint, "--repo owner/name") {
+			t.Errorf("detail %v: hint = %q, want both ways to fill it in", detail, verr.Hint)
+		}
+		if asked := g.read(); len(asked) != 0 {
+			t.Errorf("detail %v: asked %q of GitHub", detail, asked)
+		}
+	}
+}
+
+// The incidents of a tracker are read without a token and without a repository, so a
+// tile that names one has something to show.
+func TestATrackerAloneIsSomethingToRead(t *testing.T) {
+	g := newMorningGitHub(t)
+	g.token = ""
+	tracker := map[string]any{"repo": "", "incident-repo": "o/r"}
+	if got := lineOf(t, g.tile(tracker), "incidents"); !strings.Contains(got.Value, "1") {
+		t.Errorf("incidents = %+v, want the one that is open", got)
+	}
+	tracker["url"], tracker["incident-label"] = g.serve().URL, " "
+	var verr *view.Error
+	if _, err := run(t, "github.overview", tracker); !errors.As(err, &verr) || verr.Code != "github.overview.empty" {
+		t.Errorf("a tracker with no label to look for: err = %v, want github.overview.empty", err)
 	}
 }
 

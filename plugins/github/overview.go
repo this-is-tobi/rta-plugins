@@ -40,7 +40,8 @@ func overviewCapability() plugin.Capability {
 			"least` where no run that passed is among the fifty read), and `incidents`, its open issues carrying " +
 			"`incident-label`, read from `incident-repo` when they are filed there. With a token, across every " +
 			"repository it sees: `reviews` waiting on you and how long ago the oldest was opened, `my PRs` in " +
-			"conflict, red or ready to merge, of the thirty last updated, and the issues `assigned` to you.\n\n" +
+			"conflict, red or ready to merge, of the thirty last updated, and the issues `assigned` to you. " +
+			"With neither there is nothing to read, and a tile says what would fill it in.\n\n" +
 			"`detail` is the page: those lines, the account, then the list behind each, `limit` rows of it and how " +
 			"many there are in all, the five most recently updated other issues, and the repository's facts. A red " +
 			"workflow names the commit that broke it, a pull request of yours its checks, review and merge, and " +
@@ -104,6 +105,9 @@ func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 		// A label with nothing in it marks nothing as an incident: there is no
 		// list of them then, and no issue is left out of the recent ones.
 		label := strings.TrimSpace(strings.ReplaceAll(req.String("incident-label"), `"`, ""))
+		if s.token == "" && path == "" && (tracker == "" || label == "") {
+			return nil, nothingToRead(req)
+		}
 
 		m := &morning{s: s, rows: 1, numbers: map[string]float64{}}
 		if req.Bool("detail") {
@@ -186,6 +190,17 @@ func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 		page.PutAs("repository", "Repository", facts)
 		return page.View(), nil
 	})
+}
+
+// nothingToRead is the overview of a machine that has given it nothing to be about: no
+// repository to say how it stands, and no token to say whose reviews and issues. With
+// either one the page stands on what it can read.
+func nothingToRead(req plugin.Request) *view.Error {
+	return view.Errorf("github.overview.empty", "no repository named and no token: there is nothing here to say").
+		WithHint(req.Surface().InputName("repo") + " owner/name, or a run inside a clone of a repository on this server, says how " +
+			"that one stands; a token says what waits on you, and is read from " + tokenSources(req)).
+		WithInput("repo").
+		WithAbsent("No GitHub token, and no repository here — either one fills this tile in.")
 }
 
 // readBudget says what is left of the hour's request budget once under a tenth
