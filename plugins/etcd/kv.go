@@ -64,6 +64,7 @@ func kvListCapability() plugin.Capability {
 			"Bounded, and it says when it stopped. A listing that quietly ended at a thousand " +
 			"reads exactly like a keyspace with a thousand keys in it. A page that stopped names " +
 			"the last key it shows, and `after` with that key is the next page.",
+		Actions: revealKey(plugin.ActionRow),
 		Run: func(ctx context.Context, req plugin.Request) (view.View, error) {
 			return withClient(ctx, req, func(ctx context.Context, c *clientv3.Client) (view.View, error) {
 				return kvListView(ctx, c, req)
@@ -146,6 +147,14 @@ func kvListView(ctx context.Context, c *clientv3.Client, req plugin.Request) (vi
 	return t, nil
 }
 
+// revealKey is the key that shows what the key under the cursor holds, on the
+// two capabilities that show names only. It says what it is about to do in the
+// footer and does it on enter: a value is a secret as often as not, and one put
+// on a shared screen by a finger that slipped is not taken back.
+func revealKey(from plugin.ActionSource) []plugin.Action {
+	return []plugin.Action{{Key: "v", Label: "reveal", Target: "etcd.kv.get", Source: from, Confirm: true}}
+}
+
 // kvListTable is split from the fetch so what a stopped page says is
 // assertable without a cluster.
 func kvListTable(kvs []*mvccpb.KeyValue, limit int, sf plugin.Surface) view.Table {
@@ -209,6 +218,7 @@ func kvTreeCapability() plugin.Capability {
 			"repeated listing it replaces.\n\n" +
 			"Names and counts only, never a value. Same read tier as etcd.kv.list, and the " +
 			"reason a listing is ungated while a read is not.",
+		Actions: revealKey(plugin.ActionNode),
 		Run: func(ctx context.Context, req plugin.Request) (view.View, error) {
 			return withClient(ctx, req, func(ctx context.Context, c *clientv3.Client) (view.View, error) {
 				return kvTreeView(ctx, c, req)
@@ -241,7 +251,7 @@ func keyTree(kvs []*mvccpb.KeyValue, prefix string, limit, depth int, sf plugin.
 			break
 		}
 		rel := strings.TrimPrefix(string(kv.Key), prefix)
-		root.insert(splitKey(rel))
+		root.insert(splitKey(rel), string(kv.Key))
 	}
 
 	label := "/"
@@ -278,10 +288,13 @@ func splitKey(key string) []string {
 
 // treeNode is one level. keys is the recursive count, accumulated on the way
 // down: the total is wanted at every level, and adding to each node as a key
-// passes through it costs one pass instead of two.
+// passes through it costs one pass instead of two. key is the whole key that
+// ends here, as etcd holds it: the segments down to a leaf do not spell it,
+// since an empty one is dropped and the prefix asked for is not among them.
 type treeNode struct {
 	children map[segment]*treeNode
 	keys     int
+	key      string
 }
 
 // segment is one level's name, and whether a key ends there. A key that is
@@ -293,9 +306,10 @@ type segment struct {
 	leaf bool
 }
 
-func (n *treeNode) insert(parts []string) {
+func (n *treeNode) insert(parts []string, key string) {
 	n.keys++
 	if len(parts) == 0 {
+		n.key = key
 		return
 	}
 	if n.children == nil {
@@ -307,7 +321,7 @@ func (n *treeNode) insert(parts []string) {
 		c = &treeNode{}
 		n.children[s] = c
 	}
-	c.insert(parts[1:])
+	c.insert(parts[1:], key)
 }
 
 type treeRender struct {
@@ -342,7 +356,14 @@ func (w *treeRender) expand(n *treeNode, depth int) []view.Node {
 		c := n.children[s]
 		listed := plugin.ListedName(s.name)
 		if s.leaf {
-			out = append(out, view.Node{Label: listed})
+			leaf := view.Node{Label: listed, Ref: c.key}
+			if c.keys > 1 {
+				// /a/b and /a//b are two keys and one leaf. Nothing on the
+				// screen says which of them a person means, so the leaf says it
+				// is two and neither is offered.
+				leaf = view.Node{Label: listed, Detail: format.CountOf(c.keys, "key") + " that differ only in their slashes"}
+			}
+			out = append(out, leaf)
 			continue
 		}
 		node := view.Node{Label: listed + "/", Detail: format.CountOf(c.keys, "key")}
