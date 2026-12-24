@@ -3,10 +3,12 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -367,6 +369,7 @@ func overviewCapability() plugin.Capability {
 		Idempotent: true,
 		Description: "The first row, `status`, is the verdict: ok, or warn naming what could not be read, asking for the " +
 			"`init` the directory needs, or saying the workspace has no state: nothing was applied here, or this is not the directory or the workspace that was meant. " +
+			"A directory with no configuration in it is said to have none, and has no page. " +
 			"Then which directory it is and the workspace selected in it, how many resources the state tracks and how many " +
 			"outputs it has, the sensitive ones counted, and the tool with its version and whether a newer release is out.\n\n" +
 			"**Whether the infrastructure drifted is not checked here**, and the `drift` row says so: finding out runs a plan, " +
@@ -442,13 +445,34 @@ func planCall(req plugin.Request) string {
 	if dir := req.String("dir"); dir != "" {
 		given = append(given, plugin.Arg{Name: "dir", Value: dir})
 	}
-	if tool := req.String("binary"); tool != "terraform" {
+	if tool := req.String("binary"); tool != defaultBinary {
 		given = append(given, plugin.Arg{Name: "binary", Value: tool})
 	}
 	if len(given) == 0 {
 		return req.Surface().CapabilityName(planID)
 	}
 	return "`" + req.Surface().Call(planID, given...) + "`"
+}
+
+// holdsNothing reports whether there is nothing of Terraform's or OpenTofu's in dir: no
+// configuration, and nothing an init or an apply left there, which either tool reads
+// without one. A folder that cannot be listed is the tool's to say something about.
+//
+// The tool does not say it: in a folder of anything it has a version, the default
+// workspace, no state and no outputs, which read as an infrastructure nobody applied.
+func holdsNothing(dir string) bool {
+	entries, err := os.ReadDir(cmp.Or(dir, "."))
+	if err != nil {
+		return false
+	}
+	return !slices.ContainsFunc(entries, func(e os.DirEntry) bool {
+		name := e.Name()
+		if name == ".terraform" || name == "terraform.tfstate" || name == "terraform.tfstate.d" {
+			return true
+		}
+		name = strings.TrimSuffix(name, ".json")
+		return strings.HasSuffix(name, ".tf") || strings.HasSuffix(name, ".tofu")
+	})
 }
 
 func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
@@ -469,6 +493,9 @@ func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 	_, dir, verr := workdir(req)
 	if verr != nil {
 		return nil, verr
+	}
+	if holdsNothing(dir) {
+		return nil, emptyFolder(req)
 	}
 	rows := []view.Pair{directoryLine(dir, onATile(req))}
 	numbers := map[string]float64{}

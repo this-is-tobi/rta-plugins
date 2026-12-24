@@ -13,7 +13,8 @@ import (
 )
 
 // fakeTerraform puts a terraform on PATH that answers the subcommands this
-// plugin runs from fixed text, and records the arguments of every call.
+// plugin runs from fixed text, and records the arguments of every call. The test
+// goes on in a folder that holds a configuration.
 func fakeTerraform(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -36,6 +37,9 @@ esac
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	here := t.TempDir()
+	configured(t, here)
+	t.Chdir(here)
 	return calls
 }
 
@@ -43,7 +47,7 @@ func TestConformance(t *testing.T) {
 	fakeTerraform(t)
 	sdktest.Check(t, Plugin(), sdktest.WithInputs(func(string) map[string]map[string]any {
 		return map[string]map[string]any{"terraform.output.get": {"name": "db_host"}}
-	}), sdktest.WithSource("."),
+	}), sdktest.WithSource(source),
 		sdktest.Skip(sdktest.RuleRedaction, "terraform.plan.show",
 			"it shows resource addresses and the action planned for each, never an attribute's value"))
 }
@@ -202,10 +206,22 @@ func TestTheOverviewTilePacesItself(t *testing.T) {
 	}
 }
 
+// A tile on a machine without terraform says what fills it in. One set to run tofu, which
+// is not there, was set to by somebody, and is a setting to correct.
 func TestAMissingBinaryIsNamed(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
-	_, err := run(t, "terraform.overview", map[string]any{"binary": "tofu"})
-	if verr, ok := err.(*view.Error); !ok || verr.Code != "terraform.binary.missing" {
-		t.Errorf("err = %v", err)
+	for _, tc := range []struct {
+		inputs map[string]any
+		binary string
+		absent bool
+	}{{map[string]any{}, "terraform", true}, {map[string]any{"binary": "tofu"}, "tofu", false}} {
+		_, err := run(t, "terraform.overview", tc.inputs)
+		verr, ok := err.(*view.Error)
+		if !ok || verr.Code != "terraform.binary.missing" || !strings.Contains(verr.Message, tc.binary) {
+			t.Fatalf("err = %v, want %s said to be missing", err, tc.binary)
+		}
+		if (verr.Absent != "") != tc.absent || tc.absent && !strings.Contains(verr.Absent, "terraform") {
+			t.Errorf("%s: a tile says %q", tc.binary, verr.Absent)
+		}
 	}
 }

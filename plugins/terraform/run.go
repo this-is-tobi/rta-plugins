@@ -100,9 +100,14 @@ const (
 func classify(ctx context.Context, req plugin.Request, bin string, err error, stderr string) *view.Error {
 	sf := req.Surface()
 	if errors.Is(err, exec.ErrNotFound) {
-		return view.Errorf("terraform.binary.missing", "%s is not on $PATH", bin).
+		verr := view.Errorf("terraform.binary.missing", "%s is not on $PATH", bin).
 			WithHint("install it, or " + sf.SettingName("binary") + " names the other of terraform and tofu").
 			WithInput("binary")
+		// Not for tofu, which runs only where somebody named it.
+		if bin == defaultBinary {
+			verr = verr.WithAbsent("No " + bin + " on $PATH — install it and this tile fills in.")
+		}
+		return verr
 	}
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		return view.Errorf("terraform.timeout", "%s did not finish in time", bin).
@@ -120,13 +125,24 @@ func classify(ctx context.Context, req plugin.Request, bin string, err error, st
 			WithHint("the directory has not been initialised: run `" + bin + " init` in it, which downloads " +
 				"providers and modules — a step this plugin does not take for you")
 	case strings.Contains(stderr, "No configuration files"):
-		return view.Errorf("terraform.dir.empty", "the directory holds no Terraform configuration").
-			WithHint(sf.SettingName("dir") + " names the working directory, where the .tf files are").WithInput("dir")
+		return emptyFolder(req)
 	case strings.Contains(stderr, "operation not permitted") || strings.Contains(stderr, "permission denied"):
 		return view.Errorf("terraform.denied", "%s", msg).
 			WithHint("a state in S3 or GCS reads that cloud's credentials, which `rta plugin access add terraform` gives")
 	}
 	return view.Errorf("terraform.failed", "%s", msg).WithHint(sf.SettingsHint("terraform.overview"))
+}
+
+// emptyFolder is a folder with no configuration in it. A tile that was given none looks
+// where rta was started, which is anywhere, and says what would fill it in; one that was
+// given a folder was given the wrong one.
+func emptyFolder(req plugin.Request) *view.Error {
+	verr := view.Errorf("terraform.dir.empty", "the directory holds no Terraform configuration").
+		WithHint(req.Surface().SettingName("dir") + " names the working directory, where the .tf files are").WithInput("dir")
+	if req.String("dir") == "" {
+		verr = verr.WithAbsent("No Terraform configuration here — start rta in a folder that has one and this tile fills in.")
+	}
+	return verr
 }
 
 // firstError is the line a person would read first from terraform's stderr:
