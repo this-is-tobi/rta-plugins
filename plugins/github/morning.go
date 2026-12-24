@@ -130,7 +130,7 @@ func (m *morning) readReviews(ctx context.Context) {
 			{Name: "Draft", Priority: 2}, {Name: "Opened", Kind: view.KindTimestamp, Priority: 1},
 			{Name: "Updated", Kind: view.KindTimestamp, Priority: 4}},
 		row: func(i issueRep) []view.Cell {
-			return []view.Cell{repoCell(i), view.Count(i.Number), view.Plain(clean(i.Title, 80)),
+			return []view.Cell{repoCell(i), view.Count(i.Number), view.Plain(oneLine(i.Title)),
 				view.Plain(i.User.Login), view.Plain(yesNo(i.Draft)), view.Ago(i.CreatedAt), view.Ago(i.UpdatedAt)}
 		},
 		empty: "no pull request waits on your review"})
@@ -160,8 +160,8 @@ func (m *morning) readAssigned(ctx context.Context) {
 		cols: []view.Column{col("Repo"), {Name: "#", Kind: view.KindNumber}, titleCol(), {Name: "Labels", Priority: 2},
 			{Name: "Updated", Kind: view.KindTimestamp, Priority: 1}},
 		row: func(i issueRep) []view.Cell {
-			return []view.Cell{repoCell(i), view.Count(i.Number), view.Plain(clean(i.Title, 80)),
-				view.Plain(format.Clip(labels(i.Labels), 60)), view.Ago(i.UpdatedAt)}
+			return []view.Cell{repoCell(i), view.Count(i.Number), view.Plain(oneLine(i.Title)),
+				view.Plain(labels(i.Labels)), view.Ago(i.UpdatedAt)}
 		},
 		empty: "no open issue is assigned to you"})
 	if !read {
@@ -182,7 +182,7 @@ func (m *morning) readIncidents(ctx context.Context, tracker, label string) {
 		cols: []view.Column{repoCol(), numberCol(), titleCol(), {Name: "Author", Priority: 2},
 			{Name: "Opened", Kind: view.KindTimestamp, Priority: 1}, {Name: "Comments", Kind: view.KindNumber, Priority: 3}},
 		row: func(i issueRep) []view.Cell {
-			return []view.Cell{repoCell(i), view.Count(i.Number), view.Plain(clean(i.Title, 80)),
+			return []view.Cell{repoCell(i), view.Count(i.Number), view.Plain(oneLine(i.Title)),
 				view.Plain(i.User.Login), view.Ago(i.CreatedAt), view.Count(i.Comments)}
 		},
 		empty: "no open incidents"})
@@ -218,8 +218,8 @@ func (m *morning) readRecent(ctx context.Context, repo, label string) {
 		cols: []view.Column{repoCol(), numberCol(), titleCol(), {Name: "Labels", Priority: 2},
 			{Name: "Updated", Kind: view.KindTimestamp, Priority: 1}},
 		row: func(i issueRep) []view.Cell {
-			return []view.Cell{repoCell(i), view.Count(i.Number), view.Plain(clean(i.Title, 80)),
-				view.Plain(format.Clip(labels(i.Labels), 60)), view.Ago(i.UpdatedAt)}
+			return []view.Cell{repoCell(i), view.Count(i.Number), view.Plain(oneLine(i.Title)),
+				view.Plain(labels(i.Labels)), view.Ago(i.UpdatedAt)}
 		},
 		empty: "no open issues"})
 }

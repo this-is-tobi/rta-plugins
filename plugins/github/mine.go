@@ -334,11 +334,15 @@ func (m mine) section(limit int) view.Section {
 	slices.SortStableFunc(prs, func(a, b pullRep) int { return cmp.Compare(a.needs(), b.needs()) })
 	t := view.Table{Columns: cols, Warnings: m.notes}
 	for _, p := range prs[:min(len(prs), limit)] {
-		t.Add(view.Plain(p.Repository.NameWithOwner), view.Count(p.Number), view.Plain(format.Clip(p.Title, 80)),
+		t.Add(view.Plain(p.Repository.NameWithOwner), view.Count(p.Number), view.Plain(oneLine(p.Title)),
 			view.Plain(p.checks()), view.Plain(p.review()), view.Plain(p.merge()), view.Ago(p.UpdatedAt))
 	}
 	return listSection(id, title, t, m.total, "you have no pull request open")
 }
 
 // clean is a sentence GitHub wrote, on one line and no longer than n characters.
-func clean(text string, n int) string { return format.Clip(strings.Join(strings.Fields(text), " "), n) }
+func clean(text string, n int) string { return format.Clip(oneLine(text), n) }
+
+// oneLine is text for a cell of a list, whole: how much of it fits is the width's to say, and
+// the drawing cuts it there. Cut here, it was cut in json, in csv and for an agent too.
+func oneLine(text string) string { return strings.Join(strings.Fields(text), " ") }
