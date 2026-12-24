@@ -67,6 +67,36 @@ func TestAStatementThatIsOutOfTheTransactionsReachIsRefusedBeforeItIsSent(t *tes
 	})
 }
 
+// A SELECT that writes its rows to a file on the server is a write no transaction refuses,
+// and it is one by a word that comes last, so the word is looked for in the whole text.
+func TestAStatementThatWritesAFileOnTheServerIsRefusedBeforeItIsSent(t *testing.T) {
+	port := closedServer(t)
+	forEachEngine(t, func(t *testing.T) {
+		for _, sql := range []string{
+			"SELECT '<?php' INTO OUTFILE '/var/www/x.php'",
+			"select body from orders into dumpfile '/tmp/x'",
+			"select 1 into/**/outfile'/tmp/x'",
+			"select 1 into\nOutFile\n'/tmp/x' from orders",
+			"select 1 into /*!50000outfile '/tmp/x' */",
+			"select 1 into /*!outfile*/ '/tmp/x'",
+			"(select 1) union (select 2) into outfile '/tmp/x'",
+			"with a as (select 1) select * from a into outfile '/tmp/x'",
+			"table orders into outfile '/tmp/x'",
+			"values row(1) into outfile '/tmp/x'",
+			"analyze select 1 into outfile '/tmp/x'",
+			"select outfiles, my_outfile from orders into outfile '/tmp/x'",
+		} {
+			verr := asked(t, port, sql)
+			if verr.Code != engine.NS+".query.readonly" || verr.Input != "sql" {
+				t.Errorf("%q is %s naming %q, want %s.query.readonly naming sql", sql, verr.Code, verr.Input, engine.NS)
+			}
+			if !strings.Contains(verr.Message, "OUTFILE") || !strings.Contains(verr.Hint, "a file on the server") {
+				t.Errorf("%q: %s / %s, want what it would have written", sql, verr.Message, verr.Hint)
+			}
+		}
+	})
+}
+
 func TestAStatementThatReadsReachesTheServer(t *testing.T) {
 	port := closedServer(t)
 	forEachEngine(t, func(t *testing.T) {
@@ -79,6 +109,7 @@ func TestAStatementThatReadsReachesTheServer(t *testing.T) {
 			"show tables", "describe orders", "DESC orders",
 			"explain select 1", "EXPLAIN ANALYZE SELECT 1",
 			"analyze select 1", "ANALYZE FORMAT=JSON SELECT 1", "analyze /* how it went */ (select 1)",
+			"select my_outfile, outfiles, dumpfile_id from orders",
 			"\r\n-- the report of the week\r\n--\n/* by day */\n# and by shop\nselect day,\n  shop\nfrom orders;\n",
 		} {
 			if verr := asked(t, port, sql); verr.Code != engine.NS+".auth.failed" {

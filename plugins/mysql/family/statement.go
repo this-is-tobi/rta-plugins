@@ -24,7 +24,8 @@ import (
 // driver never offers the server several in one text), and nothing such a statement
 // calls may commit, a function being refused it. What it goes on to do, a WITH that
 // deletes or an EXPLAIN that runs an UPDATE, is inside the transaction and the server's
-// to refuse, which is why nothing after the first word is read here.
+// to refuse, which is why nothing after the first word is read here but the one thing
+// such a statement does outside every table (writesFile).
 var readingWords = map[string]bool{
 	"SELECT": true, "WITH": true, "TABLE": true, "VALUES": true, "(": true,
 	"SHOW": true, "DESCRIBE": true, "DESC": true, "EXPLAIN": true,
@@ -38,13 +39,18 @@ var analyzedWords = map[string]bool{"FORMAT": true, "SELECT": true, "WITH": true
 // holds none, before anything is connected to.
 func checkStatement(req plugin.Request) *view.Error {
 	word, rest := nextWord(req.String("sql"))
+	reads := readingWords[word]
 	if word == "ANALYZE" {
-		if after, _ := nextWord(rest); analyzedWords[after] {
-			return nil
-		}
+		after, _ := nextWord(rest)
+		reads = analyzedWords[after]
 	}
 	switch {
-	case readingWords[word]:
+	case reads && writesFile(req.String("sql")):
+		return view.Errorf(engine.NS+".query.readonly", "a statement with INTO OUTFILE or INTO DUMPFILE is not one that only reads").
+			WithHint("it writes a file on the server, which the READ ONLY transaction does not refuse: take the rows from " +
+				"this answer instead. The two words are refused wherever they stand, in a string and as a name too").
+			WithInput("sql")
+	case reads:
 		return nil
 	case word == "" || word == ";":
 		return view.Errorf(engine.NS+".query.empty", "there is no statement to run, only blanks or comments").
@@ -56,6 +62,34 @@ func checkStatement(req plugin.Request) *view.Error {
 			"transaction it runs in holds for those: a CALL may end it and write, and a KILL or a SET changes " +
 			"the server — by design, whatever the account may do").
 		WithInput("sql")
+}
+
+// writesFile reports whether text holds OUTFILE or DUMPFILE, the words a statement that
+// writes its rows to a file on the server cannot be spelled without: a keyword has no
+// quoted form and no escape, and is read by its letters alone, in either case.
+//
+// Looked for in the whole text and not where the grammar would have it. To know a string
+// or a comment from the rest takes the server's own reading of both, which its sql_mode
+// and its version change, so a value that holds the word is refused with the statement
+// that means it. A digit before it is no part of the word: the version a comment the
+// server runs begins with stands right against what is in it (/*!50000OUTFILE).
+func writesFile(text string) bool {
+	upper := upperASCII(text)
+	for _, word := range []string{"OUTFILE", "DUMPFILE"} {
+		for from := 0; ; {
+			at := strings.Index(upper[from:], word)
+			if at < 0 {
+				break
+			}
+			start, end := from+at, from+at+len(word)
+			before := start > 0 && inWord(upper[start-1]) && (upper[start-1] < '0' || upper[start-1] > '9')
+			if !before && (end == len(upper) || !inWord(upper[end])) {
+				return true
+			}
+			from = end
+		}
+	}
+	return false
 }
 
 // blanks are what the server's lexer passes over between two words.
@@ -116,13 +150,17 @@ func cutWord(text string) (word, rest string) {
 	if end == 0 {
 		return text[:1], text[1:]
 	}
-	upper := []byte(text[:end])
+	return upperASCII(text[:end]), text[end:]
+}
+
+func upperASCII(text string) string {
+	upper := []byte(text)
 	for i, c := range upper {
 		if 'a' <= c && c <= 'z' {
 			upper[i] = c - 'a' + 'A'
 		}
 	}
-	return string(upper), text[end:]
+	return string(upper)
 }
 
 func inWord(c byte) bool {
