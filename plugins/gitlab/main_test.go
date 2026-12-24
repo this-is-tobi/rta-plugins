@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"reflect"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -446,7 +447,7 @@ func TestAConfidentialIssueSaysSoInItsRow(t *testing.T) {
 		t.Fatal(err)
 	}
 	rows := v.(view.Table).Rows
-	if len(rows) != 2 || rows[0][1] != "XSS in the login form (confidential)" || rows[1][1] != "a typo" {
+	if len(rows) != 2 || rows[0][1] != "(confidential) XSS in the login form" || rows[1][1] != "a typo" {
 		t.Errorf("rows = %v", rows)
 	}
 }
@@ -781,4 +782,51 @@ func TestTheDescriptionClosesTheBlockItLeavesOpen(t *testing.T) {
 			t.Errorf("%s: got …%q, want …%q", tc.name, got[max(0, len(got)-90):], tc.want[max(0, len(tc.want)-90):])
 		}
 	}
+}
+
+// A title is cut by the drawing, at the width there is, and by nothing before it: a listing
+// that cut its own did so in json, in csv and for an agent too, and each of those has no width.
+// What a cut may not take, that a row is confidential or not out yet, goes in front.
+func TestAListHandsItsTextOverWhole(t *testing.T) {
+	title := strings.TrimSpace(strings.Repeat("every word of a long title ", 9))
+	const names = "area::importer, priority::critical, needs-changelog, good first issue, help wanted"
+	srv := fakeGitLab(t, map[string]string{
+		"/projects/g%2Fp/issues?state=opened": `[{"iid":1,"title":"` + title + `","state":"opened","confidential":true,
+			"labels":["area::importer","priority::critical","needs-changelog","good first issue","help wanted"]}]`,
+		"/projects/g%2Fp/merge_requests?state=opened": `[{"iid":2,"title":"` + title + `","state":"opened"}]`,
+		"/projects/g%2Fp/releases":                    `[{"tag_name":"v2","name":"` + title + `","upcoming_release":true}]`,
+	})
+	for id, want := range map[string]map[string]string{
+		"gitlab.issue.list":   {"Title": "(confidential) " + title, "Labels": names},
+		"gitlab.mr.list":      {"Title": title},
+		"gitlab.release.list": {"Title": "(upcoming) " + title},
+	} {
+		v, err := run(t, id, map[string]any{"url": srv.URL, "token": fakeToken, "project": "g/p"})
+		if err != nil {
+			t.Fatalf("%s: %v", id, err)
+		}
+		for column, text := range want {
+			if got := cells(t, v.(view.Table), column); len(got) != 1 || got[0] != text {
+				t.Errorf("%s: %s = %q", id, column, got)
+			}
+		}
+	}
+
+	g := newMorningGitLab(t)
+	for key, r := range g.routes {
+		r.body = longTitles(r.body, title)
+		g.routes[key] = r
+	}
+	page := g.page(nil)
+	for _, id := range []string{"yours", "review", "assigned", "incidents", "issues"} {
+		got := cells(t, listOf(t, page, id), "Title")
+		if len(got) == 0 || slices.ContainsFunc(got, func(s string) bool { return strings.TrimPrefix(s, "(confidential) ") != title }) {
+			t.Errorf("%s holds the titles %q", id, got)
+		}
+	}
+}
+
+// longTitles is body with every title in it made title.
+func longTitles(body, title string) string {
+	return regexp.MustCompile(`"title":"[^"]*"`).ReplaceAllString(body, `"title":"`+title+`"`)
 }

@@ -266,9 +266,9 @@ func runReleaseList(ctx context.Context, req plugin.Request) (view.View, error) 
 		}
 		t := view.Table{Columns: []view.Column{col("Tag"), col("Title"), {Name: "Author", Priority: 1}, timeCol("Released")}}
 		for _, r := range rels {
-			title := format.Clip(r.Name, 60)
+			title := oneLine(r.Name)
 			if r.Upcoming {
-				title += " (upcoming)"
+				title = "(upcoming) " + title
 			}
 			t.Add(view.Plain(r.TagName), view.Plain(title), view.Plain(r.Author.Username), stampCell(r.ReleasedAt))
 		}

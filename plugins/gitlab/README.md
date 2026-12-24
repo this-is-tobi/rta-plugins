@@ -42,7 +42,7 @@ Under `plugins: gitlab@<digest>:` in rta's configuration, or in a profile's `set
 
 ## gitlab.issue.list
 
-Each issue's number within the project, title, state, author, labels and how many comments it has. A confidential issue says so after its title.
+Each issue's number within the project, title, state, author, labels and how many comments it has. A confidential issue says so before its title.
 
 | Field                 | Value                                                                                                                                                                                                                                                                                                                                                                      |
 |-----------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
