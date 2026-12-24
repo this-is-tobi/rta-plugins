@@ -111,7 +111,7 @@ func runAudit(ctx context.Context, req plugin.Request) (view.View, error) {
 		s.auditAdmins(ctx, r)
 
 		if !req.Bool("detail") {
-			return s.audited(r, r.Table(true))
+			return s.audited(r, r.TableFor(req.Surface(), true))
 		}
 		summary := []view.Pair{{Key: "realm", Value: s.realm + " on " + s.base, Status: view.StatusPlain}}
 		if version != "" {
@@ -287,19 +287,11 @@ func (s *session) auditSecondFactor(ctx context.Context, r *findings.Report, rea
 	}
 	if len(unread) > 0 {
 		sort.Strings(unread)
-		shown := unread
-		if len(shown) > 5 {
-			shown = shown[:5]
-		}
-		who := listedAll(shown)
-		if len(unread) > 5 {
-			who += fmt.Sprintf(" and %d more", len(unread)-5)
-		}
 		// One check, of however many people: the row says how many, and the
 		// overall line counts what the audit did not establish.
 		r.AddUnchecked(grpMFA, "coverage-unread",
 			fmt.Sprintf("%s left out of the count above — their credentials could not be read: %s",
-				findings.Plural(len(unread), "user"), who), findings.Reference{})
+				findings.Plural(len(unread), "user"), someOf(unread, 5)), findings.Reference{})
 	}
 	if len(users) >= max {
 		r.Add(grpMFA, "coverage-bound", findings.Info,
@@ -370,14 +362,7 @@ func gradeCoverage(examined, with int, without []string) (string, string) {
 		return findings.Info, "no enabled users to examine"
 	}
 	sort.Strings(without)
-	shown := without
-	if len(shown) > 5 {
-		shown = shown[:5]
-	}
-	who := listedAll(shown)
-	if len(without) > 5 {
-		who += fmt.Sprintf(" and %d more", len(without)-5)
-	}
+	who := someOf(without, 5)
 	// The verb agrees with the noun it follows rather than with the first
 	// count: agreeing with a 0 read "0 of 1 enabled user have".
 	detail := fmt.Sprintf("%d of %s %s a second factor (OTP or WebAuthn)",
@@ -389,6 +374,15 @@ func gradeCoverage(examined, with int, without []string) (string, string) {
 		return findings.Fail, detail + " — without: " + who
 	}
 	return findings.Warn, detail + " — without: " + who
+}
+
+// someOf is names up to most of them, and how many it leaves out: an agent is
+// given a detail whole (findings.Report.TableFor), so nothing after this cuts one.
+func someOf(names []string, most int) string {
+	if len(names) <= most {
+		return listedAll(names)
+	}
+	return listedAll(names[:most]) + fmt.Sprintf(" and %d more", len(names)-most)
 }
 
 // hasWebAuthn asks whether a user without an OTP has a WebAuthn credential
@@ -516,7 +510,7 @@ func (s *session) auditClients(ctx context.Context, r *findings.Report, master b
 		}
 		if len(apps) > 0 {
 			r.Add(grpClients, "master-realm", findings.Warn,
-				"the master realm serves application clients: "+listedAll(apps)+
+				"the master realm serves application clients: "+someOf(apps, 20)+
 					" — an application's users and an administrator's belong in different realms", refMasterRealm)
 		}
 	}
