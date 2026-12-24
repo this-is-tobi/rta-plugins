@@ -112,6 +112,36 @@ func TestAServerIsActedOnFromItsRowInTheProjectAndRegionTheRowSays(t *testing.T)
 	}
 }
 
+// What a key on a server did is a line over the list, "rebooting web-1", and the list is read
+// again under it: the state is on the row, and the project and the region were on the line
+// that asked. A snapshot's receipt stays a page. No list here has the snapshots, so the name
+// and the id it was given are nowhere else.
+func TestAServerIsActedOnWithoutLeavingTheList(t *testing.T) {
+	for id, want := range map[string]string{
+		"openstack.server.start":   "starting web-1",
+		"openstack.server.stop":    "stopping web-1",
+		"openstack.server.restart": "rebooting web-1",
+	} {
+		if !declared(t, id).Flash {
+			t.Errorf("%s opens its receipt as a page over the list it was run from", id)
+		}
+		f := newFakeCloud(t, map[string]string{
+			"/compute/v2.1/servers/detail":    twoServers,
+			"/compute/v2.1/servers/s1/action": ``,
+		})
+		v, err := run(t, id, with(appCred(f), "server", "web-1"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if first := v.(view.KeyValue).Pairs[0]; first.Key+" "+first.Value != want {
+			t.Errorf("%s says %q over the list, want %q", id, first.Key+" "+first.Value, want)
+		}
+	}
+	if declared(t, "openstack.volume.snapshot").Flash {
+		t.Error("the name and the id of a snapshot are gone with the footer")
+	}
+}
+
 // A snapshot is asked for on the row of the volume, by the same rules. The row has a name,
 // the volume's, and the snapshot has one too: handed over, it named every snapshot after
 // its volume and nothing else, where the default says when it was taken as well.

@@ -101,6 +101,7 @@ func serverStartCapability() plugin.Capability {
 		Idempotent: true,
 		NeedsGrant: true,
 		Scope:      "server",
+		Flash:      true,
 		Run:        serverAction("start", "start", "starting"),
 	}, append([]plugin.Field{serverField("the server to start")}, placeFields()...)...)
 }
@@ -120,6 +121,7 @@ func serverStopCapability() plugin.Capability {
 		Idempotent: true,
 		NeedsGrant: true,
 		Scope:      "server",
+		Flash:      true,
 		Run:        serverAction("stop", "stop", "stopping"),
 	}, append([]plugin.Field{serverField("the server to stop")}, placeFields()...)...)
 }
@@ -141,6 +143,7 @@ func serverRestartCapability() plugin.Capability {
 		Idempotent: false,
 		NeedsGrant: true,
 		Scope:      "server",
+		Flash:      true,
 		Run:        serverAction("reboot", "reboot", "rebooting"),
 	}, append([]plugin.Field{serverField("the server to reboot"),
 		{Name: "hard", Type: plugin.Bool, Default: false,
