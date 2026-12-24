@@ -194,6 +194,8 @@ func serverCell(status string) view.Cell {
 		return view.Status(strings.ReplaceAll(word, "_", " "), "off")
 	case "UNKNOWN":
 		return view.Status(word, "unknown")
+	case "BUILD", "REBUILD", "REBOOT", "HARD_REBOOT", "RESIZE", "REVERT_RESIZE", "MIGRATING", "PASSWORD":
+		return view.Status(strings.ReplaceAll(word, "_", " "), "running")
 	}
 	return view.Status(strings.ReplaceAll(word, "_", " "), "info")
 }
@@ -207,6 +209,8 @@ func networkCell(status string) view.Cell {
 		return view.Status(word, "ok")
 	case "DOWN", "ERROR":
 		return view.Status(word, "fail")
+	case "BUILD":
+		return view.Status(word, "running")
 	}
 	return view.Status(word, "info")
 }
@@ -362,6 +366,8 @@ func volumeCell(status string) view.Cell {
 		return view.Status(status, "ok")
 	case strings.HasPrefix(status, "error"):
 		return view.Status(stateWords(status), "fail")
+	case strings.HasSuffix(status, "ing"), status == "backing-up", status == "restoring-backup":
+		return view.Status(stateWords(status), "running")
 	}
 	return view.Status(stateWords(status), "info")
 }
