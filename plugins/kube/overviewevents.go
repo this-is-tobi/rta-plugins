@@ -7,6 +7,7 @@ import (
 	"strconv"
 
 	"github.com/this-is-tobi/rta/pkg/format"
+	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -59,6 +60,16 @@ func fetchWarnings(ctx context.Context, s selection) ([]warningRead, *view.Error
 	return []warningRead{{events: out.Items, more: out.Metadata.Continue != ""}}, nil
 }
 
+// everyWarning is the call for all the warnings of the namespaces a page was read for. Those
+// namespaces are said and never left to the list's own default, which is the context's one.
+func everyWarning(s selection, names []string) string {
+	where := plugin.Arg{Name: "all-namespaces", Value: true}
+	if len(names) > 0 {
+		where = plugin.Arg{Name: "namespace", Value: names}
+	}
+	return "`" + s.sf.Call("kube.event.list", append([]plugin.Arg{where}, s.reach...)...) + "`"
+}
+
 // newestWarnings is every warning read, the one last seen first, and whether any
 // of the reads was cut.
 func newestWarnings(reads []warningRead) (events []eventItem, cut bool) {
@@ -82,7 +93,7 @@ func (p overviewPage) warningRows() []view.Pair {
 	switch events, cut := newestWarnings(p.f.warnings); {
 	case cut && len(events) == 0:
 		// A page of a filtered list may hold nothing and still not be the last one.
-		value = "none in the part that was read — kube.event.list reads them all"
+		value = "none in the part that was read — " + p.everyWarning + " reads them all"
 	case cut:
 		value = fmt.Sprintf("over %d, last %s", len(events), format.RelativeAt(events[0].lastAt(), p.now))
 	case len(events) > 0:
@@ -108,7 +119,7 @@ func (p overviewPage) warningTable() view.Table {
 		t.Warnings = append(t.Warnings, view.Error{
 			Code:    "kube.events.partial",
 			Message: fmt.Sprintf("the cluster has more warning events than the %d read, and gives them in no order of time", len(events)),
-			Hint:    "kube.event.list reads them all",
+			Hint:    p.everyWarning + " reads them all",
 		})
 	}
 	return t

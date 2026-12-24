@@ -406,6 +406,13 @@ func revokeCall(s selection, name, namespace string) string {
 	return "`" + s.sf.Call("kube.serviceaccount.revoke", args...) + "`"
 }
 
+// accountsCall is the listing of the identities provisioned in namespace, in the cluster the
+// call that names it was made in.
+func accountsCall(s selection, namespace string) string {
+	args := append([]plugin.Arg{{Name: "namespace", Value: []string{namespace}}}, s.reach...)
+	return "`" + s.sf.Call("kube.serviceaccount.list", args...) + "`"
+}
+
 // dryRunProvision describes what would be created, before any cluster call —
 // including the token mint, which is why this branches ahead of everything
 // in runServiceAccountProvision rather than only around the final write, the
@@ -588,7 +595,8 @@ func runServiceAccountRevoke(ctx context.Context, req plugin.Request) (view.View
 	if verr != nil {
 		if verr.Code == "kube.notfound" {
 			return nil, view.Errorf("kube.serviceaccount.notfound",
-				"no ServiceAccount named %q in namespace %q", name, namespace).WithInput("name")
+				"no ServiceAccount named %q in namespace %q", name, namespace).
+				WithHint(accountsCall(s, namespace) + " lists the ones provisioned there").WithInput("name")
 		}
 		return nil, verr
 	}

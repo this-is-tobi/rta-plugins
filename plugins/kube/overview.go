@@ -325,6 +325,7 @@ func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 	}
 
 	p := readOverview(f, names, time.Now())
+	p.everyWarning = everyWarning(s, names)
 	if !detail {
 		return p.compact(id), nil
 	}

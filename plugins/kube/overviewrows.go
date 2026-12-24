@@ -25,6 +25,8 @@ type overviewPage struct {
 	// names are the namespaces the call named, sorted and each once; none means
 	// every namespace was read.
 	names []string
+	// everyWarning is the call that reads the warnings a cut read left out.
+	everyWarning string
 
 	nodes, pods, deployments, certs, quotas, slots, spaces rowFacts
 
