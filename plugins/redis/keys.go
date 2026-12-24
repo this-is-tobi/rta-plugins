@@ -410,7 +410,7 @@ func keyGetView(ctx context.Context, c *client, req plugin.Request) (view.View, 
 				pairs = append(pairs, view.Pair{Key: "…", Value: format.CountOf(len(kv)-maxValueItems, "more field") + " not shown"})
 				break
 			}
-			pairs = append(pairs, view.Pair{Key: "field " + plugin.ListedName(p[0]), Value: p[1]})
+			pairs = append(pairs, view.Stored("field "+plugin.ListedName(p[0]), p[1]))
 		}
 		return view.KeyValue{Pairs: pairs}, nil
 	case "list":
@@ -442,7 +442,7 @@ func keyGetView(ctx context.Context, c *client, req plugin.Request) (view.View, 
 		return nil, view.Errorf("redis.key.type", "%s is a %s, which this does not render", quotedName(key), typ.text()).
 			WithHint("streams and modules' own types need their own client")
 	}
-	pairs = append(pairs, view.Pair{Key: "value", Value: value})
+	pairs = append(pairs, view.Stored("value", value))
 	return view.KeyValue{Pairs: pairs}, nil
 }
 
