@@ -225,7 +225,7 @@ func judgeAll(ctx context.Context, req plugin.Request, src *source, root *os.Roo
 // other entries are written; judged here, the archive is refused whole. linked
 // remembers each folder already asked about.
 func existing(root *os.Root, name string, k kind, linked map[string]bool) []problem {
-	for dir := path.Dir(name); dir != "."; dir = path.Dir(dir) {
+	for dir := range above(name) {
 		is, asked := linked[dir]
 		if !asked {
 			info, err := root.Lstat(dir)

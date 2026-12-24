@@ -10,6 +10,7 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"iter"
 	"math"
 	"os"
 	"path"
@@ -646,6 +647,10 @@ type problem struct {
 	text  string
 }
 
+// maxPath is the longest path Linux takes (PATH_MAX). A tar's is as long as whoever made it
+// says, and every folder on the way of one is looked up.
+const maxPath = 4096
+
 // check judges e and returns its clean name ("" for an entry that unpacks to
 // nothing, as a tar's "./" does) and what is wrong with it.
 func (j *judge) check(e entry) (string, []problem) {
@@ -654,6 +659,9 @@ func (j *judge) check(e entry) (string, []problem) {
 	fatal := func(s string) { out = append(out, problem{fatal: true, text: s}) }
 	name := e.name
 	switch {
+	case len(name) > maxPath:
+		fatal("a path longer than a file system takes")
+		return "", out
 	case strings.ContainsRune(name, 0):
 		fatal("a NUL in its name")
 		return "", out
@@ -678,7 +686,7 @@ func (j *judge) check(e entry) (string, []problem) {
 	if prior, ok := j.seen[clean]; ok && (prior != kindDir || e.kind != kindDir) {
 		fatal("a second entry for the same path")
 	}
-	for dir := path.Dir(clean); dir != "."; dir = path.Dir(dir) {
+	for dir := range above(clean) {
 		if j.links[dir] {
 			fatal("written through " + dir + ", a link the same archive made")
 			break
@@ -724,6 +732,18 @@ func (j *judge) check(e entry) (string, []problem) {
 	}
 	j.seen[clean] = e.kind
 	return clean, out
+}
+
+// above is each folder clean is in, the nearest first. Cut from clean, a path judge gave,
+// where path.Dir reads and copies the whole of one for every folder of it.
+func above(clean string) iter.Seq[string] {
+	return func(yield func(string) bool) {
+		for i := strings.LastIndexByte(clean, '/'); i > 0; i = strings.LastIndexByte(clean[:i], '/') {
+			if !yield(clean[:i]) {
+				return
+			}
+		}
+	}
 }
 
 // folderOf is the folder a call names, as judge spells a path: "docs" for docs/ and
