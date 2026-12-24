@@ -109,7 +109,9 @@ func connectionOf(req plugin.Request) (connection, *view.Error) {
 	// values. What matters is the same thing: it must not be read as a flag.
 	if strings.HasPrefix(c.Host, "-") {
 		return connection{}, view.Errorf("docker.host.invalid",
-			"%q is not a usable daemon address", c.Host).WithInput("host")
+			"%q is not a usable daemon address", c.Host).
+			WithHint(c.setting("host") + " takes an address such as unix:///var/run/docker.sock or ssh://user@host").
+			WithInput("host")
 	}
 	return c, nil
 }
@@ -299,9 +301,10 @@ func classify(ctx context.Context, err error, stderr string, args []string, c co
 		// named an argument the bridge drops.
 		return view.Errorf("docker.unreachable", "%s", msg).
 			WithHint("start Docker, or point this at the right daemon with " + c.sf.SettingName("host", "context"))
-	case strings.Contains(low, "permission denied"):
-		return view.Errorf("docker.denied", "%s", msg).
-			WithHint("this account cannot reach the daemon's socket")
+	// Not what the daemon answers with, which it was reached to say: a program in
+	// a container it may not run is no refusal of this account.
+	case strings.Contains(low, "permission denied") && !strings.HasPrefix(strings.TrimSpace(stderr), daemonSaid):
+		return view.Errorf("docker.denied", "%s", msg).WithHint(c.deniedHint(low))
 	case strings.Contains(low, "no such container"), strings.Contains(low, "no such object"),
 		strings.Contains(low, "no such image"):
 		if c.reached != "" {
@@ -314,22 +317,51 @@ func classify(ctx context.Context, err error, stderr string, args []string, c co
 		// docker could not find is the CLI's own current one — DOCKER_CONTEXT,
 		// or `docker context use` — and no box of this call holds it.
 		unknown := view.Errorf("docker.context.unknown", "%s", msg)
+		setting := c.setting("context")
 		if c.Context != "" {
-			return unknown.WithInput("context")
+			return unknown.WithHint("`docker context ls` lists the ones this machine has, and " + setting + " has to name one of them").
+				WithInput("context")
 		}
-		return unknown
+		return unknown.WithHint("it is the one DOCKER_CONTEXT names, or that `docker context use` chose last: " + setting +
+			" can name another")
 	case msg != "":
 		return view.Errorf("docker.failed", "%s", msg)
 	}
 	return view.Errorf("docker.failed", "docker %s failed: %v", strings.Join(args, " "), err)
 }
 
+// deniedHint is what to do about a daemon this account was not let through to, which is
+// its socket's doing or, for a daemon reached over SSH, the login's.
+func (c connection) deniedHint(low string) string {
+	other := c.setting("host", "context")
+	switch {
+	case strings.Contains(low, "socket"), strings.Contains(low, "unix://"):
+		return "this account may not open the daemon's socket. On Linux the members of its group may, most often the `docker` " +
+			"group, and are as good as root there; " + other + " can name another daemon"
+	case strings.Contains(low, "ssh"):
+		return "the SSH login was refused: that machine has to accept a key this account has"
+	}
+	return "this account was refused by the daemon it asked; " + other + " can name another"
+}
+
+// setting is where the daemon of a call like this one is chosen: in the profile it came
+// through, which is where the host and context came from, or in what the call was given.
+func (c connection) setting(names ...string) string {
+	if c.profile != "" {
+		return "the " + strings.Join(names, " or ") + " of profile " + c.profile
+	}
+	return c.sf.SettingName(names...)
+}
+
+// daemonSaid is how the CLI begins what the daemon answered with, where it was reached.
+const daemonSaid = "Error response from daemon:"
+
 func firstLine(s string) string {
 	s = strings.TrimSpace(s)
 	if i := strings.IndexByte(s, '\n'); i >= 0 {
 		s = s[:i]
 	}
-	return strings.TrimSpace(strings.TrimPrefix(s, "Error response from daemon:"))
+	return strings.TrimSpace(strings.TrimPrefix(s, daemonSaid))
 }
 
 // jsonLines decodes the CLI's `--format json` output, which is one JSON
