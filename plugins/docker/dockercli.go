@@ -272,9 +272,13 @@ func classify(ctx context.Context, err error, stderr string, args []string, c co
 	}
 	var notFound *exec.Error
 	if errors.As(err, &notFound) {
-		return view.Errorf("docker.cli.missing", "docker is not on this machine's PATH").
+		missing := view.Errorf("docker.cli.missing", "docker is not on this machine's PATH").
 			WithHint("this plugin drives the docker CLI rather than linking the Engine SDK, so it " +
 				"needs the binary the operator already uses — install it, or put it on PATH")
+		if c.reached == "" {
+			missing = missing.WithAbsent("No docker command here — install docker and this tile fills in.")
+		}
+		return missing
 	}
 	msg := firstLine(stderr)
 	low := strings.ToLower(msg)

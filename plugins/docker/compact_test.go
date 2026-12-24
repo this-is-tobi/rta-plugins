@@ -362,13 +362,33 @@ func TestADaemonThatDoesNotAnswerIsTheVerdictAndKeepsItsReasonAndItsHint(t *test
 	}
 }
 
-func TestAMissingDockerIsNeverContactedAndTheVerdictSaysSo(t *testing.T) {
+// A machine without docker has no engine to give a verdict on, and a red page about a
+// daemon that was never contacted said something was broken where nothing is. It is the
+// error every other call answers with, and a tile nobody pointed at a daemon says what
+// would fill it in. One that was given a daemon asked about that one, and keeps its error.
+func TestAMissingDockerIsNoVerdictOnAnEngine(t *testing.T) {
 	old := dockerBin
 	dockerBin = "rta-test-no-docker-on-this-path"
 	t.Cleanup(func() { dockerBin = old })
-	rows := rowsByKey(compactPairs(t, map[string]any{}))
-	if want := "fail — the daemon was never contacted"; rows["status"] != want {
-		t.Errorf("status = %q, want %q", rows["status"], want)
+	for _, tc := range []struct {
+		name   string
+		values map[string]any
+		absent string
+	}{
+		{"nothing given", map[string]any{}, "No docker command here — install docker and this tile fills in."},
+		{"the whole page", map[string]any{"detail": true}, "No docker command here — install docker and this tile fills in."},
+		{"a host", map[string]any{"host": "tcp://build.example:2376"}, ""},
+		{"a context", map[string]any{"context": "build"}, ""},
+	} {
+		v, err := runOverview(t.Context(), overviewReq(t, tc.values))
+		verr := view.AsError(err, "docker.test.none")
+		if err == nil || verr.Code != "docker.cli.missing" || verr.Hint == "" {
+			t.Errorf("%s: the overview answers %#v and %v, want docker.cli.missing with what to do", tc.name, v, err)
+			continue
+		}
+		if verr.Absent != tc.absent {
+			t.Errorf("%s: a tile says %q, want %q", tc.name, verr.Absent, tc.absent)
+		}
 	}
 }
 
