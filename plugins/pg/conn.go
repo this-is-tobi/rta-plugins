@@ -544,12 +544,21 @@ func loopback(host string) bool {
 
 // readOnly runs fn inside a READ ONLY transaction.
 //
-// This is what lets pg.query declare Safety: Read honestly. The alternative
+// This is what lets pg.query say that it writes to no table. The alternative
 // is parsing the SQL and refusing anything that looks like a write, which is
 // a game nobody wins — `WITH x AS (DELETE ... RETURNING *) SELECT * FROM x`
 // is a SELECT statement that deletes rows. PostgreSQL enforces this itself,
-// server-side, against the parsed statement rather than against a string, so
-// an agent handed pg.query cannot mutate anything whatever it sends.
+// server-side, against the parsed statement rather than against a string, and
+// for the whole call: a function, a DO block or a procedure is held to it too,
+// can neither commit inside the transaction nor turn it writable once it runs.
+//
+// **It holds the tables, and not everything a statement can do.** A read only
+// transaction runs whatever function the role may call, and one that ends a
+// session (pg_terminate_backend) or writes through another connection (dblink)
+// writes to no table of this one; and it runs COPY ... TO, which writes a file
+// on the server or starts a program there, for a superuser or a role given
+// that. None of it is this transaction's to refuse, so it is the role that
+// decides it, and pg.query says so to whoever grants it.
 func readOnly(ctx context.Context, conn *pgx.Conn, fn func(pgx.Tx) error) error {
 	tx, err := conn.BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
 	if err != nil {
