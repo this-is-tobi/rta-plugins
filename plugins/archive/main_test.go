@@ -200,6 +200,9 @@ func TestNothingIsOverwritten(t *testing.T) {
 	if code(err) != "archive.refused" || !strings.Contains(err.Error(), "overwrite") {
 		t.Errorf("err = %v", err)
 	}
+	if hint := err.(*view.Error).Hint; !strings.Contains(hint, "names another") || strings.Contains(hint, "archive.list") {
+		t.Errorf("hint = %q, which a listing says nothing of", hint)
+	}
 	if b, _ := os.ReadFile(filepath.Join(into, "a.txt")); string(b) != "mine" {
 		t.Errorf("a.txt = %q", b)
 	}

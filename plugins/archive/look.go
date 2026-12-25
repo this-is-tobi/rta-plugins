@@ -103,10 +103,10 @@ func lookFor(ctx context.Context, req plugin.Request, src *source) (*looked, *vi
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if j.count >= req.Int("max-entries") {
+		clean, problems := j.check(e)
+		if j.over(req.Int("max-entries")) {
 			return errTooMany
 		}
-		clean, problems := j.check(e)
 		l.list(e, clean, problems)
 		return l.consider(src, e, clean, problems, content)
 	})

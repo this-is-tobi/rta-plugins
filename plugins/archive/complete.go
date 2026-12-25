@@ -43,10 +43,10 @@ func suggestNames(foldersOnly bool) func(context.Context, plugin.Request) []stri
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			if j.count >= req.Int("max-entries") {
+			clean, _ := j.check(e)
+			if j.over(req.Int("max-entries")) {
 				return errStop
 			}
-			clean, _ := j.check(e)
 			if clean == "" || !utf8.ValidString(e.name) {
 				return nil
 			}

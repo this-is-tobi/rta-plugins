@@ -79,11 +79,11 @@ func runList(ctx context.Context, req plugin.Request) (view.View, error) {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if j.count >= req.Int("max-entries") {
+		clean, problems := j.check(e)
+		if j.over(req.Int("max-entries")) {
 			tooMany = true
 			return errStop
 		}
-		clean, problems := j.check(e)
 		if fatalOf(problems) {
 			refused++
 		} else if len(problems) > 0 {

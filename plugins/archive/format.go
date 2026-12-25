@@ -633,19 +633,30 @@ func specialName(m fs.FileMode) string {
 // what it has seen, since the tricks it exists for are pairs: a link and then
 // a file written through it, a name and then the same name again.
 type judge struct {
-	seen  map[string]kind
-	links map[string]bool
-	count int
+	seen map[string]kind
+	// folders are the ones that no entry declares, each made for what is in it.
+	folders map[string]bool
+	links   map[string]bool
+	count   int
 }
 
-func newJudge() *judge { return &judge{seen: map[string]kind{}, links: map[string]bool{}} }
+func newJudge() *judge {
+	return &judge{seen: map[string]kind{}, folders: map[string]bool{}, links: map[string]bool{}}
+}
+
+// over is whether what the archive makes is more than the operator lets one hold. A folder
+// that only a path names is made on the disk as a declared one is, and one path can name two
+// thousand: counted by its entries alone, a small file made millions of them.
+func (j *judge) over(most int) bool { return j.count+len(j.folders) > most }
 
 // problem is what judge found wrong with one entry. A fatal one refuses the
 // archive; a note is something unpacking changes, and says so. twin marks the one that is
-// about another entry, at the same path, and not about this one.
+// about another entry, at the same path, and not about this one. here marks the one that is
+// about the folder it would unpack into, which another folder may not have.
 type problem struct {
 	fatal bool
 	twin  bool
+	here  bool
 	text  string
 }
 
@@ -688,14 +699,25 @@ func (j *judge) check(e entry) (string, []problem) {
 	if prior, ok := j.seen[clean]; ok && (prior != kindDir || e.kind != kindDir) {
 		out = append(out, problem{fatal: true, twin: true, text: "a second entry for the same path"})
 	}
+	if e.kind == kindDir {
+		delete(j.folders, clean)
+	} else if j.folders[clean] {
+		fatal("in the place of " + named(clean) + ", a folder that other entries are in")
+	}
+	// Above a folder that is known, each one is.
+	known := false
 	for dir := range above(clean) {
 		if j.links[dir] {
 			fatal("written through " + named(dir) + ", a link the same archive made")
 			break
 		}
-		if k, ok := j.seen[dir]; ok && k != kindDir {
+		k, declared := j.seen[dir]
+		if declared && k != kindDir {
 			fatal("below " + named(dir) + ", which the archive made a " + k.String())
 			break
+		}
+		if known = known || declared || j.folders[dir]; !known {
+			j.folders[dir] = true
 		}
 	}
 	if e.kind == kindFile || e.kind == kindSymlink {
