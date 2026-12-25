@@ -7,29 +7,29 @@
 #
 # Regenerate with `rta plugin manifest` rather than editing.
 name: mysql
-version: 0.20.1
+version: 0.21.0
 summary: "MySQL: connection health, schema, rows, activity and replication"
 homepage: https://github.com/this-is-tobi/rta-plugins/tree/main/plugins/mysql
 platforms:
 - os: darwin
   arch: amd64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fmysql%2Fv0.20.1/rta-plugin-mysql_0.20.1_darwin_amd64.tar.gz
-  sha256: a2eec73d4f2f50f147b0c5c9c514fb7d3acdbce57c9fad202e0ace0048f94d85
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fmysql%2Fv0.21.0/rta-plugin-mysql_0.21.0_darwin_amd64.tar.gz
+  sha256: 2d4bca7d1f282f67019c33428f92a9d9c97863d5ccad9776941de69e3afb5b4f
   bin: rta-plugin-mysql
 - os: darwin
   arch: arm64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fmysql%2Fv0.20.1/rta-plugin-mysql_0.20.1_darwin_arm64.tar.gz
-  sha256: 39cbf4aa3f3ea44ea07643e7a45f5160ab1523a961a6480e060321711f9de1a0
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fmysql%2Fv0.21.0/rta-plugin-mysql_0.21.0_darwin_arm64.tar.gz
+  sha256: a8da74d777f39b574e0553454d748e7c2c477412167b8d238e9dd234fe93b974
   bin: rta-plugin-mysql
 - os: linux
   arch: amd64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fmysql%2Fv0.20.1/rta-plugin-mysql_0.20.1_linux_amd64.tar.gz
-  sha256: 143b0df1a63839f1c68b27c46ca506efb80318ea5a812b6ab4080431e59686ce
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fmysql%2Fv0.21.0/rta-plugin-mysql_0.21.0_linux_amd64.tar.gz
+  sha256: 4d32c79c46ff04bfc82b3a97584f81af45be03eccf8f459d1aa533202fd19886
   bin: rta-plugin-mysql
 - os: linux
   arch: arm64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fmysql%2Fv0.20.1/rta-plugin-mysql_0.20.1_linux_arm64.tar.gz
-  sha256: 40a4480de77b5f9f24d9e4c3e9d3613a49364ebf6de7e560ad13c3227471ef04
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fmysql%2Fv0.21.0/rta-plugin-mysql_0.21.0_linux_arm64.tar.gz
+  sha256: bcc373a8423c22ce08a1c5d90c5f86ba4ba10d09cfffbf1cd0e20495dfdd3539
   bin: rta-plugin-mysql
 capabilities:
 - id: mysql.overview
@@ -53,6 +53,14 @@ capabilities:
 - id: mysql.activity
   summary: What every connected session is doing right now
   safety: write
+- id: mysql.session.cancel
+  summary: Cancel what one session runs, and leave it connected
+  safety: write
+  grant: true
+- id: mysql.session.end
+  summary: "End one client's session: its connection closes and its open transaction is rolled back"
+  safety: destructive
+  grant: true
 - id: mysql.replication.status
   summary: "Replication and Group Replication state in one place: role, lag, positions, replicas, group"
   safety: read

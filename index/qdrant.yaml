@@ -7,29 +7,29 @@
 #
 # Regenerate with `rta plugin manifest` rather than editing.
 name: qdrant
-version: 0.16.2
+version: 0.16.3
 summary: "Qdrant: collections, their configuration and index health"
 homepage: https://github.com/this-is-tobi/rta-plugins/tree/main/plugins/qdrant
 platforms:
 - os: darwin
   arch: amd64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fqdrant%2Fv0.16.2/rta-plugin-qdrant_0.16.2_darwin_amd64.tar.gz
-  sha256: fcfd441e5ef983b2c2fb5c66635a284f5dc714f833607ec3d83b21518d35bbb5
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fqdrant%2Fv0.16.3/rta-plugin-qdrant_0.16.3_darwin_amd64.tar.gz
+  sha256: 96905564d9e7d86da278a38e5f2a23dac58ffd3e00c471e2d6e304776ed908c0
   bin: rta-plugin-qdrant
 - os: darwin
   arch: arm64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fqdrant%2Fv0.16.2/rta-plugin-qdrant_0.16.2_darwin_arm64.tar.gz
-  sha256: 4d61059a75dd3c050503316391c50c0f1e6f674a2d3524e9c06a23d6f668b553
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fqdrant%2Fv0.16.3/rta-plugin-qdrant_0.16.3_darwin_arm64.tar.gz
+  sha256: 70cff9bd6c30f78dfbd9e75612acd937bb78e451469ff39a0e27ebda3a3c29fd
   bin: rta-plugin-qdrant
 - os: linux
   arch: amd64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fqdrant%2Fv0.16.2/rta-plugin-qdrant_0.16.2_linux_amd64.tar.gz
-  sha256: e6566540ef9a9b4696f87c34bcb33be230fc4bbe2ec48d03f4de24e1481d338a
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fqdrant%2Fv0.16.3/rta-plugin-qdrant_0.16.3_linux_amd64.tar.gz
+  sha256: 47effd5d9030e0a62da78c5226d7e75c6ce11c6bf42170cca4b0839633caf1c6
   bin: rta-plugin-qdrant
 - os: linux
   arch: arm64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fqdrant%2Fv0.16.2/rta-plugin-qdrant_0.16.2_linux_arm64.tar.gz
-  sha256: 24a7b0434da1906b1f5b3613d626a1a0e1d063f6f3fcd5500b7d0f6355ce09a6
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fqdrant%2Fv0.16.3/rta-plugin-qdrant_0.16.3_linux_arm64.tar.gz
+  sha256: e8a71893df69652cd39f4ff5eadc6de4f74f679f3fbb84143bf330b46ac0e6db
   bin: rta-plugin-qdrant
 capabilities:
 - id: qdrant.overview
