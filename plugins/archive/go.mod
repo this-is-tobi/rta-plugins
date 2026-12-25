@@ -10,7 +10,7 @@ godebug x509sslcertoverrideplatform=0
 require (
 	filippo.io/age v1.4.0
 	github.com/klauspost/compress v1.21.0
-	github.com/this-is-tobi/rta v0.83.0
+	github.com/this-is-tobi/rta v0.84.0
 )
 
 require (

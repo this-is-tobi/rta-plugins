@@ -184,7 +184,7 @@ func TestObjectGetDumpsWhatIsNotText(t *testing.T) {
 	for _, tc := range []struct {
 		name, body, want string
 	}{
-		{"a PNG", "\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR", "00000000  89 50 4e 47 0d 0a 1a 0a  00 00 00 0d 49 48 44 52  |.PNG........IHDR|"},
+		{"a PNG", "\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR", "00000000  89 50 4e 47 0d 0a 1a 0a  00 00 00 0d 49 48 44 52  .PNG........IHDR"},
 		{"text", "line one\nline two\n", "line one\nline two\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
