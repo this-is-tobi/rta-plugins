@@ -52,6 +52,21 @@ func hasNext(links []link) bool {
 	return false
 }
 
+// askFor is one past the limit of a listing. Nova, Cinder and Neutron give a
+// next link to any page that is full, which a list of exactly the limit is, so a
+// link alone does not tell a list that was cut from one that is all there is.
+func askFor(limit int) string { return strconv.Itoa(limit + 1) }
+
+// bounded cuts rows back to limit, and says whether the list goes on: past the
+// rows cut off, or past a page the cloud capped below what was asked, which it
+// marks with a next link.
+func bounded[T any](rows []T, limit int, links []link) ([]T, bool) {
+	if len(rows) > limit {
+		return rows[:limit], true
+	}
+	return rows, hasNext(links)
+}
+
 // The project and the region of a row are the same on every one of a list, and no news to
 // whoever reads it: a line too short for the whole does without them before anything else.
 // They are for the keys on the row, which act there and nowhere else (rowKey).
@@ -120,7 +135,7 @@ func serverListCapability() plugin.Capability {
 func runServerList(ctx context.Context, req plugin.Request) (view.View, error) {
 	return withSession(ctx, req, func(ctx context.Context, s *session) (view.View, error) {
 		limit := req.Int("limit")
-		q := url.Values{"limit": {strconv.Itoa(limit)}}
+		q := url.Values{"limit": {askFor(limit)}}
 		if st := strings.TrimSpace(req.String("status")); st != "" {
 			q.Set("status", strings.ToUpper(st))
 		}
@@ -134,11 +149,12 @@ func runServerList(ctx context.Context, req plugin.Request) (view.View, error) {
 		if verr := s.get(ctx, computeTypes, "servers/detail", q, &answer); verr != nil {
 			return nil, verr
 		}
+		servers, more := bounded(answer.Servers, limit, answer.Links)
 		t := view.Table{Columns: []view.Column{{Name: "Name", Kind: view.KindName}, {Name: "Status", Kind: view.KindStatus}, {Name: "Flavor", Priority: 1},
 			col("Addresses"), {Name: "Zone", Priority: 3}, {Name: "Created", Kind: view.KindTimestamp, Priority: 2}, col("Fault"),
-			idCol(answer.Servers, func(sv serverRep) string { return sv.Name })}}
+			idCol(servers, func(sv serverRep) string { return sv.Name })}}
 		t.Columns = append(t.Columns, placeColumns()...)
-		for _, sv := range answer.Servers {
+		for _, sv := range servers {
 			flavor := sv.Flavor.OriginalName
 			if flavor == "" {
 				flavor = sv.Flavor.ID
@@ -147,7 +163,7 @@ func runServerList(ctx context.Context, req plugin.Request) (view.View, error) {
 				view.Plain(sv.Zone), stampCell(time.Time(sv.Created)), view.Plain(sv.reason()), view.Plain(sv.ID)},
 				s.placeCells(computeTypes)...)...)
 		}
-		if hasNext(answer.Links) {
+		if more {
 			t = partial(t, limit, "server", req.Surface())
 		}
 		return finish(t, "no servers"), nil
@@ -248,17 +264,18 @@ func runNetworkList(ctx context.Context, req plugin.Request) (view.View, error) 
 			Networks []networkRep `json:"networks"`
 			Links    []link       `json:"networks_links"`
 		}
-		if verr := s.get(ctx, networkTypes, s.neutronPath("networks"), url.Values{"limit": {strconv.Itoa(limit)}}, &answer); verr != nil {
+		if verr := s.get(ctx, networkTypes, s.neutronPath("networks"), url.Values{"limit": {askFor(limit)}}, &answer); verr != nil {
 			return nil, verr
 		}
+		networks, more := bounded(answer.Networks, limit, answer.Links)
 		t := view.Table{Columns: []view.Column{col("Name"), {Name: "Status", Kind: view.KindStatus}, col("Shared"),
 			col("External"), {Name: "Subnets", Kind: view.KindNumber}, {Name: "MTU", Kind: view.KindNumber},
-			idCol(answer.Networks, func(n networkRep) string { return n.Name })}}
-		for _, n := range answer.Networks {
+			idCol(networks, func(n networkRep) string { return n.Name })}}
+		for _, n := range networks {
 			t.Add(view.Plain(n.Name), networkCell(n.Status), view.Plain(yesNo(n.Shared)), view.Plain(yesNo(n.External)),
 				view.Count(len(n.Subnets)), view.Count(n.MTU), view.Plain(n.ID))
 		}
-		if hasNext(answer.Links) {
+		if more {
 			t = partial(t, limit, "network", req.Surface())
 		}
 		return finish(t, "no networks"), nil
@@ -321,7 +338,7 @@ func snapshotRow() plugin.Action {
 func runVolumeList(ctx context.Context, req plugin.Request) (view.View, error) {
 	return withSession(ctx, req, func(ctx context.Context, s *session) (view.View, error) {
 		limit := req.Int("limit")
-		q := url.Values{"limit": {strconv.Itoa(limit)}}
+		q := url.Values{"limit": {askFor(limit)}}
 		if st := strings.TrimSpace(req.String("status")); st != "" {
 			q.Set("status", strings.ToLower(st))
 		}
@@ -332,12 +349,13 @@ func runVolumeList(ctx context.Context, req plugin.Request) (view.View, error) {
 		if verr := s.get(ctx, volumeTypes, "volumes/detail", q, &answer); verr != nil {
 			return nil, verr
 		}
+		volumes, more := bounded(answer.Volumes, limit, answer.Links)
 		t := view.Table{Columns: []view.Column{{Name: "Name", Kind: view.KindName}, {Name: "Status", Kind: view.KindStatus}, {Name: "Size", Kind: view.KindBytes},
 			{Name: "Type", Priority: 2}, {Name: "Bootable", Priority: 4}, {Name: "Attached to", Priority: 1},
 			{Name: "Created", Kind: view.KindTimestamp, Priority: 3},
-			idCol(answer.Volumes, func(v volumeRep) string { return v.Name })}}
+			idCol(volumes, func(v volumeRep) string { return v.Name })}}
 		t.Columns = append(t.Columns, placeColumns()...)
-		for _, v := range answer.Volumes {
+		for _, v := range volumes {
 			var attached []string
 			for _, a := range v.Attachments {
 				attached = append(attached, a.ServerID+" "+a.Device)
@@ -346,7 +364,7 @@ func runVolumeList(ctx context.Context, req plugin.Request) (view.View, error) {
 				view.Plain(v.VolumeType), view.Plain(v.Bootable), view.Plain(strings.Join(attached, ", ")),
 				stampCell(time.Time(v.Created)), view.Plain(v.ID)}, s.placeCells(volumeTypes)...)...)
 		}
-		if hasNext(answer.Links) {
+		if more {
 			t = partial(t, limit, "volume", req.Surface())
 		}
 		return finish(t, "no volumes"), nil
