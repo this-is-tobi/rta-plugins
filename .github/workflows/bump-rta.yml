@@ -83,7 +83,10 @@ jobs:
         # held to it: what somebody pushes in between is refused, not lost.
         branch="bump-rta-$version"
         tip=$(git ls-remote origin "refs/heads/$branch" | cut -f1)
-        open_pr=$(gh pr list --head "$branch" --state open --json number --jq '.[0].number // empty')
+        # A fork may use the same branch name, and a pull request from one is
+        # not this workflow's: counted, it would keep the bump from opening.
+        open_pr=$(gh pr list --head "$branch" --state open --json number,isCrossRepository \
+          --jq 'map(select(.isCrossRepository | not)) | .[0].number // empty')
         if [ -n "$open_pr" ]; then
           # main may have changed what the bump changes since. A pull request that
           # conflicts cannot be merged and gets no CI run, so it is written again
@@ -110,7 +113,8 @@ jobs:
             exit 0
           fi
           echo "pull request #$open_pr conflicts with main; it will be rewritten"
-        elif [ "$EVENT" = schedule ] && [ -n "$(gh pr list --head "$branch" --state all --json number --jq '.[].number')" ]; then
+        elif [ "$EVENT" = schedule ] && [ -n "$(gh pr list --head "$branch" --state all --json number,isCrossRepository \
+          --jq '.[] | select(.isCrossRepository | not) | .number')" ]; then
           # Somebody closed it, which is an answer: the schedule does not ask
           # again every two hours. Running the workflow by hand does.
           echo "a pull request for $version is closed already; run this workflow by hand to open another"; exit 0
