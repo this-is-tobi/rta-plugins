@@ -152,19 +152,20 @@ func runFloatingipList(ctx context.Context, req plugin.Request) (view.View, erro
 			IPs   []floatingRep `json:"floatingips"`
 			Links []link        `json:"floatingips_links"`
 		}
-		if verr := s.get(ctx, networkTypes, s.neutronPath("floatingips"), url.Values{"limit": {strconv.Itoa(limit)}}, &answer); verr != nil {
+		if verr := s.get(ctx, networkTypes, s.neutronPath("floatingips"), url.Values{"limit": {askFor(limit)}}, &answer); verr != nil {
 			return nil, verr
 		}
 		t := view.Table{Columns: []view.Column{col("Address"), {Name: "Status", Kind: view.KindStatus}, col("Fixed address"),
 			col("Description"), {Name: "ID", Role: view.RoleID}}}
-		for _, ip := range answer.IPs {
+		ips, more := bounded(answer.IPs, limit, answer.Links)
+		for _, ip := range ips {
 			status := networkCell(ip.Status)
 			if ip.PortID == "" {
 				status = view.Status("unattached", "warn")
 			}
 			t.Add(view.Plain(ip.Address), status, view.Plain(ip.Fixed), view.Plain(ip.Description), view.Plain(ip.ID))
 		}
-		if hasNext(answer.Links) {
+		if more {
 			t = partial(t, limit, "floating address", req.Surface())
 		}
 		return finish(t, "no floating addresses"), nil
