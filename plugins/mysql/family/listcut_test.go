@@ -2,6 +2,7 @@ package family
 
 import (
 	"database/sql/driver"
+	"slices"
 	"strings"
 	"testing"
 
@@ -61,8 +62,13 @@ func TestAListingThatWasCutOffSaysSo(t *testing.T) {
 					said = &cut.Warnings[i]
 				}
 			}
-			if len(cut.Rows) != 2 || cut.Total != 2 {
-				t.Errorf("rows = %d, total = %d, want the bound of 2 with the extra row dropped", len(cut.Rows), cut.Total)
+			if len(cut.Rows) != 2 {
+				t.Errorf("rows = %d, want the bound of 2 with the extra row dropped", len(cut.Rows))
+			}
+			// A field says it goes on, for what reads the answer without reading
+			// the sentence: a Total of the rows sent would say they are all of them.
+			if !cut.More || cut.Total != 0 {
+				t.Errorf("more = %v, total = %d, want a list that goes on, uncounted", cut.More, cut.Total)
 			}
 			if said == nil {
 				t.Fatalf("a listing cut at 2 said nothing: %+v", cut.Warnings)
@@ -74,6 +80,9 @@ func TestAListingThatWasCutOffSaysSo(t *testing.T) {
 			whole, err := tc.run(3)
 			if err != nil {
 				t.Fatal(err)
+			}
+			if whole.More || whole.Total != len(whole.Rows) || len(whole.Rows) != 3 {
+				t.Errorf("a listing that ends on its bound: more = %v, total = %d of %d rows", whole.More, whole.Total, len(whole.Rows))
 			}
 			for _, w := range whole.Warnings {
 				if w.Code == "mysql.list.partial" {
@@ -95,7 +104,19 @@ func TestAListingCutOnPurposeIsQuiet(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(cut.Rows) != 2 || len(cut.Warnings) != 0 {
-		t.Errorf("%d rows and warnings %+v, want two rows and none", len(cut.Rows), cut.Warnings)
+	// Neither a count of the rows kept, which would read as all the databases,
+	// nor More, which would offer to read a page that takes no limit.
+	if len(cut.Rows) != 2 || len(cut.Warnings) != 0 || cut.More || cut.Total != 0 {
+		t.Errorf("%d rows, warnings %+v, more %v, total %d; want two rows and nothing else",
+			len(cut.Rows), cut.Warnings, cut.More, cut.Total)
+	}
+}
+
+// At a thousand there is no higher limit to ask for.
+func TestAtTheMostAListingTakesNoHintSaysRaiseIt(t *testing.T) {
+	table := view.Table{Rows: slices.Repeat([][]string{{"x"}}, mostListed+1)}
+	cut := cutAtLimit(table, mostListed, "table", true, plugin.SurfaceCLI)
+	if !cut.More || len(cut.Warnings) != 1 || strings.Contains(cut.Warnings[0].Hint, "raise") {
+		t.Errorf("more = %v, warnings = %+v; want the list to go on and no advice to raise the limit", cut.More, cut.Warnings)
 	}
 }

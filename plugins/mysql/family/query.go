@@ -226,7 +226,7 @@ func activityCapability() plugin.Capability {
 			})
 		},
 		Actions: sessionKeys(""),
-	}, plugin.Field{Name: "limit", Short: "n", Type: plugin.Int, Config: "activity.limit", Default: 50, Min: 1, Max: 1000,
+	}, plugin.Field{Name: "limit", Short: "n", Type: plugin.Int, Config: "activity.limit", Default: 50, Min: 1, Max: mostListed,
 		Help: "how many sessions to show"})
 }
 
@@ -310,7 +310,6 @@ func activityView(ctx context.Context, db *sql.DB, req plugin.Request, withState
 		return nil, classify(err, req)
 	}
 	t = cutAtLimit(t, limit, "session", say, req.Surface())
-	t.Total = len(t.Rows)
 	t.Empty = "no active sessions"
 	if hidden := hiddenSessions(ctx, db); hidden > 0 {
 		t.Warnings = append(t.Warnings, view.Error{
@@ -324,6 +323,9 @@ func activityView(ctx context.Context, db *sql.DB, req plugin.Request, withState
 	return t, nil
 }
 
+// mostListed is the most one call lists, the bound of each listing's limit.
+const mostListed = 1000
+
 // cutAtLimit cuts a listing back to the bound it was asked for. The queries
 // ask one row past it, which is what tells a listing that ends on its bound
 // from one that was cut off — the difference between "that is all of them" and
@@ -331,11 +333,17 @@ func activityView(ctx context.Context, db *sql.DB, req plugin.Request, withState
 // ended at its bound reads exactly like a server with that many databases, or
 // tables, or sessions on it, which is the answer an agent would act on.
 //
+// It also stamps the Total: of the rows, where they are all there are, and none
+// where the list goes on, since a Total of the rows sent would say it does not.
+// The sentence of the warning is for a person. A program is told by More
+// (view.Table.More), and the key that asks for more rows goes by it.
+//
 // say is false where the cut is the point: the overview's ten largest
-// databases are ten on purpose, and a warning there would name a `limit` the
-// overview does not take.
+// databases are ten on purpose, and a warning or More there would send its
+// reader to a `limit` the overview does not take.
 func cutAtLimit(t view.Table, limit int, noun string, say bool, sf plugin.Surface) view.Table {
 	if len(t.Rows) <= limit {
+		t.Total = len(t.Rows)
 		return t
 	}
 	// The values with the rows they stand beside, or the one past the bound
@@ -345,10 +353,15 @@ func cutAtLimit(t view.Table, limit int, noun string, say bool, sf plugin.Surfac
 		t.Values = t.Values[:limit]
 	}
 	if say {
+		t.More = true
+		hint := "raise " + sf.InputName("limit") + ", up to " + strconv.Itoa(mostListed)
+		if limit >= mostListed {
+			hint = strconv.Itoa(mostListed) + " is the most one call lists"
+		}
 		t.Warnings = append(t.Warnings, view.Error{
 			Code:    engine.NS + ".list.partial",
 			Message: "stopped at " + format.CountOf(limit, noun) + "; there are more",
-			Hint:    "raise " + sf.InputName("limit"),
+			Hint:    hint,
 		})
 	}
 	return t
