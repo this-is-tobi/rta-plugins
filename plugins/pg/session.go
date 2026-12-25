@@ -548,11 +548,12 @@ func sessionInputs(without string) []plugin.Field {
 //
 // The two letters are the ones the other plugins have for the gentler and the harder of a
 // pair, X and x. Neither runs on the press: a line asks about the first, and the second opens
-// the page every destructive target has.
+// the page every destructive target has, with no form before it: the row says which session,
+// and the only other boxes a form had were where the server is, which the list was read with.
 func sessionKeys(section string) []plugin.Action {
 	return []plugin.Action{
 		{Key: "X", Label: "cancel statement", Target: "pg.session.cancel", Source: plugin.ActionRow, Confirm: true,
 			Section: section},
-		{Key: "x", Label: "end session", Target: "pg.session.end", Source: plugin.ActionRow, Section: section},
+		{Key: "x", Label: "end session", Target: "pg.session.end", Source: plugin.ActionRow, Bare: true, Section: section},
 	}
 }

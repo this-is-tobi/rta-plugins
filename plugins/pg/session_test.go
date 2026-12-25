@@ -780,12 +780,12 @@ func TestTheTextOfAStatementIsNeverAskedFor(t *testing.T) {
 }
 
 // Both lists hand a key all that tells the session apart, on the row and by the names the
-// inputs have.
+// inputs have. The key that ends one opens the page that asks, with no form before it.
 func TestAKeyOnASessionHandsOverWhatTellsItApart(t *testing.T) {
 	keys := func(section string) []plugin.Action {
 		return []plugin.Action{
 			{Key: "X", Label: "cancel statement", Target: "pg.session.cancel", Source: plugin.ActionRow, Confirm: true, Section: section},
-			{Key: "x", Label: "end session", Target: "pg.session.end", Source: plugin.ActionRow, Section: section},
+			{Key: "x", Label: "end session", Target: "pg.session.end", Source: plugin.ActionRow, Bare: true, Section: section},
 		}
 	}
 	if got := findCapability(t, "pg.activity").Actions; !reflect.DeepEqual(got, keys("")) {
