@@ -163,10 +163,7 @@ func runServerList(ctx context.Context, req plugin.Request) (view.View, error) {
 				view.Plain(sv.Zone), stampCell(time.Time(sv.Created)), view.Plain(sv.reason()), view.Plain(sv.ID)},
 				s.placeCells(computeTypes)...)...)
 		}
-		if more {
-			t = partial(t, limit, "server", req.Surface())
-		}
-		return finish(t, "no servers"), nil
+		return listing(t, "no servers", more, limit, "server", req.Surface()), nil
 	})
 }
 
@@ -275,10 +272,7 @@ func runNetworkList(ctx context.Context, req plugin.Request) (view.View, error) 
 			t.Add(view.Plain(n.Name), networkCell(n.Status), view.Plain(yesNo(n.Shared)), view.Plain(yesNo(n.External)),
 				view.Count(len(n.Subnets)), view.Count(n.MTU), view.Plain(n.ID))
 		}
-		if more {
-			t = partial(t, limit, "network", req.Surface())
-		}
-		return finish(t, "no networks"), nil
+		return listing(t, "no networks", more, limit, "network", req.Surface()), nil
 	})
 }
 
@@ -364,10 +358,7 @@ func runVolumeList(ctx context.Context, req plugin.Request) (view.View, error) {
 				view.Plain(v.VolumeType), view.Plain(v.Bootable), view.Plain(strings.Join(attached, ", ")),
 				stampCell(time.Time(v.Created)), view.Plain(v.ID)}, s.placeCells(volumeTypes)...)...)
 		}
-		if more {
-			t = partial(t, limit, "volume", req.Surface())
-		}
-		return finish(t, "no volumes"), nil
+		return listing(t, "no volumes", more, limit, "volume", req.Surface()), nil
 	})
 }
 

@@ -49,6 +49,49 @@ func listedFrom(t *testing.T, id string, limit int, path, body string) (view.Tab
 	return tbl, f
 }
 
+// A list cut at its limit says it goes on in a field, for what reads the answer
+// without reading the sentence, and a whole one says how long it is.
+func TestAListCutAtItsLimitSaysItGoesOn(t *testing.T) {
+	for _, l := range listsOfACloud {
+		cut, _ := listedFrom(t, l.id, 2, l.path, answerOf(l.key, l.row, 3, true))
+		if !cut.More || cut.Total != 0 {
+			t.Errorf("%s cut: more = %v, total = %d; want a list that goes on, uncounted", l.id, cut.More, cut.Total)
+		}
+		if len(cut.Warnings) != 1 || !strings.Contains(cut.Warnings[0].Hint, "up to 1000") {
+			t.Errorf("%s cut: warnings = %+v", l.id, cut.Warnings)
+		}
+		whole, _ := listedFrom(t, l.id, 2, l.path, answerOf(l.key, l.row, 2, false))
+		if whole.More || whole.Total != 2 {
+			t.Errorf("%s whole: more = %v, total = %d; want a list of two", l.id, whole.More, whole.Total)
+		}
+	}
+}
+
+// Asking for more gives the same page back where the cloud caps it below what
+// was asked, so the list does not say More, which the key that raises the limit
+// goes by, and offers no higher limit.
+func TestAPageTheCloudCapsIsNotAskedForMore(t *testing.T) {
+	for _, l := range listsOfACloud {
+		capped, _ := listedFrom(t, l.id, 2, l.path, answerOf(l.key, l.row, 1, true))
+		if capped.More || capped.Total != 0 {
+			t.Errorf("%s: more = %v, total = %d; want neither", l.id, capped.More, capped.Total)
+		}
+		if len(capped.Warnings) != 1 || !strings.HasPrefix(capped.Warnings[0].Message, "the cloud answered 1 ") ||
+			strings.Contains(capped.Warnings[0].Hint, "limit") {
+			t.Errorf("%s: warnings = %+v, want the cloud\x27s own page named and no limit offered", l.id, capped.Warnings)
+		}
+	}
+}
+
+// At a thousand there is no higher limit to ask for.
+func TestAtTheMostACallListsNoHintSaysRaiseIt(t *testing.T) {
+	l := listsOfACloud[0]
+	cut, _ := listedFrom(t, l.id, mostListed, l.path, answerOf(l.key, l.row, mostListed+1, true))
+	if !cut.More || len(cut.Warnings) != 1 || strings.Contains(cut.Warnings[0].Hint, "raise") {
+		t.Errorf("more = %v, warnings = %+v; want the list to go on and no advice to raise the limit", cut.More, cut.Warnings)
+	}
+}
+
 // Nova, Cinder and Neutron give a next link to a page that is full, which a
 // list of exactly the limit is, so a listing asks for one row past it and says
 // there are more only when one comes.
@@ -64,11 +107,6 @@ func TestAListOfExactlyTheLimitIsWhole(t *testing.T) {
 		cut, _ := listedFrom(t, l.id, 2, l.path, answerOf(l.key, l.row, 3, true))
 		if len(cut.Rows) != 2 || len(cut.Warnings) != 1 || cut.Warnings[0].Code != "openstack.list.partial" {
 			t.Errorf("%s cut: %d rows, warnings %+v; want 2 and one saying there are more", l.id, len(cut.Rows), cut.Warnings)
-		}
-		// A cloud can cap a page below what was asked, and only its link says so.
-		capped, _ := listedFrom(t, l.id, 2, l.path, answerOf(l.key, l.row, 1, true))
-		if len(capped.Warnings) != 1 {
-			t.Errorf("%s capped by the cloud: warnings %+v, want one saying there are more", l.id, capped.Warnings)
 		}
 	}
 }
