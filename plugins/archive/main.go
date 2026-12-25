@@ -98,7 +98,7 @@ func limitFields() []plugin.Field {
 		{Name: "max-mib", Type: plugin.Int, Config: "max-mib", Default: 2048, Min: 1, Max: 1 << 20, Local: true,
 			Help: "the most an archive may unpack to, in MiB"},
 		{Name: "max-entries", Type: plugin.Int, Config: "max-entries", Default: 100000, Min: 1, Max: 10000000, Local: true,
-			Help: "the most entries an archive may hold"},
+			Help: "the most entries an archive may hold, each folder that only their paths name counted as one"},
 		{Name: "max-ratio", Type: plugin.Int, Config: "max-ratio", Default: 1000, Min: 2, Max: 1000000, Local: true,
 			Help: "the most an archive may unpack to, as a multiple of its own size"},
 	}

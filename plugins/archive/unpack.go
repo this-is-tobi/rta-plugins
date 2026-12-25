@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path"
+	"slices"
 	"sort"
 	"strings"
 
@@ -172,21 +173,22 @@ func judgeAll(ctx context.Context, req plugin.Request, src *source, root *os.Roo
 	j := newJudge()
 	t := &tally{}
 	var refusals []string
-	refused := 0
+	refused, itself := 0, false
 	linked := map[string]bool{}
 	err := src.walk(b, func(e entry, content io.Reader) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if j.count >= req.Int("max-entries") {
+		clean, problems := j.check(e)
+		if j.over(req.Int("max-entries")) {
 			return errTooMany
 		}
-		clean, problems := j.check(e)
 		if clean != "" && root != nil {
 			problems = append(problems, existing(root, clean, e.kind, linked)...)
 		}
 		if fatalOf(problems) {
 			refused++
+			itself = itself || slices.ContainsFunc(problems, func(p problem) bool { return p.fatal && !p.here })
 			if len(refusals) < 5 {
 				refusals = append(refusals, format.Clip(plugin.ListedName(e.name), 80)+": "+texts(problems))
 			}
@@ -211,10 +213,15 @@ func judgeAll(ctx context.Context, req plugin.Request, src *source, root *os.Roo
 		return nil, verr
 	}
 	if refused > 0 {
-		msg := "refused, nothing written: " + format.CountOf(refused, "entry") + " would not stay safely inside the folder — " +
+		msg := "refused, nothing written: " + format.CountOf(refused, "entry") + " with a problem — " +
 			strings.Join(refusals, " | ")
-		return nil, view.Errorf("archive.refused", "%s", msg).
-			WithHint("archive.list with " + req.Surface().InputName("problems") + " shows every entry refused and why")
+		hint := "archive.list with " + req.Surface().InputName("problems") + " shows every entry refused and why"
+		if !itself {
+			// A listing knows nothing of the folder, and has nothing against these.
+			hint = "it is the folder that does not take it, and not the archive that is at fault: " +
+				req.Surface().InputName("into") + " names another"
+		}
+		return nil, view.Errorf("archive.refused", "%s", msg).WithHint(hint)
 	}
 	return t, nil
 }
@@ -233,14 +240,14 @@ func existing(root *os.Root, name string, k kind, linked map[string]bool) []prob
 			linked[dir] = is
 		}
 		if is {
-			return []problem{{fatal: true, text: "would be written through " + named(dir) + ", a link already in the folder"}}
+			return []problem{{fatal: true, here: true, text: "would be written through " + named(dir) + ", a link already in the folder"}}
 		}
 	}
 	info, err := root.Lstat(name)
 	if err != nil || (k == kindDir && info.IsDir()) {
 		return nil
 	}
-	return []problem{{fatal: true, text: "would overwrite what is already there"}}
+	return []problem{{fatal: true, here: true, text: "would overwrite what is already there"}}
 }
 
 var errTooMany = errors.New("too many entries")
@@ -275,10 +282,10 @@ func unpack(ctx context.Context, req plugin.Request, src *source, root *os.Root)
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if j.count >= req.Int("max-entries") {
+		clean, problems := j.check(e)
+		if j.over(req.Int("max-entries")) {
 			return errTooMany
 		}
-		clean, problems := j.check(e)
 		if fatalOf(problems) {
 			return view.Errorf("archive.refused", "%s: %s", format.Clip(plugin.ListedName(e.name), 80), texts(problems))
 		}
