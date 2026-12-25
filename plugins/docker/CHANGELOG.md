@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.14.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/docker/v0.13.1...plugins/docker/v0.14.0) (2026-12-25)
+
+
+### Features
+
+* **docker:** the values a container's page masks are revealed from it ([634a7ab](https://github.com/this-is-tobi/rta-plugins/commit/634a7ab38acfcc94d6c0b4fe3cf29913e5dcfe53))
+* **docker:** x on a container opens the page of its removal at once ([4784fa5](https://github.com/this-is-tobi/rta-plugins/commit/4784fa5e61fe1c78385954ee217a589d6ed9ab50))
+
+
+### Bug Fixes
+
+* **docker:** a refused daemon says what to do about it ([d0a114c](https://github.com/this-is-tobi/rta-plugins/commit/d0a114c23ce1026ae6b68bf1475c1dbd97f0ca7c))
+* **pg:** a session seen after a signal was sent is said to be there ([c3d7e49](https://github.com/this-is-tobi/rta-plugins/commit/c3d7e491ffa5a9cebcbdad4129383edcadc4dd86))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.84.0 ([00467c9](https://github.com/this-is-tobi/rta-plugins/commit/00467c909f692557ec060189f5cfe532d6a9b1f0))
+
 ## [0.13.1](https://github.com/this-is-tobi/rta-plugins/compare/plugins/docker/v0.13.0...plugins/docker/v0.13.1) (2026-12-24)
 
 

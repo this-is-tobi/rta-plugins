@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.18.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/vault/v0.17.1...plugins/vault/v0.18.0) (2026-12-25)
+
+
+### ⚠ BREAKING CHANGES
+
+* **vault:** the ttl of vault.wrap.set needs a unit, on the command line and as `wrap.set.ttl` in a configuration. Vault read 300 as seconds: write 300s or 5m.
+
+### Features
+
+* **vault:** a version is brought back without leaving the versions ([d0250b8](https://github.com/this-is-tobi/rta-plugins/commit/d0250b8357c5fee0c3c21fd59e4f15957abdf600))
+* **vault:** the ttl of a wrapped secret is read as a duration before anything is sent ([6115097](https://github.com/this-is-tobi/rta-plugins/commit/611509782381ae76e45bd780502593ca836a43ac))
+
+
+### Bug Fixes
+
+* **pg:** a session seen after a signal was sent is said to be there ([c3d7e49](https://github.com/this-is-tobi/rta-plugins/commit/c3d7e491ffa5a9cebcbdad4129383edcadc4dd86))
+* **vault:** a version that is not a number is answered with the call that lists them ([55f6cb2](https://github.com/this-is-tobi/rta-plugins/commit/55f6cb2b826525422a4b479ccde1b256c7a2bcfc))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.84.0 ([00467c9](https://github.com/this-is-tobi/rta-plugins/commit/00467c909f692557ec060189f5cfe532d6a9b1f0))
+
 ## [0.17.1](https://github.com/this-is-tobi/rta-plugins/compare/plugins/vault/v0.17.0...plugins/vault/v0.17.1) (2026-12-24)
 
 

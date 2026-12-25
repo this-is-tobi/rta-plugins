@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.17.2](https://github.com/this-is-tobi/rta-plugins/compare/plugins/keycloak/v0.17.1...plugins/keycloak/v0.17.2) (2026-12-25)
+
+
+### Bug Fixes
+
+* **keycloak:** a list cut at its limit no longer claims to be whole ([ac8640a](https://github.com/this-is-tobi/rta-plugins/commit/ac8640a34c8e721def0f0cc1cf231e9f4e472523))
+* **pg:** a session seen after a signal was sent is said to be there ([c3d7e49](https://github.com/this-is-tobi/rta-plugins/commit/c3d7e491ffa5a9cebcbdad4129383edcadc4dd86))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.84.0 ([00467c9](https://github.com/this-is-tobi/rta-plugins/commit/00467c909f692557ec060189f5cfe532d6a9b1f0))
+
 ## [0.17.1](https://github.com/this-is-tobi/rta-plugins/compare/plugins/keycloak/v0.17.0...plugins/keycloak/v0.17.1) (2026-12-24)
 
 

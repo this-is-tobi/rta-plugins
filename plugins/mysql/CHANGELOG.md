@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.21.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/mysql/v0.20.1...plugins/mysql/v0.21.0) (2026-12-25)
+
+
+### Features
+
+* **mysql:** cancel what a session runs, or end the session ([8a07b66](https://github.com/this-is-tobi/rta-plugins/commit/8a07b66e1fe615321d99d13adf41f209c7daac25))
+* **mysql:** x on a session opens the page of ending it at once ([c662b95](https://github.com/this-is-tobi/rta-plugins/commit/c662b95ff2affd791d5a4d37f5fc21407016622f))
+
+
+### Bug Fixes
+
+* **mysql:** a list cut at its limit no longer claims to be whole ([2347a41](https://github.com/this-is-tobi/rta-plugins/commit/2347a417d6d1baed22602edcf2c16fc1b4ba5633))
+* **mysql:** a session seen after it was told to stop is said to be there ([951056d](https://github.com/this-is-tobi/rta-plugins/commit/951056db86eaa2700add6491ee374ffbc9097bd5))
+* **pg:** a session seen after a signal was sent is said to be there ([c3d7e49](https://github.com/this-is-tobi/rta-plugins/commit/c3d7e491ffa5a9cebcbdad4129383edcadc4dd86))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.84.0 ([00467c9](https://github.com/this-is-tobi/rta-plugins/commit/00467c909f692557ec060189f5cfe532d6a9b1f0))
+
 ## [0.20.1](https://github.com/this-is-tobi/rta-plugins/compare/plugins/mysql/v0.20.0...plugins/mysql/v0.20.1) (2026-12-24)
 
 

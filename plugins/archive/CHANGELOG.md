@@ -1,5 +1,33 @@
 # Changelog
 
+## [0.4.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/archive/v0.3.1...plugins/archive/v0.4.0) (2026-12-25)
+
+
+### Features
+
+* **archive:** a listing says when each entry was changed, and lists one folder ([ab9197d](https://github.com/this-is-tobi/rta-plugins/commit/ab9197d4cb07f2a310d77d28bef7a96a6e7174bf))
+* **archive:** archive.show opens one entry, with nothing unpacked ([54e26f3](https://github.com/this-is-tobi/rta-plugins/commit/54e26f3f15709d523d9c64ebd3539a612819132f))
+
+
+### Bug Fixes
+
+* **archive:** a file named for the folder itself is refused before anything is written ([3bb168f](https://github.com/this-is-tobi/rta-plugins/commit/3bb168f533574cf12269cf19e77177e97fab22f2))
+* **archive:** a link made below another spelled in another case is refused ([bc5e406](https://github.com/this-is-tobi/rta-plugins/commit/bc5e4063b26f04a6349963e793f54f934195ff50))
+* **archive:** a listing of many small files stops at the bound too ([6c495f5](https://github.com/this-is-tobi/rta-plugins/commit/6c495f513cfae9c1e53ec0af7dd0f48c02e595db))
+* **archive:** a listing stopped at a bound no longer claims to hold it all ([886cd41](https://github.com/this-is-tobi/rta-plugins/commit/886cd41f977bd647b29b356844eb5aefb510f175))
+* **archive:** a listing with every entry in it is not headed as partial ([6e7b963](https://github.com/this-is-tobi/rta-plugins/commit/6e7b9637145ac0c3f4b87f5b26e05285add89de3))
+* **archive:** a path in what is wrong with an entry is drawn as a name is ([aee67bd](https://github.com/this-is-tobi/rta-plugins/commit/aee67bdf07010333289163b5112143959cfba0b4))
+* **archive:** a path longer than a file system takes is refused, and not walked ([670746a](https://github.com/this-is-tobi/rta-plugins/commit/670746a84a27e7ed25fc3ba4bed16650bdcb6722))
+* **archive:** a sparse file counts as what it unpacks to ([07f6b87](https://github.com/this-is-tobi/rta-plugins/commit/07f6b8770ab42e7d6e4d4151bba4045fa7b21d91))
+* **archive:** two links that lead out of the folder together are refused ([079c4c1](https://github.com/this-is-tobi/rta-plugins/commit/079c4c117eacc42a8683872c8f995a429a917919))
+* **archive:** what cannot be read of an archive is said, and the rest listed ([708cb7d](https://github.com/this-is-tobi/rta-plugins/commit/708cb7d3e1242f4034a4637521693521d5fe375a))
+* **pg:** a session seen after a signal was sent is said to be there ([c3d7e49](https://github.com/this-is-tobi/rta-plugins/commit/c3d7e491ffa5a9cebcbdad4129383edcadc4dd86))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.84.0 ([00467c9](https://github.com/this-is-tobi/rta-plugins/commit/00467c909f692557ec060189f5cfe532d6a9b1f0))
+
 ## [0.3.1](https://github.com/this-is-tobi/rta-plugins/compare/plugins/archive/v0.3.0...plugins/archive/v0.3.1) (2026-12-24)
 
 
