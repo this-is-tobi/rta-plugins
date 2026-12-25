@@ -42,7 +42,7 @@ func TestAnEmptyKeyListIsItsTable(t *testing.T) {
 }
 
 func TestAnEmptySlowLogIsItsTable(t *testing.T) {
-	srv := newFakeServer(t, map[string]string{"SLOWLOG GET 25": array()})
+	srv := newFakeServer(t, map[string]string{"SLOWLOG GET 26": array()})
 	v, err := run(t, "redis.slowlog", srv, nil)
 	if err != nil {
 		t.Fatal(err)

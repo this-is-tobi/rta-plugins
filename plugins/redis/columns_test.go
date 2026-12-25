@@ -31,7 +31,7 @@ func hintsOf(t view.Table) hints {
 // cluster has lost the address of is ":0", as every other such one is, and
 // CLUSTER FORGET takes its id: a table with one is named by the ids.
 func TestARowIsNamedByWhatItIsAndNotByItsID(t *testing.T) {
-	srv := newFakeServer(t, map[string]string{"SLOWLOG GET 25": array()})
+	srv := newFakeServer(t, map[string]string{"SLOWLOG GET 26": array()})
 	slow, err := run(t, "redis.slowlog", srv, nil)
 	if err != nil {
 		t.Fatal(err)

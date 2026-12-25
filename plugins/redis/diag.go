@@ -98,12 +98,18 @@ func slowlogCapability() plugin.Capability {
 				return slowlogView(ctx, c, req)
 			})
 		},
-	}, plugin.Field{Name: "limit", Short: "n", Type: plugin.Int, Config: "slowlog.limit", Default: 25, Min: 1, Max: 1000,
+	}, plugin.Field{Name: "limit", Short: "n", Type: plugin.Int, Config: "slowlog.limit", Default: 25, Min: 1, Max: mostSlow,
 		Help: "how many entries, newest first"})
 }
 
+// mostSlow is the most one call lists of the slow log, the bound of its limit.
+const mostSlow = 1000
+
 func slowlogView(ctx context.Context, c *client, req plugin.Request) (view.View, error) {
-	r, err := c.do(ctx, "SLOWLOG", "GET", strconv.Itoa(req.Int("limit")))
+	limit := req.Int("limit")
+	// One entry past the limit, which tells a log that ends on it from one cut
+	// at it: the answer is the same list of entries either way.
+	r, err := c.do(ctx, "SLOWLOG", "GET", strconv.Itoa(limit+1))
 	if err != nil {
 		return nil, classify(err, c.addr, c.req)
 	}
@@ -114,7 +120,12 @@ func slowlogView(ctx context.Context, c *client, req plugin.Request) (view.View,
 		{Name: "Client", Priority: 1},
 		{Name: "Command", Role: view.RoleTitle},
 	}}
-	for _, e := range r.items {
+	entries := r.items
+	more := len(entries) > limit
+	if more {
+		entries = entries[:limit]
+	}
+	for _, e := range entries {
 		// Each entry: id, unix time, microseconds, [argv...], and on 4.0+
 		// the client address and name.
 		if len(e.items) < 4 {
@@ -143,8 +154,18 @@ func slowlogView(ctx context.Context, c *client, req plugin.Request) (view.View,
 			view.Plain(strings.Join(argv, " ")),
 		)
 	}
-	t.Total = len(t.Rows)
 	t.Empty = "the slow log is empty"
+	if !more {
+		t.Total = len(t.Rows)
+		return t, nil
+	}
+	hint := "raise " + req.Surface().InputName("limit") + ", up to " + strconv.Itoa(mostSlow)
+	if limit >= mostSlow {
+		hint = strconv.Itoa(mostSlow) + " is the most one call lists"
+	}
+	t.More = true
+	t.Warnings = append(t.Warnings, view.Error{Code: "redis.slowlog.partial",
+		Message: "stopped at " + format.CountOf(limit, "entry") + "; there are more", Hint: hint})
 	return t, nil
 }
 
