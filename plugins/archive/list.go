@@ -14,6 +14,9 @@ import (
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
+// mostEntries is the most one listing shows, the bound of its limit.
+const mostEntries = 100000
+
 func listCapability() plugin.Capability {
 	return plugin.Capability{
 		ID:       "archive.list",
@@ -45,7 +48,7 @@ func listCapability() plugin.Capability {
 			{Name: "folder", Type: plugin.String, Default: ".", Suggest: suggestNames(true),
 				Help: "only what is in this folder of the archive, at any depth"},
 			{Name: "problems", Type: plugin.Bool, Default: false, Help: "only the entries unpacking would refuse or change"},
-			{Name: "limit", Short: "n", Type: plugin.Int, Config: "list.limit", Default: 500, Min: 1, Max: 100000,
+			{Name: "limit", Short: "n", Type: plugin.Int, Config: "list.limit", Default: 500, Min: 1, Max: mostEntries,
 				Help: "how many entries to show"},
 		}, append(limitFields(), openFields()...)...),
 		Run: runList,
@@ -113,9 +116,17 @@ func runList(ctx context.Context, req plugin.Request) (view.View, error) {
 			whenCell(e.mtime), view.Plain(modeText(e)), problemCell(problems)}, fileCell...)...)
 		return nil
 	})
-	t.Total = shown
-	if onlyProblems || (!tooMany && err == nil) {
+	// The walk that stopped at a bound has counted what it read and no further.
+	// A list of more than the rows is counted to there and goes on past it,
+	// which is what More says (view.Table.More): a higher limit shows more of
+	// what was read. One that shows all of what was read has no count to give,
+	// the rows not being all the archive holds, and no limit to raise.
+	stopped := tooMany || errors.Is(err, errOverBudget)
+	switch {
+	case !stopped:
 		t.Total = listed
+	case listed > shown:
+		t.Total, t.More = listed, true
 	}
 	verdict := ""
 	switch {
@@ -140,9 +151,13 @@ func runList(ctx context.Context, req plugin.Request) (view.View, error) {
 	// Beside a listing that has every entry, and about what is missing from one that stopped.
 	t.Warnings = append(t.Warnings, view.Error{Code: "archive.verdict", Message: verdict, Advisory: err == nil})
 	if t.Total > shown {
+		of := strconv.Itoa(t.Total)
+		if t.More {
+			of = "at least " + of
+		}
 		t.Warnings = append(t.Warnings, view.Error{Code: "archive.list.partial",
-			Message: "showing " + strconv.Itoa(shown) + " of " + strconv.Itoa(t.Total) + " entries",
-			Hint:    req.Surface().InputName("limit") + " shows more"})
+			Message: "showing " + strconv.Itoa(shown) + " of " + of + " entries",
+			Hint:    showMoreHint(req.Surface(), limit)})
 	}
 	if len(t.Rows) == 0 {
 		t.Empty = "no entries"
@@ -160,6 +175,15 @@ func runList(ctx context.Context, req plugin.Request) (view.View, error) {
 }
 
 var errStop = errors.New("stop")
+
+// showMoreHint is how to see more of a listing cut at limit, where there is a
+// way to.
+func showMoreHint(sf plugin.Surface, limit int) string {
+	if limit >= mostEntries {
+		return strconv.Itoa(mostEntries) + " is the most one call lists"
+	}
+	return sf.InputName("limit") + " shows more"
+}
 
 // nameCell is the entry's name as a list of names draws one, and where a link leads beside
 // it. Whoever made the archive chose both: a line break or an escape in one is spelled out,
