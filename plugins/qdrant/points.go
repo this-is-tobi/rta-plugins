@@ -15,6 +15,9 @@ import (
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
+// mostPoints is the most one scroll returns, the bound of its limit.
+const mostPoints = 1000
+
 func pointsCountCapability() plugin.Capability {
 	return cap(plugin.Capability{
 		ID:       "qdrant.points.count",
@@ -116,7 +119,7 @@ func pointsScrollCapability() plugin.Capability {
 			"Needs a grant naming the collection.",
 		Run: runPointsScroll,
 	}, collectionField("collection to read from"),
-		plugin.Field{Name: "limit", Short: "n", Type: plugin.Int, Config: "limit", Default: 10, Min: 1, Max: 1000,
+		plugin.Field{Name: "limit", Short: "n", Type: plugin.Int, Config: "limit", Default: 10, Min: 1, Max: mostPoints,
 			Help: "how many points to return"},
 		plugin.Field{Name: "offset", Type: plugin.String, Default: "",
 			Help: "start at this point id — the next page's first, which the last page's `page.next` holds"},
@@ -225,9 +228,15 @@ func runPointsScroll(ctx context.Context, req plugin.Request) (view.View, error)
 		}
 		t.Add(row...)
 	}
-	t.Total = len(t.Rows)
 	t.Empty = "no points in " + plugin.ListedName(name)
-	if out.NextPageOffset != nil {
+	// A Total of the rows sent would say they are all the points there are.
+	if out.NextPageOffset == nil {
+		t.Total = len(t.Rows)
+	} else {
+		// More says it goes on to what reads the answer without reading the
+		// sentence, and the key that asks for more rows goes by it
+		// (view.Table.More).
+		t.More = true
 		next := fmt.Sprint(out.NextPageOffset)
 		t.Page = &view.Cursor{Next: next}
 		// A bare cursor over MCP names no input to pass it to, and an agent
@@ -235,10 +244,14 @@ func runPointsScroll(ctx context.Context, req plugin.Request) (view.View, error)
 		// first of the next page, which is why the input is `offset` and not
 		// an "after".
 		sf := req.Surface()
+		hint := "pass " + sf.InputTo("offset", next) + " for the next page"
+		if req.Int("limit") < mostPoints {
+			hint += ", or raise " + sf.InputName("limit")
+		}
 		t.Warnings = append(t.Warnings, view.Error{
 			Code:    "qdrant.points.scroll.partial",
 			Message: fmt.Sprintf("stopped after %s; the next page starts at %s", format.CountOf(len(t.Rows), "point"), next),
-			Hint:    "pass " + sf.InputTo("offset", next) + " for the next page, or raise " + sf.InputName("limit"),
+			Hint:    hint,
 		})
 	}
 	return t, nil
