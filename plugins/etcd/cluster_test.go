@@ -1,6 +1,7 @@
 package main
 
 import (
+	"strings"
 	"testing"
 
 	clientv3 "go.etcd.io/etcd/client/v3"
@@ -92,14 +93,20 @@ func TestALeaseIDReadsTheWayEtcdctlPrintsIt(t *testing.T) {
 	t.Fatal("no lease pair")
 }
 
-// The row that stands in for the leases past the limit counts them, and one
-// left out is one lease, not "1 more leases".
+// The warning about the leases past the limit counts them, and one left out is
+// one lease, not "1 more leases".
 func TestOneLeaseLeftOutIsCountedInTheSingular(t *testing.T) {
-	if got := leasesLeftOut(plugin.SurfaceCLI, 1)[3]; got != "1 more lease; raise --limit" {
-		t.Errorf("marker = %q, want the one lease counted in the singular", got)
+	for n, want := range map[int]string{1: "1 more lease not shown", 3: "3 more leases not shown"} {
+		if got := leasesLeftOut(plugin.SurfaceCLI, n, 10); got.Message != want || got.Hint != "raise --limit" {
+			t.Errorf("warning = %+v, want %q", got, want)
+		}
 	}
-	if got := leasesLeftOut(plugin.SurfaceCLI, 3)[3]; got != "3 more leases; raise --limit" {
-		t.Errorf("marker = %q, want 3 more leases", got)
+}
+
+// At ten thousand there is no higher limit to ask for.
+func TestAtTheMostLeasesNoHintSaysRaiseIt(t *testing.T) {
+	if got := leasesLeftOut(plugin.SurfaceCLI, 3, mostLeases); strings.Contains(got.Hint, "raise") {
+		t.Errorf("hint = %q, want no advice to raise the limit", got.Hint)
 	}
 }
 
@@ -130,7 +137,7 @@ func TestALeaseTimesReadTheWayAPersonTypesAWindow(t *testing.T) {
 // And it names the limit the way its reader raises one: an agent has an
 // argument, not a flag.
 func TestTheLeasesLeftOutNameTheLimitAsTheirSurfaceGivesIt(t *testing.T) {
-	if got := leasesLeftOut(plugin.SurfaceMCP, 3)[3]; got != `3 more leases; raise the "limit" argument` {
-		t.Errorf("marker = %q, want the limit named as an argument", got)
+	if got := leasesLeftOut(plugin.SurfaceMCP, 3, 10); got.Hint != `raise the "limit" argument` {
+		t.Errorf("hint = %q, want the limit named as an argument", got.Hint)
 	}
 }

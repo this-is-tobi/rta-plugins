@@ -711,14 +711,23 @@ func leaseListCapability() plugin.Capability {
 				return leaseTable(ctx, c, req)
 			})
 		},
-	}, plugin.Field{Name: "limit", Short: "n", Type: plugin.Int, Config: "lease.list.limit", Default: 200, Min: 1, Max: 10000,
+	}, plugin.Field{Name: "limit", Short: "n", Type: plugin.Int, Config: "lease.list.limit", Default: 200, Min: 1, Max: mostLeases,
 		Help: "how many leases to show"})
 }
 
-// leasesLeftOut is the row standing in for the n leases past the limit,
-// split from leaseTable so its wording is assertable without a cluster.
-func leasesLeftOut(sf plugin.Surface, n int) []string {
-	return []string{"…", "-", "-", format.CountOf(n, "more lease") + "; raise " + sf.InputName("limit")}
+// mostLeases is the most one call lists, the bound of its limit.
+const mostLeases = 10000
+
+// leasesLeftOut says how many leases past the limit were not asked about, split
+// from leaseTable so its wording is assertable without a cluster. A warning and
+// not a row: a row standing in for them was a lease to whatever read the rows,
+// and was counted beside them.
+func leasesLeftOut(sf plugin.Surface, n, limit int) view.Error {
+	hint := "raise " + sf.InputName("limit")
+	if limit >= mostLeases {
+		hint = strconv.Itoa(mostLeases) + " is the most one call lists"
+	}
+	return view.Error{Code: "etcd.lease.list.partial", Message: format.CountOf(n, "more lease") + " not shown", Hint: hint}
 }
 
 // leaseTimes is a lease's granted ttl and what remains of it, in the form every
@@ -748,12 +757,11 @@ func leaseTable(ctx context.Context, c *clientv3.Client, req plugin.Request) (vi
 	}}
 	for i, l := range resp.Leases {
 		if i == limit {
-			// Named in the table rather than dropped. There is no cursor to
-			// hand back — Leases returns every ID in one response, and the
-			// cost being bounded here is the one TimeToLive round trip each
-			// row needs — so the honest thing is to say how many were not
-			// asked about.
-			t.Add(view.PlainRow(leasesLeftOut(req.Surface(), len(resp.Leases)-i)...)...)
+			// Named rather than dropped. There is no cursor to hand back —
+			// Leases returns every ID in one response, and the cost being
+			// bounded here is the one TimeToLive round trip each row needs —
+			// so the honest thing is to say how many were not asked about.
+			t.Warnings = append(t.Warnings, leasesLeftOut(req.Surface(), len(resp.Leases)-i, limit))
 			break
 		}
 		// TimeToLive with WithAttachedKeys returns the count without the key
@@ -766,8 +774,8 @@ func leaseTable(ctx context.Context, c *clientv3.Client, req plugin.Request) (vi
 		}
 		t.Add(leaseRow(int64(l.ID), ttl.GrantedTTL, ttl.TTL, len(ttl.Keys))...)
 	}
-	// The leases there are, not the rows: past the limit, the row standing in
-	// for the rest is no lease, and counting it said there was one more.
+	// The leases there are, not the rows, which is what says how many the table
+	// is part of.
 	t.Total = len(resp.Leases)
 	t.Empty = "no leases"
 	return t, nil
