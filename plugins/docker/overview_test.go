@@ -118,9 +118,10 @@ func TestTheDetailedOverviewWarnsAboutTheImageQuery(t *testing.T) {
 
 // What a person does to a container is on the row it is in, in the list and among the
 // containers the detailed overview names. Restart and stop ask in one line. Inspect opens a
-// form, being classified write for the command line it shows, the way kv's reveal does; and
-// a removal is asked about on the page that says what goes with the container, so neither
-// may run at once.
+// form, being classified write for the command line it shows, the way kv's reveal does, so
+// it may not run at once. The key of a removal opens the page that asks, with no form before
+// it: the only boxes such a form had were where the daemon is, and nothing is removed until
+// enter on that page.
 //
 // The conformance suite reaches no daemon, so it never sees a page to hold the column to: a
 // key reading a column the page does not draw, or a section the page does not name, filled
@@ -130,11 +131,13 @@ func TestEveryListOfContainersActsOnTheContainerOfTheRow(t *testing.T) {
 		return plugin.Action{Key: key, Label: label, Target: target, Source: plugin.ActionRow,
 			Seed: map[string]string{"container": "name"}, Confirm: confirm}
 	}
+	remove := key("x", "remove", "docker.container.rm", false)
+	remove.Bare = true
 	want := []plugin.Action{
 		key("R", "restart", "docker.container.restart", true),
 		key("X", "stop", "docker.container.stop", true),
 		key("i", "inspect", "docker.container.inspect", false),
-		key("x", "remove", "docker.container.rm", false),
+		remove,
 	}
 	if got := capabilityNamed(t, "docker.container.list").Actions; !reflect.DeepEqual(got, want) {
 		t.Errorf("docker.container.list actions = %+v, want %+v", got, want)

@@ -60,6 +60,26 @@ func TestAStopOfAContainerThatIsNotRunningSaysThereIsNothingToStop(t *testing.T)
 	}
 }
 
+// What a removal says it would do, which is what is read before the yes at the command line
+// and in front of an agent's call: the container by its name, what it is, and that what was
+// written inside it goes too. Nothing is removed to say it.
+func TestADryRunOfARemovalNamesTheContainerAndWhatGoesWithIt(t *testing.T) {
+	acts := inState(t, "exited", "Exited (0) 2 hours ago")
+	v, err := sdktest.Run(context.Background(), Plugin(), "docker.container.rm", map[string]any{"container": "web"}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	said, ok := v.(view.Text)
+	for _, want := range []string{"would remove web (nginx, Exited (0) 2 hours ago)", "its writable layer goes with it"} {
+		if !ok || !strings.Contains(said.Body, want) {
+			t.Errorf("the dry run of a removal says %#v, and not %q", v, want)
+		}
+	}
+	if got := acts(); len(got) != 0 {
+		t.Errorf("a dry run asked docker to %q", got)
+	}
+}
+
 // A paused container and one between two starts are running to docker, which stops both and
 // removes neither: the dry run of a stop said it would do nothing, and that of a removal
 // that it would remove it.
