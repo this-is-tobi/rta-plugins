@@ -310,6 +310,11 @@ func (l *looked) showFolder(req plugin.Request, src *source) view.Table {
 	slices.SortStableFunc(l.children, func(a, b child) int {
 		return cmp.Or(cmp.Compare(files(a), files(b)), cmp.Compare(a.entry.name, b.entry.name))
 	})
+	// Where the rest of the archive was not read, the folder may hold more than
+	// was found, and a total of the rows would say it does not.
+	if l.unread != "" && len(l.children) <= maxListed {
+		t.Total = 0
+	}
 	for _, c := range l.children[:min(len(l.children), maxListed)] {
 		size := c.entry.size
 		if c.entry.kind != kindFile {

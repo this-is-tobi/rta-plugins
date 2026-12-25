@@ -497,6 +497,11 @@ func TestAnArchiveIsReadToTheEntryAgainstTheBounds(t *testing.T) {
 		if err != nil || strings.Join(namesIn(v.(view.Table)), " ") != "first/a.txt" {
 			t.Fatalf("a folder within %s: %+v, %v", tc.bound, v, err)
 		}
+		// Nobody read the rest of the archive, so a total of the rows would say
+		// the folder holds no more.
+		if got := v.(view.Table); got.Total != 0 || got.More {
+			t.Errorf("a folder within %s: total %d, more %v, want neither", tc.bound, got.Total, got.More)
+		}
 		if w := view.WarningsOf(v); len(w) != 1 || w[0].Code != "archive.show.partial" || w[0].Advisory {
 			t.Errorf("a folder within %s: warnings %+v, want the listing said to be partial", tc.bound, w)
 		}
