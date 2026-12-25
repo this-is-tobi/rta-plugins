@@ -112,7 +112,7 @@ func runAudit(ctx context.Context, req plugin.Request) (view.View, error) {
 		s.auditAdmins(ctx, r)
 
 		if !req.Bool("detail") {
-			return s.audited(r, r.TableFor(req.Surface(), true))
+			return s.audited(r, r.Table(true))
 		}
 		summary := []view.Pair{{Key: "realm", Value: s.realm + " on " + s.base, Status: view.StatusPlain}}
 		if version != "" {
@@ -377,8 +377,8 @@ func gradeCoverage(examined, with int, without []string) (string, string) {
 	return findings.Warn, detail + " — without: " + who
 }
 
-// someOf is names up to most of them, and how many it leaves out: an agent is
-// given a detail whole (findings.Report.TableFor), so nothing after this cuts one.
+// someOf is names up to most of them, and how many it leaves out: a detail is
+// handed over whole (findings.Report.Table), so nothing after this cuts one.
 func someOf(names []string, most int) string {
 	if len(names) <= most {
 		return listedAll(names)

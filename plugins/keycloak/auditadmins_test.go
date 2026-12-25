@@ -94,30 +94,26 @@ func TestMoreHoldersOfARoleThanAreReadAreNotCountedAsAllOfThem(t *testing.T) {
 	}
 }
 
-// A detail is cut to what fits a line of a screen, and an agent has no screen: cut there,
-// the names an administrator is looked for among ended in an ellipsis.
-func TestAnAgentIsGivenEachDetailWhole(t *testing.T) {
+// What draws a row cuts it to the screen it has. Cut here, the names an administrator is
+// looked for among ended in an ellipsis for an agent, for a file, and for a wide terminal.
+func TestADetailIsHandedOverWhole(t *testing.T) {
 	f := newFakeKeycloak(t)
 	const last = "the-last-of-many-administrators-whose-name-is-well-past-the-end-of-one-line"
 	f.answer("/clients/"+realmMgmt+"/roles/realm-admin/users",
 		[]obj{{"id": "u1", "username": "a-first-administrator"}, {"id": "u2", "username": last}})
-	on := func(sf plugin.Surface) string {
+	for _, sf := range []plugin.Surface{plugin.SurfaceMCP, plugin.SurfaceCLI, plugin.SurfaceTUI} {
 		v, err := capability(t, "keycloak.audit").Run(t.Context(),
 			reqAt(t, f, "keycloak.audit", map[string]any{}).WithSurface(sf))
 		if err != nil {
 			t.Fatal(err)
 		}
-		return graded(t, v)["realm-admin"].detail
-	}
-	if got := on(plugin.SurfaceMCP); !strings.Contains(got, last) {
-		t.Errorf("an agent is given %q, want %s in it", got, last)
-	}
-	if got := on(plugin.SurfaceCLI); strings.Contains(got, last) {
-		t.Errorf("a line of a screen holds %q, want it cut", got)
+		if got := graded(t, v)["realm-admin"].detail; !strings.Contains(got, last) {
+			t.Errorf("%s is given %q, want %s in it", sf, got, last)
+		}
 	}
 }
 
-// Nothing cuts what an agent is given, so a master realm that serves every application
+// Nothing cuts a detail that is handed over, so a master realm that serves every application
 // there is names some of them and counts the rest.
 func TestTheApplicationsOfTheMasterRealmAreNamedUpToANumber(t *testing.T) {
 	f := newFakeKeycloak(t)
@@ -126,7 +122,7 @@ func TestTheApplicationsOfTheMasterRealmAreNamedUpToANumber(t *testing.T) {
 		clients = append(clients, obj{"id": fmt.Sprint(i), "clientId": fmt.Sprintf("app-%02d", i), "enabled": true, "bearerOnly": true})
 	}
 	f.answer("/clients", clients)
-	r := &findings.Report{Whole: true}
+	r := &findings.Report{}
 	sessionOn(t, f).auditClients(t.Context(), r, true)
 	expect(t, graded(t, r.Table(false)), "master-realm", findings.Warn, "app-18, app-19 and 3 more — an application")
 }
