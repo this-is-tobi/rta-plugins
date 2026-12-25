@@ -148,6 +148,10 @@ func TestACutListOfEventsIsNotCalledTheLastOnes(t *testing.T) {
 	if len(table.Warnings) != 1 || !strings.Contains(table.Warnings[0].Message, "more warning events") {
 		t.Errorf("warnings = %v, want it said that the read was cut", table.Warnings)
 	}
+	// The events read are not all there are, and the page has no limit to raise.
+	if table.Total != 0 || table.More {
+		t.Errorf("total = %d, more = %v, want neither", table.Total, table.More)
+	}
 	if got := pairNamed(t, secs.Items[0].View, "warning events").Value; !strings.HasPrefix(got, "over 1, ") {
 		t.Errorf("warning events = %q, want it said that there are more", got)
 	}
