@@ -7,29 +7,29 @@
 #
 # Regenerate with `rta plugin manifest` rather than editing.
 name: mariadb
-version: 0.16.3
+version: 0.17.0
 summary: "MariaDB: connection health, schema, rows, activity, replication and cluster state"
 homepage: https://github.com/this-is-tobi/rta-plugins/tree/main/plugins/mariadb
 platforms:
 - os: darwin
   arch: amd64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fmariadb%2Fv0.16.3/rta-plugin-mariadb_0.16.3_darwin_amd64.tar.gz
-  sha256: 7d8eec02c7b89ac05e4b324d3c04827f4bc7a7e4e78b382c455b02d5bacbb7b0
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fmariadb%2Fv0.17.0/rta-plugin-mariadb_0.17.0_darwin_amd64.tar.gz
+  sha256: fad606f53894791b81d58f2a7391bc38680108d1ecd3d50fb6e637f6ee080995
   bin: rta-plugin-mariadb
 - os: darwin
   arch: arm64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fmariadb%2Fv0.16.3/rta-plugin-mariadb_0.16.3_darwin_arm64.tar.gz
-  sha256: 54bf5f5029454250892042643a0e83f8c3a6611cb3c661d9d0d776c8bfe879f0
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fmariadb%2Fv0.17.0/rta-plugin-mariadb_0.17.0_darwin_arm64.tar.gz
+  sha256: ee263799a81049b039ee2ee1e4e7fd22a755c273f53c6f8c18345e051c04ce3e
   bin: rta-plugin-mariadb
 - os: linux
   arch: amd64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fmariadb%2Fv0.16.3/rta-plugin-mariadb_0.16.3_linux_amd64.tar.gz
-  sha256: df83478aa167b7bd2d463b97207105a77c5557a83f5d769d289f9c758e204b98
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fmariadb%2Fv0.17.0/rta-plugin-mariadb_0.17.0_linux_amd64.tar.gz
+  sha256: 3e30b14209a556a2818498731e9deadbb56657a9cca95bce1c24c93ace4a8feb
   bin: rta-plugin-mariadb
 - os: linux
   arch: arm64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fmariadb%2Fv0.16.3/rta-plugin-mariadb_0.16.3_linux_arm64.tar.gz
-  sha256: b3133901388f3cc71bfedd92d2b7c629a4997665bba32f7edb918c2c82abf999
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fmariadb%2Fv0.17.0/rta-plugin-mariadb_0.17.0_linux_arm64.tar.gz
+  sha256: 01216a33129f53e726292262153dc7fa6f2964d5bdf75eaeda1a88c9b12d5dcf
   bin: rta-plugin-mariadb
 capabilities:
 - id: mariadb.overview
@@ -53,6 +53,14 @@ capabilities:
 - id: mariadb.activity
   summary: What every connected session is doing right now
   safety: write
+- id: mariadb.session.cancel
+  summary: Cancel what one session runs, and leave it connected
+  safety: write
+  grant: true
+- id: mariadb.session.end
+  summary: "End one client's session: its connection closes and its open transaction is rolled back"
+  safety: destructive
+  grant: true
 - id: mariadb.replication.status
   summary: "Replication and Galera state in one place: role, lag, positions, replicas, cluster"
   safety: read
