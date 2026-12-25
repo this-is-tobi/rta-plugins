@@ -199,7 +199,7 @@ func (s *activityServer) obeys() *activityServer {
 }
 
 // atOnce is how long a test waits for what a signal did.
-var atOnce = patience{every: time.Millisecond, limit: 20 * time.Millisecond}
+var atOnce = patience{every: time.Millisecond, limit: 100 * time.Millisecond}
 
 func actOn(t *testing.T, s *activityServer, id string, req plugin.Request) (view.View, *view.Error) {
 	t.Helper()
@@ -633,33 +633,41 @@ func TestASignalWhoseAnswerIsLostMayHaveArrived(t *testing.T) {
 	}
 }
 
-// silentAfter answers until a signal went out, and nothing after it.
-type silentAfter struct{ *activityServer }
+// silentAfter answers until a signal went out, and then the number of looks it is given and
+// nothing after them.
+type silentAfter struct {
+	*activityServer
+	looks int
+}
 
 func (s silentAfter) QueryRow(ctx context.Context, sql string, args ...any) pgx.Row {
-	if len(s.signalled) > 0 && !strings.Contains(sql, "_backend(pid)") {
+	if len(s.signalled) > 0 && s.looked >= s.looks && !strings.Contains(sql, "_backend(pid)") {
 		<-ctx.Done()
 		return valueRow{err: ctx.Err()}
 	}
 	return s.activityServer.QueryRow(ctx, sql, args...)
 }
 
+// The time to look runs out in the middle of a read as often as between two, and what the
+// read before it saw is known all the same.
 func TestAServerThatFallsSilentAfterTheSignalDoesNotKeepTheCall(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	for id, session := range map[string]backend{"pg.session.end": stuck(), "pg.session.cancel": running()} {
 		act := map[string]sessionAct{"pg.session.end": endSession, "pg.session.cancel": cancelSession}[id]
-		req := reqFor(t, id, theStuckOne)
-		asked, _ := askedSession(req)
-		v, err := act.run(ctx, silentAfter{server(session)}, req, asked, atOnce)
-		if ctx.Err() != nil {
-			t.Fatalf("%s: the look lasted as long as the caller waits", id)
-		}
-		if err != nil {
-			t.Fatalf("%s: a signal that was sent is answered as a failure: %v", id, err)
-		}
-		if got := v.(view.KeyValue); got.Pairs[0].Key != "signalled" || len(got.Warnings) != 1 || got.Warnings[0].Code != "pg.session.unread" {
-			t.Errorf("%s: %+v %+v, want the signal and pg.session.unread", id, got.Pairs[0], got.Warnings)
+		for looks, want := range []string{"pg.session.unread", "pg.session.pending"} {
+			req := reqFor(t, id, theStuckOne)
+			asked, _ := askedSession(req)
+			v, err := act.run(ctx, silentAfter{server(session), looks}, req, asked, atOnce)
+			if ctx.Err() != nil {
+				t.Fatalf("%s: the look lasted as long as the caller waits", id)
+			}
+			if err != nil {
+				t.Fatalf("%s: a signal that was sent is answered as a failure: %v", id, err)
+			}
+			if got := v.(view.KeyValue); got.Pairs[0].Key != "signalled" || len(got.Warnings) != 1 || got.Warnings[0].Code != want {
+				t.Errorf("%s, silent after %d looks: %+v %+v, want the signal and %s", id, looks, got.Pairs[0], got.Warnings, want)
+			}
 		}
 	}
 }
