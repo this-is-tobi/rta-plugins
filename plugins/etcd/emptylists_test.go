@@ -27,6 +27,46 @@ func (nothingStored) LeaseLeases(context.Context, *etcdserverpb.LeaseLeasesReque
 	return &etcdserverpb.LeaseLeasesResponse{Header: &etcdserverpb.ResponseHeader{}}, nil
 }
 
+// threeLeases is a cluster with three leases, each with a minute left.
+type threeLeases struct {
+	etcdserverpb.UnimplementedLeaseServer
+}
+
+func (threeLeases) LeaseLeases(context.Context, *etcdserverpb.LeaseLeasesRequest) (*etcdserverpb.LeaseLeasesResponse, error) {
+	return &etcdserverpb.LeaseLeasesResponse{Header: &etcdserverpb.ResponseHeader{},
+		Leases: []*etcdserverpb.LeaseStatus{{ID: 1}, {ID: 2}, {ID: 3}}}, nil
+}
+
+func (threeLeases) LeaseTimeToLive(_ context.Context, r *etcdserverpb.LeaseTimeToLiveRequest) (*etcdserverpb.LeaseTimeToLiveResponse, error) {
+	return &etcdserverpb.LeaseTimeToLiveResponse{Header: &etcdserverpb.ResponseHeader{}, ID: r.ID, TTL: 60, GrantedTTL: 60}, nil
+}
+
+// The rows are leases and nothing else: a row standing in for the ones past the
+// limit was a lease to whatever read them, and was counted with them. The total
+// is how many leases the cluster holds, which says how many the table is part of.
+func TestALeaseListCutAtItsLimitHoldsLeasesAlone(t *testing.T) {
+	addr := serveGRPC(t, func(s *grpc.Server) { etcdserverpb.RegisterLeaseServer(s, threeLeases{}) })
+	c, err := clientv3.New(clientv3.Config{Endpoints: []string{addr}, DialTimeout: time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = c.Close() })
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	for limit, want := range map[int]struct{ rows, warnings int }{2: {2, 1}, 3: {3, 0}} {
+		v, err := leaseTable(ctx, c, req(t, "etcd.lease.list", map[string]any{"endpoint": addr, "limit": limit}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		tbl := v.(view.Table)
+		if len(tbl.Rows) != want.rows || tbl.Total != 3 || tbl.More || len(tbl.Warnings) != want.warnings {
+			t.Errorf("limit %d: %d rows of %d, more %v, warnings %+v; want %d of 3 and %d",
+				limit, len(tbl.Rows), tbl.Total, tbl.More, tbl.Warnings, want.rows, want.warnings)
+		}
+	}
+}
+
 // An empty listing is still its table (docs: writing a plugin): a program reads
 // zero rows under the columns it knows, and a person is told what the nothing
 // is. Neither of these said anything: a bare grid on a terminal.
