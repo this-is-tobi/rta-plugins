@@ -181,7 +181,15 @@ func kvListTable(kvs []*mvccpb.KeyValue, limit int, sf plugin.Surface) view.Tabl
 			// A key that is not text gets neither: as the cursor it would be
 			// refused on its way to the host with the whole page, and as
 			// `after` on its way back.
-			hint := "narrow it with " + sf.ArgumentName("prefix") + " or raise " + sf.InputName("limit")
+			//
+			// More says it goes on whatever the key is, for what reads the
+			// answer without reading the sentence, and the key that asks for
+			// more rows goes by it (view.Table.More).
+			t.More = true
+			hint := "narrow it with " + sf.ArgumentName("prefix")
+			if limit < maxKeys {
+				hint += " or raise " + sf.InputName("limit")
+			}
 			if utf8.ValidString(last) {
 				t.Page = &view.Cursor{Next: last}
 				hint = "pass " + sf.InputTo("after", last) + " for the next page, or " + hint
@@ -203,7 +211,10 @@ func kvListTable(kvs []*mvccpb.KeyValue, limit int, sf plugin.Surface) view.Tabl
 		// which is what a program reads; only what is drawn is listed.
 		t.Add(view.Name(last), view.Plain(strconv.FormatInt(kv.Version, 10)), view.Plain(lease))
 	}
-	t.Total = len(t.Rows)
+	// A Total of the rows sent would say they are all the keys there are.
+	if !t.More {
+		t.Total = len(t.Rows)
+	}
 	t.Empty = "no keys"
 	return t
 }
