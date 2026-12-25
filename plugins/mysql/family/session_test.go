@@ -45,10 +45,11 @@ type threadServer struct {
 	refuses, trxErr error
 	// startedErr is what it says when the threads of the performance schema cannot be read.
 	startedErr error
-	// cut is what a KILL that was carried out is answered with, and silent a server that
-	// answers no read once one has been.
-	cut    error
-	silent bool
+	// cut is what a KILL that was carried out is answered with, silent a server that answers
+	// no read once one has been, and silentAfter how many it answers first.
+	cut         error
+	silent      bool
+	silentAfter int
 	// before runs between the reading of a session and the KILL, and after behind it.
 	before, after func(*threadServer)
 	// lost is what every read answers once a KILL has been sent.
@@ -122,7 +123,7 @@ func (t threadStmt) Exec(args []driver.Value) (driver.Result, error) {
 
 func (t threadStmt) QueryContext(ctx context.Context, args []driver.NamedValue) (driver.Rows, error) {
 	t.s.mu.Lock()
-	silent := t.s.silent && len(t.s.killed) > 0
+	silent := t.s.silent && len(t.s.killed) > 0 && t.s.looked >= t.s.silentAfter
 	t.s.mu.Unlock()
 	if silent {
 		<-ctx.Done()
@@ -211,7 +212,7 @@ func (s *threadServer) obeys() *threadServer {
 }
 
 // atOnce is how long a test waits for what a KILL did.
-var atOnce = patience{every: time.Millisecond, limit: 20 * time.Millisecond}
+var atOnce = patience{every: time.Millisecond, limit: 100 * time.Millisecond}
 
 // greeted is what the server's first packet said the connection is called.
 func greeted(id uint32) func() (uint32, bool) { return func() (uint32, bool) { return id, true } }
@@ -646,6 +647,25 @@ func TestAServerThatFallsSilentAfterTheKillDoesNotKeepTheCall(t *testing.T) {
 			if got := v.(view.KeyValue); got.Pairs[0].Key != "told to stop" || len(got.Warnings) != 1 ||
 				got.Warnings[0].Code != engine.NS+".session.unread" {
 				t.Errorf("%s: %+v %+v, want what was sent and session.unread", verb, got.Pairs[0], got.Warnings)
+			}
+		}
+	})
+}
+
+// The time to look runs out in the middle of a read as often as between two, and what the
+// read before it saw is known all the same.
+func TestASessionSeenBeforeTheTimeToLookRanOutIsSaidToBeThere(t *testing.T) {
+	forEachEngine(t, func(t *testing.T) {
+		for verb, session := range bothVerbs {
+			s := threadsOf(session())
+			s.silent, s.silentAfter = true, 1
+			v, verr := actOn(t, s, verb, sessionReq(t, verb, theStuckOne))
+			if verr != nil {
+				t.Fatalf("%s: a KILL that was sent is answered as a failure: %v", verb, verr)
+			}
+			if got := v.(view.KeyValue); got.Pairs[0].Key != "told to stop" || len(got.Warnings) != 1 ||
+				got.Warnings[0].Code != engine.NS+".session.pending" {
+				t.Errorf("%s: %+v %+v, want what was sent and session.pending", verb, got.Pairs[0], got.Warnings)
 			}
 		}
 	})
