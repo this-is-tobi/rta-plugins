@@ -5,6 +5,7 @@ import (
 	"archive/zip"
 	"fmt"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -149,4 +150,104 @@ func TestAZipIsListedThoughOneLinkIsDamaged(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A disk that takes two spellings for one name, as macOS's does, has one place for both, and
+// the second stopped the unpacking there. What does not tell them apart is the folder's to
+// say, so the listing, which has no folder, has nothing against either.
+func TestTwoNamesOneDiskTakesForOneAreRefusedOnIt(t *testing.T) {
+	for name, tc := range map[string]struct {
+		items []item
+		bad   string // the entry refused where the disk folds case, "" for none
+		says  string
+	}{
+		"two files":             {[]item{{name: "net/xt_MARK.h", body: "1"}, {name: "net/xt_mark.h", body: "2"}}, "net/xt_mark.h", "in the place of net/xt_MARK.h, since the disk"},
+		"a file and a folder":   {[]item{{name: "Docs/a.txt", body: "1"}, {name: "docs", body: "2"}}, "docs", "in the place of Docs, a folder that other entries are in, since the disk"},
+		"below another's file":  {[]item{{name: "Docs", body: "1"}, {name: "docs/a.txt", body: "2"}}, "docs/a.txt", "below Docs, which the archive made a file, since the disk"},
+		"one folder, two cases": {[]item{{name: "Docs/a.txt", body: "1"}, {name: "docs/b.txt", body: "2"}}, "", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			arc, into := filepath.Join(dir, "a.tar.gz"), filepath.Join(dir, "out")
+			writeTar(t, arc, tc.items)
+			if said := problemsOf(t, arc); strings.TrimSpace(strings.Join(valuesOf(said), "")) != "" {
+				t.Errorf("the listing says %q", said)
+			}
+			refused := tc.bad != "" && foldingDisk(t, dir)
+			for _, asked := range []func(*testing.T, string, map[string]any) (view.View, error){dry, run} {
+				_, err := asked(t, "archive.unpack", map[string]any{"file": arc, "into": into})
+				if !refused {
+					if err != nil {
+						t.Fatalf("err = %v, want it unpacked", err)
+					}
+					continue
+				}
+				if code(err) != "archive.refused" || !strings.Contains(err.Error(), "— "+tc.bad+": "+tc.says) {
+					t.Errorf("err = %v (%s), want archive.refused saying %s: %s", err, code(err), tc.bad, tc.says)
+				}
+				// The listing has nothing against it, so it is not what the hint sends to.
+				if hint := err.(*view.Error).Hint; !strings.Contains(hint, "--into names another, on a disk that tells") {
+					t.Errorf("hint = %q", hint)
+				}
+				if got := entries(t, into); len(got) != 0 {
+					t.Errorf("written: %v", got)
+				}
+			}
+		})
+	}
+}
+
+// What is not text has no case, and two such names are two places.
+func TestANameThatIsNotTextIsItsOwnPlace(t *testing.T) {
+	j := newJudge()
+	j.folds = true
+	for name, want := range map[string]string{
+		"Docs/A.TXT": "docs/a.txt", "caf\xe9/X": "caf\xe9/x", "caf\xe8/X": "caf\xe8/x", "caf\u00c9": "caf\u00e9", "\u0130": "\u0130",
+	} {
+		if got := j.place(name); got != want {
+			t.Errorf("%q is at %q, want %q", name, got, want)
+		}
+	}
+}
+
+// The disk is asked by a name in the folder, by the folder's own where it holds none, and by
+// the nearest folder that exists where it does not. Nothing is written to find out.
+func TestTheDiskIsAskedWhetherItTellsTwoCasesApart(t *testing.T) {
+	dir := t.TempDir()
+	want := foldingDisk(t, dir)
+	for _, name := range []string{"full/Name", "Empty", "123"} {
+		if err := os.MkdirAll(filepath.Join(dir, name), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, folds := range map[string]bool{
+		"full": want, "Empty": want, "Empty/out": want, "Empty/not/there/yet": want, "full/Name/deep": want, "123": false,
+	} {
+		if got := foldsCase(filepath.Join(dir, name)); got != folds {
+			t.Errorf("%s: %v, want %v", name, got, folds)
+		}
+	}
+	if got := strings.Join(entries(t, dir), " "); got != "123 Empty full full/Name" {
+		t.Errorf("asking left %s", got)
+	}
+}
+
+func valuesOf(m map[string]string) []string {
+	var out []string
+	for _, v := range m {
+		out = append(out, v)
+	}
+	return out
+}
+
+// foldingDisk is whether the disk dir is on takes two cases of a letter for one, by trying.
+func foldingDisk(t *testing.T, dir string) bool {
+	t.Helper()
+	made := filepath.Join(dir, "Case.probe")
+	if err := os.WriteFile(made, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.Remove(made) }()
+	_, err := os.Stat(filepath.Join(dir, "cASE.PROBE"))
+	return err == nil
 }
