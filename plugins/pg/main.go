@@ -173,6 +173,9 @@ func serverStatus(ctx context.Context, conn querier, req plugin.Request) (view.K
 	}}, nil
 }
 
+// mostListed is the most one call lists, the bound of each listing's limit.
+const mostListed = 1000
+
 // listed reads a listing's rows and cuts them back to the bound it was asked
 // for. The queries ask one row past it, which is what tells a listing that
 // ends on its bound from one that was cut off — the difference between "that
@@ -180,9 +183,13 @@ func serverStatus(ctx context.Context, conn querier, req plugin.Request) (view.K
 // listing that quietly ended at its bound reads exactly like a database with
 // that many tables in it, which is the answer an agent would act on.
 //
+// The sentence is for a person. A program is told by More (view.Table.More), the
+// query having read one row past the bound and counted no further, and the key
+// that asks for more rows goes by it.
+//
 // say is false where the cut is the point: the overview's five largest tables
-// are five on purpose, and a warning there would send its reader to a `limit`
-// the overview does not take.
+// are five on purpose, and a warning or More there would send its reader to a
+// `limit` the overview does not take.
 func listed(rows pgx.Rows, limit int, noun string, say bool, sf plugin.Surface) (view.Table, error) {
 	t, err := rowsToTable(rows, limit+1)
 	if err != nil {
@@ -191,10 +198,15 @@ func listed(rows pgx.Rows, limit int, noun string, say bool, sf plugin.Surface) 
 	if len(t.Rows) > limit {
 		t.Rows = t.Rows[:limit]
 		if say {
+			t.More = true
+			hint := "raise " + sf.InputName("limit") + ", up to " + strconv.Itoa(mostListed)
+			if limit >= mostListed {
+				hint = strconv.Itoa(mostListed) + " is the most one call lists"
+			}
 			t.Warnings = append(t.Warnings, view.Error{
 				Code:    "pg.list.partial",
 				Message: "stopped at " + format.CountOf(limit, noun) + "; there are more",
-				Hint:    "raise " + sf.InputName("limit"),
+				Hint:    hint,
 			})
 		}
 	}
@@ -464,7 +476,7 @@ func Plugin() plugin.Plugin {
 			},
 				plugin.Field{Name: "schema", Short: "s", Type: plugin.String, Config: "schema", Default: "",
 					Help: "only this schema; empty means all"},
-				plugin.Field{Name: "limit", Short: "n", Type: plugin.Int, Config: "table.list.limit", Default: 50, Min: 1, Max: 1000,
+				plugin.Field{Name: "limit", Short: "n", Type: plugin.Int, Config: "table.list.limit", Default: 50, Min: 1, Max: mostListed,
 					Help: "how many tables to show"}),
 
 			cap(plugin.Capability{
@@ -832,7 +844,7 @@ func Plugin() plugin.Plugin {
 				// bridge cuts it, so a ceiling of ten thousand bought no answer anything and
 				// cost the server a query for that many. The largest come first, so what a
 				// listing stops short of is the least of them, and it says when it stopped.
-				plugin.Field{Name: "limit", Short: "n", Type: plugin.Int, Config: "database.list.limit", Default: 50, Min: 1, Max: 1000,
+				plugin.Field{Name: "limit", Short: "n", Type: plugin.Int, Config: "database.list.limit", Default: 50, Min: 1, Max: mostListed,
 					Help: "how many databases to show"}),
 
 			cap(plugin.Capability{
@@ -876,7 +888,7 @@ func Plugin() plugin.Plugin {
 				},
 				Actions: sessionKeys(""),
 			},
-				plugin.Field{Name: "limit", Short: "n", Type: plugin.Int, Config: "activity.limit", Default: 50, Min: 1, Max: 1000,
+				plugin.Field{Name: "limit", Short: "n", Type: plugin.Int, Config: "activity.limit", Default: 50, Min: 1, Max: mostListed,
 					Help: "how many sessions to show"}),
 
 			cap(plugin.Capability{

@@ -29,12 +29,16 @@ func TestAListingThatWasCutOffSaysSo(t *testing.T) {
 		!strings.Contains(w.Hint, `the "limit" argument`) {
 		t.Errorf("warning = %+v, want it to say it stopped at 3 tables and how to go on", w)
 	}
+	// A field says it too, for what reads the answer without reading the sentence.
+	if !cut.More || cut.Total != 0 {
+		t.Errorf("more = %v, total = %d, want a list that goes on, uncounted", cut.More, cut.Total)
+	}
 
 	whole, err := listed(&fakeRows{cols: []string{"id"}, remaining: 3}, 3, "table", true, plugin.SurfaceMCP)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(whole.Rows) != 3 || len(whole.Warnings) != 0 {
+	if len(whole.Rows) != 3 || len(whole.Warnings) != 0 || whole.More {
 		t.Errorf("a listing that ends on its bound reported more: %d rows, %+v", len(whole.Rows), whole.Warnings)
 	}
 }
@@ -47,7 +51,18 @@ func TestAListingCutOnPurposeIsQuiet(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(cut.Rows) != 5 || len(cut.Warnings) != 0 {
-		t.Errorf("%d rows and warnings %+v, want five rows and none", len(cut.Rows), cut.Warnings)
+	if len(cut.Rows) != 5 || len(cut.Warnings) != 0 || cut.More {
+		t.Errorf("%d rows, warnings %+v, more %v; want five rows, none and no more", len(cut.Rows), cut.Warnings, cut.More)
+	}
+}
+
+// At a thousand there is no higher limit to ask for.
+func TestAtTheMostAListingTakesNoHintSaysRaiseIt(t *testing.T) {
+	cut, err := listed(&fakeRows{cols: []string{"id"}, remaining: mostListed + 1}, mostListed, "table", true, plugin.SurfaceCLI)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cut.More || len(cut.Warnings) != 1 || strings.Contains(cut.Warnings[0].Hint, "raise") {
+		t.Errorf("more = %v, warnings = %+v; want the list to go on and no advice to raise the limit", cut.More, cut.Warnings)
 	}
 }
