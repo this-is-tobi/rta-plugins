@@ -116,6 +116,10 @@ func (p overviewPage) warningTable() view.Table {
 	t.Columns[len(t.Columns)-1].Whole = true
 	t.Total = len(events)
 	if cut {
+		// A count of the events read is no count of the cluster's, and no More
+		// either, there being no limit on this page to raise: the warning names
+		// the call that reads them all.
+		t.Total = 0
 		t.Warnings = append(t.Warnings, view.Error{
 			Code:    "kube.events.partial",
 			Message: fmt.Sprintf("the cluster has more warning events than the %d read, and gives them in no order of time", len(events)),
