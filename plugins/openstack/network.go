@@ -165,9 +165,6 @@ func runFloatingipList(ctx context.Context, req plugin.Request) (view.View, erro
 			}
 			t.Add(view.Plain(ip.Address), status, view.Plain(ip.Fixed), view.Plain(ip.Description), view.Plain(ip.ID))
 		}
-		if more {
-			t = partial(t, limit, "floating address", req.Surface())
-		}
-		return finish(t, "no floating addresses"), nil
+		return listing(t, "no floating addresses", more, limit, "floating address", req.Surface()), nil
 	})
 }

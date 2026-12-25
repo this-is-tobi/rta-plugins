@@ -47,6 +47,7 @@
 package main
 
 import (
+	"strconv"
 	"time"
 
 	"github.com/this-is-tobi/rta/pkg/format"
@@ -105,20 +106,43 @@ func cap(c plugin.Capability, own ...plugin.Field) plugin.Capability {
 	return c
 }
 
+// mostListed is the most one call lists, the page the three services give by
+// default.
+const mostListed = 1000
+
 // limitField is the bound every listing here carries.
 func limitField(key string, def int, help string) plugin.Field {
-	return plugin.Field{Name: "limit", Short: "n", Type: plugin.Int, Config: key, Default: def, Min: 1, Max: 1000, Help: help}
+	return plugin.Field{Name: "limit", Short: "n", Type: plugin.Int, Config: key, Default: def, Min: 1, Max: mostListed, Help: help}
 }
 
-// partial says a listing was cut off where a reader of the table looks: one
-// that quietly ended at its bound reads exactly like a project with that many
-// in it.
-func partial(t view.Table, limit int, noun string, sf plugin.Surface) view.Table {
-	t.Warnings = append(t.Warnings, view.Error{
-		Code:    "openstack.list.partial",
-		Message: "stopped at " + format.CountOf(limit, noun) + "; there are more",
-		Hint:    "raise " + sf.InputName("limit"),
-	})
+// listing is a finished listing of up to limit rows: one that goes on past them
+// says so where a reader of the table looks, since one that quietly ended at its
+// bound reads exactly like a project with that many in it. The sentence is for a
+// person. A program is told by More (view.Table.More), none of these lists being
+// counted, and the key that asks for more rows goes by it: a Total of the rows
+// sent would say they are all there are.
+func listing(t view.Table, empty string, more bool, limit int, noun string, sf plugin.Surface) view.Table {
+	t = finish(t, empty)
+	if !more {
+		return t
+	}
+	t.Total = 0
+	message := "stopped at " + format.CountOf(limit, noun) + "; there are more"
+	hint := "raise " + sf.InputName("limit") + ", up to " + strconv.Itoa(mostListed)
+	switch {
+	case len(t.Rows) < limit:
+		// The cloud's page is shorter than what was asked, so asking for more
+		// gives the same one back: no More, which the key that raises the limit
+		// goes by.
+		message = "the cloud answered " + format.CountOf(len(t.Rows), noun) + ", its most for one page; there are more"
+		hint = "its operator sets how long a page may be"
+	default:
+		t.More = true
+		if limit >= mostListed {
+			hint = strconv.Itoa(mostListed) + " is the most one call lists"
+		}
+	}
+	t.Warnings = append(t.Warnings, view.Error{Code: "openstack.list.partial", Message: message, Hint: hint})
 	return t
 }
 

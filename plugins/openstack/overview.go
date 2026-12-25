@@ -488,7 +488,7 @@ func (o *overview) serverTable(sf plugin.Surface) view.Table {
 			Message: "stopped at " + format.CountOf(erroredCounted, "server") + "; there are more",
 			Hint:    "`" + sf.Call("openstack.server.list", plugin.Arg{Name: "status", Value: "ERROR"}) + "` lists more of them"})
 	}
-	return finish(t, "no server is in ERROR")
+	return pageList(finish(t, "no server is in ERROR"), o.moreServers)
 }
 
 func (o *overview) volumeTable(sf plugin.Surface) view.Table {
@@ -508,7 +508,17 @@ func (o *overview) volumeTable(sf plugin.Surface) view.Table {
 			Message: "looked through the first " + format.CountOf(volumesRead, "volume") + "; there are more",
 			Hint:    "`" + sf.Call("openstack.volume.list", plugin.Arg{Name: "status", Value: "error"}) + "` asks for those in one state"})
 	}
-	return finish(t, empty)
+	return pageList(finish(t, empty), o.moreVolumes)
+}
+
+// pageList is one of the overview's lists, which has no limit to raise: cut
+// short, it says neither how many there are, which would read as all of them,
+// nor More, which would offer to read further.
+func pageList(t view.Table, cut bool) view.Table {
+	if cut {
+		t.Total = 0
+	}
+	return t
 }
 
 func (o *overview) networkTable() view.Table {

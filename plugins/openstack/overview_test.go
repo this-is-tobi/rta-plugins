@@ -355,6 +355,11 @@ func TestMoreServersInErrorThanAPageHoldsAreNotCounted(t *testing.T) {
 		if tbl := tables["servers"]; len(tbl.Rows) != 20 || len(tbl.Warnings) != n-20 {
 			t.Errorf("%d servers: a table of %d with %v", n, len(tbl.Rows), tbl.Warnings)
 		}
+		// The page has no limit to raise, so a list cut short says neither how
+		// many there are nor that asking for more would help.
+		if tbl := tables["servers"]; tbl.More || tbl.Total != (20-20*(n-20)) {
+			t.Errorf("%d servers: more = %v, total = %d", n, tbl.More, tbl.Total)
+		}
 	}
 }
 
@@ -467,6 +472,9 @@ func TestAListOfVolumesReadInPartIsSaidToBe(t *testing.T) {
 		}
 		if got := tables["volumes"]; got.Empty != want.empty || len(got.Warnings) != 1 {
 			t.Errorf("%s: empty = %q, warnings = %v, want %q and one", volumes, got.Empty, got.Warnings, want.empty)
+		}
+		if got := tables["volumes"]; got.More || got.Total != 0 {
+			t.Errorf("%s: more = %v, total = %d, want a list that claims neither", volumes, got.More, got.Total)
 		}
 	}
 }
