@@ -78,8 +78,14 @@ func runRunShow(ctx context.Context, req plugin.Request) (view.View, error) {
 			t.Add(view.Plain(j.Name), runCell(runRep{Status: j.Status, Conclusion: j.Conclusion}), duration(j.StartedAt, j.CompletedAt),
 				view.Plain(failedStep(j.Steps)), view.Plain(strconv.FormatInt(j.ID, 10)), view.Plain(repo))
 		}
+		// One page of jobs, which no input raises, so the warning offers none.
 		if answer.Total > len(answer.Jobs) {
-			t = partial(t, len(answer.Jobs), "job", req.Surface())
+			t.Total = answer.Total
+			t.Warnings = append(t.Warnings, view.Error{
+				Code:    "github.list.partial",
+				Message: "the first " + format.CountOf(len(answer.Jobs), "job") + " of " + strconv.Itoa(answer.Total) + " are listed",
+				Hint:    "the run's page on GitHub lists them all",
+			})
 		}
 		return finish(t, "the run has no jobs"), nil
 	})
