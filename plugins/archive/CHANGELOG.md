@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.4.1](https://github.com/this-is-tobi/rta-plugins/compare/plugins/archive/v0.4.0...plugins/archive/v0.4.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **archive:** a zip with a damaged link is listed ([60df0c8](https://github.com/this-is-tobi/rta-plugins/commit/60df0c84c1093b17f59da85ed18dd5c311e93bae))
+* **archive:** two names that the disk takes for one are refused before anything is written ([2361dca](https://github.com/this-is-tobi/rta-plugins/commit/2361dca2e6c821bf94f226d17a602c3a5bb0bfd3))
+* **archive:** what takes the name of a folder is refused before anything is written ([f015c44](https://github.com/this-is-tobi/rta-plugins/commit/f015c4463b57126a8eb07571238247233df6dd0d))
+
 ## [0.4.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/archive/v0.3.1...plugins/archive/v0.4.0) (2026-12-25)
 
 
