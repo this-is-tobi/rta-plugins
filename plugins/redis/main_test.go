@@ -470,6 +470,50 @@ func TestMembersPastTheHundredShownAreNotARow(t *testing.T) {
 	}
 }
 
+// A user may be let read a list and be refused its length. The members read are then all
+// there are, or the first of more than were asked for, and never none.
+func TestAMemberCountTheServerRefusedIsNotNone(t *testing.T) {
+	few := []string{bulk("a"), bulk("b")}
+	many := make([]string, maxValueItems+1)
+	for i := range many {
+		many[i] = bulk("m" + strconv.Itoa(i))
+	}
+	for _, tc := range []struct {
+		held    []string
+		members string
+		total   int
+		warned  string
+	}{
+		{few, "2", 2, ""},
+		{many, "more than 100", 0, "the first 100 members are shown; there are more"},
+	} {
+		srv := newFakeServer(t, map[string]string{
+			"TYPE held": "+list\r\n", "TTL held": ":-1\r\n",
+			"LRANGE held 0 100": array(tc.held...),
+			"LLEN held":         "-NOPERM this user has no permissions to run the 'llen' command\r\n",
+		})
+		v, err := run(t, "redis.key.get", srv, map[string]any{"key": "held"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		facts := sectionOf(t, v.(view.Sections), "key").(view.KeyValue)
+		if got := facts.Pairs[len(facts.Pairs)-1]; got.Key != "members" || got.Value != tc.members {
+			t.Errorf("%d read, and the page says %s %q, want %q", len(tc.held), got.Key, got.Value, tc.members)
+		}
+		tbl := sectionOf(t, v.(view.Sections), "members").(view.Table)
+		if tbl.Total != tc.total {
+			t.Errorf("%d read, and the total is %d, want %d", len(tc.held), tbl.Total, tc.total)
+		}
+		warned := ""
+		for _, w := range tbl.Warnings {
+			warned += w.Message
+		}
+		if warned != tc.warned {
+			t.Errorf("%d read, and the warnings say %q, want %q", len(tc.held), warned, tc.warned)
+		}
+	}
+}
+
 func TestKeyTreeDrawsTheSeparator(t *testing.T) {
 	srv := newFakeServer(t, map[string]string{
 		"SCAN 0 MATCH * COUNT 200": array(bulk("0"), array(bulk("user:1:name"), bulk("user:2:name"), bulk("cache:home"))),
