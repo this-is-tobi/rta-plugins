@@ -209,6 +209,12 @@ func TestACutBackupListSaysItIsPartialAndKeepsTheExactTotal(t *testing.T) {
 		}
 	}
 
+	// At the most a call lists, raising the limit is no way to the rest.
+	s := selection{sf: plugin.SurfaceCLI}
+	if got, want := partialBackups(s, mostBackups, mostBackups+1).Hint, "10000 is the most one call lists: narrow the list with --cluster or --namespace"; got != want {
+		t.Errorf("at the most: hint = %q, want %q", got, want)
+	}
+
 	// And an uncut list carries none, with the total it always had.
 	serves(t, backupItems(items...))
 	v, err := runBackupList(context.Background(), req(map[string]any{"limit": 5}))
