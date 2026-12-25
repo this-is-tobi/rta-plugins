@@ -407,11 +407,37 @@ func TestAListingThatStoppedSaysSoAndOneThatFitsDoesNot(t *testing.T) {
 				!strings.Contains(w.Hint, "--limit") || !strings.Contains(w.Hint, tc.narrowing) {
 				t.Errorf("warning = %+v, want it to say it stopped at %s and how to go on (%s)", w, tc.noun, tc.narrowing)
 			}
+			// A field says it too, for what reads the answer without reading the
+			// sentence: a Total of the rows sent would say they are all of them.
+			if !cut.More || cut.Total != 0 {
+				t.Errorf("cut at %d: more = %v, total = %d, want a list that goes on, uncounted", tc.stops, cut.More, cut.Total)
+			}
 			whole := table(t, run(t, f, tc.capID, with(tc.fits)))
 			if len(whole.Warnings) != 0 {
 				t.Errorf("a listing that fit its bound of %d warned anyway: %+v", tc.fits, whole.Warnings)
 			}
+			if whole.More || whole.Total != len(whole.Rows) {
+				t.Errorf("fit %d: more = %v, total = %d of %d rows", tc.fits, whole.More, whole.Total, len(whole.Rows))
+			}
 		})
+	}
+}
+
+// At the most a listing takes there is no higher limit to ask for, so the hint
+// names what narrows the list and, where nothing does, says the ceiling.
+func TestAtTheMostAListingTakesNoHintSaysRaiseIt(t *testing.T) {
+	for _, tc := range []struct{ narrow, want string }{
+		{"narrow it with --type", "narrow it with --type"},
+		{"", "1000 is the most one call lists"},
+	} {
+		cut := stoppedAt(view.Table{}, mostListed, "event", plugin.SurfaceCLI, tc.narrow)
+		if !cut.More || cut.Warnings[0].Hint != tc.want {
+			t.Errorf("narrow %q: more = %v, hint = %q, want %q", tc.narrow, cut.More, cut.Warnings[0].Hint, tc.want)
+		}
+		below := stoppedAt(view.Table{}, mostListed-1, "event", plugin.SurfaceCLI, tc.narrow)
+		if !strings.HasPrefix(below.Warnings[0].Hint, "raise --limit") {
+			t.Errorf("narrow %q: below the most, hint = %q, want to raise the limit", tc.narrow, below.Warnings[0].Hint)
+		}
 	}
 }
 
