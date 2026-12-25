@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.17.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/mariadb/v0.16.3...plugins/mariadb/v0.17.0) (2026-12-25)
+
+
+### Features
+
+* **mariadb:** a session can be told to stop, and a cut list says it goes on ([a62b928](https://github.com/this-is-tobi/rta-plugins/commit/a62b92839374bcb65a8a91ef60b48f2fe462b3f7))
+
 ## [0.16.3](https://github.com/this-is-tobi/rta-plugins/compare/plugins/mariadb/v0.16.2...plugins/mariadb/v0.16.3) (2026-12-25)
 
 
