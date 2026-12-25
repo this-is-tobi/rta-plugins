@@ -80,4 +80,8 @@ func TestTheDatabaseListIsBoundedAndSaysWhenItStopped(t *testing.T) {
 		table.Warnings[0].Message != "stopped at 3 databases; there are more" {
 		t.Errorf("warnings = %+v, want pg.list.partial saying it stopped at 3 databases", table.Warnings)
 	}
+	// Kept past the columns and values the list is given after it is cut.
+	if !table.More || table.Total != 0 {
+		t.Errorf("more = %v, total = %d, want a list that goes on, uncounted", table.More, table.Total)
+	}
 }
