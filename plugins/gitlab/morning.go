@@ -125,6 +125,7 @@ func readList[T any](ctx context.Context, m *morning, l list, row func(T) []view
 	all := tally{n: max(total, len(items))}
 	if err != nil && (h.Get("X-Next-Page") != "" || strings.Contains(h.Get("Link"), `rel="next"`)) {
 		all.uncounted = true
+		t.More = true
 		note := view.Errorf("gitlab.list.uncounted", uncountedRows+" in all; GitLab counts no further")
 		note.Advisory = true
 		t.Warnings = append(t.Warnings, *note)
@@ -136,9 +137,12 @@ func readList[T any](ctx context.Context, m *morning, l list, row func(T) []view
 // listSection is a list as the page shows it. Total is the listing's, so a
 // list cut at its limit says how many there are in all; the partial warning
 // the listings carry would turn the tile amber over nothing a person can act
-// on, since a list of the ten newest is the whole of what it claims to be.
+// on, since a list of the ten newest is the whole of what it claims to be. One
+// that goes on uncounted has no Total: the rows would read as all of them.
 func listSection(id, title string, t view.Table, total int, empty string) view.Section {
-	t.Total = max(total, len(t.Rows))
+	if !t.More {
+		t.Total = max(total, len(t.Rows))
+	}
 	if len(t.Rows) == 0 {
 		t.Empty = empty
 	}
@@ -333,7 +337,7 @@ func projectOfReference(full string) string {
 // newest for the project's facts, and among them the ones that finished, for the
 // branch's verdict and since when it holds. older is whether the branch has more.
 func (s *session) branchPipelines(ctx context.Context, path, branch string) (pipelines []pipelineRep, older bool, verr *view.Error) {
-	older, verr = s.page(ctx, path+"/pipelines", url.Values{"ref": {branch}, "per_page": {"20"}}, &pipelines)
+	older, _, verr = s.page(ctx, path+"/pipelines", url.Values{"ref": {branch}, "per_page": {"20"}}, &pipelines)
 	if verr != nil {
 		return nil, false, verr
 	}

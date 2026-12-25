@@ -822,6 +822,10 @@ func TestAListPastTenThousandSaysSoWithoutGrading(t *testing.T) {
 	if len(issues.Warnings) != 1 || !issues.Warnings[0].Advisory || !strings.Contains(issues.Warnings[0].Message, "10000") {
 		t.Errorf("issues warnings = %+v, want one advisory note that the list goes past 10000", issues.Warnings)
 	}
+	// A total of the rows sent would say they are all of them.
+	if !issues.More || issues.Total != 0 {
+		t.Errorf("issues more = %v, total = %d, want a list that goes on, uncounted", issues.More, issues.Total)
+	}
 }
 
 // With neither, the page was one line saying who was not asking, green on a dashboard

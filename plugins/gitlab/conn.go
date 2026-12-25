@@ -126,16 +126,22 @@ func projectPath(p, input string) (string, *view.Error) {
 // encodePath is a full path as one URL segment, %2F between its parts.
 func encodePath(p string) string { return strings.ReplaceAll(url.PathEscape(p), "/", "%2F") }
 
-// page is one GET, and whether the answer says a next page exists — the
-// difference between "that is all of them" and "there are more" that a count
-// alone cannot tell. X-Next-Page is set on offset pagination, the Link header
-// on keyset pagination; either is a next page.
-func (s *session) page(ctx context.Context, path string, query url.Values, out any) (bool, *view.Error) {
+// page is one GET, whether the answer says a next page exists, and how many the
+// listing holds in all. The flag is the difference between "that is all of them"
+// and "there are more" that a count alone cannot tell: X-Next-Page is set on
+// offset pagination, the Link header on keyset pagination, and either is a next
+// page. The count is X-Total, which GitLab leaves out past ten thousand rows and
+// on keyset pagination, and is 0 where it did.
+func (s *session) page(ctx context.Context, path string, query url.Values, out any) (bool, int, *view.Error) {
 	resp, verr := s.do(ctx, http.MethodGet, path, query, out)
 	if verr != nil {
-		return false, verr
+		return false, 0, verr
 	}
-	return resp.Get("X-Next-Page") != "" || strings.Contains(resp.Get("Link"), `rel="next"`), nil
+	total, err := strconv.Atoi(resp.Get("X-Total"))
+	if err != nil {
+		total = 0
+	}
+	return resp.Get("X-Next-Page") != "" || strings.Contains(resp.Get("Link"), `rel="next"`), total, nil
 }
 
 func (s *session) get(ctx context.Context, path string, query url.Values, out any) *view.Error {

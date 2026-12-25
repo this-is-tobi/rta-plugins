@@ -198,7 +198,7 @@ func runProjectList(ctx context.Context, req plugin.Request) (view.View, error) 
 			q.Set("membership", "true")
 		}
 		var projects []projectRep
-		more, verr := s.page(ctx, path, q, &projects)
+		more, total, verr := s.page(ctx, path, q, &projects)
 		if verr != nil {
 			return nil, verr
 		}
@@ -215,7 +215,7 @@ func runProjectList(ctx context.Context, req plugin.Request) (view.View, error) 
 				view.Count(p.OpenIssues), stampCell(p.LastActivityAt))
 		}
 		if more {
-			t = partial(t, limit, "project", req.Surface())
+			t = partial(t, total, limit, "project", req.Surface())
 		}
 		return finish(t, "no projects"), nil
 	})
@@ -256,7 +256,7 @@ func runIssueList(ctx context.Context, req plugin.Request) (view.View, error) {
 			q.Set("labels", label)
 		}
 		var issues []issueRep
-		more, verr := s.page(ctx, path+"/issues", q, &issues)
+		more, total, verr := s.page(ctx, path+"/issues", q, &issues)
 		if verr != nil {
 			return nil, verr
 		}
@@ -270,7 +270,7 @@ func runIssueList(ctx context.Context, req plugin.Request) (view.View, error) {
 				stampCell(i.UpdatedAt), view.Plain(listed))
 		}
 		if more {
-			t = partial(t, limit, "issue", req.Surface())
+			t = partial(t, total, limit, "issue", req.Surface())
 		}
 		return finish(t, "no "+stateWord(req.String("state"))+"issues"), nil
 	})
@@ -500,6 +500,11 @@ func (s *session) latestComments(ctx context.Context, issuePath string, count in
 		}
 		t.Add(view.Plain(n.Author.Username), stampCell(n.CreatedAt), view.Plain(comment))
 	}
+	// The latest few of the thread, so the table counts the whole of it: a
+	// count of the rows would read as all the comments there are.
+	if len(t.Rows) > 0 {
+		t.Total = max(count, len(t.Rows))
+	}
 	return finish(t, "none of the "+format.CountOf(count, "comment")+" the issue counts came back from GitLab; "+
 		"its page has them")
 }
@@ -539,7 +544,7 @@ func runMRList(ctx context.Context, req plugin.Request) (view.View, error) {
 			q.Set("target_branch", target)
 		}
 		var mrs []mrRep
-		more, verr := s.page(ctx, path+"/merge_requests", q, &mrs)
+		more, total, verr := s.page(ctx, path+"/merge_requests", q, &mrs)
 		if verr != nil {
 			return nil, verr
 		}
@@ -553,7 +558,7 @@ func runMRList(ctx context.Context, req plugin.Request) (view.View, error) {
 				view.Plain(listed))
 		}
 		if more {
-			t = partial(t, limit, "merge request", req.Surface())
+			t = partial(t, total, limit, "merge request", req.Surface())
 		}
 		return finish(t, "no "+stateWord(req.String("state"))+"merge requests"), nil
 	})
@@ -695,7 +700,7 @@ func runPipelineList(ctx context.Context, req plugin.Request) (view.View, error)
 			q.Set("status", st)
 		}
 		var pipelines []pipelineRep
-		more, verr := s.page(ctx, path+"/pipelines", q, &pipelines)
+		more, total, verr := s.page(ctx, path+"/pipelines", q, &pipelines)
 		if verr != nil {
 			return nil, verr
 		}
@@ -715,7 +720,7 @@ func runPipelineList(ctx context.Context, req plugin.Request) (view.View, error)
 				stampCell(p.CreatedAt), view.Plain(listed))
 		}
 		if more {
-			t = partial(t, limit, "pipeline", req.Surface())
+			t = partial(t, total, limit, "pipeline", req.Surface())
 		}
 		return finish(t, "no pipelines"), nil
 	})
