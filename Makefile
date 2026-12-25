@@ -380,10 +380,18 @@ version-check:
 # the plugin beside it. docs-drift is the gate that keeps the committed copy
 # honest. It steps aside, loudly, on an rta too old to have the command — the
 # alternative is a CI that fails on every machine until rta ships it.
+#
+# The front README's table says how many capabilities each plugin has, and
+# docs-check holds it to these pages, so the count is written with them: a
+# bump that brings a plugin a new capability is a pull request nobody wrote,
+# and it would fail on that one number.
+CAPABILITIES = grep -cE "^\| $$p\.[a-z0-9.]+ +\|" plugins/$$p/README.md
 docs: build ## Regenerate every plugin's README.md from its binary's declaration
 	@command -v $(RTA) >/dev/null || { echo "cannot run '$(RTA)': install rta, or pass RTA=/path/to/rta"; exit 1; }
 	@for p in $(PLUGIN_LIST); do \
 		$(RTA) plugin doc $(BUILDDIR)/rta-plugin-$$p > plugins/$$p/README.md || exit 1; \
+		sed -E "s/^(\| \[\`$$p\`\].*\| )[0-9]+ \|/\1$$($(CAPABILITIES)) |/" README.md > $(BUILDDIR)/README.md \
+			&& cp $(BUILDDIR)/README.md README.md || exit 1; \
 		echo "==> plugins/$$p/README.md"; \
 	done
 
@@ -404,7 +412,7 @@ docs-drift: build ## Fail if a plugin's README.md is behind its binary's declara
 # live instead.
 docs-check: name-check ## Fail if README's counts or a backup's receipt disagree with the declarations
 	@fail=0; for p in $(ALL_PLUGINS); do \
-		want=$$(grep -cE "^\| $$p\.[a-z0-9.]+ +\|" plugins/$$p/README.md); \
+		want=$$($(CAPABILITIES)); \
 		got=$$(grep -E "^\| \[\`$$p\`\]" README.md | awk -F'|' '{gsub(/ /,"",$$4); print $$4}'); \
 		if [ -z "$$got" ]; then echo "README.md never lists $$p"; fail=1; \
 		elif [ "$$got" != "$$want" ]; then echo "README.md says $$p has $$got capabilities; it declares $$want"; fail=1; fi; \
