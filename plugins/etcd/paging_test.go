@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -81,8 +82,26 @@ func TestAPageThatStoppedNamesTheCallThatContinuesIt(t *testing.T) {
 		t.Errorf("hint = %q, want the argument that continues it", hint)
 	}
 
+	// And says so without a cursor being read: a Total of the rows sent would
+	// say they are all of them.
+	if !tbl.More || tbl.Total != 0 {
+		t.Errorf("more = %v, total = %d, want a list that goes on, uncounted", tbl.More, tbl.Total)
+	}
+
 	whole := kvListTable(kvs, 3, plugin.SurfaceMCP)
-	if whole.Page != nil || len(whole.Warnings) != 0 || len(whole.Rows) != 3 {
+	if whole.Page != nil || len(whole.Warnings) != 0 || len(whole.Rows) != 3 || whole.More || whole.Total != 3 {
 		t.Errorf("a page that ends on the boundary reported more: %+v", whole)
+	}
+}
+
+// At a thousand there is no higher limit to ask for.
+func TestAtTheMostACallListsNoHintSaysRaiseIt(t *testing.T) {
+	kvs := make([]*mvccpb.KeyValue, maxKeys+1)
+	for i := range kvs {
+		kvs[i] = &mvccpb.KeyValue{Key: fmt.Appendf(nil, "/%05d", i), Version: 1}
+	}
+	tbl := kvListTable(kvs, maxKeys, plugin.SurfaceCLI)
+	if !tbl.More || len(tbl.Warnings) != 1 || strings.Contains(tbl.Warnings[0].Hint, "raise") {
+		t.Errorf("more = %v, warnings = %+v; want the list to go on and no advice to raise the limit", tbl.More, tbl.Warnings)
 	}
 }
