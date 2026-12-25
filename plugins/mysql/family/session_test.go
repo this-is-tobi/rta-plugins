@@ -813,7 +813,7 @@ func TestAKeyOnASessionHandsOverWhatTellsItApart(t *testing.T) {
 				{Key: "X", Label: "cancel statement", Target: engine.NS + ".session.cancel", Source: plugin.ActionRow,
 					Seed: map[string]string{"client": "Host"}, Confirm: true, Section: section},
 				{Key: "x", Label: "end session", Target: engine.NS + ".session.end", Source: plugin.ActionRow,
-					Seed: map[string]string{"client": "Host"}, Section: section},
+					Seed: map[string]string{"client": "Host"}, Bare: true, Section: section},
 			}
 		}
 		for _, c := range Plugin(engine, "dev").Capabilities {
