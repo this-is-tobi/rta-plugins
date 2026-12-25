@@ -52,7 +52,7 @@ func userListCapability() plugin.Capability {
 	},
 		plugin.Field{Name: "search", Type: plugin.String, Positional: true, Default: "",
 			Help: "username, email, first or last name to look for; empty lists from the start"},
-		limitField("user.list.limit", 100, 1000, "how many users to list"),
+		limitField("user.list.limit", 100, mostListed, "how many users to list"),
 	)
 }
 
@@ -78,7 +78,7 @@ func runUserList(ctx context.Context, req plugin.Request) (view.View, error) {
 				view.Plain(yesNo(u.TOTP)), stampCell(u.CreatedTimestamp))
 		}
 		if more {
-			t = stoppedAt(t, limit, "user", req.Surface(), ", or narrow it with "+req.Surface().ArgumentName("search"))
+			t = stoppedAt(t, limit, "user", req.Surface(), "narrow it with "+req.Surface().ArgumentName("search"))
 		}
 		return finish(withEmpty(t, "no users")), nil
 	})

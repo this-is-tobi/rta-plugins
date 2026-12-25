@@ -75,6 +75,9 @@
 package main
 
 import (
+	"strconv"
+	"strings"
+
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/sdk"
@@ -129,6 +132,10 @@ func Plugin() plugin.Plugin {
 	}
 }
 
+// mostListed is the most one call lists, which is what bounds the limit of
+// each listing here.
+const mostListed = 1000
+
 // limitField is the bound every listing here carries. The Admin API pages
 // with first/max and defaults to a hundred; a realm with fifty thousand
 // users is ordinary, and "list them all" is a report nobody reads on a
@@ -158,19 +165,38 @@ func bounded[T any](rows []T, limit int) ([]T, bool) {
 
 // stoppedAt says a listing was cut off where a reader of the table looks.
 // A listing that quietly ended at its bound reads exactly like a realm with
-// that many in it, which is the answer an agent would act on.
+// that many in it, which is the answer an agent would act on. The sentence is
+// for a person. A program is told by More (view.Table.More), since none of
+// these lists is counted, and the key that asks for more rows goes by it: a
+// Total of the rows sent would say they are all there are. narrow is what else
+// makes the list shorter, or nothing.
 func stoppedAt(t view.Table, limit int, noun string, sf plugin.Surface, narrow string) view.Table {
+	t.More, t.Total = true, 0
+	var ways []string
+	if limit < mostListed {
+		ways = append(ways, "raise "+sf.InputName("limit"))
+	}
+	if narrow != "" {
+		ways = append(ways, narrow)
+	}
+	hint := strings.Join(ways, ", or ")
+	if hint == "" {
+		hint = strconv.Itoa(mostListed) + " is the most one call lists"
+	}
 	t.Warnings = append(t.Warnings, view.Error{
 		Code:    "keycloak.list.partial",
 		Message: "stopped at " + format.CountOf(limit, noun) + "; the realm has more",
-		Hint:    "raise " + sf.InputName("limit") + narrow,
+		Hint:    hint,
 	})
 	return t
 }
 
-// finish stamps a table's Total once its rows are in.
+// finish stamps a table's Total once its rows are in, unless the list goes on
+// past them.
 func finish(t view.Table) view.Table {
-	t.Total = len(t.Rows)
+	if !t.More {
+		t.Total = len(t.Rows)
+	}
 	return t
 }
 
