@@ -453,15 +453,13 @@ func keyGetView(ctx context.Context, c *client, req plugin.Request) (view.View, 
 		if err != nil {
 			return nil, classify(err, c.addr, c.req)
 		}
-		n, _ := c.do(ctx, "LLEN", key)
-		return collectionView(pairs, members(r), n.num), nil
+		return collectionView(pairs, members(r), c.count(ctx, "LLEN", key)), nil
 	case "set":
 		r, err := c.do(ctx, "SRANDMEMBER", key, strconv.Itoa(maxValueItems+1))
 		if err != nil {
 			return nil, classify(err, c.addr, c.req)
 		}
-		n, _ := c.do(ctx, "SCARD", key)
-		return collectionView(pairs, members(r), n.num), nil
+		return collectionView(pairs, members(r), c.count(ctx, "SCARD", key)), nil
 	case "zset":
 		r, err := c.do(ctx, "ZRANGE", key, "0", strconv.Itoa(maxValueItems), "WITHSCORES")
 		if err != nil {
@@ -471,8 +469,7 @@ func keyGetView(ctx context.Context, c *client, req plugin.Request) (view.View, 
 		for _, p := range r.pairs() {
 			items = append(items, written(p[0])+" ("+p[1]+")")
 		}
-		n, _ := c.do(ctx, "ZCARD", key)
-		return collectionView(pairs, items, n.num), nil
+		return collectionView(pairs, items, c.count(ctx, "ZCARD", key)), nil
 	default:
 		return nil, view.Errorf("redis.key.type", "%s is a %s, which this does not render", quotedName(key), typ.text()).
 			WithHint("streams and modules' own types need their own client")
@@ -513,15 +510,36 @@ func members(r reply) []string {
 	return out
 }
 
+// count is how many members key has, by the command of its type, and 0 where the
+// server does not say: a user may be let read a list and be refused its length.
+func (c *client) count(ctx context.Context, command, key string) int64 {
+	n, err := c.do(ctx, command, key)
+	if err != nil {
+		return 0
+	}
+	return n.num
+}
+
 // collectionView is a list, set or sorted set: the metadata pairs, then the
 // members as rows, bounded and honest about the bound.
+//
+// A total below the members read is no count of them (count), or one of a key that
+// changed between the two calls. What was read is then all there is, or the first
+// of more than was asked for.
 func collectionView(meta []view.Pair, items []string, total int64) view.View {
-	truncated := false
-	if len(items) > maxValueItems {
-		items = items[:maxValueItems]
-		truncated = true
+	truncated, counted := len(items) > maxValueItems, true
+	if total < int64(len(items)) {
+		total, counted = int64(len(items)), !truncated
 	}
-	meta = append(meta, view.Pair{Key: "members", Value: strconv.FormatInt(total, 10)})
+	if truncated {
+		items = items[:maxValueItems]
+	}
+	says, shown := strconv.FormatInt(total, 10), fmt.Sprintf("the first %d of %d members are shown", maxValueItems, total)
+	if !counted {
+		total = 0
+		says, shown = fmt.Sprintf("more than %d", maxValueItems), fmt.Sprintf("the first %d members are shown; there are more", maxValueItems)
+	}
+	meta = append(meta, view.Pair{Key: "members", Value: says})
 	t := view.Table{Columns: []view.Column{{Name: "Member"}}}
 	for _, it := range items {
 		t.Rows = append(t.Rows, []string{it})
@@ -530,7 +548,7 @@ func collectionView(meta []view.Pair, items []string, total int64) view.View {
 	if truncated {
 		// Said beside the members, not as one of them.
 		t.Warnings = append(t.Warnings, view.Error{Code: "redis.key.members.partial",
-			Message: fmt.Sprintf("the first %d of %d members are shown", maxValueItems, total),
+			Message: shown,
 			Hint:    "redis-cli reads the rest"})
 	}
 	return view.Sections{Items: []view.Section{
