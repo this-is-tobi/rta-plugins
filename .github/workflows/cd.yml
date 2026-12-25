@@ -169,6 +169,135 @@ jobs:
       SBOM: true
       SIGN: true
 
+  # A plugin built on another one here, as mariadb is on plugins/mysql, is
+  # released again once its go.mod names the new release, so that pull request
+  # opens as soon as there is one to name. Renovate, which looks every few
+  # hours, would open it later, and for the releases that change nothing in the
+  # other plugin as well: `make bump-siblings` says which ones do.
+  #
+  # It looks at every pin rather than at what this run released. A run that
+  # failed here is made up for by the next release of any plugin, and one pull
+  # request holds whatever is behind, under one branch.
+  siblings:
+    name: Update the plugins built on another
+    needs: [plan]
+    runs-on: ubuntu-latest
+    # Read, because what this job writes is written as the App.
+    permissions:
+      contents: read
+    # Two releases close together would each read the branch and each write it.
+    concurrency:
+      group: bump-siblings
+      cancel-in-progress: false
+    steps:
+    # Whole, for the tags of both releases a bump compares and for the branch
+    # an earlier run may have left.
+    - name: Checks-out repository
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        ref: main
+        fetch-depth: 0
+        persist-credentials: false
+
+    - name: Setup Go
+      uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      with:
+        go-version-file: plugins/pg/go.mod
+        cache: true
+        cache-dependency-path: plugins/*/go.sum
+
+    - name: Bump what the releases change
+      id: bump
+      run: |-
+        set -euo pipefail
+        make bump-siblings
+        plugins=$(git diff --name-only -- 'plugins/*/go.mod' | cut -d/ -f2 | xargs)
+        moved=$(git diff --unified=0 -- 'plugins/*/go.mod' \
+          | sed -nE 's#^\+.*github.com/this-is-tobi/rta-plugins/(plugins/[a-z0-9-]+) (v[^ ]+).*#\1 to \2#p' \
+          | sort -u | paste -sd, - | sed 's/,/, /g')
+        {
+          echo "plugins=$plugins"
+          echo "moved=$moved"
+        } >> "$GITHUB_OUTPUT"
+
+    # What the other plugin declares may be what this one serves, so its README
+    # follows, rendered by the rta CI renders it with.
+    - name: Regenerate their READMEs
+      if: steps.bump.outputs.plugins != ''
+      env:
+        PLUGINS: ${{ steps.bump.outputs.plugins }}
+      run: |-
+        go install "github.com/this-is-tobi/rta/cmd/rta@$(cat .rta-version)"
+        make docs PLUGINS="$PLUGINS"
+
+    # After the build, so nothing the build runs can reach it. The App because
+    # a pull request opened with GITHUB_TOKEN gets no CI.
+    - name: Mint the App token
+      if: steps.bump.outputs.plugins != ''
+      id: app-token
+      uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+      with:
+        client-id: ${{ secrets.APP_CLIENT_ID }}
+        private-key: ${{ secrets.APP_PRIVATE_KEY }}
+        permission-contents: write
+        permission-pull-requests: write
+
+    - name: Commit, push and open or rewrite the pull request
+      if: steps.bump.outputs.plugins != ''
+      env:
+        GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        PLUGINS: ${{ steps.bump.outputs.plugins }}
+        TITLE: "build(deps): update ${{ steps.bump.outputs.moved }}"
+        BRANCH: bump-siblings
+        ROBOT: github-actions[bot]@users.noreply.github.com
+      run: |-
+        set -euo pipefail
+        tip=$(git rev-parse --verify --quiet "refs/remotes/origin/$BRANCH" || true)
+        # A pull request from a fork may use the same branch name, and is
+        # somebody else's.
+        open=$(gh pr list --head "$BRANCH" --state open --json number,title,isCrossRepository \
+          --jq 'map(select(.isCrossRepository | not)) | .[0] // empty')
+        pr=$(jq -r '.number' <<< "$open")
+
+        if [ -n "$pr" ] && [ "$(jq -r '.title' <<< "$open")" = "$TITLE" ] \
+          && git merge-tree --write-tree origin/main "$tip" > /dev/null; then
+          echo "pull request #$pr says this already"; exit 0
+        fi
+        # A release that breaks the other plugin is answered with a fix on this
+        # branch, and that commit is nowhere else. Read whole before it is
+        # looked at: a grep that stops at the first line fails the git before
+        # it, and pipefail would make that the answer.
+        others=""
+        if [ -n "$tip" ]; then
+          others=$(git log --format='%ce' "origin/main..$tip" | awk -v us="$ROBOT" '$0 != us')
+        fi
+        if [ -n "$others" ]; then
+          echo "::warning::The branch $BRANCH is behind main and holds commits this workflow did not make, so it is left as it is. To add there: $TITLE"
+          exit 0
+        fi
+
+        git config user.name "github-actions[bot]"
+        git config user.email "$ROBOT"
+        git add -A
+        git commit -m "$TITLE" -m "Built into: $PLUGINS."
+        # The lease is the tip read above, an empty one meaning that the branch
+        # must not exist: a push nobody here has seen fails the run instead of
+        # being lost.
+        git push --force-with-lease="refs/heads/$BRANCH:$tip" \
+          "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:refs/heads/$BRANCH"
+
+        notes=$(grep -oE 'plugins/[a-z0-9-]+ to v[^, ]+' <<< "$TITLE" \
+          | sed "s# to #/#; s#^#- https://github.com/$GITHUB_REPOSITORY/releases/tag/#")
+        body=$(printf '%s\n\nRelease notes:\n\n%s\n\n%s' \
+          "Built on what this updates, and released again once it is merged: $PLUGINS." \
+          "$notes" \
+          "Opened by the release workflow. CI is the review, and a fix can be pushed to this branch. The next release writes the branch again when there is more to bump, unless somebody else has pushed to it.")
+        if [ -n "$pr" ]; then
+          gh pr edit "$pr" --title "$TITLE" --body "$body"
+        else
+          gh pr create --base main --head "$BRANCH" --title "$TITLE" --body "$body"
+        fi
+
   index:
     name: Update the index
     needs: [plan, binaries]

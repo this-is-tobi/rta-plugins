@@ -189,7 +189,7 @@ TOOLS := $(CURDIR)/.tools
 GOLANGCI ?= $(TOOLS)/golangci-lint-$(GOLANGCI_VERSION)
 
 .PHONY: help setup tidy fmt fmt-check build install trust check lint cross \
-	name-check replace-check version-check docs-check docs docs-drift bump-rta index release release-plan index-release \
+	name-check replace-check version-check docs-check docs docs-drift bump-rta bump-siblings index release release-plan index-release \
 	dev dev-off canary ci list clean \
 	$(CHECK_PLUGINS) $(LINT_PLUGINS) $(BUILD_PLUGINS) $(INSTALL_PLUGINS) $(TIDY_PLUGINS) \
 	$(DOWNLOAD_PLUGINS)
@@ -555,6 +555,46 @@ bump-rta: name-check ## Pin every module and .rta-version to rta RTA_VERSION (e.
 		(cd plugins/$$p && go get github.com/this-is-tobi/rta@$(RTA_VERSION) >/dev/null 2>&1 && go mod tidy) || exit 1; \
 	done
 	@printf '%s\n' "$(RTA_VERSION)" > .rta-version && echo "==> .rta-version ($(RTA_VERSION))"
+
+# A plugin may be built on another one here: mariadb serves the family package
+# of plugins/mysql, and pins a release of that plugin as it pins any module.
+# So a mysql release reaches nobody using mariadb until this has moved the pin
+# and mariadb is released in turn. cd.yml runs it after every release; running
+# it by hand is the same thing.
+#
+# Many of those releases only follow the SDK, which mariadb follows with its
+# own pin, and a second release of mariadb would hold nothing. So a pin moves
+# for one of two reasons: a package the plugin compiles has changed, or the
+# release brings another version of a module both use. The second is how a fix
+# in the MySQL driver gets to mariadb, whose go.mod holds that driver only as
+# an indirect module, which Renovate leaves alone.
+#
+# The bump is tried on a copy of go.mod, and written back once there is a
+# reason for it. A tag this clone does not have counts as a change: that can
+# move a pin with no need, and never holds back one that had to move.
+SIBLINGS := github.com/this-is-tobi/rta-plugins/plugins
+bump-siblings: name-check ## Pin every plugin built on another one here to its latest release, when that changes it
+	@export GOWORK=off; for p in $(ALL_PLUGINS); do \
+		sed -nE 's#^[[:space:]]*(require[[:space:]]+)?$(SIBLINGS)/([a-z0-9-]+)[[:space:]]+(v[^[:space:]]+).*#\2 \3#p' plugins/$$p/go.mod \
+		| while read -r dep pinned; do \
+			latest=v$$(jq -er --arg path "plugins/$$dep" '.[$$path]' .release-please-manifest.json) \
+				|| { echo "plugins/$$p requires $$dep, which the release manifest does not hold" >&2; exit 1; }; \
+			[ "$$latest" != "$$pinned" ] || continue; \
+			try=$(abspath $(BUILDDIR))/bump/$$p; \
+			mkdir -p "$$try" && cp plugins/$$p/go.mod plugins/$$p/go.sum "$$try/" || exit 1; \
+			compiled=$$(cd plugins/$$p && go list -deps . | sed -n "s#^$(SIBLINGS)/$$dep/#plugins/$$dep/#p"); \
+			(cd plugins/$$p && go get -modfile="$$try/go.mod" $(SIBLINGS)/$$dep@$$latest \
+				&& go mod tidy -modfile="$$try/go.mod") || exit 1; \
+			others() { grep -vF "$(SIBLINGS)/$$dep " "$$1"; }; \
+			if git diff --quiet plugins/$$dep/$$pinned plugins/$$dep/$$latest -- $$compiled ':(exclude,glob)**/*_test.go' 2>/dev/null \
+				&& [ "$$(others plugins/$$p/go.mod)" = "$$(others "$$try/go.mod")" ]; then \
+				echo "==> plugins/$$p stays on $$dep $$pinned: $$latest changes nothing in it"; \
+			else \
+				cp "$$try/go.mod" "$$try/go.sum" plugins/$$p/ || exit 1; \
+				echo "==> plugins/$$p ($$dep $$latest)"; \
+			fi; \
+		done || exit 1; \
+	done
 
 # Does the SDK still fit these plugins? go.mod's pin means a breaking change
 # in rta breaks nothing here until somebody bumps — the right v0 semantics

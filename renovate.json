@@ -46,9 +46,9 @@
       "rangeStrategy": "bump"
     },
     {
-      "description": "A plugin that serves another plugin's package, as mariadb serves the family package of plugins/mysql, pins that plugin's release, so a release of it reaches the other plugin only through this bump: on its own, and as soon as the release exists rather than the next Monday beside unrelated modules.",
+      "description": "A plugin that serves another plugin's package, as mariadb serves the family package of plugins/mysql, pins that plugin's release. cd.yml opens that pull request from the release itself, and leaves out the releases that change nothing in the other plugin, so it has to be the only thing that does.",
       "matchDepNames": ["github.com/this-is-tobi/rta-plugins/**"],
-      "schedule": ["at any time"]
+      "enabled": false
     },
     {
       "description": "The SDK is compiled into every binary and every plugin follows an rta release: bump-rta.yml opens that pull request from the release itself, carrying its notes, and it has to be the only thing that does.",
