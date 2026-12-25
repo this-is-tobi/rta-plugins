@@ -117,6 +117,8 @@ type entry struct {
 	// encrypted, or compressed in a way that method names.
 	locked bool
 	method string
+	// damaged is a link of a zip whose target, which a zip keeps as its content, cannot be read.
+	damaged bool
 }
 
 func (e entry) readable() bool { return !e.locked && e.method == "" }
@@ -457,12 +459,15 @@ func (s *source) walk(b *budget, fn func(entry, io.Reader) error) error {
 			case e.kind == kindFile:
 				content = m
 			case e.kind == kindSymlink && e.readable():
-				target, err := io.ReadAll(io.LimitReader(m, 4096))
-				if err != nil {
+				// One byte past the longest there is, since a target cut at it leads elsewhere.
+				target, err := io.ReadAll(io.LimitReader(m, maxPath+1))
+				if errors.Is(err, errOverBudget) {
 					m.Close()
 					return err
 				}
-				e.link = string(target)
+				if e.damaged = err != nil; !e.damaged && len(target) <= maxPath {
+					e.link = string(target)
+				}
 			}
 			err := fn(e, content)
 			m.Close()
@@ -732,6 +737,8 @@ func (j *judge) check(e entry) (string, []problem) {
 	case kindSymlink:
 		switch target := e.link; {
 		case !e.readable():
+		case e.damaged:
+			fatal("a link that is damaged, so what it leads to cannot be read")
 		case target == "" || strings.ContainsRune(target, 0) || strings.ContainsRune(target, '\\'):
 			fatal("a link with no usable target")
 		case strings.HasPrefix(target, "/"):

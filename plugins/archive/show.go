@@ -247,11 +247,14 @@ func (l *looked) showText(req plugin.Request, src *source, body string, cut bool
 }
 
 func (l *looked) showLink() view.KeyValue {
-	return view.KeyValue{Pairs: append([]view.Pair{
+	pairs := []view.Pair{
 		{Key: "entry", Value: plugin.ListedName(l.entry.name), Status: view.StatusPlain},
 		{Key: "kind", Value: l.entry.kind.String()},
-		{Key: "points to", Value: format.Clip(plugin.ListedName(l.entry.link), 4096), Status: view.StatusPlain},
-	}, l.changed()...)}
+	}
+	if l.entry.link != "" {
+		pairs = append(pairs, view.Pair{Key: "points to", Value: format.Clip(plugin.ListedName(l.entry.link), 4096), Status: view.StatusPlain})
+	}
+	return view.KeyValue{Pairs: append(pairs, l.changed()...)}
 }
 
 // changed is when the entry was, for one that says.

@@ -186,7 +186,7 @@ func showMoreHint(sf plugin.Surface, limit int) string {
 }
 
 // nameCell is the entry's name as a list of names draws one, and where a link leads beside
-// it. Whoever made the archive chose both: a line break or an escape in one is spelled out,
+// it, when that could be read. Whoever made the archive chose both: a line break or an escape in one is spelled out,
 // where a terminal would show another, ordinary name.
 //
 // A name that is not UTF-8 has its drawing for a value too: no value can hold the name, and
@@ -196,7 +196,7 @@ func nameCell(e entry) view.Cell {
 	if !utf8.ValidString(e.name) && view.ValueOK(view.KindName, c.Text) {
 		c.Value = c.Text
 	}
-	if e.kind == kindSymlink || e.kind == kindHardlink {
+	if e.link != "" && (e.kind == kindSymlink || e.kind == kindHardlink) {
 		c.Text += " → " + plugin.ListedName(e.link)
 	}
 	c.Text = format.Clip(c.Text, 200)
