@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -221,6 +222,9 @@ func backupsFor(items []backupObject, clusters ...string) []backupObject {
 // paid for in context by the row.
 const backupListLimit = 100
 
+// mostBackups is the most one call lists, the bound of its limit.
+const mostBackups = 10000
+
 func backupListCapability() plugin.Capability {
 	return cap(plugin.Capability{
 		ID:       "cnpg.backup.list",
@@ -277,7 +281,7 @@ func backupListCapability() plugin.Capability {
 		clustersField("only these clusters' backups — every cluster's when omitted"),
 		namespacesField(),
 		allNamespacesField(),
-		plugin.Field{Name: "limit", Type: plugin.Int, Config: "limit", Default: backupListLimit, Min: 1, Max: 10000,
+		plugin.Field{Name: "limit", Type: plugin.Int, Config: "limit", Default: backupListLimit, Min: 1, Max: mostBackups,
 			Help: "how many backups to list; a cut list puts the failed ones first"})
 }
 
@@ -404,12 +408,15 @@ func cutBackups(rows []backupObject, limit int) (kept []backupObject, cut bool) 
 // surface that asked: the table alone is a shorter list, and a shorter list
 // reads as the whole of a smaller thing.
 func partialBackups(s selection, shown, total int) view.Error {
+	hint := "raise " + s.sf.InputName("limit") + ", or "
+	if shown >= mostBackups {
+		hint = strconv.Itoa(mostBackups) + " is the most one call lists: "
+	}
 	return view.Error{
 		Code: "cnpg.backup.list.partial",
 		Message: fmt.Sprintf("showing %d of %s, the failed ones first and then the newest",
 			shown, format.CountOf(total, "backup")),
-		Hint: "raise " + s.sf.InputName("limit") + ", or narrow the list with " +
-			s.sf.InputName("cluster") + " or " + s.sf.InputName("namespace"),
+		Hint: hint + "narrow the list with " + s.sf.InputName("cluster") + " or " + s.sf.InputName("namespace"),
 	}
 }
 
