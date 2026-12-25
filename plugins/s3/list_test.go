@@ -84,6 +84,11 @@ func TestAListingStopsAtTheLimitAndSaysWhereToContinue(t *testing.T) {
 	if tbl.Page == nil || tbl.Page.Next == "" {
 		t.Fatal("a bounded listing came back looking complete")
 	}
+	// And says so without a cursor being read: a Total of the rows sent would
+	// say they are all of them.
+	if !tbl.More || tbl.Total != 0 {
+		t.Errorf("more = %v, total = %d, want a list that goes on, uncounted", tbl.More, tbl.Total)
+	}
 	// The continuation is the last key returned, which is what --after takes.
 	if got, want := tbl.Page.Next, tbl.Rows[len(tbl.Rows)-1][0]; got != want {
 		t.Errorf("next = %q, want the last key shown (%q)", got, want)
@@ -108,6 +113,17 @@ func TestAListingThatFitsCarriesNoCursor(t *testing.T) {
 	if tbl.Page != nil {
 		t.Errorf("a complete listing carries a cursor: %+v", tbl.Page)
 	}
+	if tbl.More || tbl.Total != 5 {
+		t.Errorf("more = %v, total = %d, want a list of five", tbl.More, tbl.Total)
+	}
+}
+
+// At ten thousand there is no higher limit to ask for.
+func TestAtTheMostACallListsNoHintSaysRaiseIt(t *testing.T) {
+	tbl := listTable(t, listingServer(t, mostListed+1, 1), map[string]any{"limit": mostListed})
+	if !tbl.More || len(tbl.Warnings) != 1 || strings.Contains(tbl.Warnings[0].Hint, "raise") {
+		t.Errorf("more = %v, warnings = %+v; want the list to go on and no advice to raise the limit", tbl.More, tbl.Warnings)
+	}
 }
 
 // A key is bytes to the servers that do not hold it to text, and what is sent to the
@@ -126,6 +142,10 @@ func TestAPageThatEndsOnAKeyThatIsNotTextIsStillShown(t *testing.T) {
 	}
 	if tbl.Page != nil {
 		t.Errorf("the page carries the cursor %q, which is no text and fails the whole answer", tbl.Page.Next)
+	}
+	// With no cursor to say it, More is what says the list goes on.
+	if !tbl.More {
+		t.Error("a page that ends on a key that is not text looks complete")
 	}
 	// Nor does the hint send anybody there: the host takes no input that is not text.
 	if len(tbl.Warnings) == 1 && (strings.Contains(tbl.Warnings[0].Hint, "after") || !strings.Contains(tbl.Warnings[0].Hint, "--limit")) {
