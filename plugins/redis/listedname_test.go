@@ -175,7 +175,7 @@ func TestASlowlogCommandAndClientNameAreShownQuoted(t *testing.T) {
 		"a plain client name": {plainName, `127.0.0.1:5000 (` + plainName + `)`},
 	} {
 		t.Run(name, func(t *testing.T) {
-			srv := newFakeServer(t, map[string]string{"SLOWLOG GET 25": array(entry(tc.client))})
+			srv := newFakeServer(t, map[string]string{"SLOWLOG GET 26": array(entry(tc.client))})
 			v, err := run(t, "redis.slowlog", srv, nil)
 			if err != nil {
 				t.Fatal(err)

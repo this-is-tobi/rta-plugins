@@ -133,15 +133,25 @@ func keyListView(ctx context.Context, c *client, req plugin.Request) (view.View,
 		}
 		t.Add(view.Name(k), view.Plain(typ.text()), view.Plain(ttlText(ttl.num)))
 	}
-	t.Total = len(t.Rows)
 	t.Empty = "no keys match " + quotedName(req.String("pattern"))
-	if truncated {
-		// A listing that quietly ended at the limit reads exactly like a
-		// keyspace that size. The last row says so, the way etcd's tree does,
-		// and is no key: a program reading the names reads none for it.
-		t.Add(view.PlainRow("…", "-", "stopped at "+format.CountOf(limit, "key")+"; narrow the pattern or raise "+
-			req.Surface().InputName("limit"))...)
+	if !truncated {
+		t.Total = len(t.Rows)
+		return t, nil
 	}
+	// A listing that quietly ended at the limit reads exactly like a keyspace
+	// that size. More says it goes on to what reads the answer without reading
+	// the sentence, and the key that asks for more rows goes by it
+	// (view.Table.More); no Total, the keys listed not being all of them. A
+	// warning and not a row: a row standing in for the rest was counted with
+	// the keys, and was one of them to whatever read the rows.
+	sf := req.Surface()
+	hint := "narrow the pattern or raise " + sf.InputName("limit") + ", up to " + strconv.Itoa(maxKeys)
+	if limit >= maxKeys {
+		hint = "narrow the pattern; " + strconv.Itoa(maxKeys) + " is the most one call lists"
+	}
+	t.More = true
+	t.Warnings = append(t.Warnings, view.Error{Code: "redis.key.list.partial",
+		Message: "stopped at " + format.CountOf(limit, "key") + "; there are more", Hint: hint})
 	return t, nil
 }
 
@@ -518,7 +528,10 @@ func collectionView(meta []view.Pair, items []string, total int64) view.View {
 	}
 	t.Total = int(total)
 	if truncated {
-		t.Rows = append(t.Rows, []string{fmt.Sprintf("… first %d of %d members", maxValueItems, total)})
+		// Said beside the members, not as one of them.
+		t.Warnings = append(t.Warnings, view.Error{Code: "redis.key.members.partial",
+			Message: fmt.Sprintf("the first %d of %d members are shown", maxValueItems, total),
+			Hint:    "redis-cli reads the rest"})
 	}
 	return view.Sections{Items: []view.Section{
 		{ID: "key", Title: "key", View: view.KeyValue{Pairs: meta}},

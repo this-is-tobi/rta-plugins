@@ -370,14 +370,103 @@ func TestKeyListSaysWhenItStopped(t *testing.T) {
 		t.Fatal(err)
 	}
 	tbl := v.(view.Table)
-	last := tbl.Rows[len(tbl.Rows)-1]
-	if last[0] != "…" || !strings.Contains(last[2], "stopped at 2") {
-		t.Errorf("no truncation row: %v", tbl.Rows)
+	// The rows are keys and nothing else: a row standing in for the rest was
+	// counted with them, and read by a program as one more of them.
+	if got := keyValues(t, tbl); len(got) != 2 || got[0] != "a" || got[1] != "b" {
+		t.Errorf("keys valued as %q, want a and b", got)
 	}
-	// The row that says where the listing stopped is no key, and a program
-	// reading the keys is told so: its name is null, where the keys are named.
-	if got := keyValues(t, tbl); len(got) != 3 || got[0] != "a" || got[1] != "b" || got[2] != "" {
-		t.Errorf("keys valued as %q, want a, b and none for the row that says it stopped", got)
+	if !tbl.More || tbl.Total != 0 {
+		t.Errorf("more = %v, total = %d, want a list that goes on, uncounted", tbl.More, tbl.Total)
+	}
+	if len(tbl.Warnings) != 1 || tbl.Warnings[0].Code != "redis.key.list.partial" ||
+		tbl.Warnings[0].Message != "stopped at 2 keys; there are more" || !strings.Contains(tbl.Warnings[0].Hint, "up to 1000") {
+		t.Errorf("warnings = %+v, want the one that says it stopped", tbl.Warnings)
+	}
+
+	v, err = run(t, "redis.key.list", newFakeServer(t, map[string]string{
+		"SCAN 0 MATCH * COUNT 200": array(bulk("0"), array(bulk("a"), bulk("b"))),
+		"TYPE a":                   "+string\r\n", "TYPE b": "+string\r\n", "TTL a": ":-1\r\n", "TTL b": ":-1\r\n",
+	}), map[string]any{"limit": 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if whole := v.(view.Table); whole.More || whole.Total != 2 || len(whole.Warnings) != 0 {
+		t.Errorf("a list of the limit: more = %v, total = %d, warnings = %+v", whole.More, whole.Total, whole.Warnings)
+	}
+}
+
+// At a thousand there is no higher limit to ask for.
+func TestAKeyListAtTheMostDoesNotSayRaiseTheLimit(t *testing.T) {
+	answers := map[string]string{}
+	keys := make([]string, maxKeys+1)
+	for i := range keys {
+		name := fmt.Sprintf("k%04d", i)
+		keys[i] = bulk(name)
+		answers["TYPE "+name], answers["TTL "+name] = "+string\r\n", ":-1\r\n"
+	}
+	answers["SCAN 0 MATCH * COUNT 200"] = array(bulk("0"), array(keys...))
+	v, err := run(t, "redis.key.list", newFakeServer(t, answers), map[string]any{"limit": maxKeys})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tbl := v.(view.Table)
+	if !tbl.More || len(tbl.Warnings) != 1 || strings.Contains(tbl.Warnings[0].Hint, "raise") {
+		t.Errorf("more = %v, warnings = %+v; want the list to go on and no advice to raise the limit", tbl.More, tbl.Warnings)
+	}
+}
+
+// The slow log is read one entry past the limit, so a log cut at it is told
+// from one that ends on it.
+func TestASlowlogCutAtItsLimitSaysItGoesOn(t *testing.T) {
+	entry := func(id int) string {
+		return array(fmt.Sprintf(":%d\r\n", id), ":1700000000\r\n", ":15000\r\n", array(bulk("GET"), bulk("k")))
+	}
+	for held, want := range map[int]struct {
+		rows, total int
+		more        bool
+	}{2: {2, 2, false}, 3: {2, 0, true}} {
+		entries := make([]string, held)
+		for i := range entries {
+			entries[i] = entry(i)
+		}
+		srv := newFakeServer(t, map[string]string{"SLOWLOG GET 3": array(entries...)})
+		v, err := run(t, "redis.slowlog", srv, map[string]any{"limit": 2})
+		if err != nil {
+			t.Fatal(err)
+		}
+		tbl := v.(view.Table)
+		if len(tbl.Rows) != want.rows || tbl.Total != want.total || tbl.More != want.more {
+			t.Errorf("%d held: %d rows, total %d, more %v; want %+v", held, len(tbl.Rows), tbl.Total, tbl.More, want)
+		}
+		if (len(tbl.Warnings) == 1) != want.more {
+			t.Errorf("%d held: warnings = %+v", held, tbl.Warnings)
+		}
+	}
+}
+
+// The members of a list, set or sorted set past the hundred shown are said in a
+// warning, and the rows are members: a row standing in for them was a member to
+// whatever read the rows.
+func TestMembersPastTheHundredShownAreNotARow(t *testing.T) {
+	many := make([]string, maxValueItems+1)
+	for i := range many {
+		many[i] = bulk("m" + strconv.Itoa(i))
+	}
+	srv := newFakeServer(t, map[string]string{
+		"TYPE mylist": "+list\r\n", "TTL mylist": ":-1\r\n",
+		"LRANGE mylist 0 100": array(many...),
+		"LLEN mylist":         ":5000\r\n",
+	})
+	v, err := run(t, "redis.key.get", srv, map[string]any{"key": "mylist"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tbl := sectionOf(t, v.(view.Sections), "members").(view.Table)
+	if len(tbl.Rows) != maxValueItems || tbl.Total != 5000 || tbl.More {
+		t.Errorf("%d rows of %d, more %v; want %d of 5000", len(tbl.Rows), tbl.Total, tbl.More, maxValueItems)
+	}
+	if len(tbl.Warnings) != 1 || !strings.Contains(tbl.Warnings[0].Message, "first 100 of 5000 members") {
+		t.Errorf("warnings = %+v, want the one that says how many are shown", tbl.Warnings)
 	}
 }
 
