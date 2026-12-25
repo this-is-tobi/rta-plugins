@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.19.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/kube/v0.18.1...plugins/kube/v0.19.0) (2026-12-25)
+
+
+### Features
+
+* **kube:** a provisioned service account is revoked from its row ([5aec28c](https://github.com/this-is-tobi/rta-plugins/commit/5aec28c1fe9773d4a5bdb596aaa5d0a2a10af07c))
+* **kube:** the ttl of a provisioned service account is read as a duration ([d2e4f4e](https://github.com/this-is-tobi/rta-plugins/commit/d2e4f4e48da78da5f9eff66b6c973eac2ffabd44))
+
+
+### Bug Fixes
+
+* **kube:** a refusal says which call lists what there is ([f9fb839](https://github.com/this-is-tobi/rta-plugins/commit/f9fb8391c8128ac7611a96532af01c0e373f5548))
+* **kube:** a warning read cut short gives no total ([33df1fd](https://github.com/this-is-tobi/rta-plugins/commit/33df1fdc4e06e89b39ff1f4dde63837f828b5122))
+* **kube:** an agent is not given what a probe's command printed ([5a8a1d3](https://github.com/this-is-tobi/rta-plugins/commit/5a8a1d3be067d8afc4090130a0895b12dc763d78))
+* **pg:** a session seen after a signal was sent is said to be there ([c3d7e49](https://github.com/this-is-tobi/rta-plugins/commit/c3d7e491ffa5a9cebcbdad4129383edcadc4dd86))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.84.0 ([00467c9](https://github.com/this-is-tobi/rta-plugins/commit/00467c909f692557ec060189f5cfe532d6a9b1f0))
+
 ## [0.18.1](https://github.com/this-is-tobi/rta-plugins/compare/plugins/kube/v0.18.0...plugins/kube/v0.18.1) (2026-12-24)
 
 

@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.8.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/openstack/v0.7.2...plugins/openstack/v0.8.0) (2026-12-25)
+
+
+### Features
+
+* **openstack:** a server is started, stopped or rebooted without leaving the list ([5e6cdbb](https://github.com/this-is-tobi/rta-plugins/commit/5e6cdbbe8d02e9e0bb2fb0f3ecb434b412c159b9))
+
+
+### Bug Fixes
+
+* **openstack:** a list cut at its limit no longer claims to be whole ([09f4e16](https://github.com/this-is-tobi/rta-plugins/commit/09f4e165f11fad28385688752b2387996c6cbc30))
+* **openstack:** a list of exactly its limit no longer says there are more ([80a565c](https://github.com/this-is-tobi/rta-plugins/commit/80a565ce52fcd0c3f71702aba1f52f90ba053880))
+* **openstack:** a server or a volume that is not there says how to list them ([538cae4](https://github.com/this-is-tobi/rta-plugins/commit/538cae408bdb9450dd835bb9fa3c38522c20cdf4))
+* **openstack:** what is being built or moved is no longer drawn as finished ([e4caf75](https://github.com/this-is-tobi/rta-plugins/commit/e4caf75da65f7dd21cdeb92bb8b48282b801ac96))
+* **pg:** a session seen after a signal was sent is said to be there ([c3d7e49](https://github.com/this-is-tobi/rta-plugins/commit/c3d7e491ffa5a9cebcbdad4129383edcadc4dd86))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.84.0 ([00467c9](https://github.com/this-is-tobi/rta-plugins/commit/00467c909f692557ec060189f5cfe532d6a9b1f0))
+
 ## [0.7.2](https://github.com/this-is-tobi/rta-plugins/compare/plugins/openstack/v0.7.1...plugins/openstack/v0.7.2) (2026-12-24)
 
 

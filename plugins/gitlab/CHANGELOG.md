@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.9.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/gitlab/v0.8.2...plugins/gitlab/v0.9.0) (2026-12-25)
+
+
+### Features
+
+* **gitlab:** a pipeline or a job is run again without leaving its list ([dd84df8](https://github.com/this-is-tobi/rta-plugins/commit/dd84df87dd09a743ca4a1e6a86191b12233fa12c))
+
+
+### Bug Fixes
+
+* **gitlab:** a list cut at its limit no longer claims to be whole ([673fb57](https://github.com/this-is-tobi/rta-plugins/commit/673fb57474214e1e4439395d39e969fddf35f6ce))
+* **gitlab:** a pipeline under way is no longer drawn as one that is finished ([f2402da](https://github.com/this-is-tobi/rta-plugins/commit/f2402da321d2aafde75a15db72b06dfd09afd07c))
+* **gitlab:** the overview names the merge request list as it is called ([88df871](https://github.com/this-is-tobi/rta-plugins/commit/88df8713fcd07686401bd33854c64512f95f0b26))
+* **pg:** a session seen after a signal was sent is said to be there ([c3d7e49](https://github.com/this-is-tobi/rta-plugins/commit/c3d7e491ffa5a9cebcbdad4129383edcadc4dd86))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.84.0 ([00467c9](https://github.com/this-is-tobi/rta-plugins/commit/00467c909f692557ec060189f5cfe532d6a9b1f0))
+
 ## [0.8.2](https://github.com/this-is-tobi/rta-plugins/compare/plugins/gitlab/v0.8.1...plugins/gitlab/v0.8.2) (2026-12-24)
 
 

@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.25.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/pg/v0.24.1...plugins/pg/v0.25.0) (2026-12-25)
+
+
+### Features
+
+* **pg:** a list cut at its limit says so in a field ([91d0478](https://github.com/this-is-tobi/rta-plugins/commit/91d0478388908447b3277a0805d5d0fce671d10e))
+* **pg:** cancel what a session runs, or end the session ([cfa0fef](https://github.com/this-is-tobi/rta-plugins/commit/cfa0fef9e223856fb5f511dc252e6a26fd179136))
+* **pg:** x on a session opens the page of ending it at once ([38dca44](https://github.com/this-is-tobi/rta-plugins/commit/38dca44d70c2148b7ea9f302affd84863d0c9cf7))
+
+
+### Bug Fixes
+
+* **pg:** a query does not end a session in passing ([908c328](https://github.com/this-is-tobi/rta-plugins/commit/908c328ea8f106a87ddf2686c12e5bfb62ccbee4))
+* **pg:** a session seen after a signal was sent is said to be there ([c3d7e49](https://github.com/this-is-tobi/rta-plugins/commit/c3d7e491ffa5a9cebcbdad4129383edcadc4dd86))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.84.0 ([00467c9](https://github.com/this-is-tobi/rta-plugins/commit/00467c909f692557ec060189f5cfe532d6a9b1f0))
+
 ## [0.24.1](https://github.com/this-is-tobi/rta-plugins/compare/plugins/pg/v0.24.0...plugins/pg/v0.24.1) (2026-12-24)
 
 

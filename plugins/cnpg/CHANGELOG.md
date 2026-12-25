@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.21.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/cnpg/v0.20.1...plugins/cnpg/v0.21.0) (2026-12-25)
+
+
+### Features
+
+* **cnpg:** a backup is asked for from the row of another one ([a2e8d31](https://github.com/this-is-tobi/rta-plugins/commit/a2e8d31d6a6379afe05c6dc6d7ed7c6b5a6fc01f))
+
+
+### Bug Fixes
+
+* **cnpg:** a backup list at its most no longer says to raise the limit ([e97fa8c](https://github.com/this-is-tobi/rta-plugins/commit/e97fa8c47933be1619c38b5300e3b2079db8e4cd))
+* **pg:** a session seen after a signal was sent is said to be there ([c3d7e49](https://github.com/this-is-tobi/rta-plugins/commit/c3d7e491ffa5a9cebcbdad4129383edcadc4dd86))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.84.0 ([00467c9](https://github.com/this-is-tobi/rta-plugins/commit/00467c909f692557ec060189f5cfe532d6a9b1f0))
+
 ## [0.20.1](https://github.com/this-is-tobi/rta-plugins/compare/plugins/cnpg/v0.20.0...plugins/cnpg/v0.20.1) (2026-12-24)
 
 

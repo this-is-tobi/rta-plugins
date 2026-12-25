@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.9.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/github/v0.8.2...plugins/github/v0.9.0) (2026-12-25)
+
+
+### Features
+
+* **github:** a run is retried or cancelled without leaving its list ([c126a35](https://github.com/this-is-tobi/rta-plugins/commit/c126a3539c65b7be87f2633b3af9e11bcc66223a))
+
+
+### Bug Fixes
+
+* **github:** a list cut at its limit no longer claims to be whole ([90fd362](https://github.com/this-is-tobi/rta-plugins/commit/90fd3627e45b70338ea344c53e2fd02ad2336588))
+* **github:** a run under way is no longer drawn as one that is finished ([f541bcf](https://github.com/this-is-tobi/rta-plugins/commit/f541bcf4272a9c0b96f9bf995cdb695996d4e62a))
+* **pg:** a session seen after a signal was sent is said to be there ([c3d7e49](https://github.com/this-is-tobi/rta-plugins/commit/c3d7e491ffa5a9cebcbdad4129383edcadc4dd86))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.84.0 ([00467c9](https://github.com/this-is-tobi/rta-plugins/commit/00467c909f692557ec060189f5cfe532d6a9b1f0))
+
 ## [0.8.2](https://github.com/this-is-tobi/rta-plugins/compare/plugins/github/v0.8.1...plugins/github/v0.8.2) (2026-12-24)
 
 

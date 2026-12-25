@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.20.2](https://github.com/this-is-tobi/rta-plugins/compare/plugins/s3/v0.20.1...plugins/s3/v0.20.2) (2026-12-25)
+
+
+### Bug Fixes
+
+* **pg:** a session seen after a signal was sent is said to be there ([c3d7e49](https://github.com/this-is-tobi/rta-plugins/commit/c3d7e491ffa5a9cebcbdad4129383edcadc4dd86))
+* **s3:** an object list cut at its limit no longer claims to be whole ([b16965b](https://github.com/this-is-tobi/rta-plugins/commit/b16965b53aef7d66f847b1b98f4762173a84a01e))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.84.0 ([00467c9](https://github.com/this-is-tobi/rta-plugins/commit/00467c909f692557ec060189f5cfe532d6a9b1f0))
+
 ## [0.20.1](https://github.com/this-is-tobi/rta-plugins/compare/plugins/s3/v0.20.0...plugins/s3/v0.20.1) (2026-12-24)
 
 

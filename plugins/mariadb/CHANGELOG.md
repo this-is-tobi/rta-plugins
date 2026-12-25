@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.16.3](https://github.com/this-is-tobi/rta-plugins/compare/plugins/mariadb/v0.16.2...plugins/mariadb/v0.16.3) (2026-12-25)
+
+
+### Bug Fixes
+
+* **pg:** a session seen after a signal was sent is said to be there ([c3d7e49](https://github.com/this-is-tobi/rta-plugins/commit/c3d7e491ffa5a9cebcbdad4129383edcadc4dd86))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.84.0 ([00467c9](https://github.com/this-is-tobi/rta-plugins/commit/00467c909f692557ec060189f5cfe532d6a9b1f0))
+
 ## [0.16.2](https://github.com/this-is-tobi/rta-plugins/compare/plugins/mariadb/v0.16.1...plugins/mariadb/v0.16.2) (2026-12-24)
 
 
