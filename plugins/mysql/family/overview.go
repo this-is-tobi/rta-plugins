@@ -420,7 +420,7 @@ func databaseListCapability() plugin.Capability {
 	},
 		// The bound of every listing of what is on a server, which is the one
 		// mysql.table.list's comment gives the reason for.
-		plugin.Field{Name: "limit", Short: "n", Type: plugin.Int, Config: "database.list.limit", Default: 50, Min: 1, Max: 1000,
+		plugin.Field{Name: "limit", Short: "n", Type: plugin.Int, Config: "database.list.limit", Default: 50, Min: 1, Max: mostListed,
 			Help: "how many databases to show"})
 }
 
@@ -462,7 +462,6 @@ func databaseTable(ctx context.Context, db *sql.DB, req plugin.Request, limit in
 		return view.Table{}, classify(err, req)
 	}
 	t = cutAtLimit(t, limit, "database", say, req.Surface())
-	t.Total = len(t.Rows)
 	t.Empty = "no databases"
 	return t, nil
 }

@@ -113,7 +113,7 @@ func tableListCapability() plugin.Capability {
 		// bridge cuts it, so a ceiling of ten thousand bought no answer anything and
 		// cost the server a query for that many. The largest come first, so what a
 		// listing stops short of is the least of them, and it says when it stopped.
-		plugin.Field{Name: "limit", Short: "n", Type: plugin.Int, Config: "table.list.limit", Default: 50, Min: 1, Max: 1000,
+		plugin.Field{Name: "limit", Short: "n", Type: plugin.Int, Config: "table.list.limit", Default: 50, Min: 1, Max: mostListed,
 			Help: "how many tables to show"})
 }
 
@@ -161,12 +161,11 @@ func tableTable(ctx context.Context, db *sql.DB, req plugin.Request) (view.View,
 		return nil, classify(err, req)
 	}
 	t = cutAtLimit(t, req.Int("limit"), "table", true, req.Surface())
-	t.Total = len(t.Rows)
 	t.Empty = "no tables in " + listed(schema)
-	if t.Total > 0 && !schemaFullyVisible(ctx, db, schema) {
+	if len(t.Rows) > 0 && !schemaFullyVisible(ctx, db, schema) {
 		t.Warnings = append(t.Warnings, partialListing(engine.NS+".table.partial", schema, "this list"))
 	}
-	if t.Total == 0 {
+	if len(t.Rows) == 0 {
 		// An empty result is ambiguous between "no such database" and "a
 		// database with nothing in it", and the two need different next steps.
 		var exists int
