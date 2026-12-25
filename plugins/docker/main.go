@@ -90,17 +90,22 @@ func nameInput(help string) plugin.Field {
 //     shows, and a key on a row that put that in front of whoever stands at the screen, with
 //     nothing between, is the reveal kv's `v` stops on a form for too. It is `i` and not
 //     enter for the same reason: enter opens without a form.
-//   - remove is destructive, and the page that asks first says what goes with the container.
+//   - remove is destructive, and its key opens the page that asks, with no form before it:
+//     the only boxes that form had were where the daemon is, and nothing is removed until
+//     enter on the page. For a plugin the page lists what the call runs with, the container
+//     among it, and `e` there opens the boxes.
 func containerKeys(section string) []plugin.Action {
 	key := func(key, label, verb string, confirm bool) plugin.Action {
 		return plugin.Action{Key: key, Label: label, Target: "docker.container." + verb, Source: plugin.ActionRow,
 			Seed: map[string]string{"container": "name"}, Confirm: confirm, Section: section}
 	}
+	remove := key("x", "remove", "rm", false)
+	remove.Bare = true
 	return []plugin.Action{
 		key("R", "restart", "restart", true),
 		key("X", "stop", "stop", true),
 		key("i", "inspect", "inspect", false),
-		key("x", "remove", "rm", false),
+		remove,
 	}
 }
 
