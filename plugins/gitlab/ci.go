@@ -60,7 +60,7 @@ func runPipelineShow(ctx context.Context, req plugin.Request) (view.View, error)
 		}
 		var jobs []pipelineJobRep
 		q := url.Values{"per_page": {"100"}}
-		more, verr := s.page(ctx, path+"/pipelines/"+strconv.Itoa(req.Int("id"))+"/jobs", q, &jobs)
+		more, total, verr := s.page(ctx, path+"/pipelines/"+strconv.Itoa(req.Int("id"))+"/jobs", q, &jobs)
 		if verr != nil {
 			return nil, verr
 		}
@@ -91,10 +91,27 @@ func runPipelineShow(ctx context.Context, req plugin.Request) (view.View, error)
 				view.Plain(strings.ReplaceAll(j.FailureReason, "_", " ")), view.Plain(strconv.FormatInt(j.ID, 10)),
 				view.Plain(listed))
 		}
+		// One page of jobs, which no input raises, so the warning offers none and
+		// the table does not say More, which asks for a limit to be raised. A
+		// list GitLab did not count carries no Total either: the rows would read
+		// as all of them.
+		uncounted := false
 		if more {
-			t = partial(t, len(jobs), "job", req.Surface())
+			message := "the first " + format.CountOf(len(jobs), "job") + " are listed; there are more"
+			if total > len(jobs) {
+				t.Total = total
+				message = "the first " + format.CountOf(len(jobs), "job") + " of " + strconv.Itoa(total) + " are listed"
+			} else {
+				uncounted = true
+			}
+			t.Warnings = append(t.Warnings, view.Error{Code: "gitlab.list.partial", Message: message,
+				Hint: "the pipeline's page on GitLab lists them all"})
 		}
-		return finish(t, "the pipeline has no jobs"), nil
+		t = finish(t, "the pipeline has no jobs")
+		if uncounted {
+			t.Total = 0
+		}
+		return t, nil
 	})
 }
 
@@ -260,7 +277,7 @@ func runReleaseList(ctx context.Context, req plugin.Request) (view.View, error) 
 		}
 		limit := req.Int("limit")
 		var rels []releaseRep
-		more, verr := s.page(ctx, path+"/releases", url.Values{"per_page": {strconv.Itoa(limit)}}, &rels)
+		more, total, verr := s.page(ctx, path+"/releases", url.Values{"per_page": {strconv.Itoa(limit)}}, &rels)
 		if verr != nil {
 			return nil, verr
 		}
@@ -273,7 +290,7 @@ func runReleaseList(ctx context.Context, req plugin.Request) (view.View, error) 
 			t.Add(view.Plain(r.TagName), view.Plain(title), view.Plain(r.Author.Username), stampCell(r.ReleasedAt))
 		}
 		if more {
-			t = partial(t, limit, "release", req.Surface())
+			t = partial(t, total, limit, "release", req.Surface())
 		}
 		return finish(t, "no releases"), nil
 	})
