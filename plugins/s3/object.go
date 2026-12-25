@@ -35,6 +35,9 @@ func keyField(help string) plugin.Field {
 // says how to continue rather than stopping in silence.
 const listLimit = 200
 
+// mostListed is the most one call lists, the bound of its limit.
+const mostListed = 10000
+
 func s3ObjectListCapability() plugin.Capability {
 	return cap(plugin.Capability{
 		ID:       "s3.object.list",
@@ -56,7 +59,7 @@ func s3ObjectListCapability() plugin.Capability {
 		plugin.Field{Name: "prefix", Short: "p", Type: plugin.String, Config: "prefix", Help: "only keys starting with this",
 			Live: true, Suggest: suggestKeys("prefix")},
 		plugin.Field{Name: "recursive", Short: "r", Type: plugin.Bool, Config: "recursive", Help: "ignore the \"/\" delimiter and list everything under prefix"},
-		plugin.Field{Name: "limit", Short: "n", Type: plugin.Int, Config: "object.list.limit", Default: listLimit, Min: 1, Max: 10000,
+		plugin.Field{Name: "limit", Short: "n", Type: plugin.Int, Config: "object.list.limit", Default: listLimit, Min: 1, Max: mostListed,
 			Help: "how many objects to return"},
 		plugin.Field{Name: "after", Type: plugin.String,
 			Help: "continue from the key the last page ended at"})
@@ -89,8 +92,16 @@ func runObjectList(ctx context.Context, req plugin.Request) (view.View, error) {
 				// A key that is not text, which some servers take, gets neither:
 				// as the cursor it would be refused on its way to the host with
 				// the whole page, and as `after` on its way back.
+				//
+				// More says it goes on whatever the key is, for what reads the
+				// answer without reading the sentence, and the key that asks for
+				// more rows goes by it (view.Table.More).
+				t.More = true
 				sf := req.Surface()
-				hint := "narrow it with " + sf.InputName("prefix") + " or raise " + sf.InputName("limit")
+				hint := "narrow it with " + sf.InputName("prefix")
+				if limit < mostListed {
+					hint += " or raise " + sf.InputName("limit")
+				}
 				if utf8.ValidString(last) {
 					t.Page = &view.Cursor{Next: last}
 					hint = "pass " + sf.InputTo("after", last) + " for the next page, or " + hint
@@ -122,7 +133,10 @@ func runObjectList(ctx context.Context, req plugin.Request) (view.View, error) {
 		if verr := ctxErr(ctx, req); verr != nil {
 			return nil, verr
 		}
-		t.Total = len(t.Rows)
+		// A Total of the rows sent would say they are all the objects there are.
+		if !t.More {
+			t.Total = len(t.Rows)
+		}
 		t.Empty = "no objects in " + plugin.ListedName(bucket)
 		if prefix := req.String("prefix"); prefix != "" {
 			t.Empty = "no objects under " + quoted(prefix)
