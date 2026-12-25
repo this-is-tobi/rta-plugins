@@ -2,6 +2,9 @@ package main
 
 import (
 	"archive/tar"
+	"archive/zip"
+	"fmt"
+	"io/fs"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -103,5 +106,47 @@ func TestTheFoldersOnlyAPathNamesCountAgainstTheBound(t *testing.T) {
 	writeTar(t, declared, []item{{name: "d/one", body: "1"}, {name: "d/", typ: tar.TypeDir, mode: 0o755}, {name: "two", body: "2"}})
 	if _, err := dry(t, "archive.unpack", map[string]any{"file": declared, "into": into, "max-entries": 3}); err != nil {
 		t.Errorf("three entries were counted for more: %v", err)
+	}
+}
+
+// One link that cannot be read says nothing against the entries beside it, which were lost
+// with it: a zip keeps what a link leads to as its content, and the listing read it.
+func TestAZipIsListedThoughOneLinkIsDamaged(t *testing.T) {
+	for name, tc := range map[string]struct {
+		link zipped
+		says string
+	}{
+		"another sum":    {zipped{stored: "plain.txt", crc: 1}, "damaged"},
+		"broken deflate": {zipped{stored: "\xff\xff\xff", size: 5, method: zip.Deflate}, "damaged"},
+		"cut":            {zipped{stored: "plain.txt", size: 500}, "damaged"},
+		"too long":       {zipped{stored: strings.Repeat("a", maxPath+1)}, "no usable target"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			arc, into := filepath.Join(dir, "a.zip"), filepath.Join(dir, "out")
+			tc.link.name, tc.link.mode = "link", fs.ModeSymlink|0o777
+			writeZip(t, arc, []zipped{{name: "plain.txt", stored: "hello"}, tc.link, {name: "after.txt", stored: "bye"}})
+			v, err := run(t, "archive.list", map[string]any{"file": arc})
+			if err != nil || len(v.(view.Table).Rows) != 3 {
+				t.Fatalf("the listing is %v (%v), want its three entries", v, err)
+			}
+			if got := v.(view.Table).Rows[1][0]; got != "link" {
+				t.Errorf("a link that leads nowhere is drawn as %q", got)
+			}
+			said := problemsOf(t, arc)
+			if len(said) != 3 || !strings.Contains(said["link"], tc.says) || said["plain.txt"]+said["after.txt"] != "" {
+				t.Errorf("listed as %q, want %q about the link alone", said, tc.says)
+			}
+			if v, err := run(t, "archive.show", map[string]any{"file": arc, "entry": "link"}); err != nil || strings.Contains(fmt.Sprint(v), "points to") {
+				t.Errorf("its page is %v (%v), want one with nothing it points to", v, err)
+			}
+			_, err = run(t, "archive.unpack", map[string]any{"file": arc, "into": into})
+			if code(err) != "archive.refused" || !strings.Contains(err.Error(), "link: ") || !strings.Contains(err.Error(), tc.says) {
+				t.Errorf("err = %v (%s), want archive.refused saying %q", err, code(err), tc.says)
+			}
+			if got := entries(t, into); len(got) != 0 {
+				t.Errorf("written: %v", got)
+			}
+		})
 	}
 }
