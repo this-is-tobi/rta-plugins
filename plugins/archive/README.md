@@ -116,7 +116,7 @@ Of two entries with one name the last is shown, the one unpacking would leave, a
 
 ## archive.unpack
 
-Unpacks into `into`, made when missing, and refuses the whole archive — before writing anything — when one entry would climb out of it, is an absolute path, is a link that leads out or a file written through a link the archive made, is a device, pipe or socket, is encrypted by the zip itself or compressed in a way this does not read, or would overwrite something already there. What it unpacks to is counted as it is decompressed, against bounds the operator sets: a total, a number of entries, and a multiple of the archive's own size past the first 16 MiB. Setuid, setgid and world-write bits are dropped and no owner is set.
+Unpacks into `into`, made when missing, and refuses the whole archive — before writing anything — when one entry would climb out of it, is an absolute path, is a link that leads out or a file written through a link the archive made, is a device, pipe or socket, is encrypted by the zip itself or compressed in a way this does not read, or would overwrite something already there or take the place of another entry. What it unpacks to is counted as it is decompressed, against bounds the operator sets: a total, a number of entries, and a multiple of the archive's own size past the first 16 MiB. Setuid, setgid and world-write bits are dropped and no owner is set.
 
 Every write goes through the folder opened as a root, so nothing in the archive can reach outside it even through a path the checks did not foresee. A dry run reads and judges the whole archive and writes nothing. `archive.list` shows every entry and what is wrong with it.
 

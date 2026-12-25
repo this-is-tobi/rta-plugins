@@ -17,6 +17,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"filippo.io/age"
 	"github.com/klauspost/compress/s2"
@@ -638,15 +640,42 @@ func specialName(m fs.FileMode) string {
 // what it has seen, since the tricks it exists for are pairs: a link and then
 // a file written through it, a name and then the same name again.
 type judge struct {
-	seen map[string]kind
-	// folders are the ones that no entry declares, each made for what is in it.
-	folders map[string]bool
+	seen map[string]met
+	// folders are the ones that no entry declares, each made for what is in it, and as the
+	// first of those spells it.
+	folders map[string]string
 	links   map[string]bool
 	count   int
+	// folds is for a folder whose disk takes the two cases of a letter for one. The three
+	// above go by place, the name as such a disk knows it.
+	folds bool
+}
+
+// met is an entry the judge has seen, by the name it was given.
+type met struct {
+	kind kind
+	name string
 }
 
 func newJudge() *judge {
-	return &judge{seen: map[string]kind{}, folders: map[string]bool{}, links: map[string]bool{}}
+	return &judge{seen: map[string]met{}, folders: map[string]string{}, links: map[string]bool{}}
+}
+
+// place is where clean is unpacked to, as the disk tells one name from another: byte for
+// byte as long as clean, so that a folder of the one is cut from the other. Such a disk folds
+// more than this does, two ways to write an accent for one, and a pair of those is met at the
+// write.
+func (j *judge) place(clean string) string {
+	if !j.folds {
+		return clean
+	}
+	out := []byte(clean)
+	for i, r := range clean {
+		if low := unicode.ToLower(r); r != utf8.RuneError && utf8.RuneLen(low) == utf8.RuneLen(r) {
+			utf8.EncodeRune(out[i:], low)
+		}
+	}
+	return string(out)
 }
 
 // over is whether what the archive makes is more than the operator lets one hold. A folder
@@ -701,28 +730,45 @@ func (j *judge) check(e entry) (string, []problem) {
 		fatal("climbs out of the folder")
 		return "", out
 	}
-	if prior, ok := j.seen[clean]; ok && (prior != kindDir || e.kind != kindDir) {
-		out = append(out, problem{fatal: true, twin: true, text: "a second entry for the same path"})
+	place := j.place(clean)
+	// What is wrong between two names that are one place, and is the disk's doing where they
+	// are not spelled alike.
+	between := func(text, one, other string) {
+		if one != other {
+			out = append(out, problem{fatal: true, here: true, text: text + ", since the disk it unpacks to does not tell upper case from lower"})
+			return
+		}
+		fatal(text)
 	}
-	if e.kind == kindDir {
-		delete(j.folders, clean)
-	} else if j.folders[clean] {
-		fatal("in the place of " + named(clean) + ", a folder that other entries are in")
+	if prior, ok := j.seen[place]; ok && (prior.kind != kindDir || e.kind != kindDir) {
+		if prior.name == clean {
+			out = append(out, problem{fatal: true, twin: true, text: "a second entry for the same path"})
+		} else {
+			between("in the place of "+named(prior.name), prior.name, clean)
+		}
+	}
+	if folder, ok := j.folders[place]; ok && e.kind == kindDir {
+		delete(j.folders, place)
+	} else if ok {
+		between("in the place of "+named(folder)+", a folder that other entries are in", folder, clean)
 	}
 	// Above a folder that is known, each one is.
 	known := false
-	for dir := range above(clean) {
+	for dir := range above(place) {
+		prior, declared := j.seen[dir]
 		if j.links[dir] {
-			fatal("written through " + named(dir) + ", a link the same archive made")
+			between("written through "+named(prior.name)+", a link the same archive made", prior.name, clean[:len(dir)])
 			break
 		}
-		k, declared := j.seen[dir]
-		if declared && k != kindDir {
-			fatal("below " + named(dir) + ", which the archive made a " + k.String())
+		if declared && prior.kind != kindDir {
+			between("below "+named(prior.name)+", which the archive made a "+prior.kind.String(), prior.name, clean[:len(dir)])
 			break
 		}
-		if known = known || declared || j.folders[dir]; !known {
-			j.folders[dir] = true
+		if _, made := j.folders[dir]; made || declared {
+			known = true
+		}
+		if !known {
+			j.folders[dir] = clean[:len(dir)]
 		}
 	}
 	if e.kind == kindFile || e.kind == kindSymlink {
@@ -748,10 +794,10 @@ func (j *judge) check(e entry) (string, []problem) {
 		case backUp(target):
 			fatal("a link that goes back up after a name, to " + named(target) + ", which leads out when that name is a link too")
 		}
-		j.links[clean] = true
+		j.links[place] = true
 	case kindHardlink:
 		target := path.Clean(e.link)
-		if k, ok := j.seen[target]; !ok || k != kindFile || !filepath.IsLocal(target) {
+		if prior, ok := j.seen[j.place(target)]; !ok || prior.kind != kindFile || !filepath.IsLocal(target) {
 			fatal("a hard link to something that is not a file earlier in the archive")
 		}
 	case kindOther:
@@ -763,7 +809,7 @@ func (j *judge) check(e entry) (string, []problem) {
 	if e.mode.Perm()&0o002 != 0 && e.kind != kindSymlink {
 		out = append(out, problem{text: "world-writable bit dropped"})
 	}
-	j.seen[clean] = e.kind
+	j.seen[place] = met{kind: e.kind, name: clean}
 	return clean, out
 }
 
