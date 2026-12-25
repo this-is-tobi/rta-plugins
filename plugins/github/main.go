@@ -43,6 +43,7 @@
 package main
 
 import (
+	"strconv"
 	"strings"
 	"time"
 
@@ -117,10 +118,13 @@ func repoField() plugin.Field {
 		Checkout: plugin.CheckoutRepo, Help: "the repository, as owner/name"}
 }
 
-// limitField is the bound every listing here carries: one page, which GitHub
-// caps at a hundred.
+// mostListed is the most one call lists: one page, which GitHub caps at a
+// hundred.
+const mostListed = 100
+
+// limitField is the bound every listing here carries.
 func limitField(key string, def int, help string) plugin.Field {
-	return plugin.Field{Name: "limit", Short: "n", Type: plugin.Int, Config: key, Default: def, Min: 1, Max: 100, Help: help}
+	return plugin.Field{Name: "limit", Short: "n", Type: plugin.Int, Config: key, Default: def, Min: 1, Max: mostListed, Help: help}
 }
 
 // stateField is the open/closed/all filter issues, pull requests and their
@@ -132,18 +136,30 @@ func stateField() plugin.Field {
 
 // partial says a listing was cut off where a reader of the table looks: one
 // that quietly ended at its bound reads exactly like a repository with that
-// many in it.
+// many in it. The sentence is for a person. A program is told by Total where
+// the API counted the list, and by More where it did not (view.Table.More), and
+// the key that asks for more rows goes by the two.
 func partial(t view.Table, limit int, noun string, sf plugin.Surface) view.Table {
+	t.More = t.Total <= len(t.Rows)
+	hint := "raise " + sf.InputName("limit") + ", up to " + strconv.Itoa(mostListed)
+	if limit >= mostListed {
+		hint = strconv.Itoa(mostListed) + " is the most one call lists"
+	}
 	t.Warnings = append(t.Warnings, view.Error{
 		Code:    "github.list.partial",
 		Message: "stopped at " + format.CountOf(limit, noun) + "; there are more",
-		Hint:    "raise " + sf.InputName("limit") + ", up to 100",
+		Hint:    hint,
 	})
 	return t
 }
 
+// finish stamps a table's Total once its rows are in: the rows themselves,
+// unless the list goes on past them. Then Total is what the API counted of it,
+// or nothing, since a Total of the rows sent says they are all there are.
 func finish(t view.Table, empty string) view.Table {
-	t.Total = len(t.Rows)
+	if !t.More {
+		t.Total = max(t.Total, len(t.Rows))
+	}
 	if len(t.Rows) == 0 {
 		t.Empty = empty
 	}

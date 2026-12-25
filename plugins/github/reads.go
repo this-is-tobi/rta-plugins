@@ -239,7 +239,7 @@ func runIssueList(ctx context.Context, req plugin.Request) (view.View, error) {
 			return nil, verr
 		}
 		limit := req.Int("limit")
-		issues, more, verr := s.issuesOnly(ctx, path, req.String("state"), strings.TrimSpace(req.String("label")), limit)
+		issues, total, verr := s.issuesOnly(ctx, path, req.String("state"), strings.TrimSpace(req.String("label")), limit)
 		if verr != nil {
 			return nil, verr
 		}
@@ -252,7 +252,8 @@ func runIssueList(ctx context.Context, req plugin.Request) (view.View, error) {
 				view.Plain(i.User.Login), view.Plain(labels(i.Labels)), view.Count(i.Comments), stampCell(i.UpdatedAt),
 				view.Plain(repo))
 		}
-		if more {
+		if total > len(issues) {
+			t.Total = total
 			t = partial(t, limit, "issue", req.Surface())
 		}
 		return finish(t, "no "+stateWord(req.String("state"))+"issues"), nil
@@ -263,8 +264,8 @@ func runIssueList(ctx context.Context, req plugin.Request) (view.View, error) {
 // server: the repository listing returns them among the issues, so a page of
 // limit rows could hold none while issues remained, and "stopped at 30" above
 // a table of three is a sentence about the wrong thing. Its total_count is
-// exact, which is what says whether more remain.
-func (s *session) issuesOnly(ctx context.Context, path, state, label string, limit int) ([]issueRep, bool, *view.Error) {
+// exact: it says whether more remain, and how many there are.
+func (s *session) issuesOnly(ctx context.Context, path, state, label string, limit int) ([]issueRep, int, *view.Error) {
 	q := "repo:" + listedRepo(path) + " is:issue"
 	if state != "all" {
 		q += " is:" + state
@@ -272,8 +273,7 @@ func (s *session) issuesOnly(ctx context.Context, path, state, label string, lim
 	if label != "" {
 		q += " " + labelQualifier(label)
 	}
-	issues, total, verr := s.search(ctx, q, "updated", "desc", limit)
-	return issues, total > len(issues), verr
+	return s.search(ctx, q, "updated", "desc", limit)
 }
 
 // search is one page of the issue search, in order ("asc" or "desc") by sort
@@ -538,6 +538,11 @@ func (s *session) latestComments(ctx context.Context, issuePath string, count in
 	for _, c := range got[max(0, len(got)-commentsShown):] {
 		t.Add(view.Plain(c.User.Login), stampCell(c.CreatedAt),
 			view.Plain(format.Clip(strings.Join(strings.Fields(c.Body), " "), 200)))
+	}
+	// The latest few of the thread, so the table counts the whole of it: a
+	// count of the rows would read as all the comments there are.
+	if len(t.Rows) > 0 {
+		t.Total = max(count, len(t.Rows))
 	}
 	if verr != nil {
 		t.Warnings = append(t.Warnings, *verr)
@@ -831,8 +836,14 @@ func runRunList(ctx context.Context, req plugin.Request) (view.View, error) {
 			t.Add(view.Plain(r.Name), view.Plain(r.HeadBranch), view.Plain(r.Event), runCell(r),
 				stampCell(r.CreatedAt), view.Plain(strconv.FormatInt(r.ID, 10)), view.Plain(repo))
 		}
-		if runs.Total > len(runs.Runs) && len(runs.Runs) == limit {
-			t = partial(t, limit, "run", req.Surface())
+		// The count says more than a warning, and says it where GitHub answers
+		// fewer runs than the filtered list it counted: a page shorter than its
+		// limit is not the whole then, and has nothing for a higher limit to add.
+		if runs.Total > len(runs.Runs) {
+			t.Total = runs.Total
+			if len(runs.Runs) == limit {
+				t = partial(t, limit, "run", req.Surface())
+			}
 		}
 		return finish(t, "no workflow runs"), nil
 	})
