@@ -455,11 +455,20 @@ func (a sessionAct) answer(ctx context.Context, conn querier, req plugin.Request
 // does then; or it says what is known in place of that.
 //
 // The limit is on the reads as well as between them: a server that says nothing any more would
-// hold the call for as long as its caller waits, over a signal that is out.
+// hold the call for as long as its caller waits, over a signal that is out. So it runs out in
+// the middle of a read as often as between two, and the read before that one saw the session.
 func (a sessionAct) settle(ctx context.Context, conn querier, s session, wait patience) (now string, came *view.Error) {
 	ctx, cancel := context.WithTimeout(ctx, wait.limit)
 	defer cancel()
-	for {
+	pending := func() *view.Error {
+		what := "still connected"
+		if a.stopsRunning {
+			what = "still running the same statement"
+		}
+		return view.Errorf("pg.session.pending", "the signal was sent to %s, which was %s %s later", s.name(), what,
+			format.Duration(wait.limit))
+	}
+	for seen := false; ; seen = true {
 		var state *string
 		var queryStart *time.Time
 		err := conn.QueryRow(ctx, sessionLeftSQL, s.pid, *s.connected).Scan(&state, &queryStart)
@@ -468,6 +477,8 @@ func (a sessionAct) settle(ctx context.Context, conn querier, s session, wait pa
 			return "gone, its session too", nil
 		case errors.Is(err, pgx.ErrNoRows):
 			return "", nil
+		case err != nil && seen && errors.Is(ctx.Err(), context.DeadlineExceeded):
+			return "", pending()
 		case err != nil:
 			return "", view.Errorf("pg.session.unread", "the signal was sent to %s, and what it did could not be read",
 				s.name())
@@ -479,12 +490,7 @@ func (a sessionAct) settle(ctx context.Context, conn querier, s session, wait pa
 		}
 		select {
 		case <-ctx.Done():
-			what := "still connected"
-			if a.stopsRunning {
-				what = "still running the same statement"
-			}
-			return "", view.Errorf("pg.session.pending", "the signal was sent to %s, which was %s %s later", s.name(),
-				what, format.Duration(wait.limit))
+			return "", pending()
 		case <-time.After(wait.every):
 		}
 	}
