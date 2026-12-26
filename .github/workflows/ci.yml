@@ -151,8 +151,20 @@ jobs:
         # No root module. Every plugin declares the same toolchain, and pg
         # is the first one anybody bumps.
         go-version-file: plugins/pg/go.mod
-        cache: true
-        cache-dependency-path: plugins/*/go.sum
+        cache: false
+
+    # Main's, which warm-cache.yml makes, and the newest there is when a
+    # dependency changed since. Restored and never saved: a cache saved here is
+    # one no other pull request can read.
+    - name: Restore the build cache
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |-
+          ~/go/pkg/mod
+          ~/.cache/go-build
+          ~/Library/Caches/go-build
+        key: go-checks-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('plugins/*/go.mod', 'plugins/*/go.sum') }}
+        restore-keys: go-checks-${{ runner.os }}-${{ runner.arch }}-
 
     # Exact, not floating, for the reason cd.yml pins the manifest generator:
     # the rta that renders a README decides what the README says. The pin is

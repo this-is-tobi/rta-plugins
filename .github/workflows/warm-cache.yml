@@ -1,0 +1,90 @@
+# The build cache the checks of a pull request start from.
+#
+# A pull request reads the caches main saved and the ones it saved itself, and
+# never another pull request's. ci.yml runs on pull requests only, so every one
+# began by compiling rta, the linter and every dependency of every plugin, and
+# saved a cache nothing read again, until the repository was over the 10 GB
+# GitHub keeps and useful caches were evicted for them.
+#
+# This is main's, made when a dependency of a plugin changes. ci.yml restores it
+# and saves none, and takes the one before while this runs.
+#
+# From nothing each time, and not from the one before: an rta release adds some
+# 370 MB to a build cache, go gives up only what was not used for five days, and
+# nobody waits for this run.
+#
+# It runs no test, and nothing that ships reads it: cd.yml builds the release
+# archives from an empty cache.
+name: Warm cache
+
+on:
+  push:
+    branches: [main]
+    paths:
+    - plugins/*/go.mod
+    - plugins/*/go.sum
+    - .github/workflows/warm-cache.yml
+  workflow_dispatch:
+
+# The newer dependencies are the ones the next pull request has.
+concurrency:
+  group: warm-cache
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  warm:
+    name: Compile what a pull request compiles
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    steps:
+    - name: Checks-out repository
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+
+    - name: Setup Go
+      uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      with:
+        go-version-file: plugins/pg/go.mod
+        cache: false
+
+    # The paths and the key are those of ci.yml's `check`, to the letter: a
+    # cache is found by both.
+    - name: See whether these dependencies have one
+      id: cache
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |-
+          ~/go/pkg/mod
+          ~/.cache/go-build
+          ~/Library/Caches/go-build
+        key: go-checks-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('plugins/*/go.mod', 'plugins/*/go.sum') }}
+        lookup-only: true
+
+    - name: Compile
+      if: ${{ steps.cache.outputs.cache-hit != 'true' }}
+      run: |-
+        go install "github.com/this-is-tobi/rta/cmd/rta@$(cat .rta-version)"
+        make -j"$(($(getconf _NPROCESSORS_ONLN) - 1))" compile
+
+    - name: Compile the linter
+      if: ${{ steps.cache.outputs.cache-hit != 'true' && matrix.os == 'ubuntu-latest' }}
+      run: make linter
+
+    - name: Save the cache
+      if: ${{ steps.cache.outputs.cache-hit != 'true' }}
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |-
+          ~/go/pkg/mod
+          ~/.cache/go-build
+          ~/Library/Caches/go-build
+        key: ${{ steps.cache.outputs.cache-primary-key }}
