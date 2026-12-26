@@ -325,6 +325,11 @@ func run(ctx context.Context, by caller, args ...string) ([]byte, *view.Error) {
 	}
 	cctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
+	if args[0] != "config" {
+		if verr := pastTheProxy(cctx, by.context); verr != nil {
+			return nil, verr
+		}
+	}
 	cmd := exec.CommandContext(cctx, kubectlBin, args...)
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
@@ -337,6 +342,13 @@ func run(ctx context.Context, by caller, args ...string) ([]byte, *view.Error) {
 		return nil, verr
 	}
 	return out, nil
+}
+
+// pastTheProxy is the refusal of a call that kubectl would make past the proxy the operator
+// asked for: it drops a proxy variable it cannot read, says nothing, and sends the credential
+// straight to the cluster.
+func pastTheProxy(ctx context.Context, kubeContext string) *view.Error {
+	return plugin.KubectlProxyRefusal(ctx, "cnpg.proxy.invalid", kubectlBin, kubeContext)
 }
 
 // triedLocalhost is whether kubectl may have had no cluster to ask. With no context named by
@@ -702,6 +714,9 @@ func createJSON(ctx context.Context, s selection, doc []byte, out any, extra ...
 	args := s.args(append([]string{"create", "-f", "-", "-o", "json"}, extra...)...)
 	cctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
+	if verr := pastTheProxy(cctx, s.context); verr != nil {
+		return verr
+	}
 	cmd := exec.CommandContext(cctx, kubectlBin, args...)
 	cmd.Stdin = bytes.NewReader(doc)
 	var stderr strings.Builder
