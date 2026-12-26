@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.17.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/qdrant/v0.16.5...plugins/qdrant/v0.17.0) (2026-12-26)
+
+
+### Features
+
+* **qdrant:** a green collection is ok and a yellow one is under way ([c4b4af8](https://github.com/this-is-tobi/rta-plugins/commit/c4b4af8674fe9c712c9d211387c2813bea2ad999))
+
 ## [0.16.5](https://github.com/this-is-tobi/rta-plugins/compare/plugins/qdrant/v0.16.4...plugins/qdrant/v0.16.5) (2026-12-26)
 
 

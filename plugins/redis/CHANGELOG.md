@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.17.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/redis/v0.16.4...plugins/redis/v0.17.0) (2026-12-26)
+
+
+### Features
+
+* **redis:** a save or a rewrite under way is told from one that ended ([89f8ecd](https://github.com/this-is-tobi/rta-plugins/commit/89f8ecd23f67d9b9f19c77d8ebaf4c562d8eed56))
+
 ## [0.16.4](https://github.com/this-is-tobi/rta-plugins/compare/plugins/redis/v0.16.3...plugins/redis/v0.16.4) (2026-12-26)
 
 

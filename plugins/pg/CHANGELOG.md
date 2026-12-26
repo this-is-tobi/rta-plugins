@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.26.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/pg/v0.25.2...plugins/pg/v0.26.0) (2026-12-26)
+
+
+### Features
+
+* **pg:** a transaction that failed and was left open asks for a look ([ca470d4](https://github.com/this-is-tobi/rta-plugins/commit/ca470d46943652ec3e953e282f07cd4ba8201137))
+
 ## [0.25.2](https://github.com/this-is-tobi/rta-plugins/compare/plugins/pg/v0.25.1...plugins/pg/v0.25.2) (2026-12-26)
 
 
