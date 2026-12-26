@@ -253,13 +253,16 @@ func (s selection) contextInput() string {
 // call given a context passed it as --context=, and one that followed the
 // current context passed none.
 func contextInputOf(args []string) string {
-	var s selection
+	return selection{Context: contextOf(args)}.contextInput()
+}
+
+func contextOf(args []string) (name string) {
 	for _, arg := range args {
-		if name, ok := strings.CutPrefix(arg, "--context="); ok {
-			s.Context = name
+		if given, ok := strings.CutPrefix(arg, "--context="); ok {
+			name = given
 		}
 	}
-	return s.contextInput()
+	return name
 }
 
 // scopeWords is where a listing looked, for the sentence that says it found
@@ -312,6 +315,14 @@ func runStdin(ctx context.Context, sf plugin.Surface, stdin []byte, args ...stri
 	defer g.leave()
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
+	// kubectl drops a proxy variable it cannot read, says nothing, and calls the cluster
+	// past the proxy, with the credential.
+	if args[0] != "config" {
+		if verr := plugin.KubectlProxyRefusal(ctx, "kube.proxy.invalid", kubectlBin, contextOf(args)); verr != nil {
+			g.note(verr)
+			return nil, verr
+		}
+	}
 	cmd := exec.CommandContext(ctx, kubectlBin, args...)
 	var errBuf strings.Builder
 	cmd.Stderr = &errBuf
@@ -453,11 +464,12 @@ func (g *gate) note(e *view.Error) {
 
 // clusterWide is whether a failure says of every call, and not of the one that
 // hit it, that it will fail: nothing answered, or nothing was accepted, or
-// there was nothing to ask with.
+// there was nothing to ask with, or no way there that the operator asked for.
 func clusterWide(code string) bool {
 	switch code {
 	case "kube.unreachable", "kube.auth.failed", "kube.login", "kube.credential.missing",
-		"kube.noconfig", "kube.context.unknown", "kube.context.none", "kube.kubectl.missing":
+		"kube.noconfig", "kube.context.unknown", "kube.context.none", "kube.kubectl.missing",
+		"kube.proxy.invalid":
 		return true
 	}
 	return false

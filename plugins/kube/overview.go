@@ -356,7 +356,8 @@ type identity struct {
 // its own line.
 //
 // The rest never reached a cluster at all: an unknown context, a
-// credential plugin that gave nothing, the call cancelled. Those read
+// credential plugin that gave nothing, a proxy variable that does not read,
+// the call cancelled. Those read
 // worse than the refusal did, because "did not answer" sends somebody to
 // check a VPN and a firewall over a purely local problem. A machine with
 // no kubectl or no context in use is not one of them: it is an error, and
@@ -383,7 +384,7 @@ func unanswered(sf plugin.Surface, id identity, names []string, e *view.Error, d
 	switch e.Code {
 	case "kube.denied":
 		answer = "answered, and refused"
-	case "kube.context.unknown", "kube.cancelled", "kube.login", "kube.credential.missing":
+	case "kube.context.unknown", "kube.cancelled", "kube.login", "kube.credential.missing", "kube.proxy.invalid":
 		answer = "was never contacted"
 	case "kube.unreachable":
 		answer = "did not answer"
