@@ -23,6 +23,15 @@ import (
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
+// scryptWorkFactor overrides what a passphrase costs to try. Zero keeps age's
+// own, about a second for each archive sealed or opened, which is the right cost
+// for a file that travels and the only value shipped. The tests lower it: they
+// seal and open archives over and over, the race detector makes each several
+// times slower, and what they check is never the derivation.
+//
+// Opening needs no such setting: an archive says what it was sealed with.
+var scryptWorkFactor = 0
+
 func packCapability() plugin.Capability {
 	return plugin.Capability{
 		ID:       "archive.pack",
@@ -218,6 +227,9 @@ func sealWith(req plugin.Request, f archiveFormat) ([]age.Recipient, string, *vi
 		r, err := age.NewScryptRecipient(pass)
 		if err != nil {
 			return nil, "", view.Errorf("archive.passphrase.invalid", "the passphrase cannot be used: %v", err).WithInput("passphrase")
+		}
+		if scryptWorkFactor > 0 {
+			r.SetWorkFactor(scryptWorkFactor)
 		}
 		return []age.Recipient{r}, "with the passphrase", nil
 	}
