@@ -7,29 +7,29 @@
 #
 # Regenerate with `rta plugin manifest` rather than editing.
 name: vault
-version: 0.18.1
+version: 0.18.2
 summary: "HashiCorp Vault: secrets, tokens, leases, policies and transit encryption"
 homepage: https://github.com/this-is-tobi/rta-plugins/tree/main/plugins/vault
 platforms:
 - os: darwin
   arch: amd64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fvault%2Fv0.18.1/rta-plugin-vault_0.18.1_darwin_amd64.tar.gz
-  sha256: d3bb53224e311034d1fc47f71fc01a5fc18f412b502fa5421940187684ec73ac
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fvault%2Fv0.18.2/rta-plugin-vault_0.18.2_darwin_amd64.tar.gz
+  sha256: 1e4c38560c1380996de3660674ed9c4c799d0d45c4063240a61f87dbe52e61b2
   bin: rta-plugin-vault
 - os: darwin
   arch: arm64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fvault%2Fv0.18.1/rta-plugin-vault_0.18.1_darwin_arm64.tar.gz
-  sha256: 04cb0c5d75831398f28b41c0c828ec2a38960c8adf6e2de69b17ac30255ccf54
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fvault%2Fv0.18.2/rta-plugin-vault_0.18.2_darwin_arm64.tar.gz
+  sha256: 06d59de7fa5026c6ab6f501444a725d551f123ae7e9e8660f6839b90b9374878
   bin: rta-plugin-vault
 - os: linux
   arch: amd64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fvault%2Fv0.18.1/rta-plugin-vault_0.18.1_linux_amd64.tar.gz
-  sha256: 54acbe7bc1563012e8559530fff9028e58696f84d22a9c78e814f1811c30b0ec
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fvault%2Fv0.18.2/rta-plugin-vault_0.18.2_linux_amd64.tar.gz
+  sha256: ba00362801fa4c7d44757daa1e807d0f31dde03ebd0fb6c4a7587a21f862cffe
   bin: rta-plugin-vault
 - os: linux
   arch: arm64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fvault%2Fv0.18.1/rta-plugin-vault_0.18.1_linux_arm64.tar.gz
-  sha256: 22f1ebd641930e48954760da245e5bd4828b38e4a2ce85592d0105b48b04fb82
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fvault%2Fv0.18.2/rta-plugin-vault_0.18.2_linux_arm64.tar.gz
+  sha256: 2c40b6246672a49345a083888f542b82c066d3830e7e14eba2fdceba8e9eb870
   bin: rta-plugin-vault
 capabilities:
 - id: vault.overview
