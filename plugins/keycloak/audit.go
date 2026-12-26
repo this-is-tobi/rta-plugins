@@ -114,7 +114,7 @@ func runAudit(ctx context.Context, req plugin.Request) (view.View, error) {
 		if !req.Bool("detail") {
 			return s.audited(r, r.Table(true))
 		}
-		summary := []view.Pair{{Key: "realm", Value: s.realm + " on " + s.base, Status: view.StatusPlain}}
+		summary := []view.Pair{{Key: "realm", Value: s.realm + " on " + s.base, Status: view.GradePlain}}
 		if version != "" {
 			summary = append(summary, view.Pair{Key: "keycloak", Value: version})
 		}

@@ -200,17 +200,17 @@ func serverCell(status string) view.Cell {
 	word := strings.ToLower(status)
 	switch status {
 	case "ACTIVE":
-		return view.Status(word, "ok")
+		return view.Status(word, view.GradeOK)
 	case "ERROR":
-		return view.Status(word, "fail")
+		return view.Status(word, view.GradeFail)
 	case "SHUTOFF", "SUSPENDED", "PAUSED", "SHELVED", "SHELVED_OFFLOADED":
-		return view.Status(strings.ReplaceAll(word, "_", " "), "off")
+		return view.Status(strings.ReplaceAll(word, "_", " "), view.GradeInfo)
 	case "UNKNOWN":
-		return view.Status(word, "unknown")
+		return view.Status(word, view.GradeWarn)
 	case "BUILD", "REBUILD", "REBOOT", "HARD_REBOOT", "RESIZE", "REVERT_RESIZE", "MIGRATING", "PASSWORD":
-		return view.Status(strings.ReplaceAll(word, "_", " "), "running")
+		return view.Status(strings.ReplaceAll(word, "_", " "), view.GradeRunning)
 	}
-	return view.Status(strings.ReplaceAll(word, "_", " "), "info")
+	return view.Status(strings.ReplaceAll(word, "_", " "), view.GradeInfo)
 }
 
 // networkCell is how Neutron says a network or a floating address is: ACTIVE,
@@ -219,13 +219,13 @@ func networkCell(status string) view.Cell {
 	word := strings.ToLower(status)
 	switch status {
 	case "ACTIVE":
-		return view.Status(word, "ok")
+		return view.Status(word, view.GradeOK)
 	case "DOWN", "ERROR":
-		return view.Status(word, "fail")
+		return view.Status(word, view.GradeFail)
 	case "BUILD":
-		return view.Status(word, "running")
+		return view.Status(word, view.GradeRunning)
 	}
-	return view.Status(word, "info")
+	return view.Status(word, view.GradeInfo)
 }
 
 // --- networks --------------------------------------------------------------
@@ -372,11 +372,11 @@ func stateWords(status string) string { return oneLine(strings.ReplaceAll(status
 func volumeCell(status string) view.Cell {
 	switch {
 	case status == "in-use" || status == "available":
-		return view.Status(status, "ok")
+		return view.Status(status, view.GradeOK)
 	case strings.HasPrefix(status, "error"):
-		return view.Status(stateWords(status), "fail")
+		return view.Status(stateWords(status), view.GradeFail)
 	case strings.HasSuffix(status, "ing"), status == "backing-up", status == "restoring-backup":
-		return view.Status(stateWords(status), "running")
+		return view.Status(stateWords(status), view.GradeRunning)
 	}
-	return view.Status(stateWords(status), "info")
+	return view.Status(stateWords(status), view.GradeInfo)
 }

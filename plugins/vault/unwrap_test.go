@@ -38,7 +38,7 @@ func TestAWrappedLoginIsTheTokenItGave(t *testing.T) {
 	if len(got) != len(want) || len(page.Redacted) != 0 {
 		t.Errorf("the page is %+v, want %v and no mask", page, want)
 	}
-	if got := pairOf(page, "token_policies"); got.Status != view.StatusPlain {
+	if got := pairOf(page, "token_policies"); got.Status != view.GradePlain {
 		t.Errorf("the policies are graded %q, want a line nothing grades", got.Status)
 	}
 

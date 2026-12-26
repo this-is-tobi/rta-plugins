@@ -81,7 +81,7 @@ func cannotTell(what, why string) view.Pair {
 	if why != "" {
 		value += " — " + why
 	}
-	return view.Pair{Key: view.StatusKey, Value: value, Status: view.StatusPlain}
+	return view.Pair{Key: view.StatusKey, Value: value, Status: view.GradePlain}
 }
 
 // bucketVerdict is the line the page of one bucket opens with, in both its forms.
@@ -116,7 +116,7 @@ func (h held) staleLine(line view.Pair, after time.Duration) view.Pair {
 	if h.objects > 0 {
 		line.Value += " (" + h.newest.Format("2006-01-02 15:04") + ")"
 	}
-	line.Status = "warn"
+	line.Status = view.GradeWarn
 	return line
 }
 

@@ -204,6 +204,15 @@ func TestAListingSaysHowLongAgoAndKeepsWhen(t *testing.T) {
 	}
 }
 
+// Only what is still open asks for anybody: what was merged or closed is done with.
+func TestOnlyAnOpenStateIsGradedAsOne(t *testing.T) {
+	for state, want := range map[string]string{"opened": "ok", "merged": "info", "closed": "info", "locked": "info"} {
+		if got := stateCell(state); got.Value != want {
+			t.Errorf("%s is graded %q, want %q", state, got.Value, want)
+		}
+	}
+}
+
 // A colour is where to look. The statuses are those of the pipelines API
 // (docs.gitlab.com/api/pipelines); a job that deploys on demand is manual in every
 // pipeline, for as long as nobody wants it.
@@ -211,9 +220,8 @@ func TestAJobIsColouredByWhetherItNeedsAnybody(t *testing.T) {
 	for want, statuses := range map[string][]string{
 		"ok":      {"success"},
 		"fail":    {"failed"},
-		"off":     {"skipped", "canceled", "canceling"},
 		"running": {"created", "waiting_for_resource", "waiting_for_callback", "preparing", "pending", "running"},
-		"info":    {"scheduled", "manual"},
+		"info":    {"scheduled", "manual", "skipped", "canceled", "canceling"},
 		"warn":    {"a_status_of_tomorrow"},
 	} {
 		for _, status := range statuses {
@@ -274,7 +282,7 @@ func TestPipelineAndJobActionsPostAndCarryNothing(t *testing.T) {
 	}
 	// A job just asked for is pending, which is what was asked and nothing to look at.
 	for _, key := range []string{"project", "status"} {
-		if got := lineOf(t, v.(view.KeyValue), key); got.Status != view.StatusPlain {
+		if got := lineOf(t, v.(view.KeyValue), key); got.Status != view.GradePlain {
 			t.Errorf("%s = %+v, want it drawn plain", key, got)
 		}
 	}
@@ -673,7 +681,7 @@ func TestNobodysWordingColoursAPage(t *testing.T) {
 				continue
 			}
 			said = append(said, p.Key)
-			if p.Status != view.StatusPlain {
+			if p.Status != view.GradePlain {
 				t.Errorf("%s: %s is %q and declares %q", tc.id, p.Key, p.Value, p.Status)
 			}
 		}
@@ -689,13 +697,13 @@ func TestNobodysWordingColoursAPage(t *testing.T) {
 func TestAMergeRequestsPageGradesItsPipelineAndItsConflict(t *testing.T) {
 	for _, tc := range []struct {
 		facts           string
-		pipeline, merge string
+		pipeline, merge view.Grade
 	}{
-		{`"detailed_merge_status":"mergeable","head_pipeline":{"id":9,"status":"success"}`, "ok", view.StatusPlain},
-		{`"detailed_merge_status":"ci_still_running","head_pipeline":{"id":9,"status":"pending"}`, "running", view.StatusPlain},
-		{`"detailed_merge_status":"ci_must_pass","head_pipeline":{"id":9,"status":"failed"}`, "fail", view.StatusPlain},
-		{`"has_conflicts":true,"detailed_merge_status":"conflict","head_pipeline":{"id":9,"status":"success"}`, "ok", "warn"},
-		{`"detailed_merge_status":"conflict","head_pipeline":{"id":9,"status":"success"}`, "ok", "warn"},
+		{`"detailed_merge_status":"mergeable","head_pipeline":{"id":9,"status":"success"}`, view.GradeOK, view.GradePlain},
+		{`"detailed_merge_status":"ci_still_running","head_pipeline":{"id":9,"status":"pending"}`, view.GradeRunning, view.GradePlain},
+		{`"detailed_merge_status":"ci_must_pass","head_pipeline":{"id":9,"status":"failed"}`, view.GradeFail, view.GradePlain},
+		{`"has_conflicts":true,"detailed_merge_status":"conflict","head_pipeline":{"id":9,"status":"success"}`, view.GradeOK, view.GradeWarn},
+		{`"detailed_merge_status":"conflict","head_pipeline":{"id":9,"status":"success"}`, view.GradeOK, view.GradeWarn},
 	} {
 		srv := fakeGitLab(t, map[string]string{
 			"/projects/g%2Fp/merge_requests/7": `{"iid":7,"title":"t","state":"opened","target_branch":"main",` + tc.facts + `}`,

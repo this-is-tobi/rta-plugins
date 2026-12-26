@@ -85,37 +85,49 @@ func sealName(s *vaultapi.SealStatusResponse) string {
 // sealed by hand waits for a restart. A node taken out of a raft cluster stays
 // sealed whatever it is given.
 func stoppedRows(s *vaultapi.SealStatusResponse) []view.Pair {
-	status, next := view.StatusLine("sealed", ""), "vault operator unseal, on this node"
+	status, next := sealedLine(""), "vault operator unseal, on this node"
 	switch {
 	case !s.Initialized:
-		status, next = view.StatusLine("not initialized", ""), "vault operator init"
+		status = view.Pair{Key: view.StatusKey, Value: "not initialized", Status: view.GradeWarn}
+		next = "vault operator init"
 		if s.StorageType == "raft" {
 			next += ", or vault operator raft join to join a cluster"
 		}
 	case s.RemovedFromCluster != nil && *s.RemovedFromCluster:
-		status = view.StatusLine("sealed", "removed from its cluster")
+		status = sealedLine("removed from its cluster")
 		next = "joins again only once its raft data is deleted and it is restarted"
 	case s.Migration:
 		// The shares asked for are those of the seal it leaves, and the threshold
 		// may be the other's.
-		status = view.StatusLine("sealed", "its seal is being changed")
+		status = sealedLine("its seal is being changed")
 		next = "vault operator unseal -migrate, on this node"
 	case s.RecoverySeal:
-		status = view.StatusLine("sealed", sealName(s)+" has not opened it")
+		status = sealedLine(sealName(s) + " has not opened it")
 		next = "read this node's log for why; restart it if it was sealed by hand"
 	case s.T > 0:
-		status = view.StatusLine("sealed", sharesGiven(s))
+		status = sealedLine(sharesGiven(s))
 		runs := format.CountOf(s.T, "time")
 		if s.Progress > 0 {
 			runs = format.CountOf(s.T-s.Progress, "more time")
 		}
 		next = "vault operator unseal, " + runs + ", on this node"
 	}
-	rows := []view.Pair{status, {Key: "next", Value: next, Status: view.StatusPlain}}
+	rows := []view.Pair{status, {Key: "next", Value: next, Status: view.GradePlain}}
 	if what := whatItIs(s); what != "" {
 		rows = append(rows, view.Pair{Key: "vault", Value: what})
 	}
 	return rows
+}
+
+// sealedLine is the status line of a sealed Vault. It opens with Vault's word for
+// the state where view.StatusLine would write the grade's, so the grade is declared
+// beside it.
+func sealedLine(why string) view.Pair {
+	value := "sealed"
+	if why != "" {
+		value += " — " + why
+	}
+	return view.Pair{Key: view.StatusKey, Value: value, Status: view.GradeFail}
 }
 
 // whatItIs is the version of a Vault and its storage, each where it says it: a

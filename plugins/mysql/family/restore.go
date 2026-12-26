@@ -146,7 +146,7 @@ func runRestore(ctx context.Context, req plugin.Request) (view.View, error) {
 func restoreReceipt(req plugin.Request, path, database string, took time.Duration) view.KeyValue {
 	return view.KeyValue{Pairs: []view.Pair{
 		{Key: "restored", Value: path},
-		{Key: "into", Value: database + " on " + req.Reached(address(req)), Status: view.StatusPlain},
+		{Key: "into", Value: database + " on " + req.Reached(address(req)), Status: view.GradePlain},
 		{Key: "took", Value: took.Round(time.Millisecond).String()},
 		// pg's restore can promise a rollback; this one cannot, and saying so
 		// here is what keeps the difference from being discovered during an

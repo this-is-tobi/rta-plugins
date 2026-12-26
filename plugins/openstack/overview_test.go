@@ -111,9 +111,9 @@ func graded(kv view.KeyValue) []string {
 	var got []string
 	for _, p := range kv.Pairs {
 		switch {
-		case p.Key == view.StatusKey || p.Status == view.StatusPlain:
+		case p.Key == view.StatusKey || p.Status == view.GradePlain:
 		case p.Status != "":
-			got = append(got, p.Key+" "+p.Status)
+			got = append(got, p.Key+" "+string(p.Status))
 		case strings.HasPrefix(p.Value, view.CouldNotRead("")):
 			got = append(got, p.Key+" unread")
 		}
@@ -124,13 +124,13 @@ func graded(kv view.KeyValue) []string {
 func TestAProjectThatIsWellIsOKAndSaysHowMuchIsLeft(t *testing.T) {
 	got := glance(t, wellProject())
 	want := []view.Pair{
-		{Key: "status", Value: "ok", Status: "ok"},
+		{Key: "status", Value: "ok", Status: view.GradeOK},
 		{Key: "cores", Value: "20%, 4/20", Figure: "cores_used_percent"},
 		{Key: "ram", Value: "20%, 10/50 GiB", Figure: "ram_used_percent"},
 		{Key: "instances", Value: "10%, 1/10", Figure: "instances_used_percent"},
 		{Key: "volumes", Value: "10%, 1/10", Figure: "volumes_used_percent"},
 		{Key: "storage", Value: "1%, 10/1000 GiB", Figure: "storage_used_percent"},
-		{Key: "project", Value: "demo", Status: view.StatusPlain},
+		{Key: "project", Value: "demo", Status: view.GradePlain},
 	}
 	if !slices.Equal(got.Pairs, want) {
 		t.Errorf("pairs = %+v\nwant %+v", got.Pairs, want)
@@ -278,7 +278,7 @@ func TestTheProjectAndRegionAreNotGradedByTheirNames(t *testing.T) {
 		t.Errorf("rows = %q", rows)
 	}
 	for _, p := range kv.Pairs {
-		if (p.Key == "project" || p.Key == "region") && p.Status != view.StatusPlain {
+		if (p.Key == "project" || p.Key == "region") && p.Status != view.GradePlain {
 			t.Errorf("%s is graded by its text", p.Key)
 		}
 	}

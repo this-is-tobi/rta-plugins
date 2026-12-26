@@ -248,11 +248,11 @@ func (l *looked) showText(req plugin.Request, src *source, body string, cut bool
 
 func (l *looked) showLink() view.KeyValue {
 	pairs := []view.Pair{
-		{Key: "entry", Value: plugin.ListedName(l.entry.name), Status: view.StatusPlain},
+		{Key: "entry", Value: plugin.ListedName(l.entry.name), Status: view.GradePlain},
 		{Key: "kind", Value: l.entry.kind.String()},
 	}
 	if l.entry.link != "" {
-		pairs = append(pairs, view.Pair{Key: "points to", Value: format.Clip(plugin.ListedName(l.entry.link), 4096), Status: view.StatusPlain})
+		pairs = append(pairs, view.Pair{Key: "points to", Value: format.Clip(plugin.ListedName(l.entry.link), 4096), Status: view.GradePlain})
 	}
 	return view.KeyValue{Pairs: append(pairs, l.changed()...)}
 }
@@ -268,7 +268,7 @@ func (l *looked) changed() []view.Pair {
 func (l *looked) showBytes(ctx context.Context, req plugin.Request, src *source) view.View {
 	e := l.entry
 	pairs := []view.Pair{
-		{Key: "entry", Value: plugin.ListedName(e.name), Status: view.StatusPlain},
+		{Key: "entry", Value: plugin.ListedName(e.name), Status: view.GradePlain},
 		{Key: "kind", Value: kindOf(l.body)},
 	}
 	switch {

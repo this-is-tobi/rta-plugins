@@ -268,17 +268,17 @@ func (o *overview) summary() view.KeyValue {
 	}
 	if len(o.servers) > 0 {
 		found.Warn(o.serversWhy())
-		rows = append(rows, view.Pair{Key: "in error", Value: o.serversLine(), Status: "warn"})
+		rows = append(rows, view.Pair{Key: "in error", Value: o.serversLine(), Status: view.GradeWarn})
 	}
 	if len(o.volumes) > 0 {
 		found.Warn(o.volumesWhy())
-		rows = append(rows, view.Pair{Key: "volumes in error", Value: o.volumesLine(), Status: "warn"})
+		rows = append(rows, view.Pair{Key: "volumes in error", Value: o.volumesLine(), Status: view.GradeWarn})
 	}
 	rows = append(rows, o.unread...)
 	for _, q := range nearestFirst(o.quotas) {
 		row := view.Pair{Key: q.name, Value: q.text()}
 		if q.nearlySpent() {
-			row.Status = "warn"
+			row.Status = view.GradeWarn
 			share, _ := q.percent()
 			found.Warn(q.name + " quota " + strconv.Itoa(int(share)) + "% spent")
 		}
@@ -296,11 +296,11 @@ func (o *overview) summary() view.KeyValue {
 		found.Unread(p.Key)
 	}
 	if o.networkSays != "" {
-		rows = append(rows, view.Pair{Key: "network quotas", Value: o.networkSays, Status: view.StatusPlain})
+		rows = append(rows, view.Pair{Key: "network quotas", Value: o.networkSays, Status: view.GradePlain})
 	}
-	rows = append(rows, view.Pair{Key: "project", Value: o.project, Status: view.StatusPlain})
+	rows = append(rows, view.Pair{Key: "project", Value: o.project, Status: view.GradePlain})
 	if o.region != "" {
-		rows = append(rows, view.Pair{Key: "region", Value: o.region, Status: view.StatusPlain})
+		rows = append(rows, view.Pair{Key: "region", Value: o.region, Status: view.GradePlain})
 	}
 	return view.KeyValue{Pairs: append([]view.Pair{found.Line()}, rows...), Numbers: numbers}
 }

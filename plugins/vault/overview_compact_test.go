@@ -208,7 +208,7 @@ func TestANodeWithNoActiveNodeToFollowIsAFailure(t *testing.T) {
 	routes := vaultRoutes(t)
 	routes["/v1/sys/leader"] = `{"ha_enabled":true,"is_self":false,"leader_address":""}`
 	kv, _ := compactOf(t, routes)
-	if got, want := pairOf(kv, "node"), (view.Pair{Key: "node", Value: "standby, no active node", Status: "fail"}); got != want {
+	if got, want := pairOf(kv, "node"), (view.Pair{Key: "node", Value: "standby, no active node", Status: view.GradeFail}); got != want {
 		t.Errorf("node = %+v, want %+v", got, want)
 	}
 	if got, want := rowOf(kv, "status"), "fail — no active node"; got != want {
@@ -222,7 +222,7 @@ func TestThePoliciesOfATokenAreNotGradedByTheirNames(t *testing.T) {
 	routes := vaultRoutes(t)
 	routes["/v1/auth/token/lookup-self"] = `{"data":{"policies":["failover","warnings"],"ttl":5400}}`
 	kv, _ := compactOf(t, routes)
-	if got := pairOf(kv, "policies"); got.Value != "failover, warnings" || got.Status != view.StatusPlain {
+	if got := pairOf(kv, "policies"); got.Value != "failover, warnings" || got.Status != view.GradePlain {
 		t.Errorf("policies = %+v, want the names and no grade", got)
 	}
 	if got := rowOf(kv, "status"); got != "ok" {
@@ -236,7 +236,7 @@ func TestALeastPrivilegeTokenIsToldWhatItMayNotReadAndNotWarned(t *testing.T) {
 	routes := vaultRoutes(t)
 	routes["/v1/sys/storage/raft/autopilot/state"] = denied
 	kv, _ := compactOf(t, routes)
-	if got, want := pairOf(kv, "raft"), (view.Pair{Key: "raft", Value: "could not be read — permission denied", Status: view.StatusPlain}); got != want {
+	if got, want := pairOf(kv, "raft"), (view.Pair{Key: "raft", Value: "could not be read — permission denied", Status: view.GradePlain}); got != want {
 		t.Errorf("raft = %+v, want it said and not graded: %+v", got, want)
 	}
 	if got := rowOf(kv, "status"); got != "ok" {
@@ -276,7 +276,7 @@ func TestTheDetailSaysWhichOfWhatTheVaultHoldsTheTokenMayNotRead(t *testing.T) {
 		t.Errorf("status = %q, want ok", got)
 	}
 	for _, key := range []string{"raft", "mounts", "policies defined"} {
-		if got, want := pairOf(kv, key), (view.Pair{Key: key, Value: "could not be read — permission denied", Status: view.StatusPlain}); got != want {
+		if got, want := pairOf(kv, key), (view.Pair{Key: key, Value: "could not be read — permission denied", Status: view.GradePlain}); got != want {
 			t.Errorf("%s = %+v, want %+v", key, got, want)
 		}
 	}
@@ -301,7 +301,7 @@ func TestTheDetailSaysWhichOfWhatTheVaultHoldsTheTokenMayNotRead(t *testing.T) {
 	if got, want := rowOf(kv, "status"), "warn — mounts, policies defined could not be read"; got != want {
 		t.Errorf("status = %q, want %q", got, want)
 	}
-	if got := pairOf(kv, "mounts"); !strings.HasPrefix(got.Value, "2 auth methods; secret engines could not be read — ") || got.Status != "warn" {
+	if got := pairOf(kv, "mounts"); !strings.HasPrefix(got.Value, "2 auth methods; secret engines could not be read — ") || got.Status != view.GradeWarn {
 		t.Errorf("mounts = %+v, want what answered, what did not, and a warning", got)
 	}
 	if len(page.Warnings) != 1 {
@@ -338,7 +338,7 @@ func TestATokenWithAUseLimitIsReadForNothingElse(t *testing.T) {
 		t.Errorf("token = %q, want %q", got, want)
 	}
 	const why = "could not be read — the token has 2 uses left, each read spends one"
-	if got, want := pairOf(kv, "raft"), (view.Pair{Key: "raft", Value: why, Status: view.StatusPlain}); got != want {
+	if got, want := pairOf(kv, "raft"), (view.Pair{Key: "raft", Value: why, Status: view.GradePlain}); got != want {
 		t.Errorf("raft = %+v, want %+v", got, want)
 	}
 	if got := rowOf(kv, "status"); got != "ok" {

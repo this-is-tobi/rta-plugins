@@ -231,7 +231,7 @@ func TestRunActionsPostToTheRunAndCarryNothing(t *testing.T) {
 	if got := v.(view.KeyValue).Pairs[0]; got.Key != "retried" || got.Value != "run 42" {
 		t.Errorf("receipt = %v", got)
 	}
-	if got := lineOf(t, v.(view.KeyValue), "repository"); got.Status != view.StatusPlain {
+	if got := lineOf(t, v.(view.KeyValue), "repository"); got.Status != view.GradePlain {
 		t.Errorf("repository = %+v, want a name drawn as one", got)
 	}
 	v, err = run(t, "github.run.cancel", in())
@@ -497,7 +497,7 @@ func TestNobodysWordingColoursAPage(t *testing.T) {
 				continue
 			}
 			said = append(said, p.Key)
-			if p.Status != view.StatusPlain {
+			if p.Status != view.GradePlain {
 				t.Errorf("%s: %s is %q and declares %q", tc.id, p.Key, p.Value, p.Status)
 			}
 		}
@@ -528,14 +528,14 @@ func TestAPullRequestsPageGradesItsChecksAndItsConflict(t *testing.T) {
 	for name, tc := range map[string]struct {
 		mergeable     string
 		checks        string
-		merge, graded string
+		merge, graded view.Grade
 	}{
-		"all passed":  {"true", `{"name":"a","status":"completed","conclusion":"success"}`, "", "ok"},
-		"one failed":  {"true", `{"name":"a","status":"completed","conclusion":"success"},{"name":"b","status":"completed","conclusion":"timed_out"}`, "", "fail"},
+		"all passed":  {"true", `{"name":"a","status":"completed","conclusion":"success"}`, "", view.GradeOK},
+		"one failed":  {"true", `{"name":"a","status":"completed","conclusion":"success"},{"name":"b","status":"completed","conclusion":"timed_out"}`, "", view.GradeFail},
 		"one running": {"true", `{"name":"a","status":"completed","conclusion":"success"},{"name":"b","status":"in_progress"}`, "", ""},
-		"one skipped": {"true", `{"name":"a","status":"completed","conclusion":"skipped"},{"name":"b","status":"completed","conclusion":"success"}`, "", "ok"},
+		"one skipped": {"true", `{"name":"a","status":"completed","conclusion":"skipped"},{"name":"b","status":"completed","conclusion":"success"}`, "", view.GradeOK},
 		"none":        {"true", ``, "", ""},
-		"a conflict":  {"false", `{"name":"a","status":"completed","conclusion":"success"}`, "warn", "ok"},
+		"a conflict":  {"false", `{"name":"a","status":"completed","conclusion":"success"}`, view.GradeWarn, view.GradeOK},
 	} {
 		srv := fakeGitHub(t, map[string]string{
 			"/repos/o/r/pulls/7": `{"number":7,"title":"t","state":"open","mergeable":` + tc.mergeable + `,"user":{"login":"ann"},` +
@@ -559,7 +559,7 @@ func TestAPullRequestsPageGradesItsChecksAndItsConflict(t *testing.T) {
 // The checks of a private repository are refused to every fine-grained token,
 // and no setting of it changes that: said, and not a warning on every page.
 func TestChecksRefusedToTheTokenAreNotAWarning(t *testing.T) {
-	for status, want := range map[int]string{http.StatusForbidden: view.StatusPlain, http.StatusBadGateway: ""} {
+	for status, want := range map[int]view.Grade{http.StatusForbidden: view.GradePlain, http.StatusBadGateway: ""} {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			switch {
 			case strings.HasSuffix(r.URL.Path, "/check-runs"):
@@ -634,13 +634,22 @@ func TestAListingSaysHowLongAgoAndKeepsWhen(t *testing.T) {
 	}
 }
 
+// Only what is still open asks for anybody: what was merged or closed is done with.
+func TestOnlyAnOpenStateIsGradedAsOne(t *testing.T) {
+	for state, want := range map[string]string{"open": "ok", "merged": "info", "closed": "info"} {
+		if got := stateCell(state); got.Value != want {
+			t.Errorf("%s is graded %q, want %q", state, got.Value, want)
+		}
+	}
+}
+
 // A colour is where to look. A run of twenty jobs where one failed and stopped the rest
 // was twenty rows of red and amber with the one to open somewhere among them.
 func TestAJobIsColouredByWhetherItNeedsAnybody(t *testing.T) {
 	for want, conclusions := range map[string][]string{
 		"ok":   {"success"},
 		"fail": {"failure", "timed_out", "startup_failure"},
-		"off":  {"cancelled", "skipped", "neutral"},
+		"info": {"cancelled", "skipped", "neutral"},
 		"warn": {"action_required", "stale"},
 	} {
 		for _, conclusion := range conclusions {

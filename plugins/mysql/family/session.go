@@ -417,10 +417,10 @@ func (a sessionAct) named(s session, verb string) string {
 // How many sessions it holds up is not among them: the lock tables that know have another
 // name in each fork and version, and the one of MySQL 8 is not cheap to read.
 func (a sessionAct) page(head, named string, s session) []view.Pair {
-	pairs := []view.Pair{{Key: head, Value: named, Status: view.StatusPlain}}
+	pairs := []view.Pair{{Key: head, Value: named, Status: view.GradePlain}}
 	add := func(key, value string) {
 		if value != "" {
-			pairs = append(pairs, view.Pair{Key: key, Value: value, Status: view.StatusPlain})
+			pairs = append(pairs, view.Pair{Key: key, Value: value, Status: view.GradePlain})
 		}
 	}
 	add("user", listed(s.user))
@@ -448,7 +448,7 @@ func (a sessionAct) answer(ctx context.Context, conn *sql.Conn, req plugin.Reque
 	if came == nil {
 		page := view.KeyValue{Pairs: a.page(a.done, a.named(s, "ran"), s)}
 		if now != "" {
-			page.Pairs = append(page.Pairs, view.Pair{Key: "now", Value: now, Status: view.StatusPlain})
+			page.Pairs = append(page.Pairs, view.Pair{Key: "now", Value: now, Status: view.GradePlain})
 		}
 		return page
 	}

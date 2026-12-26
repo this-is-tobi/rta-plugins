@@ -288,11 +288,11 @@ func listVerdict(reads []bucketRead, scope readScope) view.Pair {
 			troubled++
 		}
 	}
-	word, says := "ok", []string(nil)
+	word, says := view.GradeOK, []string(nil)
 	if quiet := staleVerdict(reads); quiet != "" {
-		word, says = "warn", append(says, quiet)
+		word, says = view.GradeWarn, append(says, quiet)
 	} else if len(items) > 0 {
-		word = "warn"
+		word = view.GradeWarn
 		if joined := strings.Join(items, ", "); len(items) <= 3 && utf8.RuneCountInString(joined) <= 40 {
 			says = append(says, joined+" could not be read")
 		} else {
@@ -302,7 +302,7 @@ func listVerdict(reads []bucketRead, scope readScope) view.Pair {
 	if scope.capped() {
 		says = append(says, strconv.Itoa(len(scope.targets))+" of "+strconv.Itoa(scope.total)+" buckets read")
 	}
-	if line, found := untoldVerdict(reads, says); found && word == "ok" {
+	if line, found := untoldVerdict(reads, says); found && word == view.GradeOK {
 		return line
 	}
 	return view.StatusLine(word, strings.Join(says, "; "))
@@ -375,7 +375,7 @@ func compactBuckets(req plugin.Request, scope readScope, reads []bucketRead, pre
 		key := keys.claim(fitName(name, tileWidth-2-utf8.RuneCountInString(value)), name)
 		line := view.Pair{Key: key, Value: value}
 		if r.recency == stale {
-			line.Status = "warn"
+			line.Status = view.GradeWarn
 		}
 		pairs = append(pairs, line)
 	}
@@ -466,7 +466,7 @@ func foldedRow(rest []bucketRead) view.Pair {
 	}
 	line := view.Pair{Key: "more", Value: strings.Join(says, ", ")}
 	if quiet+unread > 0 {
-		line.Status = "warn"
+		line.Status = view.GradeWarn
 	}
 	return line
 }
@@ -567,18 +567,18 @@ func detailTable(scope readScope, reads []bucketRead) view.Table {
 
 func (r bucketRead) status() view.Cell {
 	if r.recency == stale {
-		return view.Status(r.page.silence(), "warn")
+		return view.Status(r.page.silence(), view.GradeWarn)
 	}
 	if r.unread != nil {
-		return view.Status(unreadWhy(r.unread), "warn")
+		return view.Status(unreadWhy(r.unread), view.GradeWarn)
 	}
 	if failed := r.head.failed(); len(failed) > 0 {
-		return view.Status(strings.Join(failed, ", ")+" could not be read", "warn")
+		return view.Status(strings.Join(failed, ", ")+" could not be read", view.GradeWarn)
 	}
 	if r.recency == untold {
-		return view.Status("cannot tell, "+readInPart, view.StatusPlain)
+		return view.Status("cannot tell, "+readInPart, view.GradePlain)
 	}
-	return view.Status("ok", "ok")
+	return view.Status("ok", view.GradeOK)
 }
 
 // cells are when the newest object of a bucket was written, how many there are and

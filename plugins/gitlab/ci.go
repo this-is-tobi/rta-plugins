@@ -80,7 +80,7 @@ func runPipelineShow(ctx context.Context, req plugin.Request) (view.View, error)
 		for _, j := range jobs {
 			status := pipelineCell(j.Status)
 			if j.Status == "failed" && j.AllowFailure {
-				status = view.Status("failed (allowed)", "warn")
+				status = view.Status("failed (allowed)", view.GradeWarn)
 			}
 			d := time.Duration(j.Duration * float64(time.Second)).Round(time.Second)
 			dur := view.Plain("")

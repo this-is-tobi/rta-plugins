@@ -231,9 +231,9 @@ func problemCell(ps []problem) view.Cell {
 	case len(ps) == 0:
 		return view.Plain("")
 	case fatalOf(ps):
-		return view.Status(texts(ps), "fail")
+		return view.Status(texts(ps), view.GradeFail)
 	}
-	return view.Status(texts(ps), "warn")
+	return view.Status(texts(ps), view.GradeWarn)
 }
 
 func itoa(n int) string { return strconv.Itoa(n) }

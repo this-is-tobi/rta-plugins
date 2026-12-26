@@ -152,7 +152,7 @@ func TestATokenTheVaultDoesNotKnowIsAFailure(t *testing.T) {
 			routes["/v1/auth/token/lookup-self"] = refusedFor + reason
 			routes["/v1/sys/storage/raft/autopilot/state"] = refusedFor + reason
 			kv, _ := compactOf(t, routes)
-			if got, want := pairOf(kv, "token"), (view.Pair{Key: "token", Value: "not valid: expired, revoked or mistyped", Status: "fail"}); got != want {
+			if got, want := pairOf(kv, "token"), (view.Pair{Key: "token", Value: "not valid: expired, revoked or mistyped", Status: view.GradeFail}); got != want {
 				t.Errorf("token = %+v, want %+v", got, want)
 			}
 			if got, want := rowOf(kv, "status"), "fail — the token is not valid"; got != want {
@@ -166,7 +166,7 @@ func assertToken(t *testing.T, kv view.KeyValue, row, warn string) {
 	t.Helper()
 	want, status := view.Pair{Key: "token", Value: row}, "ok"
 	if warn != "" {
-		want.Status, status = "warn", "warn — "+warn
+		want.Status, status = view.GradeWarn, "warn — "+warn
 	}
 	if got := pairOf(kv, "token"); got != want {
 		t.Errorf("token = %+v, want %+v", got, want)

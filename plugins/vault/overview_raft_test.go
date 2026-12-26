@@ -62,14 +62,14 @@ func TestARaftThatIsNotHealthySaysWhichServerAndSinceWhen(t *testing.T) {
 		"healthy": {raftOf(t, true, 1, leader, second, serverSeen("raft3", "voter", time.Minute, nil)),
 			view.Pair{Key: "raft", Value: "healthy, tolerates 1 failure"}, "", 0},
 		"one down": {raftOf(t, false, 0, leader, second, serverSeen("raft3", "voter", 12*time.Minute, failedServer)),
-			view.Pair{Key: "raft", Value: "raft3 not healthy for 12m, tolerates 0 failures", Status: "warn"},
+			view.Pair{Key: "raft", Value: "raft3 not healthy for 12m, tolerates 0 failures", Status: view.GradeWarn},
 			"raft: raft3 not healthy for 12m", 1},
 		"two down": {raftOf(t, false, 0, leader, serverSeen("raft3", "voter", 12*time.Minute, failedServer), serverSeen("raft2", "voter", time.Hour, failedServer)),
-			view.Pair{Key: "raft", Value: "raft2, raft3 not healthy, tolerates 0 failures", Status: "warn"},
+			view.Pair{Key: "raft", Value: "raft2, raft3 not healthy, tolerates 0 failures", Status: view.GradeWarn},
 			"raft: raft2, raft3 not healthy", 2},
 		"one down since a time that was not told": {raftOf(t, false, 0, leader, serverSeen("raft3", "voter", 0,
 			map[string]any{"healthy": false, "stable_since": "0001-01-01T00:00:00Z"})),
-			view.Pair{Key: "raft", Value: "raft3 not healthy, tolerates 0 failures", Status: "warn"},
+			view.Pair{Key: "raft", Value: "raft3 not healthy, tolerates 0 failures", Status: view.GradeWarn},
 			"raft: raft3 not healthy", 1},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -77,9 +77,9 @@ func TestARaftThatIsNotHealthySaysWhichServerAndSinceWhen(t *testing.T) {
 			if got := pairOf(kv, "raft"); got != tc.line {
 				t.Errorf("raft = %+v, want %+v", got, tc.line)
 			}
-			want := view.StatusLine("ok", "")
+			want := view.StatusLine(view.GradeOK, "")
 			if tc.warn != "" {
-				want = view.StatusLine("warn", tc.warn)
+				want = view.StatusLine(view.GradeWarn, tc.warn)
 			}
 			if got := pairOf(kv, "status"); got != want {
 				t.Errorf("status = %+v, want %+v", got, want)
@@ -130,8 +130,8 @@ func TestTheDetailListsTheRaftServersWorstFirst(t *testing.T) {
 	if fmt.Sprint(table.Rows) != fmt.Sprint(want) {
 		t.Errorf("rows = %q\nwant   %q", table.Rows, want)
 	}
-	for row, word := range []string{"warn", "warn", "ok", "ok"} {
-		if got := table.GradeWord(row, 1); got != word {
+	for row, word := range []view.Grade{view.GradeWarn, view.GradeWarn, view.GradeOK, view.GradeOK} {
+		if got := table.Grade(row, 1); got != word {
 			t.Errorf("health of row %d is graded %q, want %q", row, got, word)
 		}
 	}

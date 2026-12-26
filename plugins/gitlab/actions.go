@@ -157,7 +157,7 @@ func act(ctx context.Context, req plugin.Request, kind, action, would, done stri
 	// for: a retried job is pending and a cancelled pipeline canceled, and neither
 	// is anything to look at.
 	if acted.Status != "" {
-		pairs = append(pairs, view.Pair{Key: "status", Value: acted.Status, Status: view.StatusPlain})
+		pairs = append(pairs, view.Pair{Key: "status", Value: acted.Status, Status: view.GradePlain})
 	}
 	if acted.WebURL != "" {
 		pairs = append(pairs, view.Pair{Key: "url", Value: acted.WebURL})

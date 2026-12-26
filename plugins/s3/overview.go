@@ -251,7 +251,7 @@ func settingLine(key, value string, verr *view.Error) view.Pair {
 		line.Value = view.CouldNotRead(unreadWhy(verr))
 	}
 	if value == notOffered || verr != nil && verr.Code == "s3.denied" {
-		line.Status = view.StatusPlain
+		line.Status = view.GradePlain
 	}
 	return line
 }
@@ -336,11 +336,11 @@ func compactBucket(bucket, prefix string, head bucketHead, page held, unread *vi
 // namedLine is a line whose value is a name somebody else chose, which is not graded
 // by the word it opens with: a bucket called `failed-uploads` had a red line.
 func namedLine(key, name string) view.Pair {
-	return view.Pair{Key: key, Value: plugin.ListedName(name), Status: view.StatusPlain}
+	return view.Pair{Key: key, Value: plugin.ListedName(name), Status: view.GradePlain}
 }
 
 func addressLine(req plugin.Request) view.Pair {
-	return view.Pair{Key: "address", Value: req.Reached(endpoint(req)), Status: view.StatusPlain}
+	return view.Pair{Key: "address", Value: req.Reached(endpoint(req)), Status: view.GradePlain}
 }
 
 // detailedBucket is the page the default used to be, and the bounded walk: the

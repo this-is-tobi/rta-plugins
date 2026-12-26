@@ -43,7 +43,7 @@ func raftLine(s *vaultapi.AutopilotState, now time.Time, found *view.Verdict) vi
 		what = strings.Join(names, ", ") + " " + what
 	}
 	found.Warn("raft: " + what)
-	line.Value, line.Status = what+tolerates, "warn"
+	line.Value, line.Status = what+tolerates, view.GradeWarn
 	return line
 }
 
@@ -109,9 +109,9 @@ func raftTable(s *vaultapi.AutopilotState, now time.Time) view.Table {
 		{Name: "Version"},
 	}}
 	for _, server := range raftServers(s) {
-		health, word := healthText(server.AutopilotServer, now), "ok"
+		health, word := healthText(server.AutopilotServer, now), view.GradeOK
 		if !server.Healthy {
-			word = "warn"
+			word = view.GradeWarn
 			// "alive" beside a server that is not healthy is one that answers and
 			// lags; "failed" and "left" are one that is not there.
 			if server.NodeStatus != "" && server.NodeStatus != "alive" {
