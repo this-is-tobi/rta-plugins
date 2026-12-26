@@ -763,8 +763,9 @@ func TestAFailureToReachALogsStorageSaysWhichItWas(t *testing.T) {
 func TestAStorageThatCannotBeReadIsNamedWithoutItsSignature(t *testing.T) {
 	ca := newAuthority(t)
 	soon := time.Now().Add(time.Hour)
-	gone := serveTLS(t, ca.issue(t, soon, "127.0.0.1"), func(http.ResponseWriter, *http.Request) {})
-	gone.Close()
+	// Port 1, and not the port of a server that was closed: that one is free, and one of
+	// the servers below may be given it.
+	gone := &httptest.Server{URL: "https://127.0.0.1:1"}
 	refusing := serveTLS(t, ca.issue(t, soon, "127.0.0.1"), func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusForbidden)
 		_, _ = w.Write([]byte("sig=hunter2 expired"))
