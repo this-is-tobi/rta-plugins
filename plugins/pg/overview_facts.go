@@ -146,11 +146,12 @@ func archiverLine(a archiverFacts, found *view.Verdict) view.Pair {
 // instead, which one and why, and how many more there are: a tile has room for the
 // one or the other, and the whole of it is on the page.
 func replicationLine(f replicationFacts, found *view.Verdict) view.Pair {
-	attention := attentionTable(f).Rows
+	table := attentionTable(f)
+	attention := table.Rows
 	if len(attention) == 0 {
 		return view.Pair{Key: "replication", Value: roleWord(f) + ", " + replicationSummary(f)}
 	}
-	what, grade, detail := attention[0][0], attention[0][1], attention[0][2]
+	what, grade, detail := attention[0][0], table.Grade(0, 1), attention[0][2]
 	line := what + ": " + firstReason(detail)
 	if grade == gradeFail {
 		found.Fail(line)

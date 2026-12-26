@@ -7,17 +7,18 @@ import (
 	"time"
 
 	"github.com/this-is-tobi/rta/pkg/format"
+	"github.com/this-is-tobi/rta/pkg/view"
 )
 
-// The grades are KindStatus words: ok, warn and fail are the ones every
-// renderer colours, info is muted, and unknown is the one that says "the
-// role may not see this" without painting it either way.
+// The grades a row is judged by: ok, warn and fail are the ones every
+// renderer colours, info is muted, and unknown is none, nothing having been
+// read to grade: it says "the role may not see this" (verdict.cell).
 const (
-	gradeOK      = "ok"
-	gradeInfo    = "info"
-	gradeWarn    = "warn"
-	gradeFail    = "fail"
-	gradeUnknown = "unknown"
+	gradeOK      = view.GradeOK
+	gradeInfo    = view.GradeInfo
+	gradeWarn    = view.GradeWarn
+	gradeFail    = view.GradeFail
+	gradeUnknown = view.Grade("")
 )
 
 // The bands a standby's distance behind, and the WAL a slot holds, are graded
@@ -36,8 +37,8 @@ const (
 
 // worse keeps the more severe of two grades, so one row can be judged on
 // several rules and read as the worst of them.
-func worse(a, b string) string {
-	rank := map[string]int{gradeOK: 0, gradeInfo: 1, gradeUnknown: 1, gradeWarn: 2, gradeFail: 3}
+func worse(a, b view.Grade) view.Grade {
+	rank := map[view.Grade]int{gradeOK: 0, gradeInfo: 1, gradeUnknown: 1, gradeWarn: 2, gradeFail: 3}
 	if rank[b] > rank[a] {
 		return b
 	}
@@ -47,16 +48,26 @@ func worse(a, b string) string {
 // verdict collects the reasons a row earned its grade, so the table carries
 // the word and the attention list carries the sentence.
 type verdict struct {
-	status  string
+	status  view.Grade
 	reasons []string
 }
 
-func (g *verdict) note(status, reason string) {
+func (g *verdict) note(status view.Grade, reason string) {
 	g.status = worse(g.status, status)
 	g.reasons = append(g.reasons, reason)
 }
 
 func (g verdict) detail() string { return strings.Join(g.reasons, "; ") }
+
+// cell is what a status column says of the row: its grade's word, or
+// "unknown", which is amber and never green, since nobody can say how a row
+// that was not read stands.
+func (g verdict) cell() view.Cell {
+	if g.status == gradeUnknown {
+		return view.Status("unknown", view.GradeWarn)
+	}
+	return view.Plain(string(g.status))
+}
 
 // gradeBytes grades a distance in WAL bytes against the two bands, saying
 // nothing for one that is not measured: an unknown distance is not a small

@@ -318,19 +318,17 @@ func TestTheStatusNamesTheWorstFactAndAFailBeatsAWarn(t *testing.T) {
 	}
 }
 
-// gradedRows is the rows a renderer colours for trouble, by their key: the word a row
-// declares, or the one its text begins with.
+// gradedRows is the rows a renderer colours for trouble, by their key: the grade a
+// row declares, or that of the word its text begins with.
 func gradedRows(rows []view.Pair) string {
 	var graded []string
 	for i := range rows {
 		if rows[i].Key == view.StatusKey {
 			continue
 		}
-		word := view.KeyValue{Pairs: rows}.GradeWord(i)
-		for _, trouble := range []string{gradeWarn, gradeFail, "could not be read"} {
-			if strings.HasPrefix(word, trouble) {
-				graded = append(graded, rows[i].Key+" "+trouble)
-			}
+		grade := view.KeyValue{Pairs: rows}.Grade(i)
+		if grade == gradeWarn || grade == gradeFail {
+			graded = append(graded, rows[i].Key+" "+string(grade))
 		}
 	}
 	return strings.Join(graded, ", ")
@@ -361,7 +359,7 @@ func TestTheRowThatIsTheCauseCarriesTheGradeAndNoOtherDoes(t *testing.T) {
 		}
 		// Declared, and not left to the word the row happens to begin with.
 		for _, r := range rows[1:] {
-			if (r.Status == gradeWarn || r.Status == gradeFail) != (r.Key+" "+r.Status == tc.want) {
+			if (r.Status == gradeWarn || r.Status == gradeFail) != (r.Key+" "+string(r.Status) == tc.want) {
 				t.Errorf("%s: %s is declared %q, want %q", tc.name, r.Key, r.Status, tc.want)
 			}
 			if tc.want != "" && strings.HasPrefix(tc.want, r.Key+" ") && r.Status == "" {

@@ -115,7 +115,7 @@ func runRestore(ctx context.Context, req plugin.Request) (view.View, error) {
 func restoreReceipt(req plugin.Request, path string, format dumpFormat, took time.Duration, target source) view.KeyValue {
 	return view.KeyValue{Pairs: []view.Pair{
 		{Key: "restored", Value: path},
-		{Key: "into", Value: req.String("database") + " on " + req.Reached(address(req)), Status: view.StatusPlain},
+		{Key: "into", Value: req.String("database") + " on " + req.Reached(address(req)), Status: view.GradePlain},
 		{Key: "format", Value: describeRestore(req, format)},
 		{Key: "took", Value: took.Round(time.Millisecond).String()},
 		{Key: "guarantee", Value: restoreGuarantee(req)},

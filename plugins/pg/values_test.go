@@ -50,10 +50,10 @@ func TestAListTypesItsCellsByTheirColumnsKinds(t *testing.T) {
 		{0, "Table", "orders", ""},
 		{0, "Rows", "42", ""}, // rta values a count from its text
 		{0, "Size", "16.0 KiB", "16384"},
-		{0, "State", "idle in transaction (aborted)", "idle in transaction aborted"},
+		{0, "State", "idle in transaction (aborted)", "warn"},
 		{1, "Rows", "", ""},
 		{1, "Size", "", ""},
-		{1, "State", "Lock", "lock"},
+		{1, "State", "Lock", "plain"},
 	} {
 		i := columnIndex(t, tbl, tc.column)
 		if got := tbl.Rows[tc.row][i]; got != tc.text {
@@ -61,6 +61,21 @@ func TestAListTypesItsCellsByTheirColumnsKinds(t *testing.T) {
 		}
 		if got := valueAt(t, tbl, tc.row, tc.column); got != tc.va {
 			t.Errorf("row %d %s is valued %q, want %q", tc.row, tc.column, got, tc.va)
+		}
+	}
+}
+
+// A state is graded by what it says of the session, and a wait or an idle one by
+// nothing: how long it has lasted is what would.
+func TestASessionsStateIsGradedByWhatItSays(t *testing.T) {
+	for state, want := range map[string]view.Grade{
+		"active": view.GradeOK, "fastpath function call": view.GradeOK, "disabled": view.GradeInfo,
+		"idle in transaction (aborted)": view.GradeWarn,
+		"idle":                          view.GradePlain, "idle in transaction": view.GradePlain,
+		"Lock transactionid": view.GradePlain, "Client ClientRead": view.GradePlain, hiddenSession: view.GradePlain,
+	} {
+		if got := statusWord(state); got != want {
+			t.Errorf("%q is graded %q, want %q", state, got, want)
 		}
 	}
 }

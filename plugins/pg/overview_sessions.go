@@ -195,7 +195,7 @@ const hiddenFromRole = "hidden from this role"
 const noStatsRole = hiddenFromRole + " (needs pg_read_all_stats)"
 
 // connectionsGrade is how close the server is to refusing a connection.
-func (s sessionFacts) connectionsGrade() string {
+func (s sessionFacts) connectionsGrade() view.Grade {
 	switch share := s.share(); {
 	case !s.seesAll:
 		return ""
@@ -274,7 +274,7 @@ func (s sessionFacts) text() string {
 	return line + " (" + strings.Join(parts, ", ") + ")"
 }
 
-func (s sessionFacts) grade() string {
+func (s sessionFacts) grade() view.Grade {
 	if grade := s.connectionsGrade(); grade != "" {
 		return grade
 	}
@@ -308,7 +308,7 @@ func (s sessionFacts) oldestText() string {
 	return idle + "; the oldest is " + oldest
 }
 
-func (s sessionFacts) oldestGrade() string {
+func (s sessionFacts) oldestGrade() view.Grade {
 	if s.idleTooLong() || s.openTooLong() {
 		return gradeWarn
 	}

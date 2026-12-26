@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/this-is-tobi/rta/pkg/view"
 )
 
 // Fixtures are rows read from real servers, not written from the
@@ -64,7 +66,8 @@ func extendedSlot() slotRow {
 
 func TestAStandbyIsGradedByItsState(t *testing.T) {
 	for _, tc := range []struct {
-		state, status string
+		state  string
+		status view.Grade
 	}{
 		{"streaming", gradeOK},
 		{"catchup", gradeWarn},
@@ -94,7 +97,7 @@ func TestAStandbyIsGradedByItsState(t *testing.T) {
 func TestADistanceBehindIsGradedAtItsBands(t *testing.T) {
 	for _, tc := range []struct {
 		behind int64
-		status string
+		status view.Grade
 	}{
 		{0, gradeOK},
 		{behindWarn - 1, gradeOK},
@@ -113,7 +116,7 @@ func TestADistanceBehindIsGradedAtItsBands(t *testing.T) {
 func TestALagIsGradedAtItsBandsOnTheLongestOfTheThree(t *testing.T) {
 	for _, tc := range []struct {
 		lag    time.Duration
-		status string
+		status view.Grade
 	}{
 		{lagWarn - time.Millisecond, gradeOK},
 		{lagWarn, gradeWarn},
@@ -166,7 +169,7 @@ func TestASlotIsGradedByWhatItCosts(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		slot   slotRow
-		status string
+		status view.Grade
 	}{
 		{"active and caught up", active, gradeOK},
 		{"nothing reads it", inactive, gradeWarn},
