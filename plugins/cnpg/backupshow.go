@@ -196,14 +196,14 @@ func scheduledFor(items []scheduledBackup, cluster string) []scheduledBackup {
 	return out
 }
 
-func (sb scheduledBackup) status() string {
+func (sb scheduledBackup) status() view.Grade {
 	switch {
 	case strings.TrimSpace(sb.Status.Error) != "":
-		return "fail"
+		return view.GradeFail
 	case sb.Spec.Suspend:
-		return "warn"
+		return view.GradeWarn
 	}
-	return "ok"
+	return view.GradeOK
 }
 
 // method names how the scheduled backup is taken, with the plugin it asks when
@@ -638,7 +638,7 @@ func (p *showPage) schedules(ctx context.Context, s selection, c cluster) {
 		case ok:
 			next = view.Time("in "+until(at), at)
 		}
-		t.Add(view.Plain(sb.Metadata.Name), view.Plain(sb.status()), view.Plain(orDash(sb.Spec.Schedule)),
+		t.Add(view.Plain(sb.Metadata.Name), view.Plain(string(sb.status())), view.Plain(orDash(sb.Spec.Schedule)),
 			view.Plain(sb.method()), last, next, view.Plain(orDash(firstLine(sb.Status.Error))))
 	}
 	t.Total = len(t.Rows)
@@ -656,16 +656,16 @@ func (p *showPage) conditions(c cluster) {
 			if cond.Type != want {
 				continue
 			}
-			status := "warn"
+			status := view.GradeWarn
 			switch {
 			case cond.Status == "True":
-				status = "ok"
+				status = view.GradeOK
 			case !cond.unmet():
-				status = "info"
+				status = view.GradeRunning
 			case cond.Status == "False":
-				status = "fail"
+				status = view.GradeFail
 			}
-			t.Rows = append(t.Rows, []string{cond.Type, status, orDash(cond.Reason), orDash(firstLine(cond.Message))})
+			t.Rows = append(t.Rows, []string{cond.Type, string(status), orDash(cond.Reason), orDash(firstLine(cond.Message))})
 		}
 	}
 	if len(t.Rows) == 0 {

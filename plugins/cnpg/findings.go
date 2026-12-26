@@ -16,7 +16,7 @@ type finding struct {
 	// and in the list, so that whoever read it in one finds it in the next.
 	what string
 	// grade is fail, warn, or info for one that nothing is known to be wrong with.
-	grade string
+	grade view.Grade
 	// why is the finding in a few words, and more is what it means or whose it is,
 	// which only the table has room for.
 	why, more string
@@ -29,7 +29,7 @@ func (f finding) detail() string {
 	return f.why + " — " + f.more
 }
 
-var gradeOrder = []string{"fail", "warn", "info"}
+var gradeOrder = []view.Grade{view.GradeFail, view.GradeWarn, view.GradeInfo}
 
 // findings is everything worth acting on, and is empty on a healthy cluster.
 //
@@ -52,11 +52,11 @@ func (c cluster) findings(p pointers) []finding {
 	created := "the cluster was created " + age(c.Metadata.CreationTimestamp) + " ago"
 	switch {
 	case c.Status.CurrentPrimary == "" && c.settingUp():
-		add(finding{"primary", "info", "there is none yet", created})
+		add(finding{"primary", view.GradeInfo, "there is none yet", created})
 	case c.Status.CurrentPrimary == "":
-		add(finding{"primary", "fail", "there is no primary", "nothing can be written to this cluster"})
+		add(finding{"primary", view.GradeFail, "there is no primary", "nothing can be written to this cluster"})
 	case c.Status.PrimaryFailingSince != nil:
-		add(finding{"primary", "fail", c.Status.CurrentPrimary + " unhealthy for " + age(*c.Status.PrimaryFailingSince), ""})
+		add(finding{"primary", view.GradeFail, c.Status.CurrentPrimary + " unhealthy for " + age(*c.Status.PrimaryFailingSince), ""})
 	}
 	// **Divergence rather than lag, and the difference is the finding.** An
 	// instance on another timeline is not behind and will not catch up: it
@@ -66,7 +66,7 @@ func (c cluster) findings(p pointers) []finding {
 	// get it — so this is the desync question the single read can answer, and
 	// it happens to be the one that does not resolve itself.
 	if diverged := c.divergedInstances(); len(diverged) > 0 {
-		add(finding{"timeline", "fail", joinClipped(diverged) + " reports a timeline other than the cluster's " +
+		add(finding{"timeline", view.GradeFail, joinClipped(diverged) + " reports a timeline other than the cluster's " +
 			strconv.Itoa(c.Status.TimelineID), "a diverged instance does not catch up"})
 	}
 	// Before the instances and the backup, because it is the one of them that turns
@@ -74,17 +74,17 @@ func (c cluster) findings(p pointers) []finding {
 	// server writes to, until that is full.
 	if c.archivingFailing() {
 		cond := c.condition(continuousArchiving)
-		add(finding{"WAL archiving", "warn", "failing", firstNonEmpty(oneLine(cond.Message), oneLine(cond.Reason))})
+		add(finding{"WAL archiving", view.GradeWarn, "failing", firstNonEmpty(oneLine(cond.Message), oneLine(cond.Reason))})
 	}
 	if c.switchingOver() {
-		add(finding{"switchover", "warn", "promoting " + c.Status.TargetPrimary, "the primary is still " + c.Status.CurrentPrimary})
+		add(finding{"switchover", view.GradeWarn, "promoting " + c.Status.TargetPrimary, "the primary is still " + c.Status.CurrentPrimary})
 	}
 	switch {
 	case c.healthy():
 	case c.settingUp():
-		add(finding{"instances", "info", c.ready() + " ready", joinedWith("; ", joinClipped(c.notHealthy()), created)})
+		add(finding{"instances", view.GradeInfo, c.ready() + " ready", joinedWith("; ", joinClipped(c.notHealthy()), created)})
 	default:
-		add(finding{"instances", "warn", c.ready() + " ready",
+		add(finding{"instances", view.GradeWarn, c.ready() + " ready",
 			joinedWith("; ", joinClipped(c.notHealthy()), "the cluster is short of its own spec")})
 	}
 	if f, found := c.backupFinding(p); found {
@@ -96,7 +96,7 @@ func (c cluster) findings(p pointers) []finding {
 	// Archiving off is not a backup finding: a cluster can have a perfectly
 	// good base backup and still only recover to the instant it was taken.
 	if c.Spec.PostgreSQL.Parameters["archive_mode"] == "off" && c.backupConfigured() {
-		add(finding{"WAL archiving", "warn", "off, while a backup is configured",
+		add(finding{"WAL archiving", view.GradeWarn, "off, while a backup is configured",
 			"a restore recovers to the backup's own instant and no further"})
 	}
 	for _, pvc := range []struct {
@@ -108,17 +108,17 @@ func (c cluster) findings(p pointers) []finding {
 		{"resizing PVCs", c.Status.ResizingPVC},
 	} {
 		if len(pvc.names) > 0 {
-			add(finding{pvc.what, "warn", joinClipped(pvc.names), ""})
+			add(finding{pvc.what, view.GradeWarn, joinClipped(pvc.names), ""})
 		}
 	}
 	for _, cond := range c.unmet() {
 		if alreadyFound(cond, out) {
 			continue
 		}
-		add(finding{cond.Type, "warn", firstNonEmpty(oneLine(cond.Reason), "is "+cond.Status), oneLine(cond.Message)})
+		add(finding{cond.Type, view.GradeWarn, firstNonEmpty(oneLine(cond.Reason), "is "+cond.Status), oneLine(cond.Message)})
 	}
 	if c.singleNode() {
-		add(finding{"topology", "warn", "every instance is on one node", "nothing survives losing it"})
+		add(finding{"topology", view.GradeWarn, "every instance is on one node", "nothing survives losing it"})
 	}
 	slices.SortStableFunc(out, func(a, b finding) int {
 		return slices.Index(gradeOrder, a.grade) - slices.Index(gradeOrder, b.grade)
@@ -144,7 +144,7 @@ func alreadyFound(cond condition, found []finding) bool {
 	case lastBackupSucceeded:
 		by = []string{"backup"}
 	}
-	return slices.ContainsFunc(found, func(f finding) bool { return (notes || f.grade != "info") && slices.Contains(by, f.what) })
+	return slices.ContainsFunc(found, func(f finding) bool { return (notes || f.grade != view.GradeInfo) && slices.Contains(by, f.what) })
 }
 
 // backupFinding is what is wrong with the backups, one row whatever it is: "nothing
@@ -167,15 +167,15 @@ func (c cluster) backupFinding(p pointers) (finding, bool) {
 	}
 	switch {
 	case !ever && !c.backupConfigured():
-		return finding{"backup", "warn", "not configured", "nothing backs this cluster up"}, true
+		return finding{"backup", view.GradeWarn, "not configured", "nothing backs this cluster up"}, true
 	case !ever && !c.statusIsTheRecord():
 		msg := "it records no backup taken through the " + c.walArchiverPlugin() + " plugin"
 		if failedOnce {
 			msg += ", and the one failure it does record is " + age(lastFail) + " old"
 		}
-		return finding{"backup", "info", "the Cluster resource cannot say", msg + groundTruthPointer(p)}, true
+		return finding{"backup", view.GradeInfo, "the Cluster resource cannot say", msg + groundTruthPointer(p)}, true
 	case !ever:
-		f := finding{"backup", "warn", "configured, but no backup has ever succeeded", ""}
+		f := finding{"backup", view.GradeWarn, "configured, but no backup has ever succeeded", ""}
 		if failedOnce {
 			f.more = "the last attempt failed " + age(lastFail) + " ago"
 		}
@@ -187,12 +187,12 @@ func (c cluster) backupFinding(p pointers) (finding, bool) {
 		// since the plugin's successes are recorded elsewhere nothing a later
 		// backup does can ever clear it. Graded warn it would stay on the page
 		// for as long as the cluster lives, over daily backups that all worked.
-		return finding{"backup", "info", "the Cluster resource's last recorded attempt failed " + age(lastFail) +
+		return finding{"backup", view.GradeInfo, "the Cluster resource's last recorded attempt failed " + age(lastFail) +
 			" ago and its last recorded success is " + age(success.at) + " old, but it records no backup taken " +
 			"through the " + c.walArchiverPlugin() + " plugin, so this says nothing of the backups taken now" +
 			groundTruthPointer(p), ""}, true
 	case failedOnce && lastFail.After(success.at):
-		return finding{"backup", "warn", "the most recent attempt failed " + age(lastFail) + " ago",
+		return finding{"backup", view.GradeWarn, "the most recent attempt failed " + age(lastFail) + " ago",
 			joinedWith("; ", "the last success is "+age(success.at)+" old", reason)}, true
 	}
 	return finding{}, false
@@ -213,14 +213,14 @@ func (c cluster) certFindings() []finding {
 		}
 		switch {
 		case time.Until(first.expires) <= 0:
-			out = append(out, finding{what, "fail", first.secret + " expired " + age(first.expires) + " ago" + others,
+			out = append(out, finding{what, view.GradeFail, first.secret + " expired " + age(first.expires) + " ago" + others,
 				"TLS connections to this cluster are failing or about to"})
 		case first.supplied:
-			out = append(out, finding{what, "warn", first.secret + " expires in " + until(first.expires) + others, first.renewedBy()})
+			out = append(out, finding{what, view.GradeWarn, first.secret + " expires in " + until(first.expires) + others, first.renewedBy()})
 		default:
 			// Not a renewal somebody forgot: the operator is not doing it, which is
 			// an operator problem wearing a certificate's clothes.
-			out = append(out, finding{what, "warn", first.secret + " expires in " + until(first.expires) + others,
+			out = append(out, finding{what, view.GradeWarn, first.secret + " expires in " + until(first.expires) + others,
 				"the operator renews it " + strconv.Itoa(operatorRenewsDays) + " days before that, and has not"})
 		}
 	}
@@ -228,7 +228,7 @@ func (c cluster) certFindings() []finding {
 		// A certificate whose expiry could not be read is not a certificate
 		// that is fine: with no row at all, an expired one is indistinguishable
 		// from a cluster whose certificates are all healthy.
-		out = append(out, finding{what, "warn", "expiry unreadable for " + joinClipped(unparsed),
+		out = append(out, finding{what, view.GradeWarn, "expiry unreadable for " + joinClipped(unparsed),
 			"whether they are expired or near it could not be determined"})
 	}
 	return out
@@ -242,23 +242,23 @@ func (c cluster) certFindings() []finding {
 func (c cluster) verdict(name func(finding) string) view.Pair {
 	found := c.findings(pointers{})
 	comingUp := slices.ContainsFunc(found, func(f finding) bool {
-		return f.grade == "info" && (f.what == "primary" || f.what == "instances")
+		return f.grade == view.GradeInfo && (f.what == "primary" || f.what == "instances")
 	})
-	graded := slices.DeleteFunc(found, func(f finding) bool { return f.grade == "info" })
+	graded := slices.DeleteFunc(found, func(f finding) bool { return f.grade == view.GradeInfo })
 	more := ""
 	if n := len(graded) - 1; n > 0 {
 		more = ", " + strconv.Itoa(n) + " more"
 	}
 	var v view.Verdict
 	for _, f := range graded {
-		if f.grade == "fail" {
+		if f.grade == view.GradeFail {
 			v.Fail(name(f) + more)
 		} else {
 			v.Warn(name(f) + more)
 		}
 	}
 	if v.OK() && comingUp {
-		return view.StatusLine("info", "being set up")
+		return view.Pair{Key: view.StatusKey, Value: "being set up", Status: view.GradeRunning}
 	}
 	return v.Line()
 }

@@ -131,16 +131,16 @@ func (b backupObject) failed() bool { return strings.EqualFold(b.Status.Phase, p
 func (b backupObject) done() bool   { return strings.EqualFold(b.Status.Phase, phaseCompleted) }
 
 // status grades one backup for the table's status column.
-func (b backupObject) status() string {
+func (b backupObject) status() view.Grade {
 	switch {
 	case b.failed():
-		return "fail"
+		return view.GradeFail
 	case b.done():
-		return "ok"
+		return view.GradeOK
 	}
 	// Running, pending, walArchivingLaunched — in flight is not a problem,
 	// and colouring it warn would make every backup look wrong while it works.
-	return "info"
+	return view.GradeRunning
 }
 
 // took is how long the backup ran, valued in seconds, or how long it has been
@@ -338,7 +338,7 @@ func runBackupList(ctx context.Context, req plugin.Request) (view.View, error) {
 	}}
 	for _, b := range rows {
 		t.Add(view.Plain(b.Metadata.Namespace),
-			view.Plain(b.Metadata.Name), view.Plain(b.Spec.Cluster.Name), view.Plain(b.status()),
+			view.Plain(b.Metadata.Name), view.Plain(b.Spec.Cluster.Name), view.Plain(string(b.status())),
 			view.Plain(orDash(b.Status.Phase)), view.Plain(orDash(b.resolvedMethod())), b.took(),
 			ageCell(b.Metadata.CreationTimestamp), view.Plain(b.where()),
 		)

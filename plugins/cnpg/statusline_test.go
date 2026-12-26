@@ -23,7 +23,7 @@ func statusPage(t *testing.T, c cluster) (view.KeyValue, view.Sections) {
 // and what is wrong comes before what is not.
 func TestThePageOpensWithTheWorstOfItsFindings(t *testing.T) {
 	kv, page := statusPage(t, healthy())
-	if got, want := kv.Pairs[0], view.StatusLine("ok", ""); got != want {
+	if got, want := kv.Pairs[0], view.StatusLine(view.GradeOK, ""); got != want {
 		t.Errorf("a healthy cluster opens with %+v, want %+v", got, want)
 	}
 	if got := page.Items[1].Title; got != "Instances" {
@@ -33,7 +33,7 @@ func TestThePageOpensWithTheWorstOfItsFindings(t *testing.T) {
 	c := certsExpiring(map[string]time.Duration{"app-db-server": 4*day + time.Hour})
 	c.Status.ReadyInstances = 2
 	kv, page = statusPage(t, c)
-	if got, want := kv.Pairs[0], view.StatusLine("warn", "instances: 2/3 ready, 1 more"); got != want {
+	if got, want := kv.Pairs[0], view.StatusLine(view.GradeWarn, "instances: 2/3 ready, 1 more"); got != want {
 		t.Errorf("the page opens with %+v, want %+v", got, want)
 	}
 	if got := page.Items[1].Title; got != "Needs attention" {
@@ -50,7 +50,7 @@ func TestTheLinesOfThePageAreNotGradedByTheirWords(t *testing.T) {
 	c.Status.CurrentPrimary, c.Status.TargetPrimary = "app-db-1", "app-db-2"
 	kv, _ := statusPage(t, c)
 	for _, p := range kv.Pairs[1:] {
-		if p.Status != view.StatusPlain {
+		if p.Status != view.GradePlain {
 			t.Errorf("%s (%q) is graded %q", p.Key, p.Value, p.Status)
 		}
 	}

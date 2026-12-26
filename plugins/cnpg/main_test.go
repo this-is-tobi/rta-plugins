@@ -374,7 +374,7 @@ func TestABackupThatIsRunningIsNotAProblem(t *testing.T) {
 
 // Nor on the page of how the backups are arranged, which has the condition whole.
 func TestTheArrangementOfARunningBackupIsNotAFailedOne(t *testing.T) {
-	for reason, want := range map[string]string{"BackupStarted": "info", "LastBackupFailed": "fail"} {
+	for reason, want := range map[string]string{"BackupStarted": "running", "LastBackupFailed": "fail"} {
 		c := healthy()
 		c.Status.Conditions = []condition{{Type: "LastBackupSucceeded", Status: "False", Reason: reason}}
 		var page showPage
