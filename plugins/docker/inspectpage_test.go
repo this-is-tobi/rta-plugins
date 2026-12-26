@@ -26,19 +26,23 @@ func inspectedPage(t *testing.T, inspect string) view.KeyValue {
 func TestThePageOfAContainerGradesItsStateAndNotTheWordsInIt(t *testing.T) {
 	page := inspectedPage(t, `[{"Name":"/failed","Id":"0123456789abcdef","Config":{"Image":"error","Cmd":["failed","--requeue"]},`+
 		`"State":{"Status":"running","Running":true,"Health":{"Status":"unhealthy"}}}]`)
-	graded := map[string]string{}
+	graded := map[string]view.Grade{}
 	for i, p := range page.Pairs {
-		graded[p.Key] = page.GradeWord(i)
+		graded[p.Key] = page.Grade(i)
 	}
 	for _, key := range []string{"name", "image", "command"} {
-		if graded[key] != view.StatusPlain {
+		if graded[key] != view.GradePlain {
 			t.Errorf("%s is graded %q, want no grade", key, graded[key])
 		}
 	}
-	for key, want := range map[string]string{"state": "running", "health": "unhealthy"} {
+	for key, want := range map[string]view.Grade{"state": view.GradeRunning, "health": view.GradeFail} {
 		if graded[key] != want {
 			t.Errorf("%s is graded %q, want %q", key, graded[key], want)
 		}
+	}
+	well := inspectedPage(t, `[{"Name":"/web","Id":"0123456789abcdef","State":{"Status":"running","Running":true}}]`)
+	if got := well.Grade(3); well.Pairs[3].Key != "state" || got != view.GradeOK {
+		t.Errorf("the state of a container that is well is graded %q, want %q", got, view.GradeOK)
 	}
 }
 

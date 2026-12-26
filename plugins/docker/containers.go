@@ -308,14 +308,47 @@ func lately(age string) bool {
 // answer, so the age is all there is to judge it by.
 func exitedLately(r containerRow) bool { return lately(exitAge(r)) }
 
-func containerTable(rows []containerRow) view.Table {
-	out := make([][]string, 0, len(rows))
-	for _, r := range rows {
-		out = append(out, []string{
-			r.name(), short(r.ID), r.Image, r.State, health(r), r.Status, r.Ports,
-		})
+// stateCell is a container's state, graded as the overview grades the container
+// where rta has no grade for the daemon's word.
+func stateCell(r containerRow) view.Cell {
+	switch kindOf(r) {
+	case kindFine:
+		return view.Status(r.State, runningGrade(health(r)))
+	case kindExitedCleanly:
+		return view.Status(r.State, view.GradeInfo)
+	case kindCrashedEarlier, kindNeverStarted:
+		return view.Status(r.State, view.GradePlain)
+	case kindCrashed, kindStopped:
+		return view.Status(r.State, view.GradeWarn)
 	}
-	return view.Table{
+	return view.Plain(r.State)
+}
+
+// runningGrade is how a running container stands, by what its healthcheck says.
+// "Running" by itself is a word for something under way, which a container is until
+// its first healthcheck answers; one that fails it is said beside it, as its health.
+func runningGrade(health string) view.Grade {
+	if grade := healthGrade(health); grade != "" && grade != view.GradeOK {
+		return view.GradeRunning
+	}
+	return view.GradeOK
+}
+
+// healthGrade is a healthcheck's verdict, "" where there is none.
+func healthGrade(verdict string) view.Grade {
+	switch strings.ToLower(verdict) {
+	case "healthy":
+		return view.GradeOK
+	case "starting":
+		return view.GradeRunning
+	case "unhealthy":
+		return view.GradeFail
+	}
+	return ""
+}
+
+func containerTable(rows []containerRow) view.Table {
+	t := view.Table{
 		// The ports go first, the widest cell of a container that publishes any,
 		// and then the image. The id goes last: every call that takes it takes
 		// the name, but a name too long for its column is not one a person can
@@ -327,8 +360,13 @@ func containerTable(rows []containerRow) view.Table {
 			{Name: "state", Kind: view.KindStatus}, {Name: "health", Kind: view.KindStatus},
 			{Name: "status"}, {Name: "ports", Priority: 3},
 		},
-		Rows: out, Total: len(out),
+		Rows: make([][]string, 0, len(rows)), Total: len(rows),
 	}
+	for _, r := range rows {
+		t.Add(view.Plain(r.name()), view.Plain(short(r.ID)), view.Plain(r.Image), stateCell(r), view.Status(health(r), healthGrade(health(r))),
+			view.Plain(r.Status), view.Plain(r.Ports))
+	}
+	return t
 }
 
 func runContainerList(ctx context.Context, req plugin.Request) (view.View, error) {
@@ -425,10 +463,17 @@ func runInspect(ctx context.Context, req plugin.Request) (view.View, error) {
 	}
 
 	pairs := []view.Pair{
-		{Key: "name", Value: strings.TrimPrefix(d.Name, "/"), Status: view.StatusPlain},
+		{Key: "name", Value: strings.TrimPrefix(d.Name, "/"), Status: view.GradePlain},
 		{Key: "id", Value: short(d.ID)},
-		{Key: "image", Value: d.Config.Image, Status: view.StatusPlain},
+		{Key: "image", Value: d.Config.Image, Status: view.GradePlain},
 		{Key: "state", Value: d.State.Status},
+	}
+	if d.State.Status == "running" {
+		verdict := ""
+		if h := d.State.Health; h != nil {
+			verdict = h.Status
+		}
+		pairs[len(pairs)-1].Status = runningGrade(verdict)
 	}
 	if !d.State.Running && d.State.FinishedAt != "" {
 		pairs = append(pairs, view.Pair{Key: "exit code", Value: fmt.Sprintf("%d", d.State.ExitCode)})
@@ -438,7 +483,7 @@ func runInspect(ctx context.Context, req plugin.Request) (view.View, error) {
 		if h.FailingCount > 0 {
 			v += fmt.Sprintf(" (%d failing in a row)", h.FailingCount)
 		}
-		pairs = append(pairs, view.Pair{Key: "health", Value: v})
+		pairs = append(pairs, view.Pair{Key: "health", Value: v, Status: healthGrade(h.Status)})
 	}
 	if p := d.HostConfig.RestartPolicy.Name; p != "" && p != "no" {
 		pairs = append(pairs, view.Pair{Key: "restart policy", Value: p})

@@ -75,15 +75,16 @@ func TestAContainerNeverStartedIsNewsForADay(t *testing.T) {
 // one called "fail-over" was a failure on the tile of a healthy daemon.
 func TestTheLinesThatNameContainersSayTheirOwnGrade(t *testing.T) {
 	for _, tc := range []struct {
-		name, state, status, word string
+		name, state, status string
+		word                view.Grade
 	}{
-		{"a warning", "exited", "Exited (1) 2 minutes ago", "warn"},
-		{"a failure", "dead", "Dead", "fail"},
+		{"a warning", "exited", "Exited (1) 2 minutes ago", view.GradeWarn},
+		{"a failure", "dead", "Dead", view.GradeFail},
 	} {
 		served(t, fixture{containers: []string{container("ok-job", tc.state, tc.status, "")}, df: dfJSON})
 		pairs := compactPairs(t, map[string]any{})
 		i := slices.IndexFunc(pairs, func(p view.Pair) bool { return p.Key == "problems" })
-		if got := (view.KeyValue{Pairs: pairs}).GradeWord(i); got != tc.word {
+		if got := (view.KeyValue{Pairs: pairs}).Grade(i); got != tc.word {
 			t.Errorf("%s: problems is graded %q, want %q", tc.name, got, tc.word)
 		}
 		if pairs[0].Status != tc.word {
@@ -93,7 +94,7 @@ func TestTheLinesThatNameContainersSayTheirOwnGrade(t *testing.T) {
 	served(t, fixture{containers: []string{container("fail-over", "running", "Up 2 days", "")}, df: dfJSON})
 	kv := view.KeyValue{Pairs: compactPairs(t, map[string]any{})}
 	for i, p := range kv.Pairs {
-		if p.Key != "status" && kv.GradeWord(i) != view.StatusPlain && p.Status != "" {
+		if p.Key != "status" && kv.Grade(i) != view.GradePlain && p.Status != "" {
 			t.Errorf("%s declares %q on a healthy daemon", p.Key, p.Status)
 		}
 	}
