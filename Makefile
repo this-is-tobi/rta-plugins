@@ -275,9 +275,13 @@ check: $(PLUGIN_LIST:%=check-%) ## Build, vet, test (race, shuffled) and format-
 # keep in step.
 lint: $(PLUGIN_LIST:%=lint-%) ## golangci-lint every module, with .golangci.yml's linters
 
+# Without the flag golangci-lint takes one lock for the whole machine, and a
+# second run that waited five seconds for it fails: `make -j3 lint` did, and so
+# did a run beside another checkout's. Its cache takes several at once, as go's
+# does.
 $(LINT_PLUGINS): lint-%: name-check $(GOLANGCI)
 	@echo "==> plugins/$*"
-	@cd plugins/$* && $(GOLANGCI) run ./...
+	@cd plugins/$* && $(GOLANGCI) run --allow-parallel-runners ./...
 
 $(TOOLS)/golangci-lint-%:
 	GOBIN=$(TOOLS) go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$*

@@ -160,12 +160,21 @@ jobs:
     - name: Install rta
       run: go install "github.com/this-is-tobi/rta/cmd/rta@$(cat .rta-version)"
 
+    # Several modules at a time, for a pull request that touches many: a
+    # module's tests are one process that mostly uses one core, or waits. One
+    # fewer than the runner has cores, which is three on Linux and two on
+    # macOS: timed over every module from an empty build cache, one more was
+    # slower on both, since the modules that start together each compile what
+    # they share. No --output-sync, because the make of the macOS runner is
+    # 3.81 and has none; go writes what a package said in one piece, under the
+    # package's name.
     - name: Guards over every module, then build, vet, test and format-check the modules in scope
       env:
         SCOPE: ${{ needs.scope.outputs.plugins }}
       run: |-
         make fmt-check name-check replace-check version-check docs-check
-        make -k check PLUGINS="$SCOPE" && make docs-drift PLUGINS="$SCOPE"
+        jobs=$(($(getconf _NPROCESSORS_ONLN) - 1))
+        make -k -j"$jobs" check PLUGINS="$SCOPE" && make docs-drift PLUGINS="$SCOPE"
 
     # Once, not per operating system: the linters read source, and no plugin
     # module has a platform-specific file for a second pass to reach. It rides
@@ -176,7 +185,7 @@ jobs:
       if: ${{ matrix.os == 'ubuntu-latest' }}
       env:
         SCOPE: ${{ needs.scope.outputs.plugins }}
-      run: make lint PLUGINS="$SCOPE"
+      run: make -j"$(($(getconf _NPROCESSORS_ONLN) - 1))" lint PLUGINS="$SCOPE"
 
   # The guards, for every pull request `check` skips.
   #
