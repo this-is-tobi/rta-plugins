@@ -20,6 +20,20 @@ import (
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
+// shippedWorkFactor is what the plugin ships, read before TestMain lowers it.
+var shippedWorkFactor = scryptWorkFactor
+
+func TestMain(m *testing.M) {
+	scryptWorkFactor = 10
+	os.Exit(m.Run())
+}
+
+func TestAPassphraseCostsWhatAgeMakesItCost(t *testing.T) {
+	if shippedWorkFactor != 0 {
+		t.Errorf("the plugin ships a work factor of %d, want age's own: a lower one makes every passphrase cheaper to guess", shippedWorkFactor)
+	}
+}
+
 func TestConformance(t *testing.T) {
 	sdktest.Check(t, Plugin(), sdktest.WithInputs(func(dir string) map[string]map[string]any {
 		src := filepath.Join(dir, "src")
