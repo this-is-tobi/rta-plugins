@@ -167,8 +167,8 @@ func serverStatus(ctx context.Context, conn querier, req plugin.Request) (view.K
 	}
 	return view.KeyValue{Pairs: []view.Pair{
 		{Key: "server", Value: server},
-		{Key: "database", Value: plugin.ListedName(db), Status: view.StatusPlain},
-		{Key: "connected as", Value: plugin.ListedName(user), Status: view.StatusPlain},
+		{Key: "database", Value: plugin.ListedName(db), Status: view.GradePlain},
+		{Key: "connected as", Value: plugin.ListedName(user), Status: view.GradePlain},
 		{Key: "size", Value: size},
 	}}, nil
 }
@@ -216,17 +216,15 @@ func listed(rows pgx.Rows, limit int, noun string, say bool, sf plugin.Surface) 
 // typed fills t's values by the kind of each column, once its columns are
 // declared, rebuilding every row through Table.Add: a size is the byte count
 // the query returned, shown as rta shows one, a duration the seconds it did, a
-// status is every word it is
-// shown in, in lower case, and a name is drawn as a list draws one and valued
+// status is graded, and a name is drawn as a list draws one and valued
 // as the name itself (names.go). A cell the server left empty — a NULL — has
 // no value, rather than reading as zero to a program, and a NULL name stays an
 // empty cell rather than the pair of quotes a name written as nothing draws.
 //
-// A count is left to rta, which values one written as a number from its text,
-// as it values a status by the word the status leads with. A session's state
-// is the one status here that word would not do for: "idle", "idle in
-// transaction" and "idle in transaction (aborted)" all lead with it, and the
-// second is the one holding its locks.
+// A count is left to rta, which values one written as a number from its text.
+// A status is graded here (statusWord): "idle", "idle in transaction" and "idle
+// in transaction (aborted)" all lead with the same word and do not stand the
+// same.
 func typed(t *view.Table) {
 	rows := t.Rows
 	t.Rows, t.Values = nil, nil
@@ -260,12 +258,18 @@ func typedCell(kind view.ColumnKind, text string) view.Cell {
 	return view.Plain(text)
 }
 
-// statusWord is a status the server words as it likes — "idle in transaction
-// (aborted)", "Lock" — as the lower-case words a status is valued in.
-func statusWord(text string) string {
-	return strings.Join(strings.FieldsFunc(strings.ToLower(text), func(r rune) bool {
-		return (r < 'a' || r > 'z') && (r < '0' || r > '9') && r != '-' && r != '_'
-	}), " ")
+// statusWord is how a status the server words as it likes stands. A transaction
+// that failed and was left open is worth a look, and a fast-path call is a
+// session at work, as "active" is. An idle session and a wait grade nothing by
+// themselves: how long one has lasted is what does, and pg.overview says it.
+func statusWord(text string) view.Grade {
+	switch text {
+	case "idle in transaction (aborted)":
+		return view.GradeWarn
+	case "fastpath function call":
+		return view.GradeOK
+	}
+	return view.GradeOf(text)
 }
 
 // tableListView lists tables with their row estimates and sizes — pg.table.list

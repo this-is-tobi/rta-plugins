@@ -85,6 +85,9 @@ func TestAStandbyTheRoleCannotSeeIsNeverShownAsZero(t *testing.T) {
 		t.Errorf("summary = %q, want the standby hidden and no distance claimed", summary)
 	}
 	row := standbysTable(f).Rows[0]
+	if got := standbysTable(f).Grade(0, len(row)-1); got != view.GradeWarn {
+		t.Errorf("Health is graded %q, want warn: nobody can say how a standby that was not read stands", got)
+	}
 	for i, cell := range row {
 		col := standbysTable(f).Columns[i].Name
 		switch col {
@@ -94,7 +97,7 @@ func TestAStandbyTheRoleCannotSeeIsNeverShownAsZero(t *testing.T) {
 				t.Errorf("State = %q, want hidden", cell)
 			}
 		case "Health":
-			if cell != gradeUnknown {
+			if cell != "unknown" {
 				t.Errorf("Health = %q, want unknown", cell)
 			}
 		default:
@@ -137,21 +140,23 @@ func TestOnlyTheGradeColumnsAreStatus(t *testing.T) {
 
 func TestTheAttentionListIsWorstFirstAndLeavesOutWhatIsFine(t *testing.T) {
 	f := primaryFacts([]standbyRow{caughtUpStandby(), driftingStandby()}, []slotRow{lostSlot(), extendedSlot()})
-	rows := attentionTable(f).Rows
+	table := attentionTable(f)
+	rows := table.Rows
 	if len(rows) != 3 {
 		t.Fatalf("attention = %v, want the drifting standby and both slots, not the caught-up one", rows)
 	}
-	if rows[0][1] != gradeFail {
+	if table.Grade(0, 1) != gradeFail {
 		t.Errorf("first row is %v, want the failure first", rows[0])
 	}
-	if rows[2][1] != gradeWarn {
+	if table.Grade(2, 1) != gradeWarn {
 		t.Errorf("last row is %v, want a warning last", rows[2])
 	}
 }
 
 func TestAPausedStandbyIsAFinding(t *testing.T) {
-	rows := attentionTable(pausedStandbyFacts()).Rows
-	if len(rows) != 1 || rows[0][1] != gradeWarn || !strings.Contains(rows[0][2], "replay is paused") {
+	table := attentionTable(pausedStandbyFacts())
+	rows := table.Rows
+	if len(rows) != 1 || table.Grade(0, 1) != gradeWarn || !strings.Contains(rows[0][2], "replay is paused") {
 		t.Errorf("attention = %v, want one warning that replay is paused", rows)
 	}
 }
@@ -206,8 +211,9 @@ func TestSynchronousStandbyNamesAreNotAFindingWhereCommitsDoNotWait(t *testing.T
 func TestAPausedReplayIsSaidEvenWhereTheReceiverIsHidden(t *testing.T) {
 	f := pausedStandbyFacts()
 	f.receiver = receiverRow{present: true, hidden: true}
-	rows := attentionTable(f).Rows
-	if len(rows) != 1 || rows[0][1] != gradeWarn || !strings.Contains(rows[0][2], "replay is paused") {
+	table := attentionTable(f)
+	rows := table.Rows
+	if len(rows) != 1 || table.Grade(0, 1) != gradeWarn || !strings.Contains(rows[0][2], "replay is paused") {
 		t.Errorf("attention = %v, want one warning that replay is paused", rows)
 	}
 	f.standby.paused = nil
@@ -283,18 +289,19 @@ func TestTheGrantTheHiddenWarningOffersQuotesTheRoleAsSQLDoes(t *testing.T) {
 // need attention" after a sentence about the healthy ones was cut off every tile.
 func TestTheOverviewsReplicationRowNamesWhatNeedsAttentionAndWhy(t *testing.T) {
 	for _, tc := range []struct {
-		name          string
-		f             replicationFacts
-		value, status string
-		verdict       string
+		name    string
+		f       replicationFacts
+		value   string
+		status  view.Grade
+		verdict string
 	}{
 		{"healthy", primaryFacts([]standbyRow{caughtUpStandby()}, nil),
 			"primary, 1 standby streaming, furthest behind 0 B", "", "ok"},
 		{"one", primaryFacts(nil, []slotRow{extendedSlot()}),
-			"slot slot_replica_17: keeps more WAL than max_wal_size allows (primary)", "warn",
+			"slot slot_replica_17: keeps more WAL than max_wal_size allows (primary)", view.GradeWarn,
 			"warn — slot slot_replica_17: keeps more WAL than max_wal_size allows"},
 		{"two, the worse first", primaryFacts([]standbyRow{driftingStandby()}, []slotRow{lostSlot()}),
-			"slot slot_replica_17: the WAL it needs has been removed (wal_removed), 1 more (primary)", "fail",
+			"slot slot_replica_17: the WAL it needs has been removed (wal_removed), 1 more (primary)", view.GradeFail,
 			"fail — slot slot_replica_17: the WAL it needs has been removed (wal_removed)"},
 	} {
 		var found view.Verdict

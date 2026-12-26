@@ -162,7 +162,7 @@ func (o overviewFacts) summary(req plugin.Request) view.KeyValue {
 	if o.databaseErr != nil {
 		unread("database", o.databaseErr, "database")
 	} else {
-		rows = append(rows, view.Pair{Key: "database", Value: o.database.text(), Status: view.StatusPlain})
+		rows = append(rows, view.Pair{Key: "database", Value: o.database.text(), Status: view.GradePlain})
 	}
 	return view.KeyValue{Pairs: append([]view.Pair{short.line(found)}, rows...), Numbers: numbers}
 }
@@ -194,7 +194,7 @@ func (s shortfall) line(found view.Verdict) view.Pair {
 	if !found.OK() || len(parts) == 0 {
 		return found.Line()
 	}
-	return view.StatusLine("partial", strings.Join(parts, ", "))
+	return view.Pair{Key: view.StatusKey, Value: "partial — " + strings.Join(parts, ", "), Status: view.GradePlain}
 }
 
 func roleWord(f replicationFacts) string {

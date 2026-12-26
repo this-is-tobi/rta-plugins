@@ -364,10 +364,10 @@ func (a sessionAct) named(s session, verb string) string {
 // Every line a client or a server words is plain, so that none of them grades the page by the
 // word it opens with: whether a session is in anybody's way is for the reader to say.
 func (a sessionAct) page(head, named string, s session) []view.Pair {
-	pairs := []view.Pair{{Key: head, Value: named, Status: view.StatusPlain}}
+	pairs := []view.Pair{{Key: head, Value: named, Status: view.GradePlain}}
 	add := func(key, value string) {
 		if value != "" {
-			pairs = append(pairs, view.Pair{Key: key, Value: value, Status: view.StatusPlain})
+			pairs = append(pairs, view.Pair{Key: key, Value: value, Status: view.GradePlain})
 		}
 	}
 	if s.user != nil {
@@ -440,7 +440,7 @@ func (a sessionAct) answer(ctx context.Context, conn querier, req plugin.Request
 	if came == nil {
 		page := view.KeyValue{Pairs: a.page(a.done, a.named(s, "ran"), s)}
 		if now != "" {
-			page.Pairs = append(page.Pairs, view.Pair{Key: "now", Value: now, Status: view.StatusPlain})
+			page.Pairs = append(page.Pairs, view.Pair{Key: "now", Value: now, Status: view.GradePlain})
 		}
 		return page
 	}

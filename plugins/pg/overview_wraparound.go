@@ -72,7 +72,7 @@ func (c idCounter) share() int64 { return c.age * 100 / idsRefused }
 // margin is kept here.
 func (c idCounter) warnsFrom() int64 { return max(idsWarn, c.freezeMax+c.freezeMax/20) }
 
-func (c idCounter) grade() string {
+func (c idCounter) grade() view.Grade {
 	switch {
 	case c.age >= idsFail:
 		return gradeFail

@@ -58,7 +58,7 @@ func standbysTable(f replicationFacts) view.Table {
 			view.Plain(orDash(s.sent)), view.Plain(orDash(s.write)), view.Plain(orDash(s.flush)), view.Plain(orDash(s.replay)),
 			bytesCell(s.behind),
 			lagCell(s.writeLag), lagCell(s.flushLag), lagCell(s.replLag),
-			view.Plain(gradeStandby(s).status),
+			gradeStandby(s).cell(),
 		)
 	}
 	t.Total = len(t.Rows)
@@ -87,7 +87,7 @@ func slotsTable(f replicationFacts) view.Table {
 		t.Add(
 			view.Plain(s.name), view.Plain(s.kind), nameOrDash(s.database), view.Plain(active), view.Plain(orDash(s.holder)),
 			view.Plain(orDash(s.restart)), bytesCell(s.retained), untilLost(s),
-			view.Plain(orDash(s.status)), view.Plain(gradeSlot(s).status),
+			view.Plain(orDash(s.status)), gradeSlot(s).cell(),
 		)
 	}
 	t.Total = len(t.Rows)
@@ -150,13 +150,13 @@ func attentionTable(f replicationFacts) view.Table {
 		{Name: "What"}, {Name: "Status", Kind: view.KindStatus}, {Name: "Detail"},
 	}}
 	for _, r := range rows {
-		t.Add(view.Plain(r.what), view.Plain(r.g.status), view.Plain(r.g.detail()))
+		t.Add(view.Plain(r.what), r.g.cell(), view.Plain(r.g.detail()))
 	}
 	t.Total = len(t.Rows)
 	return t
 }
 
-func severity(status string) int {
+func severity(status view.Grade) int {
 	switch status {
 	case gradeFail:
 		return 3

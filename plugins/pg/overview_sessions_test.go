@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/this-is-tobi/rta/pkg/view"
 )
 
 // The states and the wait events are the ones "The Cumulative Statistics System" lists
@@ -94,6 +96,9 @@ func TestARoleThatCannotSeeTheSessionsIsGivenNoGradeAndNoFigure(t *testing.T) {
 	kv := glanceView(t, primaryScriptWith(s.answer()))
 	if got, want := valueOf(kv.Pairs, "status"), "partial — sessions hidden from this role"; got != want {
 		t.Errorf("status = %q, want %q", got, want)
+	}
+	if got := kv.Grade(0); got != view.GradePlain {
+		t.Errorf("status is graded %q, want none: a limited account is not a fault", got)
 	}
 	if got := gradedRows(kv.Pairs); got != "" {
 		t.Errorf("graded rows = %q, want none", got)
