@@ -173,24 +173,24 @@ type finding struct {
 }
 
 // gradeOf is the word a row declares for its findings, "" for none.
-func gradeOf(found []finding) string {
-	word := ""
+func gradeOf(found []finding) view.Grade {
+	var word view.Grade
 	for _, f := range found {
 		if f.fail {
-			return "fail"
+			return view.GradeFail
 		}
-		word = "warn"
+		word = view.GradeWarn
 	}
 	return word
 }
 
 // plainOr is gradeOf for a row whose text opens with a member's name, which
 // somebody chose and which must not be read as a grade.
-func plainOr(found []finding) string {
+func plainOr(found []finding) view.Grade {
 	if word := gradeOf(found); word != "" {
 		return word
 	}
-	return view.StatusPlain
+	return view.GradePlain
 }
 
 // alarmPattern is how the status of a member spells an alarm in its errors:
@@ -260,7 +260,7 @@ func compactOverview(st *clientv3.StatusResponse, rows []memberRow, lead leaderV
 	}
 	full := nospace(st)
 	if full {
-		storageGrade = view.StatusPlain
+		storageGrade = view.GradePlain
 	}
 	pairs := []view.Pair{
 		found.Line(),
@@ -268,7 +268,7 @@ func compactOverview(st *clientv3.StatusResponse, rows []memberRow, lead leaderV
 	}
 	if full {
 		pairs = append(pairs, view.Pair{Key: "to clear", Value: "compact, defrag, then alarm disarm",
-			Status: view.StatusPlain})
+			Status: view.GradePlain})
 	}
 	figure := ""
 	if numbers != nil {
@@ -630,15 +630,17 @@ func memberListTable(members []*etcdserverpb.Member) view.Table {
 		{Name: "State", Kind: view.KindStatus},
 	}}
 	for _, m := range members {
-		state := "started"
+		// Started is no grade: the list says a member once joined, not that it
+		// is up, which `member status` reads from the member itself.
+		state, grade := "started", view.GradePlain
 		if m.Name == "" {
-			state = "unstarted"
+			state, grade = "unstarted", view.GradeWarn
 		}
 		if m.IsLearner {
-			state = "learner"
+			state, grade = "learner", view.GradeRunning
 		}
 		t.Add(view.Plain(hexID(m.ID)), memberCell(m.Name),
-			view.Plain(joinURLs(m.ClientURLs)), view.Plain(joinURLs(m.PeerURLs)), view.Plain(state))
+			view.Plain(joinURLs(m.ClientURLs)), view.Plain(joinURLs(m.PeerURLs)), view.Status(state, grade))
 	}
 	t.Total = len(t.Rows)
 	return t

@@ -36,7 +36,7 @@ func TestEveryMemberReadIsGradedAgainstItsOwnQuota(t *testing.T) {
 	if got, want := pair(kv, "status"), "warn — storage at 88.5% on dbwp-oth-eh2"; got != want {
 		t.Errorf("status = %q, want %q", got, want)
 	}
-	if got := rowGrade(kv, "storage"); got != "warn" {
+	if got := rowGrade(kv, "storage"); got != view.GradeWarn {
 		t.Errorf("storage is graded %q", got)
 	}
 	if kv.Numbers["storage_used_percent"] != 88.5 {
@@ -75,7 +75,7 @@ func TestANospaceAlarmIsOneTroubleWithTheStepsToClearIt(t *testing.T) {
 	}
 	var graded []string
 	for i, p := range kv.Pairs {
-		if w := kv.GradeWord(i); p.Key != "status" && (w == "fail" || w == "warn") {
+		if w := kv.Grade(i); p.Key != "status" && (w == view.GradeFail || w == view.GradeWarn) {
 			graded = append(graded, p.Key)
 		}
 	}
@@ -118,15 +118,15 @@ func TestAMemberNamedLikeAGradeDoesNotColourTheLeaderRow(t *testing.T) {
 	rows, lead := rowsOf(t, strings.ReplaceAll(memberListThree, `"dbwp-oth-eh1"`, `"fail"`), map[uint64]string{
 		idLeader: statusLeader, idFollower: statusFollower, idCutOff: statusFollower})
 	kv := compactOverview(st, rows, lead, "")
-	if got := rowGrade(kv, "leader"); got != view.StatusPlain {
+	if got := rowGrade(kv, "leader"); got != view.GradePlain {
 		t.Errorf("leader %q is graded %q", pair(kv, "leader"), got)
 	}
 }
 
-func rowGrade(kv view.KeyValue, key string) string {
+func rowGrade(kv view.KeyValue, key string) view.Grade {
 	for i, p := range kv.Pairs {
 		if p.Key == key {
-			return kv.GradeWord(i)
+			return kv.Grade(i)
 		}
 	}
 	return ""
