@@ -63,16 +63,23 @@ func (i collectionInfo) optimizerError() string {
 const optimizerCode = "qdrant.collection.optimizer"
 
 // statusCell is a collection's status as a table holds it: Qdrant's own word
-// drawn, graded by the word that says what a person has to do about it. Yellow
-// is an optimization at work and needs nobody.
-func statusCell(status string) view.Cell {
+// drawn, graded by what a person has to do about it (statusGrade).
+func statusCell(status string) view.Cell { return view.Status(status, statusGrade(status)) }
+
+// statusGrade is how a collection stands by Qdrant's own word for it. Yellow is
+// an optimization at work and needs nobody.
+func statusGrade(status string) view.Grade {
 	switch status {
+	case "green":
+		return view.GradeOK
+	case "yellow":
+		return view.GradeRunning
 	case "red":
-		return view.Status(status, "fail")
+		return view.GradeFail
 	case "grey", "missing":
-		return view.Status(status, "warn")
+		return view.GradeWarn
 	}
-	return view.Plain(status)
+	return view.GradeOf(status)
 }
 
 // showAction opens the collection of a row, on the listing and on the
@@ -309,7 +316,7 @@ func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 	p.Put("summary", summary)
 	p.Put("status", view.KeyValue{Pairs: []view.Pair{
 		{Key: "address", Value: req.Reached(endpoint(req))},
-		{Key: "title", Value: root.Title, Status: view.StatusPlain},
+		{Key: "title", Value: root.Title, Status: view.GradePlain},
 		{Key: "version", Value: root.Version},
 		{Key: "cluster", Value: cs.modeText()},
 		{Key: "collections", Value: collections},
@@ -357,15 +364,15 @@ func compactOverview(version string, cs clusterState, table view.Table, unread [
 	}
 	// A credential limited to collections is how a reader is set up, and no fault of
 	// the server's: the row says what it leaves out and is not graded by its words.
-	clusterStatus := ""
+	var clusterStatus view.Grade
 	if cs.note != "" {
-		clusterStatus = view.StatusPlain
+		clusterStatus = view.GradePlain
 	}
 	return view.KeyValue{Pairs: []view.Pair{
 		found.Line(),
 		{Key: "collections", Value: collections},
 		{Key: "cluster", Value: cluster, Status: clusterStatus},
-		{Key: "version", Value: version, Status: view.StatusPlain},
+		{Key: "version", Value: version, Status: view.GradePlain},
 	}, Numbers: map[string]float64{"collections": float64(table.Total)}}
 }
 
@@ -777,9 +784,7 @@ func collectionTableIn(ctx context.Context, req plugin.Request, cs clusterState,
 			status := statusUnreadable
 			switch {
 			case len(named) > 1 && r.err.Code == "qdrant.notfound":
-				// One word, as every status here is: a program reads a status
-				// by the word it leads with, and "not found" read that way
-				// was "not".
+				// One word, as every status here is.
 				status = "missing"
 			default:
 				unread = append(unread, unreadCollection{listed, whyUnread(r.err)})
@@ -957,8 +962,8 @@ func runCollectionShow(ctx context.Context, req plugin.Request) (view.View, erro
 	}
 
 	pairs := []view.Pair{
-		{Key: "collection", Value: plugin.ListedName(name), Status: view.StatusPlain},
-		{Key: "status", Value: info.Status, Status: statusCell(info.Status).Value},
+		{Key: "collection", Value: plugin.ListedName(name), Status: view.GradePlain},
+		{Key: "status", Value: info.Status, Status: statusGrade(info.Status)},
 		{Key: "points", Value: countText(info.PointsCount)},
 		{Key: "indexed vectors", Value: countText(info.IndexedVectorsCount)},
 		{Key: "segments", Value: strconv.FormatInt(info.SegmentsCount, 10)},
@@ -968,15 +973,15 @@ func runCollectionShow(ctx context.Context, req plugin.Request) (view.View, erro
 	}
 	pairs = append(pairs, describeVectors(info.Config.Params.Vectors)...)
 	if why := info.optimizerError(); why != "" {
-		pairs = append(pairs, view.Pair{Key: "optimizer error", Value: why, Status: view.StatusPlain})
+		pairs = append(pairs, view.Pair{Key: "optimizer error", Value: why, Status: view.GradePlain})
 	}
 	switch info.Status {
 	case "yellow":
-		pairs = append(pairs, view.Pair{Key: "note", Status: view.StatusPlain,
+		pairs = append(pairs, view.Pair{Key: "note", Status: view.GradePlain,
 			Value: "optimizing: searches work and may be slower. Points are left out only of a search with " +
 				"indexed_only, or of a collection with prevent_unoptimized"})
 	case "grey":
-		pairs = append(pairs, view.Pair{Key: "note", Status: view.StatusPlain,
+		pairs = append(pairs, view.Pair{Key: "note", Status: view.GradePlain,
 			Value: "optimization waits for the next write: any update to the collection starts it"})
 	}
 

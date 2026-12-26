@@ -214,8 +214,8 @@ func TestAClusterStateTheCredentialMayNotReadIsSaidAndNotGraded(t *testing.T) {
 		t.Errorf("status = %q, want ok", got)
 	}
 	for i, p := range kv.Pairs {
-		if p.Key == "cluster" && kv.GradeWord(i) != view.StatusPlain {
-			t.Errorf("cluster is graded %q, want a refusal said without a colour", kv.GradeWord(i))
+		if p.Key == "cluster" && kv.Grade(i) != view.GradePlain {
+			t.Errorf("cluster is graded %q, want a refusal said without a colour", kv.Grade(i))
 		}
 	}
 	if got := pair(kv, "collections"); got != "2, all green" {
