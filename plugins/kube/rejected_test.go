@@ -43,7 +43,11 @@ func TestAnOverviewWhoseCredentialTheClusterDidNotAcceptIsTheRefusalAndNotAPage(
 		for _, detail := range []bool{false, true} {
 			t.Run(name+", detail "+strconv.FormatBool(detail), func(t *testing.T) {
 				c := aHomelab(t)
-				c.write(t, "conc.slow", "")
+				if tc.file == "get.fail" {
+					// Only these count the lists asked: a list that takes a moment is
+					// what shows the ones that did not wait for the first refusal.
+					c.write(t, "conc.slow", "")
+				}
 				c.write(t, tc.file, serverUnauthorized)
 				values := map[string]any{"detail": detail}
 				if tc.names != nil {

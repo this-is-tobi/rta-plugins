@@ -702,12 +702,15 @@ func TestAClusterThatDoesNotAnswerIsNotAskedOnceForEachNamespace(t *testing.T) {
 }
 
 // At most six lists run at once, whatever the number of namespaces.
+// Twice as many are asked for as may run: enough for a second round to pass the
+// bound if it is not held, and each further round is a fifth of a second.
 func TestNoMoreThanSixListsOfAListingRunAtOnce(t *testing.T) {
+	names := manyNamespaces(2 * readsAtOnce)
 	for _, lc := range listCases {
 		t.Run(lc.id, func(t *testing.T) {
-			c := lc.somewhere(t, manyNamespaces(30)...)
+			c := lc.somewhere(t, names...)
 			c.write(t, "conc.slow", "")
-			lc.mustRead(t, map[string]any{"namespace": manyNamespaces(30)})
+			lc.mustRead(t, map[string]any{"namespace": names})
 			raw, err := os.ReadFile(filepath.Join(c.dir, "conc"))
 			if err != nil {
 				t.Fatal(err)
