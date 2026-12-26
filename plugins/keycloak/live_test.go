@@ -14,7 +14,8 @@
 // Then, as the bootstrap admin: create a realm, a confidential client in it
 // with service accounts enabled (say `rta`), grant its service account the
 // realm-management roles view-users, view-clients, view-realm, view-events
-// and view-authorization, and read its secret from the console's
+// and view-authorization, give the client the default client scope
+// kc-admin-api where the realm has one, and read its secret from the console's
 // Credentials tab. The audit findings are more interesting with a user
 // carrying an OTP credential and a public client with the implicit flow
 // and a wildcard redirect, but nothing here requires them.
