@@ -50,7 +50,7 @@ func TestAnAnsweredRefusalNamesTheProfileAndItsListingReachesTheServer(t *testin
 			[]string{"`rta s3 bucket list --profile prod`"}, []string{"--url"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			r := req(t, "s3.object.get", map[string]any{"key": "k", "url": "http://s3.internal:9000"}).
+			r := reqFor(t, "s3.object.get", "http://s3.internal:9000", map[string]any{"key": "k"}).
 				WithProfile(tc.profile, tc.tunnel).WithSurface(tc.surface)
 			verr := classify(tc.err, r)
 			for _, w := range tc.message {
