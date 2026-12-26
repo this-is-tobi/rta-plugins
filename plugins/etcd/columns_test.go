@@ -68,3 +68,15 @@ func TestALeaseIsNoOtherRowsID(t *testing.T) {
 		t.Errorf("got %+v, want %+v", got, want)
 	}
 }
+
+// What the list says of a member is graded, but for "started": the list says so of
+// one that once joined, whether or not it is up.
+func TestTheMemberListGradesWhatItSaysOfAMember(t *testing.T) {
+	table := memberListTable([]*etcdserverpb.Member{{ID: 1, Name: "a"}, {ID: 2}, {ID: 3, Name: "c", IsLearner: true}})
+	col := len(table.Columns) - 1
+	for i, want := range []view.Grade{view.GradePlain, view.GradeWarn, view.GradeRunning} {
+		if got := table.Declared(i, col); got != want {
+			t.Errorf("%q is graded %q, want %q", table.Rows[i][col], got, want)
+		}
+	}
+}

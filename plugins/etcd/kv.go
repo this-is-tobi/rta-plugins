@@ -533,7 +533,7 @@ func valueLine(value []byte) view.Pair {
 	if format.PlainText(value) {
 		return view.Stored("value", string(value))
 	}
-	return view.Pair{Key: "value (escaped)", Value: strconv.Quote(string(value)), Status: view.StatusPlain}
+	return view.Pair{Key: "value (escaped)", Value: strconv.Quote(string(value)), Status: view.GradePlain}
 }
 
 // kvGetResult is split from the fetch so the shape of the answer — and in
