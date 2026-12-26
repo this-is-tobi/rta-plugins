@@ -654,7 +654,7 @@ func TestASettingIsGradedByNothing(t *testing.T) {
 	}
 	page := v.(view.KeyValue)
 	for i, p := range page.Pairs {
-		if got := page.GradeWord(i); got != view.StatusPlain && !page.IsRedacted(p.Key) {
+		if got := page.Grade(i); got != view.GradePlain && !page.IsRedacted(p.Key) {
 			t.Errorf("%s is graded by %q", p.Key, got)
 		}
 	}

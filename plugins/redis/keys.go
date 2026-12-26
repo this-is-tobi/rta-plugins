@@ -488,7 +488,7 @@ func valueLine(name, value string) view.Pair {
 	if format.PlainText([]byte(value)) {
 		return view.Stored(name, value)
 	}
-	return view.Pair{Key: name + " (escaped)", Value: written(value), Status: view.StatusPlain}
+	return view.Pair{Key: name + " (escaped)", Value: written(value), Status: view.GradePlain}
 }
 
 // written is a stored value as text: itself, or its bytes in double quotes, as

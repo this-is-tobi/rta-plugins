@@ -49,7 +49,7 @@ func TestAStoredValueIsGradedByNothingAndDrawnInItsLanguage(t *testing.T) {
 			if p.Value != value {
 				t.Errorf("%s: %q came back as %q", line, value, p.Value)
 			}
-			if p.Status != view.StatusPlain {
+			if p.Status != view.GradePlain {
 				t.Errorf("%s: %q is graded %q by the page, want a line nothing grades", line, value, p.Status)
 			}
 			if p.Syntax != syntax {
@@ -175,7 +175,7 @@ func TestAValueThatIsNotTextIsWrittenOut(t *testing.T) {
 				t.Errorf("%s: what is no text is shown as the text %q", key, p.Value)
 			}
 		}
-		if p := lineOf(t, page, line+" (escaped)"); p.Value != written || p.Status != view.StatusPlain {
+		if p := lineOf(t, page, line+" (escaped)"); p.Value != written || p.Status != view.GradePlain {
 			t.Errorf("%s: %s, graded %q, want %s and no grade", key, p.Value, p.Status, written)
 		}
 	}
