@@ -2,12 +2,15 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -164,20 +167,20 @@ func checkRedirect(next *http.Request, via []*http.Request) error {
 	return plugin.RedirectNever.CheckRedirect(next, via)
 }
 
+// authRealm is the realm the client lives in, which the token is asked of:
+// auth-realm when the call gave one, and the realm read otherwise.
+func (s *session) authRealm() string { return cmp.Or(s.req.String("auth-realm"), s.realm) }
+
 // authenticate mints the token this run's requests carry, from the client
 // secret, which newSession has seen is there.
 func (s *session) authenticate(ctx context.Context) (*session, *view.Error) {
-	req, realm, secret := s.req, s.realm, s.req.String("client-secret")
-	authRealm := req.String("auth-realm")
-	if authRealm == "" {
-		authRealm = realm
-	}
+	req, secret := s.req, s.req.String("client-secret")
 	form := url.Values{
 		"grant_type":    {"client_credentials"},
 		"client_id":     {req.String("client-id")},
 		"client_secret": {secret},
 	}
-	realmPath := "/realms/" + url.PathEscape(authRealm)
+	realmPath := "/realms/" + url.PathEscape(s.authRealm())
 	var issued struct {
 		AccessToken string `json:"access_token"`
 	}
@@ -406,12 +409,14 @@ func segment(v string) string { return url.PathEscape(v) }
 // classifyToken turns the token endpoint's refusal into something an
 // operator can act on. The endpoint speaks OAuth's error vocabulary
 // ({"error":"unauthorized_client"}) rather than the Admin API's, and the
-// two failures worth telling apart are "wrong secret" and "wrong realm" —
-// both are the operator's configuration, and they are fixed in different
-// places.
+// three failures worth telling apart are "wrong secret", "wrong realm" and "a
+// client with no service account" — all are the operator's configuration, and
+// they are fixed in different places.
 func (s *session) classifyToken(code int, body []byte) *view.Error {
 	oauthErr, desc := oauthError(body)
 	sf := s.req.Surface()
+	refused := code == http.StatusUnauthorized || code == http.StatusBadRequest &&
+		(oauthErr == "invalid_client" || oauthErr == "invalid_grant" || oauthErr == "unauthorized_client")
 	switch {
 	case code == http.StatusNotFound:
 		// Of the realm the token was asked of: auth-realm when the call gave
@@ -429,18 +434,12 @@ func (s *session) classifyToken(code int, body []byte) *view.Error {
 		return view.Errorf("keycloak.realm.unknown", "%s has no realm to authenticate against: %s", s.reached(), firstOf(desc, oauthErr)).
 			WithHint(hint).
 			WithInput(asked)
-	case code == http.StatusUnauthorized,
-		code == http.StatusBadRequest && (oauthErr == "invalid_client" || oauthErr == "invalid_grant"):
+	case refused && noServiceAccount(desc) != "":
+		return s.grantDenied(desc)
+	case refused:
 		return view.Errorf("keycloak.auth.failed", "%s refused the client credentials: %s", s.reached(), firstOf(desc, oauthErr)).
 			WithHint(sf.SettingName("client-id") + " names a confidential client with service accounts enabled, " +
 				"and its secret is read from " + secretSources(s.req))
-	case code == http.StatusBadRequest && oauthErr == "unauthorized_client":
-		// The secret was accepted and the client may not use this grant: the
-		// account is known and may not do this, so it ends `.denied` — which,
-		// like `.auth.failed`, is what a dashboard reads to stop asking a tile
-		// whose credential was refused twice (view.Error.CredentialRefused).
-		return view.Errorf("keycloak.grant.denied", "%s: %s", s.reached(), firstOf(desc, oauthErr)).
-			WithHint("the client needs \"Service accounts roles\" (client credentials grant) enabled")
 	}
 	// Not a refusal of the client, and so not `.auth.failed`: a server that failed
 	// (5xx), one that is rate limiting (429), a proxy in front of it and an answer
@@ -452,6 +451,64 @@ func (s *session) classifyToken(code int, body []byte) *view.Error {
 		WithHint("this is not the server refusing the client's credentials, which it answers with a 401 or an invalid_client — " +
 			"a server error or a rate limit is the server's, so ask again later, and its own log says why if it keeps up")
 }
+
+// noServiceAccount is what a client is that Keycloak knows and will not issue a
+// service account's token to, by the description it refuses with, or "" when the
+// refusal is not that one.
+//
+// **By the description, because nothing else tells it from a wrong secret.**
+// Keycloak answers `unauthorized_client` for both, a 401 each, and a refusal
+// read off those two sent its reader to look for a fault in a secret the server
+// had just accepted. Whole sentences, and only the ones Keycloak has: one that is
+// not here stays the refusal of the credentials, whose hint names the secret and
+// the service account both.
+func noServiceAccount(desc string) string {
+	switch desc {
+	case "Client not enabled to retrieve service account":
+		return "a client whose service account is off"
+	case "Public client not allowed to retrieve service account":
+		return "a public client, which has no service account"
+	case "Bearer-only client not allowed to retrieve service account", "Bearer-only not allowed":
+		return "a bearer-only client, which has no service account"
+	}
+	return ""
+}
+
+// grantDenied is the refusal of a client Keycloak knows and issues no service
+// account's token to, by one of the descriptions noServiceAccount knows.
+//
+// It ends `.denied`, the account being known and not allowed this — which, like
+// `.auth.failed`, is what a dashboard reads to stop asking a tile whose
+// credential was refused twice (view.Error.CredentialRefused).
+//
+// The client and its realm by name, since the realm is not always the one the
+// call reads. What the client needs next is said here too, since switching the
+// service account on is only the first of it: without the roles the Admin API
+// refuses the reads, and where the realm has a kc-admin-api client scope it
+// refuses a token without that one, whatever the roles.
+func (s *session) grantDenied(desc string) *view.Error {
+	client, realm := s.req.String("client-id"), s.authRealm()
+	// Where each realm's administration lives: in the realm itself on its
+	// realm-management client, and in master on a client per realm.
+	holder := "realm-management"
+	if realm == "master" {
+		holder = s.realm + "-realm"
+	}
+	hint := fmt.Sprintf("in the admin console, realm %q, Clients, %q, Capability config, \"Client authentication\" and "+
+		"\"Service account roles\" both have to be on", realm, client)
+	if strings.HasPrefix(desc, "Bearer-only") {
+		// The console has no Capability config for one.
+		hint = s.req.Surface().SettingName("client-id") + " names a client of realm " + strconv.Quote(realm) +
+			" with \"Client authentication\" and \"Service account roles\" both on, which a bearer-only one cannot have"
+	}
+	return view.Errorf("keycloak.grant.denied", "%s knows %q in realm %q as %s: %s",
+		s.reached(), client, realm, noServiceAccount(desc), desc).
+		WithHint("no secret changes this: " + hint + fmt.Sprintf("; its service account then needs the roles %s of the client %q, "+
+			"and the client the scope \"kc-admin-api\" where its realm has one", readRoles, holder))
+}
+
+// readRoles are the roles a service account reads a realm with.
+const readRoles = "view-users, view-clients, view-realm, view-events and view-authorization"
 
 // classifyStatus turns an Admin REST refusal into something an operator can
 // act on. A 403 is by far the common one and it always means the same thing
@@ -468,9 +525,8 @@ func (s *session) classifyStatus(code int, body []byte) *view.Error {
 		return verr
 	case http.StatusForbidden:
 		return view.Errorf("keycloak.denied", "the service account may not read this in realm %q", s.realm).
-			WithHint("grant it the realm-management roles view-users, view-clients, view-realm, " +
-				"view-events and view-authorization — and, for a master-realm client, the same roles " +
-				"of the realm being read")
+			WithHint("grant it the realm-management roles " + readRoles + " — and, for a master-realm client, " +
+				"the same roles of the realm being read")
 	case http.StatusNotFound:
 		return view.Errorf("keycloak.notfound", "%s", detail).
 			WithHint("realm " + s.realm + " on " + s.reached())
