@@ -184,6 +184,12 @@ func run(t *testing.T, id string, inputs map[string]any) (view.View, error) {
 	return sdktest.Run(context.Background(), Plugin(), id, inputs, false)
 }
 
+// testHeapMiB is the heap-mib a call gets when it names none. PDFium is compiled
+// once for each bound, and with the race detector on that is most of what this
+// package's tests cost, so a test that starts the engine itself asks for the one
+// the calls of the others have paid for.
+const testHeapMiB = 1024
+
 func code(err error) string {
 	if verr, ok := err.(*view.Error); ok {
 		return verr.Code
@@ -242,7 +248,7 @@ func TestConformance(t *testing.T) {
 // PDFium, can make it read. The bytes the plugin hands it are all it sees.
 func TestPDFiumSeesNoFiles(t *testing.T) {
 	path := write(t, t.TempDir(), "doc.pdf", spec{pages: []string{"on disk"}})
-	pool, err := engine(256)
+	pool, err := engine(testHeapMiB)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -371,7 +377,7 @@ func TestThePageToolsWriteANewFileOnly(t *testing.T) {
 // rotations reads the quarter turns of each page of the PDF at path.
 func rotations(t *testing.T, path string) string {
 	t.Helper()
-	pool, err := engine(256)
+	pool, err := engine(testHeapMiB)
 	if err != nil {
 		t.Fatal(err)
 	}
