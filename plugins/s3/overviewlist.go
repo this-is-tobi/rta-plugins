@@ -100,7 +100,7 @@ func scopeOf(ctx context.Context, req plugin.Request, client *minio.Client, name
 	}
 	account, err := client.ListBuckets(ctx)
 	if err != nil {
-		return readScope{}, classify(err, req)
+		return readScope{}, classifyListing(err, req)
 	}
 	sort.Slice(account, func(i, j int) bool { return account[i].Name < account[j].Name })
 	scope := readScope{total: len(account)}

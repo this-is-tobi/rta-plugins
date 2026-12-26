@@ -16,6 +16,7 @@ import (
 	"github.com/minio/minio-go/v7/pkg/credentials"
 	"github.com/minio/minio-go/v7/pkg/s3utils"
 
+	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -247,16 +248,19 @@ func classify(err error, req plugin.Request) *view.Error {
 		case minio.NoSuchBucketPolicy:
 			return noPolicy(bucket)
 		case minio.AccessDenied:
+			if missing := emptyKeys(req); missing != "" {
+				return view.Errorf("s3.denied", "%s refused a call sent unsigned: %s", answered, errResp.Message).
+					WithHint(missing)
+			}
 			return view.Errorf("s3.denied", "%s refused: %s", answered, errResp.Message).
-				WithHint("the credentials are valid but not authorized for this — check the bucket policy or IAM")
+				WithHint(notAuthorized + "check the bucket policy or IAM; " + parentRights)
 		case minio.InvalidAccessKeyID, minio.SignatureDoesNotMatch:
 			return view.Errorf("s3.auth.failed", "%s rejected the credentials", answered).
 				// Where the secret comes from rather than a verb telling the
 				// reader to set one: these reads answer an agent too, which has
 				// no host environment to set and no secret to pass, since the
 				// bridge drops a Local input given.
-				WithHint("the secret key is read from $" + plugin.LocalEnvVar("s3.overview", "secret-key") + " or " +
-					sf.SettingName("secret-key") + " — check it, and " + sf.SettingName("access-key"))
+				WithHint(secretSources(req) + " — check it, and " + sf.SettingName("access-key"))
 		case minio.BucketAlreadyExists, minio.BucketAlreadyOwnedByYou:
 			return view.Errorf("s3.bucket.exists", "%s already exists", quoted(bucket)).
 				WithHint(nextCall(req, "s3.bucket.list") + " shows who owns what this plugin can see")
@@ -278,6 +282,84 @@ func classify(err error, req plugin.Request) *view.Error {
 	}
 
 	return unreached(req, err)
+}
+
+// What a key the server knew and refused is told whatever the call was: that it
+// was accepted, and whose rights it has, since the policy to look at on MinIO and
+// rustfs is that user's and not one the key itself shows.
+const (
+	notAuthorized = "the credentials are valid but not authorized for this — "
+	parentRights  = "an access key made in a server's console has at most the rights of its parent user"
+)
+
+// classifyListing is classify for the account's listing of its buckets, whose
+// permission has a name a refusal can give. No other call's is named: which one
+// a server asked for there depends on the server and on what the bucket holds.
+//
+// s3:ListBucket too, since a server such as rustfs answers a key without
+// s3:ListAllMyBuckets with the buckets it may list, and refuses only one that may
+// list none. And the way round for a key that is to keep to its one bucket: the
+// overview asks each bucket it is given for its keys, and needs no listing.
+func classifyListing(err error, req plugin.Request) *view.Error {
+	verr := classify(err, req)
+	if verr.Code != "s3.denied" || emptyKeys(req) != "" {
+		return verr
+	}
+	return verr.WithHint(notAuthorized + "the account's bucket listing takes s3:ListAllMyBuckets, or on some servers " +
+		"s3:ListBucket on at least one bucket; " + nextCall(req, "s3.overview") +
+		" reads the buckets " + req.Surface().InputName("bucket") + " names, or a profile's `only: bucket:`, without " +
+		"that listing; " + parentRights)
+}
+
+// emptyKeys says which of the two keys this call has not got and where each of
+// those is read from, or "" when it has both.
+//
+// **With either one empty, minio-go sends the call unsigned and says nothing.**
+// A server answers that with the same AccessDenied as a key it knows and does
+// not allow, and "the credentials are valid" was then said of credentials
+// nobody had sent. It is a refusal's explanation and no check before the call:
+// a public bucket is read exactly this way.
+func emptyKeys(req plugin.Request) string {
+	var which, sources []string
+	if req.String("access-key") == "" {
+		which, sources = append(which, "access key"), append(sources, accessSources(req))
+	}
+	if req.String("secret-key") == "" {
+		which, sources = append(which, "secret key"), append(sources, secretSources(req))
+	}
+	if len(which) == 0 {
+		return ""
+	}
+	return "the " + strings.Join(which, " and the ") + " " + format.Plural(len(which), "is", "are") +
+		" empty, and a call missing either key is sent unsigned, which reaches only what is public; " + strings.Join(sources, ", and ")
+}
+
+// secretSources says where this call's secret key is read from: the variable
+// the host reads, the setting, and under a profile the store its secrets: maps
+// from. The variable is the profile's own while a profile is in play: the host
+// then reads no other, so naming the plugin's would send the reader to export
+// one this call never looks at. A labeled instance, profile/label, has none.
+func secretSources(req plugin.Request) string {
+	from, profile := req.Surface().SettingName("secret-key"), req.Profile()
+	variable := plugin.LocalEnvVar("s3.overview", "secret-key")
+	if profile != "" {
+		from += ", or mapped from the store in profile " + profile + "'s secrets:"
+		variable = plugin.ProfileEnvVar(profile, "secret-key")
+	}
+	if !strings.Contains(profile, "/") {
+		from = "$" + variable + " or " + from
+	}
+	return "the secret key is read from " + from
+}
+
+// accessSources says where this call's access key is read from. An identifier
+// and no secret, so rta's configuration holds it and no variable does.
+func accessSources(req plugin.Request) string {
+	where := "under this plugin's section in rta's config"
+	if profile := req.Profile(); profile != "" {
+		where = "in profile " + profile + "'s set:"
+	}
+	return "the access key is read from " + req.Surface().SettingName("access-key") + " or `access-key:` " + where
 }
 
 // unreached is the refusal of a call no S3 answer came back from: the SDK's
