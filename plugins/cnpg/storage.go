@@ -105,14 +105,14 @@ func (p pvc) short() bool {
 	return p.bound() && okReq && okGot && got < req
 }
 
-func (p pvc) status() string {
+func (p pvc) status() view.Grade {
 	switch {
 	case !p.bound():
-		return "fail"
+		return view.GradeFail
 	case p.short():
-		return "warn"
+		return view.GradeWarn
 	}
-	return "ok"
+	return view.GradeOK
 }
 
 // pvcsFor sorts volumes the way somebody reads them: by namespace and cluster
@@ -223,7 +223,7 @@ func runStorage(ctx context.Context, req plugin.Request) (view.View, error) {
 	t := view.Table{Columns: s.leading(cols...)}
 	for _, p := range pvcsFor(items) {
 		cells := []view.Cell{
-			view.Plain(p.Metadata.Name), view.Plain(p.instance()), view.Plain(p.holds()), view.Plain(p.status()),
+			view.Plain(p.Metadata.Name), view.Plain(p.instance()), view.Plain(p.holds()), view.Plain(string(p.status())),
 			sizeCell(p.requested()), sizeCell(p.actual()),
 			view.Plain(orDash(p.Spec.StorageClassName)), view.Plain(orDash(p.Status.Phase)),
 		}

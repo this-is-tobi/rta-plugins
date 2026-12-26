@@ -13,7 +13,7 @@ import (
 func findingsOf(c cluster) []string {
 	var out []string
 	for _, f := range c.findings(pointers{}) {
-		out = append(out, f.grade+" "+f.what)
+		out = append(out, string(f.grade)+" "+f.what)
 	}
 	return out
 }
@@ -149,8 +149,16 @@ func TestAClusterThatIsBeingCreatedIsNotOneThatIsDown(t *testing.T) {
 	if got, want := problemsIn(t, young)["primary"], "there is none yet — the cluster was created 3m ago"; got != want {
 		t.Errorf("primary = %q, want %q", got, want)
 	}
-	if got, want := cellOf(t, clusterTable(t, young), 0, "Status"), "info — being set up"; got != want {
+	list := clusterTable(t, young)
+	if got, want := cellOf(t, list, 0, "Status"), "being set up"; got != want {
 		t.Errorf("Status = %q, want %q: nothing can be written to it, so it is not ok", got, want)
+	}
+	if got := list.Grade(0, slices.Index(columnNames(list), "Status")); got != view.GradeRunning {
+		t.Errorf("Status is graded %q, want it under way", got)
+	}
+	want := view.Pair{Key: view.StatusKey, Value: "being set up", Status: view.GradeRunning}
+	if got := young.verdict(func(f finding) string { return f.what }); got != want {
+		t.Errorf("the page opens with %+v, want %+v", got, want)
 	}
 
 	old := comingUp(settingUpFor + time.Minute)

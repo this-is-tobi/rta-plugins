@@ -699,12 +699,12 @@ func TestAFailedBackupsErrorIsShownWhereItCanBeRead(t *testing.T) {
 // A backup in flight is not a problem, and colouring it warn would make every
 // backup look wrong for as long as it works.
 func TestABackupStillRunningIsNotGradedAsAFault(t *testing.T) {
-	for phase, want := range map[string]string{
-		"completed":                            "ok",
-		"failed":                               "fail",
-		"running":                              "info",
-		"":                                     "info",
-		"something the operator learned since": "info",
+	for phase, want := range map[string]view.Grade{
+		"completed":                            view.GradeOK,
+		"failed":                               view.GradeFail,
+		"running":                              view.GradeRunning,
+		"":                                     view.GradeRunning,
+		"something the operator learned since": view.GradeRunning,
 	} {
 		var b backupObject
 		b.Status.Phase = phase

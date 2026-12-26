@@ -326,8 +326,8 @@ func Plugin() plugin.Plugin {
 				},
 				Safety: plugin.Read, Idempotent: true,
 				Description: "One `kubectl get clusters.postgresql.cnpg.io -o json` for each namespace " +
-					"read, one row per cluster and its namespace. Status is ok, info for one in " +
-					"its first 15 minutes and still being set up, or warn or fail with the worst " +
+					"read, one row per cluster and its namespace. Status is ok, `being set up` for one " +
+					"in its first 15 minutes, or warn or fail with the worst " +
 					"finding cnpg.status lists for the cluster under Needs attention and how many " +
 					"more there are (`warn — backup, 2 more`), so a cluster " +
 					"short of its own spec, whose WAL archiving fails, with no backup, with a " +
@@ -349,7 +349,7 @@ func Plugin() plugin.Plugin {
 					"and no other. A namespace that cannot be read is a row, and a warning, while " +
 					"the others answer. " + listsBelongInTheCall + " Reads one custom resource and " +
 					"nothing else: no pods, no exec, no logs.",
-				Agent: "One row per cluster, with its namespace: Status (ok, info while being set up, warn or fail with the worst " +
+				Agent: "One row per cluster, with its namespace: Status (ok, `being set up`, warn or fail with the worst " +
 					"cnpg.status lists, so failing WAL archiving, no backup, a certificate late to be renewed or a cluster " +
 					"short of its instances is not ok), Backup (age of the last success; none, never, failing, or " +
 					"not recorded for a cluster that archives through a plugin), Ready, Primary and Phase. " +
@@ -382,8 +382,8 @@ func Plugin() plugin.Plugin {
 				Safety: plugin.Read, Idempotent: true,
 				Description: "Everything the Cluster resource reports about itself, laid out as " +
 					"the questions somebody opens it to ask. The first line, `status`, is ok, or " +
-					"warn or fail with the first of what is under Needs attention, or info for a cluster still being " +
-					"set up in its first 15 minutes. Instances are listed primary first, " +
+					"warn or fail with the first of what is under Needs attention, or `being set up` for a cluster " +
+					"in its first 15 minutes. Instances are listed primary first, " +
 					"with the role taken from the cluster's own currentPrimary rather than each " +
 					"instance's self-report, which disagrees with it during a failover. " +
 					"A switchover in flight is derived: CNPG moves targetPrimary before " +
@@ -406,7 +406,7 @@ func Plugin() plugin.Plugin {
 					"the pg plugin's replication page, which lists every standby's sent, write, " +
 					"flush and replay LSN and lag from the primary, through a profile's `kube:` " +
 					"forward to the read-write service `<cluster>-rw`, as a role in pg_monitor.",
-				Agent: "One cluster as its Cluster resource reports it: `status` (ok, info while set up, warn, fail), phase, instances (primary " +
+				Agent: "One cluster as its Cluster resource reports it: `status` (ok, `being set up`, warn, fail), phase, instances (primary " +
 					"first, by the cluster's own currentPrimary), a switchover in flight, instances sharing a " +
 					"node, unmet conditions only, the last successful backup as an age (not configured, failing " +
 					"and unrecorded by a backup plugin are told apart; cnpg.backup.list and cnpg.backup.show read them), " +
@@ -499,10 +499,12 @@ func runList(ctx context.Context, req plugin.Request) (view.View, error) {
 			}
 			found[c.Metadata.Name] = true
 			clusters++
-			t.Rows = append(t.Rows, []string{
-				c.Metadata.Namespace, c.Metadata.Name, c.verdict(func(f finding) string { return f.what }).Value,
-				c.backupCell(), c.ready(), orDash(c.Status.CurrentPrimary), shortPhase(c.Status.Phase),
-			})
+			// The grade goes with the words: a cluster being set up does not lead
+			// with one.
+			verdict := c.verdict(func(f finding) string { return f.what })
+			t.Add(view.Plain(c.Metadata.Namespace), view.Plain(c.Metadata.Name), view.Status(verdict.Value, verdict.Status),
+				view.Plain(c.backupCell()), view.Plain(c.ready()), view.Plain(orDash(c.Status.CurrentPrimary)),
+				view.Plain(shortPhase(c.Status.Phase)))
 		}
 	}
 	// Only for a list: one name that is not there is the empty sentence below, as
@@ -722,7 +724,7 @@ func statusView(c cluster, p pointers) view.View {
 	// a name somebody chose, and none of them is graded: what is wrong is a finding,
 	// and is graded where it is told, in the line the page opens with and in its row.
 	for i := range overview {
-		overview[i].Value, overview[i].Status = oneLine(overview[i].Value), view.StatusPlain
+		overview[i].Value, overview[i].Status = oneLine(overview[i].Value), view.GradePlain
 	}
 	verdict := c.verdict(func(f finding) string { return f.what + ": " + format.Clip(f.why, whyRoom) })
 
@@ -821,7 +823,7 @@ func problemTable(c cluster, p pointers) view.Table {
 		{Name: "What"}, {Name: "Status", Kind: view.KindStatus}, {Name: "Detail", Whole: true},
 	}}
 	for _, f := range c.findings(p) {
-		t.Rows = append(t.Rows, []string{f.what, f.grade, f.detail()})
+		t.Rows = append(t.Rows, []string{f.what, string(f.grade), f.detail()})
 	}
 	t.Total = len(t.Rows)
 	return t
