@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.3.5](https://github.com/this-is-tobi/rta-plugins/compare/plugins/pdf/v0.3.4...plugins/pdf/v0.3.5) (2026-12-26)
+
+
+### Performance Improvements
+
+* **pdf:** the first call waits half a second for PDFium, not two ([2be0532](https://github.com/this-is-tobi/rta-plugins/commit/2be05329b1231771921f1d54b4d280b0c15c99af))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.87.0 ([f236022](https://github.com/this-is-tobi/rta-plugins/commit/f2360227447e1a807f2dd056a682958a3e226d8a))
+
 ## [0.3.4](https://github.com/this-is-tobi/rta-plugins/compare/plugins/pdf/v0.3.3...plugins/pdf/v0.3.4) (2026-12-26)
 
 

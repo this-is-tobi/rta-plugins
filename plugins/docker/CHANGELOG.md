@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.15.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/docker/v0.14.2...plugins/docker/v0.15.0) (2026-12-26)
+
+
+### Features
+
+* **docker:** a container's state and its health say how they stand ([00761d6](https://github.com/this-is-tobi/rta-plugins/commit/00761d60fb70c3e152aa84a870d30820a21b9c87))
+
 ## [0.14.2](https://github.com/this-is-tobi/rta-plugins/compare/plugins/docker/v0.14.1...plugins/docker/v0.14.2) (2026-12-26)
 
 

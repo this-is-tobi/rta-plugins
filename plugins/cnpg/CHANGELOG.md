@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.22.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/cnpg/v0.21.2...plugins/cnpg/v0.22.0) (2026-12-26)
+
+
+### Features
+
+* **cnpg:** a cluster being set up and a backup being taken are under way ([1c67d2d](https://github.com/this-is-tobi/rta-plugins/commit/1c67d2dd0d474f2ad6b4dfd24369df61b7a72f7c))
+
 ## [0.21.2](https://github.com/this-is-tobi/rta-plugins/compare/plugins/cnpg/v0.21.1...plugins/cnpg/v0.21.2) (2026-12-26)
 
 

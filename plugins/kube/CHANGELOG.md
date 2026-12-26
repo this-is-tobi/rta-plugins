@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.20.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/kube/v0.19.2...plugins/kube/v0.20.0) (2026-12-26)
+
+
+### Features
+
+* **kube:** a pod, a claim and a node say how they stand ([7239878](https://github.com/this-is-tobi/rta-plugins/commit/7239878cecfbfc31cacc9b3a278b1986c1487f2a))
+
 ## [0.19.2](https://github.com/this-is-tobi/rta-plugins/compare/plugins/kube/v0.19.1...plugins/kube/v0.19.2) (2026-12-26)
 
 

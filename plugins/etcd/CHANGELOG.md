@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.17.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/etcd/v0.16.4...plugins/etcd/v0.17.0) (2026-12-26)
+
+
+### Features
+
+* **etcd:** the member list says which member has yet to join ([9478aa2](https://github.com/this-is-tobi/rta-plugins/commit/9478aa2ed50348463e8e55e2dc494a77893f55a3))
+
 ## [0.16.4](https://github.com/this-is-tobi/rta-plugins/compare/plugins/etcd/v0.16.3...plugins/etcd/v0.16.4) (2026-12-26)
 
 
