@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.17.2](https://github.com/this-is-tobi/rta-plugins/compare/plugins/mariadb/v0.17.1...plugins/mariadb/v0.17.2) (2026-12-26)
+
+
+### Dependencies
+
+* every plugin builds against rta v0.86.0 ([f6fd9e0](https://github.com/this-is-tobi/rta-plugins/commit/f6fd9e0f37a0405cc22c910f1f0dfdb709623463))
+
 ## [0.17.1](https://github.com/this-is-tobi/rta-plugins/compare/plugins/mariadb/v0.17.0...plugins/mariadb/v0.17.1) (2026-12-25)
 
 

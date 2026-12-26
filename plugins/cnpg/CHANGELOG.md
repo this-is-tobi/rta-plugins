@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.21.2](https://github.com/this-is-tobi/rta-plugins/compare/plugins/cnpg/v0.21.1...plugins/cnpg/v0.21.2) (2026-12-26)
+
+
+### Bug Fixes
+
+* **cnpg:** no call leaves past a proxy variable that does not read ([7362f46](https://github.com/this-is-tobi/rta-plugins/commit/7362f46d927f86ebddc0ba2ef3247d805f1bde1c))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.86.0 ([f6fd9e0](https://github.com/this-is-tobi/rta-plugins/commit/f6fd9e0f37a0405cc22c910f1f0dfdb709623463))
+
 ## [0.21.1](https://github.com/this-is-tobi/rta-plugins/compare/plugins/cnpg/v0.21.0...plugins/cnpg/v0.21.1) (2026-12-25)
 
 

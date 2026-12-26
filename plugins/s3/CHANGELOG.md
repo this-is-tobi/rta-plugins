@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.20.4](https://github.com/this-is-tobi/rta-plugins/compare/plugins/s3/v0.20.3...plugins/s3/v0.20.4) (2026-12-26)
+
+
+### Bug Fixes
+
+* **s3:** a call sent without a key is not told its credentials are valid ([a9f8054](https://github.com/this-is-tobi/rta-plugins/commit/a9f805418195159f1cd705459f507067d704c57d))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.86.0 ([f6fd9e0](https://github.com/this-is-tobi/rta-plugins/commit/f6fd9e0f37a0405cc22c910f1f0dfdb709623463))
+
 ## [0.20.3](https://github.com/this-is-tobi/rta-plugins/compare/plugins/s3/v0.20.2...plugins/s3/v0.20.3) (2026-12-25)
 
 

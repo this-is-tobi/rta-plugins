@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.17.4](https://github.com/this-is-tobi/rta-plugins/compare/plugins/keycloak/v0.17.3...plugins/keycloak/v0.17.4) (2026-12-26)
+
+
+### Bug Fixes
+
+* **keycloak:** a client whose service account is off is not told its secret is wrong ([20266ce](https://github.com/this-is-tobi/rta-plugins/commit/20266cef7d0d28cd6c3510da32b027083e02b1c6))
+* **keycloak:** a token refused for want of a client scope is not blamed on the clock ([b5f98c6](https://github.com/this-is-tobi/rta-plugins/commit/b5f98c6569ea59e42db3af959acbc34b43896aaf))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.86.0 ([f6fd9e0](https://github.com/this-is-tobi/rta-plugins/commit/f6fd9e0f37a0405cc22c910f1f0dfdb709623463))
+
 ## [0.17.3](https://github.com/this-is-tobi/rta-plugins/compare/plugins/keycloak/v0.17.2...plugins/keycloak/v0.17.3) (2026-12-25)
 
 

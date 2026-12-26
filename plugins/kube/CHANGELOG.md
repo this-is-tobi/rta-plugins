@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.19.2](https://github.com/this-is-tobi/rta-plugins/compare/plugins/kube/v0.19.1...plugins/kube/v0.19.2) (2026-12-26)
+
+
+### Bug Fixes
+
+* **kube:** no call leaves past a proxy variable that does not read ([350a07b](https://github.com/this-is-tobi/rta-plugins/commit/350a07be40b3707594e12849894c30ccc86aa889))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.86.0 ([f6fd9e0](https://github.com/this-is-tobi/rta-plugins/commit/f6fd9e0f37a0405cc22c910f1f0dfdb709623463))
+
 ## [0.19.1](https://github.com/this-is-tobi/rta-plugins/compare/plugins/kube/v0.19.0...plugins/kube/v0.19.1) (2026-12-25)
 
 
