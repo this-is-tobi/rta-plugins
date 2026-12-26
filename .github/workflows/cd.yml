@@ -121,8 +121,10 @@ jobs:
       uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
       with:
         go-version-file: ${{ matrix.path }}/go.mod
-        cache: true
-        cache-dependency-path: ${{ matrix.path }}/go.sum
+        # What ships is compiled here from its sources, and not from what an
+        # earlier run left. It was also a quarter of a gigabyte for each plugin
+        # of a release, out of the ten a repository is given.
+        cache: false
 
     - name: Build the release archives
       env:

@@ -173,6 +173,7 @@ endif
 # purpose: make skips implicit-rule search for a .PHONY target, and the
 # ordinary `check-%:` form silently matched nothing.
 CHECK_PLUGINS    := $(ALL_PLUGINS:%=check-%)
+COMPILE_PLUGINS  := $(ALL_PLUGINS:%=compile-%)
 LINT_PLUGINS     := $(ALL_PLUGINS:%=lint-%)
 BUILD_PLUGINS    := $(ALL_PLUGINS:%=build-%)
 INSTALL_PLUGINS  := $(ALL_PLUGINS:%=install-%)
@@ -188,10 +189,10 @@ GOLANGCI_VERSION := v2.16.0
 TOOLS := $(CURDIR)/.tools
 GOLANGCI ?= $(TOOLS)/golangci-lint-$(GOLANGCI_VERSION)
 
-.PHONY: help setup tidy fmt fmt-check build install trust check lint cross \
+.PHONY: help setup tidy fmt fmt-check build install trust check compile lint linter cross \
 	name-check replace-check version-check docs-check docs docs-drift bump-rta bump-siblings index release release-plan index-release \
 	dev dev-off canary ci list clean \
-	$(CHECK_PLUGINS) $(LINT_PLUGINS) $(BUILD_PLUGINS) $(INSTALL_PLUGINS) $(TIDY_PLUGINS) \
+	$(CHECK_PLUGINS) $(COMPILE_PLUGINS) $(LINT_PLUGINS) $(BUILD_PLUGINS) $(INSTALL_PLUGINS) $(TIDY_PLUGINS) \
 	$(DOWNLOAD_PLUGINS)
 
 ##@ General
@@ -283,6 +284,8 @@ $(LINT_PLUGINS): lint-%: name-check $(GOLANGCI)
 	@echo "==> plugins/$*"
 	@cd plugins/$* && $(GOLANGCI) run --allow-parallel-runners ./...
 
+linter: $(GOLANGCI) ## Install the linter this repository pins
+
 $(TOOLS)/golangci-lint-%:
 	GOBIN=$(TOOLS) go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$*
 	mv $(TOOLS)/golangci-lint $@
@@ -310,6 +313,15 @@ $(CHECK_PLUGINS): check-%: name-check
 	@cd plugins/$* && go build -o /dev/null . && go vet ./... && go test ./... -count=1 -race -shuffle=on
 	@test -z "$$(gofmt -l plugins/$*)" || { echo "gofmt needed in plugins/$*"; exit 1; }
 	@grep -qx 'godebug x509sslcertoverrideplatform=0' plugins/$*/go.mod || { echo "plugins/$*/go.mod does not keep macOS's own certificate verifier: add 'godebug x509sslcertoverrideplatform=0' after its go line, as every module has"; exit 1; }
+
+# What `check` compiles, with `true` run in the place of each test binary. The
+# cache CI starts from is made with it (warm-cache.yml), so it takes the flags
+# of `check`: with others it compiles what nothing asks for.
+compile: $(PLUGIN_LIST:%=compile-%) ## Compile what `check` compiles, and run no test
+
+$(COMPILE_PLUGINS): compile-%: name-check
+	@echo "==> plugins/$*"
+	@cd plugins/$* && go build -o /dev/null . && go vet ./... && go test ./... -race -exec true >/dev/null
 
 cross: name-check ## Compile every plugin for every release target and discard the output
 	@for p in $(PLUGIN_LIST); do for t in $(RELEASE_TARGETS); do \
