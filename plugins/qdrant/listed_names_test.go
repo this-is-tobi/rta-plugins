@@ -168,7 +168,7 @@ func TestACollectionNamedLikeAGradeDoesNotColourItsCount(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := v.(view.KeyValue).GradeWord(0); got != view.StatusPlain {
+		if got := v.(view.KeyValue).Grade(0); got != view.GradePlain {
 			t.Errorf("the line of the collection %s is graded %q", name, got)
 		}
 	}
