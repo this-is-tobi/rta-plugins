@@ -399,6 +399,11 @@ docs: build ## Regenerate every plugin's README.md from its binary's declaration
 		echo "==> plugins/$$p/README.md"; \
 	done
 
+# Without the -trimpath of a release. Go compiles a dependency again for each set
+# of flags, and `check` and the linter have theirs without it: with it these two
+# compiled everything a second time, to ask a binary what it declares.
+docs docs-drift: GOBUILD = go build -ldflags "-s -w -X main.version=$$v"
+
 docs-drift: build ## Fail if a plugin's README.md is behind its binary's declaration
 	@if ! $(RTA) plugin --help 2>/dev/null | grep -qE '^ +doc '; then \
 		echo "docs-drift: '$(RTA) plugin doc' is unavailable, README drift not checked"; exit 0; fi; \
