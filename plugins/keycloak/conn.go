@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -109,6 +110,9 @@ type session struct {
 	realm string
 	http  *http.Client
 	token string
+	// scope is what the token endpoint said it issued that token for, which
+	// tells why the Admin API did not accept it (tokenRefused).
+	scope string
 	// refused is the first answer of the Admin API that said the token was not
 	// accepted (classifyStatus), kept for withSession.
 	refused *view.Error
@@ -183,6 +187,7 @@ func (s *session) authenticate(ctx context.Context) (*session, *view.Error) {
 	realmPath := "/realms/" + url.PathEscape(s.authRealm())
 	var issued struct {
 		AccessToken string `json:"access_token"`
+		Scope       string `json:"scope"`
 	}
 	var status int
 	mint := func() *view.Error {
@@ -204,7 +209,7 @@ func (s *session) authenticate(ctx context.Context) (*session, *view.Error) {
 		return nil, view.Errorf("keycloak.token.empty", "%s issued no access token", s.reached()).
 			WithHint("the answer had the shape of a token response without a token in it")
 	}
-	s.token = issued.AccessToken
+	s.token, s.scope = issued.AccessToken, issued.Scope
 	return s, nil
 }
 
@@ -504,11 +509,38 @@ func (s *session) grantDenied(desc string) *view.Error {
 	return view.Errorf("keycloak.grant.denied", "%s knows %q in realm %q as %s: %s",
 		s.reached(), client, realm, noServiceAccount(desc), desc).
 		WithHint("no secret changes this: " + hint + fmt.Sprintf("; its service account then needs the roles %s of the client %q, "+
-			"and the client the scope \"kc-admin-api\" where its realm has one", readRoles, holder))
+			"and the client the default client scope %q where its realm has one", readRoles, holder, adminScope))
 }
 
 // readRoles are the roles a service account reads a realm with.
 const readRoles = "view-users, view-clients, view-realm, view-events and view-authorization"
+
+// adminScope is the client scope a token has to hold for the Admin API to accept
+// it, since Keycloak 26.8.2.
+const adminScope = "kc-admin-api"
+
+// tokenRefused is the Admin API's 401 to the token this run was just issued.
+//
+// **By the scope it was issued for, because the 401 does not say.** Its body and
+// its headers are the same for a token past its time and for one without
+// kc-admin-api, and only the clock was blamed. A new client has not got that
+// scope, and an upgrade gives it to the realm and not to the clients the
+// operator made, so one that worked before the upgrade is refused after it.
+//
+// Without the scope the clock is named too, and second: a Keycloak that has no
+// such scope issues every token without it, and refuses none for that.
+func (s *session) tokenRefused() *view.Error {
+	const clock = "a clock far off the server's makes a fresh token look expired"
+	verr := view.Errorf("keycloak.token.auth.failed", "%s refused the token it just issued", s.reached()).WithHint(clock)
+	if slices.Contains(strings.Fields(s.scope), adminScope) {
+		return verr
+	}
+	verr.Message += fmt.Sprintf(", which came without the scope %q", adminScope)
+	return verr.WithHint(fmt.Sprintf("where realm %q has a client scope %q, the Admin API refuses a token without it, whatever "+
+		"the roles, and a client has it only once it is added: in the admin console, realm %q, Clients, %q, Client scopes, "+
+		"as Default, an Optional one being left out of this token; where the realm has none, ",
+		s.authRealm(), adminScope, s.authRealm(), s.req.String("client-id")) + clock)
+}
 
 // classifyStatus turns an Admin REST refusal into something an operator can
 // act on. A 403 is by far the common one and it always means the same thing
@@ -517,8 +549,7 @@ func (s *session) classifyStatus(code int, body []byte) *view.Error {
 	detail := adminError(body)
 	switch code {
 	case http.StatusUnauthorized:
-		verr := view.Errorf("keycloak.token.auth.failed", "%s refused the token it just issued", s.reached()).
-			WithHint("a clock far off the server's makes a fresh token look expired")
+		verr := s.tokenRefused()
 		if s.refused == nil {
 			s.refused = verr
 		}

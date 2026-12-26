@@ -11,8 +11,9 @@
 // A confidential client's service account, never an administrator. The
 // operator creates a client with service accounts enabled, grants that
 // account the realm-management roles view-users, view-clients, view-realm,
-// view-events and view-authorization, and gives this plugin the client id
-// and secret. Every call mints a five-minute token from the secret and
+// view-events and view-authorization, gives the client the default client
+// scope kc-admin-api where the realm has one (Keycloak 26.8.2 on), and gives
+// this plugin the client id and secret. Every call mints a five-minute token from the secret and
 // throws it away — no admin session, no stored bearer token, and a blast
 // radius that is exactly the view-* roles the operator chose. The direct
 // access grant (an admin's own password through a public client) would

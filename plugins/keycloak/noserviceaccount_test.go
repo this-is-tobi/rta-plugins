@@ -130,7 +130,7 @@ func TestTheClientWithNoServiceAccountIsNamedWithItsRealmAndTheRolesItWillNeed(t
 			}
 			// Without it a realm that has this scope refuses the client's token
 			// at the Admin API, whatever its roles.
-			if !strings.Contains(verr.Hint, `the scope "kc-admin-api" where its realm has one`) {
+			if !strings.Contains(verr.Hint, `the default client scope "kc-admin-api" where its realm has one`) {
 				t.Errorf("hint = %q, want the scope the Admin API asks for", verr.Hint)
 			}
 			if strings.Contains(verr.Hint, tc.not) {
