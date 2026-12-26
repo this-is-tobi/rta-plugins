@@ -7,29 +7,29 @@
 #
 # Regenerate with `rta plugin manifest` rather than editing.
 name: mariadb
-version: 0.17.2
+version: 0.17.3
 summary: "MariaDB: connection health, schema, rows, activity, replication and cluster state"
 homepage: https://github.com/this-is-tobi/rta-plugins/tree/main/plugins/mariadb
 platforms:
 - os: darwin
   arch: amd64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fmariadb%2Fv0.17.2/rta-plugin-mariadb_0.17.2_darwin_amd64.tar.gz
-  sha256: 389aec1d6bd8cc5c5572a14ce7a0d8bfff17a2b303463a49a6e606f7d5c3eb19
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fmariadb%2Fv0.17.3/rta-plugin-mariadb_0.17.3_darwin_amd64.tar.gz
+  sha256: b7101e6834a50188f085ff2a5aaca8e25a762c94e913a053fd13781f0bbcb5c8
   bin: rta-plugin-mariadb
 - os: darwin
   arch: arm64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fmariadb%2Fv0.17.2/rta-plugin-mariadb_0.17.2_darwin_arm64.tar.gz
-  sha256: d7e82c4cfc4ce098258fbaeda41f261d30cfa8073c684dc1a2b7f8caeae9022f
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fmariadb%2Fv0.17.3/rta-plugin-mariadb_0.17.3_darwin_arm64.tar.gz
+  sha256: f8eda9c95f79ebc69e98e4e87e1ea440e137ffae5b613060bb75f82d011effad
   bin: rta-plugin-mariadb
 - os: linux
   arch: amd64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fmariadb%2Fv0.17.2/rta-plugin-mariadb_0.17.2_linux_amd64.tar.gz
-  sha256: 31d554d7aa93794688a3c28b713617d397ec824f2fe543f00f148f37e18cd835
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fmariadb%2Fv0.17.3/rta-plugin-mariadb_0.17.3_linux_amd64.tar.gz
+  sha256: 3f9c8b44bd5dddf536c14bead5ef22d2a64b2cdac9b1857ae60fed2fc0d934db
   bin: rta-plugin-mariadb
 - os: linux
   arch: arm64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fmariadb%2Fv0.17.2/rta-plugin-mariadb_0.17.2_linux_arm64.tar.gz
-  sha256: f1704d2603dfddfd174ba89d6c3168db0d327e29a4fa8b5d02c8f36ca36b883a
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fmariadb%2Fv0.17.3/rta-plugin-mariadb_0.17.3_linux_arm64.tar.gz
+  sha256: fd23e9ce650e2ffcc5543b1886d90d66b6715991daa4179c3c724a067a1644ea
   bin: rta-plugin-mariadb
 capabilities:
 - id: mariadb.overview
