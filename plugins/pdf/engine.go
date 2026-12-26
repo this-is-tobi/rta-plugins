@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"runtime"
 	"runtime/debug"
 	"strings"
 	"sync"
@@ -26,6 +27,14 @@ import (
 // wasmPage is the size of one page of WebAssembly memory, the unit wazero
 // caps a module's memory in.
 const wasmPage = 64 << 10
+
+// compileWorkers is how many cores compile PDFium, where there are that many.
+// Every process pays for one compile before its first answer, and a command
+// line is a process per call, so this is most of what such a call waits for.
+// Measured on an M3 Max: 1.7 s and 336 MB at the peak with one worker, 0.8 s
+// and 402 MB with two, 0.5 s and 477 MB with four, and nothing worth its
+// memory after that.
+const compileWorkers = 4
 
 // engines holds one compiled PDFium per heap bound, since the bound is a
 // setting of the runtime that compiles it. There is one in practice: the
@@ -58,7 +67,7 @@ func engine(heapMiB int) (pdfium.Pool, error) {
 	if pool, ok := engines.pools[heapMiB]; ok {
 		return pool, nil
 	}
-	runtime := wazero.NewRuntimeConfig().
+	config := wazero.NewRuntimeConfig().
 		// What go-pdfium's own default enables: PDFium's setjmp and longjmp
 		// are compiled to WebAssembly exception handling.
 		WithCoreFeatures(api.CoreFeaturesV2 | experimental.CoreFeaturesExceptionHandling).
@@ -69,11 +78,12 @@ func engine(heapMiB int) (pdfium.Pool, error) {
 		// rather than leaving a parse to run on after the call was answered.
 		WithCloseOnContextDone(true)
 	pool, err := webassembly.Init(webassembly.Config{
+		Context:       experimental.WithCompilationWorkers(context.Background(), min(compileWorkers, runtime.GOMAXPROCS(0))),
 		MinIdle:       0,
 		MaxIdle:       1,
 		MaxTotal:      1,
 		FSConfig:      wazero.NewFSConfig(),
-		RuntimeConfig: runtime,
+		RuntimeConfig: config,
 		Stdout:        io.Discard,
 		Stderr:        io.Discard,
 	})

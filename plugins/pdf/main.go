@@ -26,8 +26,9 @@
 //     there is nothing to install besides this binary.
 //
 // The price is size — PDFium is six megabytes of WebAssembly inside the
-// binary — and the first call of a process, which compiles it, in about two
-// seconds. Every call after that starts an instance in about a millisecond.
+// binary — and the first call of a process, which compiles it: about half a
+// second on four cores, two on one. Every call after that starts an instance
+// in about a millisecond.
 //
 // # What it does not do
 //
