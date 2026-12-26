@@ -57,7 +57,7 @@ func suggestNamespaces(ctx context.Context, req plugin.Request) []string {
 	if kctx != "" {
 		args = append(args, "--context="+kctx)
 	}
-	raw, verr := run(ctx, caller{sf: plugin.SurfaceCompletion}, args...)
+	raw, verr := run(ctx, caller{sf: plugin.SurfaceCompletion, context: kctx}, args...)
 	if verr != nil {
 		return nil
 	}
