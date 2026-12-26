@@ -124,7 +124,7 @@ func TestARefusalOfTheEventsIsSaidAndNotGraded(t *testing.T) {
 	if !strings.HasPrefix(row.Value, "could not be read — ") || !strings.Contains(row.Value, `cannot list resource "events"`) {
 		t.Errorf("warning events = %q, want the refusal in full", row.Value)
 	}
-	if row.Status != view.StatusPlain {
+	if row.Status != view.GradePlain {
 		t.Errorf("the refusal is graded %q", row.Status)
 	}
 	if got := pairNamed(t, secs.Items[0].View, "status").Value; got != "ok" {
@@ -164,7 +164,7 @@ func TestACutListWithNoEventInItIsNotNone(t *testing.T) {
 	c := aHealthyCluster(t)
 	c.write(t, "raw"+strings.ReplaceAll(warningsPath(""), "/", "_")+".json", `{"metadata":{"continue":"abc"},"items":[]}`)
 	secs := detailOf(t, nil)
-	if got := pairNamed(t, secs.Items[0].View, "warning events"); !strings.HasPrefix(got.Value, "none in the part that was read") || got.Status != view.StatusPlain {
+	if got := pairNamed(t, secs.Items[0].View, "warning events"); !strings.HasPrefix(got.Value, "none in the part that was read") || got.Status != view.GradePlain {
 		t.Errorf("warning events = %+v, want it said that the read was cut, and no grade", got)
 	}
 }

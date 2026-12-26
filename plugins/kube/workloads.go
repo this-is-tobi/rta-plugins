@@ -494,31 +494,70 @@ func podTable(pods []podItem, withNS bool) view.Table {
 			row = append(row, view.Plain(p.Metadata.Namespace))
 		}
 		t.Add(append(row,
-			view.Plain(p.Metadata.Name), view.Plain(h.ready), podStatusCell(h.status),
+			view.Plain(p.Metadata.Name), view.Plain(h.ready), podCell(h),
 			view.Plain(fmt.Sprintf("%d", h.restarts)), ageCell(p.Metadata.CreationTimestamp), view.Plain(p.Spec.NodeName))...)
 	}
 	t.Total = len(t.Rows)
 	return t
 }
 
-// podStatusCell is a pod's status valued as the state it names. kubectl puts
-// the stage of a pod stuck in an init container in front of that state,
-// Init:CrashLoopBackOff, and read by its first word every one of them would be
-// valued "init" — the crash, the pull that failed and the ordinary wait alike.
-// The ordinary wait, Init:0/1, has no state to name and is valued "init".
-func podStatusCell(status string) view.Cell {
-	stage, ok := strings.CutPrefix(status, "Init:")
-	if !ok {
-		return view.Plain(status)
+// podStates is how a pod stands in the states rta has no grade for by their
+// words, which would be drawn plain however bad they are.
+var podStates = map[string]view.Grade{
+	"containercreating":          view.GradeRunning,
+	"podinitializing":            view.GradeRunning,
+	"schedulinggated":            view.GradeRunning,
+	"completed":                  view.GradeInfo,
+	"succeeded":                  view.GradeInfo,
+	"nodelost":                   view.GradeWarn,
+	"createcontainerconfigerror": view.GradeFail,
+	"createcontainererror":       view.GradeFail,
+	"runcontainererror":          view.GradeFail,
+	"containercannotrun":         view.GradeFail,
+	"starterror":                 view.GradeFail,
+	"deadlineexceeded":           view.GradeFail,
+	"exitcode":                   view.GradeFail,
+	"signal":                     view.GradeFail,
+}
+
+// podCell is a pod's status. One that runs with every container ready is as it
+// should be, which "Running" does not say: by itself the word is of something
+// under way, and a pod still waiting for a container keeps it.
+func podCell(h podHealth) view.Cell {
+	if h.healthy && h.status == "Running" {
+		return view.Status(h.status, view.GradeOK)
 	}
+	return podStatusCell(h.status)
+}
+
+// podStatusCell is a pod's status, graded by the state it names. kubectl puts
+// the stage of a pod stuck in an init container in front of that state,
+// Init:CrashLoopBackOff, which rta reads past. The ordinary wait, Init:0/1, has
+// no state to name and is under way.
+//
+// A reason that is in no list is not drawn as if nothing were wrong. The kubelet
+// and the runtime have dozens (ImageInspectError, OutOfcpu, NodeAffinity,
+// UnexpectedAdmissionError) and add to them, and what a pod says when all is well
+// is known.
+func podStatusCell(status string) view.Cell {
+	stage, inInit := strings.CutPrefix(status, "Init:")
 	// Up to a colon of its own: the runtime writes ExitCode:1 or Signal:9 for a
 	// container that ended without a reason, the exit code the detail and the
 	// state the word before it.
 	word, _, _ := strings.Cut(strings.ToLower(stage), ":")
-	if word != "" && strings.Trim(word, "abcdefghijklmnopqrstuvwxyz") == "" {
-		return view.Status(status, word)
+	if grade, ok := podStates[word]; ok {
+		return view.Status(status, grade)
 	}
-	return view.Status(status, "init")
+	if inInit && strings.Trim(word, "abcdefghijklmnopqrstuvwxyz") != "" {
+		return view.Status(status, view.GradeRunning)
+	}
+	switch {
+	case view.GradeOf(status) != view.GradePlain:
+		return view.Plain(status)
+	case strings.HasSuffix(word, "error"), strings.HasPrefix(word, "outof"):
+		return view.Status(status, view.GradeFail)
+	}
+	return view.Status(status, view.GradeWarn)
 }
 
 func fetchDeployments(ctx context.Context, s selection) ([]deploymentItem, *view.Error) {

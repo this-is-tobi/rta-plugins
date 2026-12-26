@@ -71,18 +71,18 @@ const (
 
 // grade is the word a row is graded by, which is the worst of its clauses': its text
 // begins with a count or with the cluster's words, and says nothing of itself.
-func (f rowFacts) grade() string {
+func (f rowFacts) grade() view.Grade {
 	best := rankSaid
 	for _, c := range f.clauses {
 		best = min(best, c.rank)
 	}
 	switch best {
 	case rankFail:
-		return "fail"
+		return view.GradeFail
 	case rankSaid:
-		return view.StatusPlain
+		return view.GradePlain
 	}
-	return "warn"
+	return view.GradeWarn
 }
 
 func readOverview(f overviewFetch, names []string, now time.Time) overviewPage {
@@ -144,7 +144,7 @@ func (p *overviewPage) namespaceRows() []view.Pair {
 	case p.f.nsErr != nil:
 		// A credential made of a Role in each namespace is refused the list of them,
 		// and gets the page of the ones it names: said, and no fault.
-		return []view.Pair{{Key: "namespaces", Value: view.CouldNotRead(oneLine(p.f.nsErr.Message)), Status: view.StatusPlain}}
+		return []view.Pair{{Key: "namespaces", Value: view.CouldNotRead(oneLine(p.f.nsErr.Message)), Status: view.GradePlain}}
 	case !p.several():
 		return []view.Pair{plainRow("namespaces", strconv.Itoa(len(p.f.namespaces.Items)))}
 	}
@@ -152,13 +152,13 @@ func (p *overviewPage) namespaceRows() []view.Pair {
 	if len(p.missing) > 0 {
 		rows = append(rows, view.Pair{
 			Key:   plural(len(p.missing), "namespace missing", "namespaces missing"),
-			Value: strings.Join(p.missing, ", "), Status: "warn"})
+			Value: strings.Join(p.missing, ", "), Status: view.GradeWarn})
 	}
 	return rows
 }
 
 func plainRow(key, value string) view.Pair {
-	return view.Pair{Key: key, Value: value, Status: view.StatusPlain}
+	return view.Pair{Key: key, Value: value, Status: view.GradePlain}
 }
 
 // unreadRows are the rows of the detailed page that say which namespaces a kind
@@ -177,11 +177,11 @@ func unreadRows(kind string, facts rowFacts, miss []unreadNS, err *view.Error) [
 
 // unreadGrade is how the line of what a kind could not be read stands: what else its
 // row says is on a line of its own on the page this one is on.
-func (f rowFacts) unreadGrade() string {
+func (f rowFacts) unreadGrade() view.Grade {
 	if slices.ContainsFunc(f.clauses, func(c clause) bool { return c.rank == rankUnread }) {
-		return "warn"
+		return view.GradeWarn
 	}
-	return view.StatusPlain
+	return view.GradePlain
 }
 
 // unreadRow is a kind that could not be read at all, with the whole of the reason.
@@ -216,14 +216,14 @@ func (p overviewPage) verdict() view.Pair {
 		}
 	}
 	sort.SliceStable(all, func(i, j int) bool { return all[i].rank < all[j].rank })
-	word := "warn"
+	word := view.GradeWarn
 	switch {
 	case p.blind():
-		word, all = "fail", append(all, said...)
+		word, all = view.GradeFail, append(all, said...)
 	case len(all) == 0:
-		word, all = "ok", said
+		word, all = view.GradeOK, said
 	case all[0].rank == rankFail:
-		word = "fail"
+		word = view.GradeFail
 	}
 	if len(all) == 0 {
 		return view.StatusLine(word, "")
@@ -232,7 +232,7 @@ func (p overviewPage) verdict() view.Pair {
 	for i, c := range all {
 		texts[i], dated[i] = c.text, joinWords(c.text, c.when)
 	}
-	room := rowRoom - utf8.RuneCountInString(word+" — ")
+	room := rowRoom - utf8.RuneCountInString(string(word)+" — ")
 	// A second fact is worth more than the time of the first, which its row has.
 	if fitting(dated, room, moreCount) >= fitting(texts, room, moreCount) {
 		texts = dated
@@ -255,7 +255,7 @@ func (p overviewPage) compact(id identity) view.KeyValue {
 	}
 	numbers := p.numbers()
 	return view.KeyValue{Numbers: numbers, Pairs: append(pairs, p.slotsRow(numbers),
-		view.Pair{Key: "context", Value: contextRow(id.context, p.names, kubeletVersions(p.f.nodes.Items)), Status: view.StatusPlain})}
+		view.Pair{Key: "context", Value: contextRow(id.context, p.names, kubeletVersions(p.f.nodes.Items)), Status: view.GradePlain})}
 }
 
 const slotsFigure = "pod_slots_used_percent"

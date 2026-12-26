@@ -235,9 +235,9 @@ func TestThePageGradesAPodAsTheVerdictDoes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for id, want := range map[string]string{"pods": "fail unschedulable", "failed": "warn evicted", "starting": view.StatusPlain} {
+	for id, want := range map[string]view.Grade{"pods": view.GradeFail, "failed": view.GradeWarn, "starting": view.GradePlain} {
 		table := sectionTable(t, v.(view.Sections), id)
-		if got := table.GradeWord(0, columnNamed(table.Columns, "status")); got != want {
+		if got := table.Grade(0, columnNamed(table.Columns, "status")); got != want {
 			t.Errorf("the pod of %q is graded %q, want %q", id, got, want)
 		}
 	}
@@ -293,7 +293,7 @@ func TestANodeThatWasLostIsNamedBeforeOneThatWasCordoned(t *testing.T) {
 		t.Errorf("nodes = %q, want %q", got, want)
 	}
 	row := pairNamed(t, detailOf(t, nil).Items[0].View, "nodes not ready")
-	if row.Status != "fail" || !strings.HasPrefix(row.Value, "b-1 (Unknown) 14m") {
+	if row.Status != view.GradeFail || !strings.HasPrefix(row.Value, "b-1 (Unknown) 14m") {
 		t.Errorf("nodes not ready = %q graded %q, want the lost one first and fail", row.Value, row.Status)
 	}
 }

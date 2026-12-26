@@ -292,7 +292,7 @@ func eventTable(events []eventItem, withNS, withType bool) view.Table {
 		}
 		row = append(row, ageCell(e.lastAt()), ageCell(e.firstAt()), view.Plain(fmt.Sprintf("%d", e.occurrences())))
 		if withType {
-			row = append(row, view.Plain(e.Type))
+			row = append(row, view.Status(e.Type, view.GradeOf(e.Type)))
 		}
 		t.Add(append(row, view.Plain(e.object()), view.Plain(e.Reason), view.Plain(oneLine(e.Message)))...)
 	}

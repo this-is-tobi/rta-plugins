@@ -82,7 +82,7 @@ func runPVCList(ctx context.Context, req plugin.Request) (view.View, error) {
 			row = append(row, view.Plain(p.Metadata.Namespace))
 		}
 		claims.Add(append(row,
-			view.Plain(p.Metadata.Name), view.Plain(p.Status.Phase),
+			view.Plain(p.Metadata.Name), claimCell(p.Status.Phase),
 			quantityCell(p.Status.Capacity.Storage),
 			quantityCell(p.Spec.Resources.Requests.Storage),
 			view.Plain(p.Spec.StorageClassName), ageCell(p.Metadata.CreationTimestamp))...)
@@ -106,6 +106,18 @@ func quantityBytes(q string) string {
 		return ""
 	}
 	return format.Bytes(b)
+}
+
+// claimCell is a claim's phase, graded here where rta has no grade for its word.
+// Pending is one it knows.
+func claimCell(phase string) view.Cell {
+	switch phase {
+	case "Bound":
+		return view.Status(phase, view.GradeOK)
+	case "Lost":
+		return view.Status(phase, view.GradeFail)
+	}
+	return view.Plain(phase)
 }
 
 // quantityCell is quantityBytes as a table's cell, valued in bytes.
