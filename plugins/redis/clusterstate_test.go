@@ -29,19 +29,20 @@ func clusterOverview(t *testing.T, reply string) view.KeyValue {
 
 func TestTheClusterThisNodeBelongsToIsGraded(t *testing.T) {
 	for name, tc := range map[string]struct {
-		reply, row, status, grade string
+		reply, row, status string
+		grade              view.Grade
 	}{
 		"healthy": {clusterReply("ok", 16384, 0, 0), "ok, 16384 of 16384 slots, 6 nodes", "ok", ""},
 		"a failed primary with no replica": {clusterReply("fail", 16384, 0, 5461),
-			"fail — 5461 of 16384 slots failing", "fail — cluster down, 5461 of 16384 slots failing", "fail"},
+			"fail — 5461 of 16384 slots failing", "fail — cluster down, 5461 of 16384 slots failing", view.GradeFail},
 		"slots nobody serves": {clusterReply("fail", 11000, 0, 0),
-			"fail — 5384 of 16384 slots unassigned", "fail — cluster down, 5384 of 16384 slots unassigned", "fail"},
+			"fail — 5384 of 16384 slots unassigned", "fail — cluster down, 5384 of 16384 slots unassigned", view.GradeFail},
 		"the minority side of a partition": {clusterReply("fail", 16384, 10000, 0),
-			"fail — this node sees the cluster as down", "fail — cluster down, this node sees the cluster as down", "fail"},
+			"fail — this node sees the cluster as down", "fail — cluster down, this node sees the cluster as down", view.GradeFail},
 		// cluster-require-full-coverage no: the state stays ok and those slots
 		// still refuse their writes.
 		"failing slots behind an ok state": {clusterReply("ok", 16384, 0, 5461),
-			"fail — 5461 of 16384 slots failing", "fail — cluster down, 5461 of 16384 slots failing", "fail"},
+			"fail — 5461 of 16384 slots failing", "fail — cluster down, 5461 of 16384 slots failing", view.GradeFail},
 		"a suspicion is not a failure": {clusterReply("ok", 16384, 5461, 0),
 			"ok, 16384 of 16384 slots, 6 nodes, 5461 suspected failing", "ok", ""},
 	} {
@@ -71,7 +72,7 @@ func TestAClusterStateTheUserMayNotReadIsSaidAndNotGraded(t *testing.T) {
 	if got := pairValue(kv, "status"); got != "ok" {
 		t.Errorf("status = %q", got)
 	}
-	if got := gradeOfRow(kv, "cluster"); got != view.StatusPlain {
+	if got := gradeOfRow(kv, "cluster"); got != view.GradePlain {
 		t.Errorf("cluster is graded %q, want a refusal said without a colour", got)
 	}
 }

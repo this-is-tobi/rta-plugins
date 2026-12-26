@@ -175,7 +175,7 @@ func TestAServerThatIsLoadingSaysHowFarItIs(t *testing.T) {
 			if got := pairValue(kv, "loading"); got != tc.want {
 				t.Errorf("loading = %q, want %q", got, tc.want)
 			}
-			if got := gradeOfRow(kv, "loading"); got != "warn" {
+			if got := gradeOfRow(kv, "loading"); got != view.GradeWarn {
 				t.Errorf("loading is graded %q", got)
 			}
 			assertFitsATile(t, kv)
@@ -288,9 +288,9 @@ func TestASlowLogTheCredentialCannotReadIsSaidAndTheRestStands(t *testing.T) {
 			if got := pairValue(kv, "pressure"); got != "9 keys evicted since start" {
 				t.Errorf("pressure = %q, want the evictions that could be read", got)
 			}
-			want := view.StatusPlain
+			want := view.GradePlain
 			if name != "no ACL permission" {
-				want = "could not be read — " + tc.why
+				want = view.GradeWarn
 			}
 			if got := gradeOfRow(kv, "slow log"); got != want {
 				t.Errorf("slow log is graded %q, want %q", got, want)

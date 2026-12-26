@@ -64,7 +64,7 @@ func configView(ctx context.Context, c *client, req plugin.Request) (view.View, 
 			v = "(empty)"
 		}
 		// A setting and not a state: "loglevel warning" is graded by nothing.
-		kv.Pairs = append(kv.Pairs, view.Pair{Key: p[0], Value: v, Status: view.StatusPlain})
+		kv.Pairs = append(kv.Pairs, view.Pair{Key: p[0], Value: v, Status: view.GradePlain})
 		if secretDirectives[p[0]] {
 			kv.Redacted = append(kv.Redacted, p[0])
 		}

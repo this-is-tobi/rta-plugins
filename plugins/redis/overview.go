@@ -201,20 +201,20 @@ type finding struct {
 	text string
 }
 
-func (f finding) word() string {
+func (f finding) word() view.Grade {
 	if f.fail {
-		return "fail"
+		return view.GradeFail
 	}
-	return "warn"
+	return view.GradeWarn
 }
 
-// gradeOf is the word a row declares for its findings, and "" for none: its
+// gradeOf is the grade a row declares for its findings, and "" for none: its
 // text is then graded as it stands.
-func gradeOf(found []finding) string {
-	word := ""
+func gradeOf(found []finding) view.Grade {
+	var word view.Grade
 	for _, f := range found {
 		if f.fail {
-			return "fail"
+			return view.GradeFail
 		}
 		word = f.word()
 	}
@@ -400,7 +400,7 @@ func compactOverview(in info, now time.Time, slow slowLog, cs clusterState) view
 		rows = append(rows, view.Pair{Key: key, Value: value, Status: gradeOf(fs), Figure: figure})
 	}
 	if loading != "" {
-		rows = append(rows, view.Pair{Key: "loading", Value: loading, Status: "warn"})
+		rows = append(rows, view.Pair{Key: "loading", Value: loading, Status: view.GradeWarn})
 	}
 	// A cluster that is down goes ahead of everything; a healthy one is a fact
 	// about the server like the replication beside it.
@@ -420,7 +420,7 @@ func compactOverview(in info, now time.Time, slow slowLog, cs clusterState) view
 	if !down {
 		add("cluster", cluster, "", nil)
 		if cs.refused {
-			rows[len(rows)-1].Status = view.StatusPlain
+			rows[len(rows)-1].Status = view.GradePlain
 		}
 	}
 	add("pressure", pressure, "", nil)
@@ -429,7 +429,7 @@ func compactOverview(in info, now time.Time, slow slowLog, cs clusterState) view
 		// A row that begins "could not be read" is graded by those words, and
 		// a refusal is not one to grade.
 		if slow.refused {
-			rows[len(rows)-1].Status = view.StatusPlain
+			rows[len(rows)-1].Status = view.GradePlain
 		}
 	}
 	add("state", stateRow(in), "", nil)
@@ -691,23 +691,27 @@ func persistenceTable(in info, now time.Time) view.Table {
 	if in.int("rdb_last_save_time") > 0 {
 		age = span(now.Sub(lastSave).Truncate(time.Second)) + " ago"
 	}
-	rdbStatus := in.get("rdb_last_bgsave_status")
+	rdbStatus := view.Plain(in.get("rdb_last_bgsave_status"))
 	if in.get("rdb_bgsave_in_progress") == "1" {
-		// One word, as the ok and err beside it are: a status is read by
-		// the word it leads with, and "in progress" read that way was "in".
-		rdbStatus = "saving"
+		// One word, as the ok and err beside it are.
+		rdbStatus = view.Status("saving", view.GradeRunning)
 	}
 	aof := "off"
-	aofStatus, aofWrite := "-", "-"
+	aofStatus, aofWrite := view.Plain("-"), "-"
 	if in.get("aof_enabled") == "1" {
 		aof = "on"
 		aofWrite = in.get("aof_last_write_status")
-		aofStatus = in.get("aof_last_bgrewrite_status")
+		aofStatus = view.Plain(in.get("aof_last_bgrewrite_status"))
 		if in.get("aof_rewrite_in_progress") == "1" {
-			aofStatus = "rewriting"
+			aofStatus = view.Status("rewriting", view.GradeRunning)
 		}
 	}
-	return view.Table{
+	// Amber, as the overview's own line for it: nothing is served until it is read.
+	loading := view.Plain(loadingText(in))
+	if loading.Text == "loading" {
+		loading = view.Status(loading.Text, view.GradeWarn)
+	}
+	t := view.Table{
 		Columns: []view.Column{
 			{Name: "Last RDB"},
 			{Name: "Writes since", Kind: view.KindNumber},
@@ -717,11 +721,11 @@ func persistenceTable(in info, now time.Time) view.Table {
 			{Name: "AOF write", Kind: view.KindStatus},
 			{Name: "Loading", Kind: view.KindStatus},
 		},
-		Rows: [][]string{{
-			age, in.get("rdb_changes_since_last_save"), rdbStatus, aof, aofStatus, aofWrite, loadingText(in),
-		}},
 		Total: 1,
 	}
+	t.Add(view.Plain(age), view.Plain(in.get("rdb_changes_since_last_save")), rdbStatus, view.Plain(aof),
+		aofStatus, view.Plain(aofWrite), loading)
+	return t
 }
 
 func loadingText(in info) string {
