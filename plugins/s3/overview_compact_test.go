@@ -189,11 +189,11 @@ func TestASettingTheKeyMayNotReadIsSaidAndNoWarning(t *testing.T) {
 			f.versioning, f.lifecycle = tc.versioning, tc.lifecycle
 			detail := detailOfBucket(t, f)
 			for form, kv := range map[string]view.KeyValue{"the tile": tileOf(t, f, map[string]any{}), "the detail": detail.Items[0].View.(view.KeyValue)} {
-				if got := pairOf(kv, "status"); got != view.StatusLine("ok", "") {
+				if got := pairOf(kv, "status"); got != view.StatusLine(view.GradeOK, "") {
 					t.Errorf("%s: status = %+v, want ok", form, got)
 				}
 				for key, want := range map[string]string{"versioning": tc.versioningRow, "retention": tc.retentionRow} {
-					if got := pairOf(kv, key); got != (view.Pair{Key: key, Value: want, Status: view.StatusPlain}) {
+					if got := pairOf(kv, key); got != (view.Pair{Key: key, Value: want, Status: view.GradePlain}) {
 						t.Errorf("%s: %s = %+v, want %q and no grade", form, key, got, want)
 					}
 				}
@@ -212,7 +212,7 @@ func TestASettingThatFailedIsAWarning(t *testing.T) {
 	if got := pairOf(kv, "retention"); !strings.HasPrefix(got.Value, "could not be read — InternalError") || got.Status != "" {
 		t.Errorf("retention = %+v, want it graded by its words", got)
 	}
-	if got, want := pairOf(kv, "status"), view.StatusLine("warn", "retention could not be read"); got != want {
+	if got, want := pairOf(kv, "status"), view.StatusLine(view.GradeWarn, "retention could not be read"); got != want {
 		t.Errorf("status = %+v, want %+v", got, want)
 	}
 	if got := rowOf(kv, "objects"); got != "3" {
@@ -226,12 +226,12 @@ func TestTheNameOfABucketIsNotGradedByTheWordItOpensWith(t *testing.T) {
 	f := newBucketFake(t, "failed-uploads", []fakeKey{{Key: "error/a", Size: 1, Modified: time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)}})
 	kv := tileOf(t, f, map[string]any{"prefix": "error/"})
 	for _, key := range []string{"prefix", "bucket"} {
-		if got := pairOf(kv, key); got.Status != view.StatusPlain {
+		if got := pairOf(kv, key); got.Status != view.GradePlain {
 			t.Errorf("%s = %+v, want no grade", key, got)
 		}
 	}
 	for _, key := range []string{"address", "bucket"} {
-		if got := pairOf(detailOfBucket(t, f).Items[0].View.(view.KeyValue), key); got.Status != view.StatusPlain {
+		if got := pairOf(detailOfBucket(t, f).Items[0].View.(view.KeyValue), key); got.Status != view.GradePlain {
 			t.Errorf("the detail's %s = %+v, want no grade", key, got)
 		}
 	}

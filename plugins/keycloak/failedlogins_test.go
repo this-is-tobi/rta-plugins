@@ -131,7 +131,7 @@ func TestARealmThatKeepsNoLoginFailuresSaysNotRecordedAndIsNotAsked(t *testing.T
 			if askedForEvents(f) != kept {
 				t.Errorf("asked %v", adminRequests(f))
 			}
-			if _, counted := kv.Numbers["failed_logins"]; counted != kept || (row.Status == view.StatusPlain) == kept {
+			if _, counted := kv.Numbers["failed_logins"]; counted != kept || (row.Status == view.GradePlain) == kept {
 				t.Errorf("row = %+v with %v", row, kv.Numbers)
 			}
 		})
@@ -146,7 +146,7 @@ func TestAClientWithoutViewEventsIsToldWhichRoleAndNotWarned(t *testing.T) {
 	aRealm(t, f, hardened(nil))
 	f.deny = []string{"/events"}
 	row, kv := failedLoginsRow(t, f)
-	if row.Value != "needs view-events" || row.Status != view.StatusPlain || kv.Pairs[0].Value != "ok" {
+	if row.Value != "needs view-events" || row.Status != view.GradePlain || kv.Pairs[0].Value != "ok" {
 		t.Errorf("row = %+v under %q", row, kv.Pairs[0].Value)
 	}
 
@@ -162,7 +162,7 @@ func TestAClientWithoutViewEventsIsToldWhichRoleAndNotWarned(t *testing.T) {
 // Whether the realm records them is one of the settings it withheld.
 func TestFailedLoginsAreNotKnownWhereTheSettingsAreWithheld(t *testing.T) {
 	eachPartialRealm(t, func(t *testing.T, f *fakeKeycloak) {
-		if row, _ := failedLoginsRow(t, f); row.Value != "not known" || row.Status != view.StatusPlain {
+		if row, _ := failedLoginsRow(t, f); row.Value != "not known" || row.Status != view.GradePlain {
 			t.Errorf("row = %+v", row)
 		}
 		if askedForEvents(f) {

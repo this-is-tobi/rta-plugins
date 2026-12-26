@@ -135,7 +135,7 @@ func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 				}
 				// A state somebody chose, and nothing to act on.
 				if p.Archived {
-					m.say(view.Pair{Key: "project", Value: "archived", Status: view.StatusPlain})
+					m.say(view.Pair{Key: "project", Value: "archived", Status: view.GradePlain})
 				}
 			}
 		}
@@ -158,7 +158,7 @@ func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 		if !req.Bool("detail") {
 			if s.token == "" {
 				return m.summary(view.Pair{Key: "account", Value: "anonymous, a token shows what waits on you",
-					Status: view.StatusPlain}), nil
+					Status: view.GradePlain}), nil
 			}
 			return m.summary(), nil
 		}

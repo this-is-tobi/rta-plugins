@@ -141,7 +141,7 @@ func (s *session) glance(ctx context.Context, detail bool) (view.KeyValue, glanc
 	setting := func(key, value string, off bool) {
 		row := view.Pair{Key: key, Value: value}
 		if off {
-			row.Status = "warn"
+			row.Status = view.GradeWarn
 		}
 		rows = append(rows, row)
 	}
@@ -159,7 +159,7 @@ func (s *session) glance(ctx context.Context, detail bool) (view.KeyValue, glanc
 	case verr != nil:
 		unreadRow("failed logins", verr.Message)
 	case failed.why != "":
-		rows = append(rows, view.Pair{Key: "failed logins", Value: failed.why, Status: view.StatusPlain})
+		rows = append(rows, view.Pair{Key: "failed logins", Value: failed.why, Status: view.GradePlain})
 	default:
 		count("failed logins", failed.text(), "failed_logins", failed.n)
 	}
@@ -188,7 +188,7 @@ func (s *session) glance(ctx context.Context, detail bool) (view.KeyValue, glanc
 
 	// The name is whoever's made the realm, and grades nothing by the word it
 	// begins with.
-	identity := view.Pair{Key: "realm", Value: listed(realm.Realm), Status: view.StatusPlain}
+	identity := view.Pair{Key: "realm", Value: listed(realm.Realm), Status: view.GradePlain}
 	if realm.partial() {
 		unreadRow("settings", s.settingsDenied().Message)
 	} else {
@@ -203,7 +203,7 @@ func (s *session) glance(ctx context.Context, detail bool) (view.KeyValue, glanc
 			identity.Value += " · enabled"
 		} else {
 			identity.Value += " · disabled"
-			identity.Status = "fail"
+			identity.Status = view.GradeFail
 			fails = append(fails, "realm disabled")
 		}
 		warns = append(warns, realm.protectionsOff()...)
@@ -214,7 +214,7 @@ func (s *session) glance(ctx context.Context, detail bool) (view.KeyValue, glanc
 	rows = append(rows, identity)
 	if detail {
 		if realm.BrowserFlow != "" {
-			rows = append(rows, view.Pair{Key: "browser flow", Value: listed(realm.BrowserFlow), Status: view.StatusPlain})
+			rows = append(rows, view.Pair{Key: "browser flow", Value: listed(realm.BrowserFlow), Status: view.GradePlain})
 		}
 		// The version is on /admin/serverinfo, which Keycloak answers in full
 		// to a master-realm admin and as a stripped-down document — themes,
@@ -268,13 +268,13 @@ func glanceVerdict(fails, warns, unread []string) view.Pair {
 		texts = append(texts, strings.Join(unread, ", ")+" could not be read")
 	}
 	if len(texts) == 0 {
-		return view.StatusLine("ok", "")
+		return view.StatusLine(view.GradeOK, "")
 	}
-	word := "warn"
+	word := view.GradeWarn
 	if len(fails) > 0 {
-		word = "fail"
+		word = view.GradeFail
 	}
-	room := valueRoom - utf8.RuneCountInString(word+" — ")
+	room := valueRoom - utf8.RuneCountInString(string(word)+" — ")
 	for k := len(texts); k >= 1; k-- {
 		s := strings.Join(texts[:k], ", ")
 		if k < len(texts) {

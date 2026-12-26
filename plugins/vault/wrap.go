@@ -197,7 +197,7 @@ func unwrapped(secret *vaultapi.Secret) []view.Pair {
 		pairs = append(pairs,
 			view.Stored("token", auth.ClientToken),
 			view.Pair{Key: "token_accessor", Value: auth.Accessor},
-			view.Pair{Key: "token_policies", Value: strings.Join(policies, ", "), Status: view.StatusPlain},
+			view.Pair{Key: "token_policies", Value: strings.Join(policies, ", "), Status: view.GradePlain},
 			view.Pair{Key: "token_duration", Value: lasting(auth.LeaseDuration)},
 			view.Pair{Key: "token_renewable", Value: cell(auth.Renewable)})
 	}

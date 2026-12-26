@@ -34,15 +34,16 @@ const (
 // a tile's title is the first words of it.
 func TestABucketNotWrittenForLongerThanAskedIsAWarning(t *testing.T) {
 	for name, tc := range map[string]struct {
-		keys          []fakeKey
-		status, grade string
-		line, opens   string
+		keys        []fakeKey
+		status      string
+		grade       view.Grade
+		line, opens string
 	}{
 		"just within":   {writtenFor(3, theLimit-2*time.Minute), "ok", "", "newest", "1d ago ("},
-		"just past":     {writtenFor(3, theLimit+2*time.Minute), "warn — nothing written for 1d 12h", "warn", "newest", "nothing for 1d 12h (20"},
-		"long past":     {writtenFor(3, 9*24*time.Hour+3*time.Hour+time.Minute), "warn — nothing written for 9d 3h", "warn", "newest", "nothing for 9d 3h (20"},
+		"just past":     {writtenFor(3, theLimit+2*time.Minute), "warn — nothing written for 1d 12h", view.GradeWarn, "newest", "nothing for 1d 12h (20"},
+		"long past":     {writtenFor(3, 9*24*time.Hour+3*time.Hour+time.Minute), "warn — nothing written for 9d 3h", view.GradeWarn, "newest", "nothing for 9d 3h (20"},
 		"in an hour":    {writtenFor(3, -time.Hour), "ok", "", "newest", "in "},
-		"holds nothing": {nil, "warn — holds no objects", "warn", "objects", "no objects"},
+		"holds nothing": {nil, "warn — holds no objects", view.GradeWarn, "objects", "no objects"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newBucketFake(t, "backups", tc.keys)
@@ -79,7 +80,7 @@ func TestABucketNobodyAskedAboutIsNeverStale(t *testing.T) {
 			for _, f := range []*bucketFake{newBucketFake(t, "backups", writtenFor(3, year)), newBucketFake(t, "backups", nil),
 				newBucketFake(t, "backups", writtenFor(1500, year))} {
 				tile := tileOf(t, f, asked())
-				if got := pairOf(tile, "status"); got != view.StatusLine("ok", "") {
+				if got := pairOf(tile, "status"); got != view.StatusLine(view.GradeOK, "") {
 					t.Errorf("status = %+v, want ok", got)
 				}
 				for _, key := range []string{"newest", "objects"} {
@@ -93,7 +94,7 @@ func TestABucketNobodyAskedAboutIsNeverStale(t *testing.T) {
 			if got, want := keysOf(kv), "status,buckets,exports,backups,media,address"; got != want {
 				t.Errorf("the account's rows = %s, want %s", got, want)
 			}
-			if got := pairOf(kv, "status"); got != view.StatusLine("ok", "") {
+			if got := pairOf(kv, "status"); got != view.StatusLine(view.GradeOK, "") {
 				t.Errorf("the account's status = %+v, want ok", got)
 			}
 			if _, counted := kv.Numbers["buckets_stale"]; counted {
@@ -110,7 +111,7 @@ func TestABucketReadInPartIsNeverStaleAndIsNotCalledOk(t *testing.T) {
 	old := newBucketFake(t, "backups", writtenFor(2500, 9*24*time.Hour))
 	page := detailWith(t, old, map[string]any{"stale-after": "36h"})
 	for form, kv := range map[string]view.KeyValue{"the tile": tileOf(t, old, map[string]any{"stale-after": "36h"}), "the detail": page.Items[0].View.(view.KeyValue)} {
-		if got, want := pairOf(kv, "status"), (view.Pair{Key: "status", Value: untoldLine, Status: view.StatusPlain}); got != want {
+		if got, want := pairOf(kv, "status"), (view.Pair{Key: "status", Value: untoldLine, Status: view.GradePlain}); got != want {
 			t.Errorf("%s: status = %+v, want %+v", form, got, want)
 		}
 	}
@@ -145,15 +146,15 @@ func TestTheStaleBucketsOfAnAccountAreNamedAndComeFirst(t *testing.T) {
 	a.buckets["photos"].listDenied = true
 	asked := map[string]any{"stale-after": "36h"}
 	kv := tileOn(t, a, asked)
-	if got, want := pairOf(kv, "status"), view.StatusLine("warn", "exports: holds no objects, and 1 more"); got != want {
+	if got, want := pairOf(kv, "status"), view.StatusLine(view.GradeWarn, "exports: holds no objects, and 1 more"); got != want {
 		t.Errorf("status = %+v, want %+v", got, want)
 	}
 	if got, want := keysOf(kv), "status,buckets,exports,backups,photos,media,logs,address"; got != want {
 		t.Errorf("rows = %s, want %s", got, want)
 	}
 	for key, want := range map[string]view.Pair{
-		"exports": {Key: "exports", Value: "no objects", Status: "warn"},
-		"backups": {Key: "backups", Value: "nothing for 9d 0h · 3.0 KiB · 3 objects", Status: "warn"},
+		"exports": {Key: "exports", Value: "no objects", Status: view.GradeWarn},
+		"backups": {Key: "backups", Value: "nothing for 9d 0h · 3.0 KiB · 3 objects", Status: view.GradeWarn},
 	} {
 		if got := pairOf(kv, key); got != want {
 			t.Errorf("%s = %+v, want %+v", key, got, want)
@@ -177,8 +178,8 @@ func TestTheStaleBucketsOfAnAccountAreNamedAndComeFirst(t *testing.T) {
 	if got, want := order(table), "exports,backups,photos,media,logs"; got != want {
 		t.Errorf("the table's rows = %s, want %s", got, want)
 	}
-	for i, want := range []string{"warn", "warn", "warn", view.StatusPlain, "ok"} {
-		if got := table.GradeWord(i, 1); got != want {
+	for i, want := range []view.Grade{view.GradeWarn, view.GradeWarn, view.GradeWarn, view.GradePlain, view.GradeOK} {
+		if got := table.Grade(i, 1); got != want {
 			t.Errorf("row %d of the table is graded %q, want %q", i, got, want)
 		}
 	}
@@ -193,7 +194,7 @@ func TestTheStaleBucketsOfAnAccountAreNamedAndComeFirst(t *testing.T) {
 func TestAnAccountWithABucketNobodyCanTellOfIsNotCalledOk(t *testing.T) {
 	month := 30 * 24 * time.Hour
 	a := newAccount(t, map[string][]fakeKey{"logs": writtenFor(2, time.Hour), "media": writtenFor(1500, month)})
-	want := view.Pair{Key: "status", Value: "cannot tell when media was last written — read in part", Status: view.StatusPlain}
+	want := view.Pair{Key: "status", Value: "cannot tell when media was last written — read in part", Status: view.GradePlain}
 	if got := pairOf(tileOn(t, a, map[string]any{"stale-after": "36h"}), "status"); got != want {
 		t.Errorf("status = %+v, want %+v", got, want)
 	}
@@ -212,7 +213,7 @@ func TestTheRowOfTheRestCountsTheStaleOnesItHides(t *testing.T) {
 		many[fmt.Sprintf("bucket%d", i)] = writtenFor(1, 9*24*time.Hour+time.Duration(i)*time.Minute)
 	}
 	kv := tileOn(t, newAccount(t, many), map[string]any{"stale-after": "36h"})
-	if got, want := pairOf(kv, "more"), (view.Pair{Key: "more", Value: "4 buckets, 3 not written lately", Status: "warn"}); got != want {
+	if got, want := pairOf(kv, "more"), (view.Pair{Key: "more", Value: "4 buckets, 3 not written lately", Status: view.GradeWarn}); got != want {
 		t.Errorf("more = %+v, want %+v", got, want)
 	}
 

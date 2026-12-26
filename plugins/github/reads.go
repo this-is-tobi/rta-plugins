@@ -319,13 +319,10 @@ func stateWord(state string) string {
 // stateCell grades open, merged and closed the way a reader scans for them:
 // open is work in flight, and closed without a merge is work dropped.
 func stateCell(state string) view.Cell {
-	switch state {
-	case "open":
-		return view.Status(state, "ok")
-	case "merged":
-		return view.Status(state, "info")
+	if state == "open" {
+		return view.Status(state, view.GradeOK)
 	}
-	return view.Status(state, "off")
+	return view.Status(state, view.GradeInfo)
 }
 
 func issueShowCapability() plugin.Capability {
@@ -679,7 +676,7 @@ func runPRShow(ctx context.Context, req plugin.Request) (view.View, error) {
 				// repository: a refusal is said, and warning of it on every page
 				// would ask for what nobody can change.
 				if verr.Code == "github.denied" {
-					unread.Status = view.StatusPlain
+					unread.Status = view.GradePlain
 				}
 				rows = append(rows, unread)
 			} else {
@@ -709,7 +706,7 @@ func mergeable(p prRep) view.Pair {
 	case p.Mergeable == nil:
 		line.Value = "not computed yet; ask again in a moment"
 	case !*p.Mergeable:
-		line.Value, line.Status = "no — conflicts with "+p.Base.Ref, "warn"
+		line.Value, line.Status = "no — conflicts with "+p.Base.Ref, view.GradeWarn
 	case p.MergeableState != "" && p.MergeableState != "clean":
 		line.Value = "yes, " + p.MergeableState
 	}
@@ -719,9 +716,9 @@ func mergeable(p prRep) view.Pair {
 // checksGrade is the word the tally is graded by, which starts with a number and
 // says none itself: a failure whatever else passed, and ok once every one that
 // ran to a verdict passed. Until then, or with one cancelled, there is no verdict.
-func checksGrade(runs []checkRunRep) string {
+func checksGrade(runs []checkRunRep) view.Grade {
 	if failedChecks(runs) != "" {
-		return "fail"
+		return view.GradeFail
 	}
 	passed := false
 	for _, r := range runs {
@@ -734,7 +731,7 @@ func checksGrade(runs []checkRunRep) string {
 		}
 	}
 	if passed {
-		return "ok"
+		return view.GradeOK
 	}
 	return ""
 }
@@ -855,15 +852,15 @@ func runRunList(ctx context.Context, req plugin.Request) (view.View, error) {
 // that has not ended is neither: quiet, it was sorted behind them and read as over.
 func runCell(r runRep) view.Cell {
 	if r.Status != "completed" {
-		return view.Status(strings.ReplaceAll(r.Status, "_", " "), "running")
+		return view.Status(strings.ReplaceAll(r.Status, "_", " "), view.GradeRunning)
 	}
 	switch r.Conclusion {
 	case "success":
-		return view.Status(r.Conclusion, "ok")
+		return view.Status(r.Conclusion, view.GradeOK)
 	case "failure", "timed_out", "startup_failure":
-		return view.Status(strings.ReplaceAll(r.Conclusion, "_", " "), "fail")
+		return view.Status(strings.ReplaceAll(r.Conclusion, "_", " "), view.GradeFail)
 	case "skipped", "cancelled", "neutral":
-		return view.Status(r.Conclusion, "off")
+		return view.Status(r.Conclusion, view.GradeInfo)
 	}
-	return view.Status(strings.ReplaceAll(r.Conclusion, "_", " "), "warn")
+	return view.Status(strings.ReplaceAll(r.Conclusion, "_", " "), view.GradeWarn)
 }

@@ -148,7 +148,7 @@ func runTransitDecrypt(ctx context.Context, req plugin.Request) (view.View, erro
 		// one is refused on its way to the host, and the whole page with it.
 		if !format.PlainText(plaintext) {
 			return view.KeyValue{Pairs: []view.Pair{
-				{Key: "plaintext (base64)", Value: encoded, Status: view.StatusPlain},
+				{Key: "plaintext (base64)", Value: encoded, Status: view.GradePlain},
 			}}, nil
 		}
 		return view.KeyValue{Pairs: []view.Pair{view.Stored("plaintext", string(plaintext))}}, nil

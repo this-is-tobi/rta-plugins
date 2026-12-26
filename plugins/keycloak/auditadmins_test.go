@@ -45,7 +45,7 @@ func TestTheAdministratorsOfTheRealmThatAdministersTheServerAreNamed(t *testing.
 
 	f = administering(t)
 	f.deny = []string{"/roles/admin/users"}
-	expect(t, graded(t, auditOf(t, f, map[string]any{"detail": true})), "admin", findings.Info, "could not be read")
+	expect(t, graded(t, auditOf(t, f, map[string]any{"detail": true})), "admin", findings.Unchecked, "could not be read")
 	if tally := auditTally(t, f); !strings.HasSuffix(tally, ", 1 check could not run") {
 		t.Errorf("overall = %q, want the administrators counted as not read", tally)
 	}
@@ -56,7 +56,7 @@ func TestTheAdministratorsOfTheRealmThatAdministersTheServerAreNamed(t *testing.
 func TestARealmThatShowsNoClientOfItsAdministratorsIsNotSaidToHaveNone(t *testing.T) {
 	f := administering(t)
 	f.answer("/clients", []obj{{"id": "app", "clientId": "app", "enabled": true, "bearerOnly": true}})
-	expect(t, graded(t, auditOf(t, f, map[string]any{"detail": true})), "realm-admin", findings.Info,
+	expect(t, graded(t, auditOf(t, f, map[string]any{"detail": true})), "realm-admin", findings.Unchecked,
 		"neither realm-management nor demo-realm is among the clients this service account is shown")
 	if tally := auditTally(t, f); !strings.HasSuffix(tally, ", 1 check could not run") {
 		t.Errorf("overall = %q, want the administrators counted as not read", tally)
@@ -146,7 +146,7 @@ func TestNamesPastANumberAreCounted(t *testing.T) {
 		users = append(users, obj{"id": fmt.Sprint(i), "username": fmt.Sprintf("user-%d", i), "enabled": true})
 	}
 	f.answer("/users", users)
-	expect(t, graded(t, auditOf(t, f, map[string]any{"detail": true})), "coverage-unread", findings.Info, "user-3, user-4 and 2 more")
+	expect(t, graded(t, auditOf(t, f, map[string]any{"detail": true})), "coverage-unread", findings.Unchecked, "user-3, user-4 and 2 more")
 }
 
 func TestARealmNobodyAdministersDirectlySaysSo(t *testing.T) {
@@ -160,7 +160,7 @@ func TestARealmNobodyAdministersDirectlySaysSo(t *testing.T) {
 func TestAListOfClientsThatCannotBeReadIsNotSearchedTwice(t *testing.T) {
 	f := newFakeKeycloak(t)
 	f.fail = map[string]int{"/demo/clients": http.StatusInternalServerError}
-	expect(t, graded(t, auditOf(t, f, map[string]any{"detail": true})), "realm-admin", findings.Info, "could not be read")
+	expect(t, graded(t, auditOf(t, f, map[string]any{"detail": true})), "realm-admin", findings.Unchecked, "could not be read")
 	for _, p := range f.paths() {
 		if strings.Contains(p, "clientId=demo-realm") {
 			t.Errorf("asked %s after the list was refused", p)

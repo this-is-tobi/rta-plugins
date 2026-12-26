@@ -320,7 +320,7 @@ func TestADocumentsOwnWordsAreNotReadAsAVerdict(t *testing.T) {
 	if at < 0 {
 		t.Fatal("inspect shows no title")
 	}
-	if got := v.(view.KeyValue).Pairs[at]; got.Value != title || got.Status != view.StatusPlain {
+	if got := v.(view.KeyValue).Pairs[at]; got.Value != title || got.Status != view.GradePlain {
 		t.Errorf("title = %q graded %q, want the document's words graded by nothing", got.Value, got.Status)
 	}
 }

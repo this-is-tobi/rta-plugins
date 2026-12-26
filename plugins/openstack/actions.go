@@ -202,11 +202,11 @@ func serverAction(action, verb, doing string) func(context.Context, plugin.Reque
 			// The names are other people's, and what the server was is what this
 			// call has just changed: none of them is a verdict on what was done.
 			return view.KeyValue{Pairs: []view.Pair{
-				{Key: doing, Value: sv.Name, Status: view.StatusPlain},
+				{Key: doing, Value: sv.Name, Status: view.GradePlain},
 				{Key: "id", Value: sv.ID},
-				{Key: "was", Value: sv.Status, Status: view.StatusPlain},
-				{Key: "project", Value: s.project, Status: view.StatusPlain},
-				{Key: "region", Value: s.regionOf(computeTypes), Status: view.StatusPlain},
+				{Key: "was", Value: sv.Status, Status: view.GradePlain},
+				{Key: "project", Value: s.project, Status: view.GradePlain},
+				{Key: "region", Value: s.regionOf(computeTypes), Status: view.GradePlain},
 			}}, nil
 		})
 	}
@@ -420,12 +420,12 @@ func runVolumeSnapshot(ctx context.Context, req plugin.Request) (view.View, erro
 			return nil, verr
 		}
 		return view.KeyValue{Pairs: []view.Pair{
-			{Key: "snapshot", Value: made.Snapshot.Name, Status: view.StatusPlain},
+			{Key: "snapshot", Value: made.Snapshot.Name, Status: view.GradePlain},
 			{Key: "id", Value: made.Snapshot.ID},
 			{Key: "status", Value: made.Snapshot.Status},
-			{Key: "of volume", Value: firstOf(vol.Name, vol.ID), Status: view.StatusPlain},
-			{Key: "project", Value: s.project, Status: view.StatusPlain},
-			{Key: "region", Value: s.regionOf(volumeTypes), Status: view.StatusPlain},
+			{Key: "of volume", Value: firstOf(vol.Name, vol.ID), Status: view.GradePlain},
+			{Key: "project", Value: s.project, Status: view.GradePlain},
+			{Key: "region", Value: s.regionOf(volumeTypes), Status: view.GradePlain},
 		}}, nil
 	})
 }

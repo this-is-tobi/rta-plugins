@@ -155,7 +155,7 @@ func statusView(ctx context.Context, db *sql.DB, req plugin.Request) (view.View,
 // named and the reader could do nothing with.
 func statusPairs(info serverInfo, req plugin.Request) []view.Pair {
 	pairs := []view.Pair{
-		{Key: "server", Value: req.Reached(address(req)), Status: view.StatusPlain},
+		{Key: "server", Value: req.Reached(address(req)), Status: view.GradePlain},
 		{Key: "flavour", Value: info.flavour},
 		{Key: "version", Value: info.version},
 		{Key: "uptime", Value: format.Uptime(info.uptime)},
@@ -163,7 +163,7 @@ func statusPairs(info serverInfo, req plugin.Request) []view.Pair {
 		{Key: "running", Value: strconv.FormatInt(info.othersRunning(), 10)},
 	}
 	if dbName := req.String("database"); dbName != "" {
-		pairs = append(pairs, view.Pair{Key: "database", Value: dbName, Status: view.StatusPlain})
+		pairs = append(pairs, view.Pair{Key: "database", Value: dbName, Status: view.GradePlain})
 	}
 	return pairs
 }
@@ -338,7 +338,7 @@ func (o overviewFacts) summary(req plugin.Request) view.KeyValue {
 	} else {
 		server = serverText(req.Reached(address(req)), info)
 	}
-	add(view.Pair{Key: "server", Value: server, Status: view.StatusPlain})
+	add(view.Pair{Key: "server", Value: server, Status: view.GradePlain})
 	return view.KeyValue{Pairs: append([]view.Pair{found.line()}, rows...), Numbers: numbers}
 }
 

@@ -56,7 +56,7 @@ func (g *morningGitLab) tile(inputs map[string]any) view.KeyValue {
 func lines(kv view.KeyValue) []string {
 	out := make([]string, 0, len(kv.Pairs))
 	for _, p := range kv.Pairs {
-		out = append(out, strings.TrimSuffix(p.Key+": "+p.Value+" ["+p.Status+"]", " []"))
+		out = append(out, strings.TrimSuffix(p.Key+": "+p.Value+" ["+string(p.Status)+"]", " []"))
 	}
 	return out
 }
@@ -138,11 +138,11 @@ func TestYourWorkNeverColoursTheTile(t *testing.T) {
 	g.routes[pipelinesKey] = reply{body: pipelinesBody(glPipeline(42, "success", before(3*hour)))}
 	g.routes[incidentsKey] = reply{body: `[]`, total: "0"}
 	kv := g.tile(nil)
-	if status := lineOf(t, kv, "status"); status.Status != "ok" || status.Value != "ok" {
+	if status := lineOf(t, kv, "status"); status.Status != view.GradeOK || status.Value != "ok" {
 		t.Errorf("status = %+v over reviews, your own merge requests and an issue", status)
 	}
 	for _, key := range []string{"reviews", "my MRs", "assigned"} {
-		if got := lineOf(t, kv, key).Status; got != "" && got != view.StatusPlain {
+		if got := lineOf(t, kv, key).Status; got != "" && got != view.GradePlain {
 			t.Errorf("%s is graded %q", key, got)
 		}
 	}

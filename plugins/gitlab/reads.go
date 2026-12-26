@@ -150,13 +150,10 @@ func stateName(state string) string {
 // stateCell grades open, merged and closed the way a reader scans for them:
 // open is work in flight, and closed without a merge is work dropped.
 func stateCell(state string) view.Cell {
-	switch state {
-	case "opened":
-		return view.Status("open", "ok")
-	case "merged":
-		return view.Status(state, "info")
+	if state == "opened" {
+		return view.Status("open", view.GradeOK)
 	}
-	return view.Status(state, "off")
+	return view.Status(state, view.GradeInfo)
 }
 
 // --- projects --------------------------------------------------------------
@@ -612,7 +609,7 @@ func runMRShow(ctx context.Context, req plugin.Request) (view.View, error) {
 		}
 		if p := m.HeadPipeline; p != nil {
 			rows = append(rows, view.Pair{Key: "pipeline", Value: p.Status + " (#" + strconv.FormatInt(p.ID, 10) + ")",
-				Status: pipelineCell(p.Status).Value})
+				Status: view.Grade(pipelineCell(p.Status).Value)})
 			if p.Status == "failed" {
 				var jobs []jobRep
 				q := url.Values{"scope[]": {"failed"}, "per_page": {"100"}}
@@ -638,12 +635,12 @@ func runMRShow(ctx context.Context, req plugin.Request) (view.View, error) {
 // target. Only a conflict is graded: the others are a step the merge request has
 // yet to take, and the lines beside this one have the pipeline and the approvals.
 func mergeStatus(m mrRep) view.Pair {
-	line := view.Pair{Key: "merge status", Status: view.StatusPlain}
+	line := view.Pair{Key: "merge status", Status: view.GradePlain}
 	switch {
 	case m.State != "opened":
 		line.Value = "—"
 	case m.HasConflicts, m.DetailedMergeStatus == "conflict":
-		line.Value, line.Status = "conflicts with "+m.TargetBranch, "warn"
+		line.Value, line.Status = "conflicts with "+m.TargetBranch, view.GradeWarn
 	case m.DetailedMergeStatus != "":
 		line.Value = strings.ReplaceAll(m.DetailedMergeStatus, "_", " ")
 	default:
@@ -733,15 +730,13 @@ func runPipelineList(ctx context.Context, req plugin.Request) (view.View, error)
 func pipelineCell(status string) view.Cell {
 	switch status {
 	case "success":
-		return view.Status(status, "ok")
+		return view.Status(status, view.GradeOK)
 	case "failed":
-		return view.Status(status, "fail")
+		return view.Status(status, view.GradeFail)
 	case "running", "pending", "created", "preparing", "waiting_for_resource", "waiting_for_callback":
-		return view.Status(strings.ReplaceAll(status, "_", " "), "running")
-	case "scheduled", "manual":
-		return view.Status(status, "info")
-	case "skipped", "canceled", "canceling":
-		return view.Status(status, "off")
+		return view.Status(strings.ReplaceAll(status, "_", " "), view.GradeRunning)
+	case "scheduled", "manual", "skipped", "canceled", "canceling":
+		return view.Status(status, view.GradeInfo)
 	}
-	return view.Status(strings.ReplaceAll(status, "_", " "), "warn")
+	return view.Status(strings.ReplaceAll(status, "_", " "), view.GradeWarn)
 }

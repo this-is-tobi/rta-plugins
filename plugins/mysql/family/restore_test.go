@@ -220,7 +220,7 @@ func TestADatabaseNamedLikeAGradeDoesNotColourTheReceipt(t *testing.T) {
 		if p.Key != "into" {
 			continue
 		}
-		if got := receipt.GradeWord(i); got != view.StatusPlain {
+		if got := receipt.Grade(i); got != view.GradePlain {
 			t.Errorf("into: %s is graded %q", p.Value, got)
 		}
 		return

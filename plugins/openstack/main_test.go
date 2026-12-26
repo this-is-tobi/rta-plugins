@@ -301,10 +301,10 @@ func TestAStatusIsDeclaredForWhatItMeans(t *testing.T) {
 		"/network/v2.0/floatingips": `{"floatingips":[{"id":"1","status":"ACTIVE","port_id":"p"},{"id":"2","status":"DOWN","port_id":"p"},
 			{"id":"3","status":"ERROR","port_id":"p"},{"id":"4","status":"DOWN"}]}`,
 	})
-	for id, want := range map[string][]string{
-		"openstack.server.list":     {"ok", "fail", "off", "unknown", "running"},
-		"openstack.network.list":    {"ok", "fail", "fail", "running"},
-		"openstack.floatingip.list": {"ok", "fail", "fail", "warn"},
+	for id, want := range map[string][]view.Grade{
+		"openstack.server.list":     {view.GradeOK, view.GradeFail, view.GradeInfo, view.GradeWarn, view.GradeRunning},
+		"openstack.network.list":    {view.GradeOK, view.GradeFail, view.GradeFail, view.GradeRunning},
+		"openstack.floatingip.list": {view.GradeOK, view.GradeFail, view.GradeFail, view.GradeWarn},
 	} {
 		v, err := run(t, id, appCred(f))
 		if err != nil {
@@ -316,7 +316,7 @@ func TestAStatusIsDeclaredForWhatItMeans(t *testing.T) {
 		}
 		at := slices.IndexFunc(table.Columns, func(c view.Column) bool { return c.Kind == view.KindStatus })
 		for i, word := range want {
-			if got := table.Value(i, at); got != word {
+			if got := table.Declared(i, at); got != word {
 				t.Errorf("%s: %q is declared %q, want %q", id, table.Rows[i][at], got, word)
 			}
 		}
@@ -329,24 +329,24 @@ func TestAStatusIsDeclaredForWhatItMeans(t *testing.T) {
 func TestWhatIsUnderWayIsNotDeclaredFinished(t *testing.T) {
 	for what, cell := range map[string]struct {
 		grade func(string) view.Cell
-		words map[string][]string
+		words map[view.Grade][]string
 	}{
-		"server": {serverCell, map[string][]string{
-			"running": {"BUILD", "REBUILD", "REBOOT", "HARD_REBOOT", "RESIZE", "REVERT_RESIZE", "MIGRATING", "PASSWORD"},
+		"server": {serverCell, map[view.Grade][]string{
+			view.GradeRunning: {"BUILD", "REBUILD", "REBOOT", "HARD_REBOOT", "RESIZE", "REVERT_RESIZE", "MIGRATING", "PASSWORD"},
 			// The first waits for somebody to accept the new size, for as long as nobody does.
-			"info": {"VERIFY_RESIZE", "RESCUE", "SOFT_DELETED", "DELETED", "A_STATE_OF_TOMORROW"},
+			view.GradeInfo: {"VERIFY_RESIZE", "RESCUE", "SOFT_DELETED", "DELETED", "A_STATE_OF_TOMORROW"},
 		}},
-		"network": {networkCell, map[string][]string{"running": {"BUILD"}, "info": {"A_STATE_OF_TOMORROW"}}},
-		"volume": {volumeCell, map[string][]string{
-			"running": {"creating", "attaching", "detaching", "deleting", "extending", "retyping", "uploading",
+		"network": {networkCell, map[view.Grade][]string{view.GradeRunning: {"BUILD"}, view.GradeInfo: {"A_STATE_OF_TOMORROW"}}},
+		"volume": {volumeCell, map[view.Grade][]string{
+			view.GradeRunning: {"creating", "attaching", "detaching", "deleting", "extending", "retyping", "uploading",
 				"downloading", "backing-up", "restoring-backup"},
-			"info": {"reserved", "maintenance", "awaiting-transfer", "a-state-of-tomorrow"},
-			"fail": {"error", "error_deleting", "error_extending"},
+			view.GradeInfo: {"reserved", "maintenance", "awaiting-transfer", "a-state-of-tomorrow"},
+			view.GradeFail: {"error", "error_deleting", "error_extending"},
 		}},
 	} {
 		for want, words := range cell.words {
 			for _, word := range words {
-				if got := cell.grade(word); got.Value != want {
+				if got := cell.grade(word); got.Value != string(want) {
 					t.Errorf("a %s that is %s is declared %q, want %q", what, word, got.Value, want)
 				}
 			}
@@ -397,7 +397,7 @@ func TestWhatAnActDidIsNotGradedByTheNameItWasDoneTo(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, p := range v.(view.KeyValue).Pairs {
-			if p.Key != "id" && p.Key != view.StatusKey && p.Status != view.StatusPlain {
+			if p.Key != "id" && p.Key != view.StatusKey && p.Status != view.GradePlain {
 				t.Errorf("%s: %s %q is graded by its text", id, p.Key, p.Value)
 			}
 		}

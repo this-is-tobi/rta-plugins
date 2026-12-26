@@ -29,13 +29,13 @@ func tokenLine(secret *vaultapi.Secret, now time.Time, found *view.Verdict) view
 	if n, _ := wholeNumber(uses); n < 0 {
 		// Whatever time it had left: it was gone with the lookup that said so.
 		found.Warn("the token has no uses left")
-		return view.Pair{Key: "token", Value: "no uses left, this page spent the last one", Status: "warn"}
+		return view.Pair{Key: "token", Value: "no uses left, this page spent the last one", Status: view.GradeWarn}
 	}
 	line := view.Pair{Key: "token"}
 	text, ending := tokenExpiry(secret.Data, now)
 	if ending != "" {
 		found.Warn("the token " + ending)
-		line.Status = "warn"
+		line.Status = view.GradeWarn
 	}
 	line.Value = text
 	if spent := tokenUses(uses); spent != "" {

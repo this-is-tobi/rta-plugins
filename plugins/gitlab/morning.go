@@ -271,7 +271,7 @@ func (m *morning) readIncidents(ctx context.Context, path string) {
 		return
 	}
 	m.found.Warn(all.of("open incident"))
-	line := view.Pair{Key: "incidents", Value: all.String() + " open", Status: "warn"}
+	line := view.Pair{Key: "incidents", Value: all.String() + " open", Status: view.GradeWarn}
 	if len(incidents) > 0 {
 		newest := incidents[0]
 		opened := age(newest.CreatedAt)
@@ -418,17 +418,17 @@ func (m *morning) sayBranch(path, branch string, pipelines []pipelineRep, older 
 		return
 	}
 	t := view.Table{Columns: cols}
-	line, empty := view.Pair{Key: key, Value: "no finished pipeline", Status: view.StatusPlain}, "no finished pipelines on "+branch
+	line, empty := view.Pair{Key: key, Value: "no finished pipeline", Status: view.GradePlain}, "no finished pipelines on "+branch
 	red, judged := verdict(pipelines, older)
 	switch {
 	case red != nil:
 		m.found.Fail(branch + " is red")
 		m.numbers["red_age_seconds"] = since(red.first.CreatedAt).Seconds()
-		line.Value, line.Status = red.String(), "fail"
+		line.Value, line.Status = red.String(), view.GradeFail
 		t.Add(view.Plain(listedProject(path)), view.Plain(strconv.FormatInt(red.latest.ID, 10)), pipelineCell(red.latest.Status),
 			red.sinceCell(), view.Plain(red.brokenAt()), view.Plain(red.latest.Source), view.Ago(red.latest.CreatedAt))
 	case judged:
-		line.Value, line.Status = "ok", "ok"
+		line.Value, line.Status = "ok", view.GradeOK
 		empty = "the newest finished pipeline on " + branch + " passed"
 	}
 	m.say(line)

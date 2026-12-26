@@ -283,7 +283,7 @@ func appendTheirs(rows []view.Pair, key, value string) []view.Pair {
 	if value == "" {
 		return rows
 	}
-	return append(rows, view.Pair{Key: key, Value: value, Status: view.StatusPlain})
+	return append(rows, view.Pair{Key: key, Value: value, Status: view.GradePlain})
 }
 
 // nameCell is a name in a table's nameCol: drawn as listed draws it, and

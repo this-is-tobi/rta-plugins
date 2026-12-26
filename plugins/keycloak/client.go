@@ -136,8 +136,8 @@ func runClientShow(ctx context.Context, req plugin.Request) (view.View, error) {
 			p.PutAs("redirects", "redirect uris and web origins", originTable(c))
 		}
 		p.PutAs("scopes", "scopes", view.KeyValue{Pairs: []view.Pair{
-			{Key: "default", Value: listedAll(c.DefaultClientScopes), Status: view.StatusPlain},
-			{Key: "optional", Value: listedAll(c.OptionalClientScopes), Status: view.StatusPlain},
+			{Key: "default", Value: listedAll(c.DefaultClientScopes), Status: view.GradePlain},
+			{Key: "optional", Value: listedAll(c.OptionalClientScopes), Status: view.GradePlain},
 		}})
 		if settings := clientSettings(c); len(settings.Pairs) > 0 {
 			p.PutAs("settings", "settings", settings)

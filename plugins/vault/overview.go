@@ -334,7 +334,7 @@ func (r vaultRead) rows(now time.Time) view.KeyValue {
 			unread(key, verr)
 			return
 		}
-		add(view.Pair{Key: key, Value: view.CouldNotRead(unreadWhy(verr)), Status: view.StatusPlain})
+		add(view.Pair{Key: key, Value: view.CouldNotRead(unreadWhy(verr)), Status: view.GradePlain})
 	}
 
 	if r.leaderErr != nil {
@@ -354,7 +354,7 @@ func (r vaultRead) rows(now time.Time) view.KeyValue {
 	}
 	switch {
 	case r.tokenErr != nil && unknownToken(r.tokenErr):
-		add(view.Pair{Key: "token", Value: "not valid: expired, revoked or mistyped", Status: "fail"})
+		add(view.Pair{Key: "token", Value: "not valid: expired, revoked or mistyped", Status: view.GradeFail})
 		found.Fail("the token is not valid")
 	case r.tokenErr != nil:
 		unread("token", r.tokenErr)
@@ -372,7 +372,7 @@ func (r vaultRead) rows(now time.Time) view.KeyValue {
 			}
 			// Names whoever wrote a policy chose: one called `failover` is not a
 			// failure.
-			add(view.Pair{Key: "policies", Value: list, Status: view.StatusPlain})
+			add(view.Pair{Key: "policies", Value: list, Status: view.GradePlain})
 		}
 	}
 	if r.sealErr != nil {
@@ -413,7 +413,7 @@ func nodeLine(l *vaultapi.LeaderResponse, now time.Time, found *view.Verdict) vi
 			line.Value += " for " + format.Uptime(now.Sub(l.ActiveTime))
 		}
 	case l.LeaderAddress == "":
-		line.Value, line.Status = "standby, no active node", "fail"
+		line.Value, line.Status = "standby, no active node", view.GradeFail
 		found.Fail("no active node")
 	default:
 		line.Value = "standby (leader " + plugin.ListedName(l.LeaderAddress) + ")"
@@ -442,12 +442,12 @@ func (r vaultRead) mountsLine(found *view.Verdict) view.Pair {
 	}
 	for _, verr := range []*view.Error{r.enginesErr, r.authsErr} {
 		if verr != nil && !withheld(verr) {
-			line.Status = "warn"
+			line.Status = view.GradeWarn
 			found.Unread(line.Key)
 			return line
 		}
 	}
-	line.Status = view.StatusPlain
+	line.Status = view.GradePlain
 	return line
 }
 

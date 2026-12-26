@@ -50,7 +50,7 @@ func (g *morningGitHub) tile(inputs map[string]any) view.KeyValue {
 func lines(kv view.KeyValue) []string {
 	out := make([]string, 0, len(kv.Pairs))
 	for _, p := range kv.Pairs {
-		out = append(out, strings.TrimSuffix(p.Key+": "+p.Value+" ["+p.Status+"]", " []"))
+		out = append(out, strings.TrimSuffix(p.Key+": "+p.Value+" ["+string(p.Status)+"]", " []"))
 	}
 	return out
 }
@@ -149,11 +149,11 @@ func TestYourWorkNeverColoursTheTile(t *testing.T) {
 	g.routes["/repos/o/r/actions/runs"] = runsBody(ghRun(34, 1, "ci", "success", before(3*hour)))
 	g.searches[incidentsQ] = searchBody(0)
 	kv := g.tile(nil)
-	if status := lineOf(t, kv, "status"); status.Status != "ok" || status.Value != "ok" {
+	if status := lineOf(t, kv, "status"); status.Status != view.GradeOK || status.Value != "ok" {
 		t.Errorf("status = %+v over reviews, your own pull requests and an issue", status)
 	}
 	for _, key := range []string{"reviews", "my PRs", "assigned"} {
-		if got := lineOf(t, kv, key).Status; got != "" && got != view.StatusPlain {
+		if got := lineOf(t, kv, key).Status; got != "" && got != view.GradePlain {
 			t.Errorf("%s is graded %q", key, got)
 		}
 	}
@@ -278,13 +278,13 @@ func TestTheBudgetIsSaidOnlyWhenNearlySpent(t *testing.T) {
 				continue
 			}
 			if !tc.said {
-				if status := lineOf(t, kv, "status"); status.Status != "ok" {
+				if status := lineOf(t, kv, "status"); status.Status != view.GradeOK {
 					t.Errorf("%s of %s left, %s: status = %q", tc.left, tc.limit, name, status.Value)
 				}
 				continue
 			}
 			line := lineOf(t, kv, "requests")
-			if line.Status != "warn" || line.Value != tc.left+" of "+tc.limit+" left, back to full at 2027-01-15T08:00:00Z" ||
+			if line.Status != view.GradeWarn || line.Value != tc.left+" of "+tc.limit+" left, back to full at 2027-01-15T08:00:00Z" ||
 				line.Figure != "requests_left" || kv.Numbers["requests_left"] == 0 {
 				t.Errorf("%s: requests = %+v, numbers %v", name, line, kv.Numbers)
 			}
@@ -399,7 +399,7 @@ func TestAnAccountIsNotGradedByItsName(t *testing.T) {
 	g := healthyMorning(t)
 	g.graphqlStatus, g.graphql = http.StatusOK, strings.Replace(pullsBody(0), `"ann"`, `"failed-again"`, 1)
 	account := lineOf(t, sectionOf(t, g.page(nil), "summary").View.(view.KeyValue), "account")
-	if account.Value != "failed-again" || account.Status != view.StatusPlain {
+	if account.Value != "failed-again" || account.Status != view.GradePlain {
 		t.Errorf("account = %+v, want it plain", account)
 	}
 }

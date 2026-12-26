@@ -244,7 +244,7 @@ func runWorkspaceList(ctx context.Context, req plugin.Request) (view.View, error
 		}
 		mark := view.Plain("")
 		if selected {
-			mark = view.Status("selected", "ok")
+			mark = view.Status("selected", view.GradeOK)
 		}
 		t.Add(view.Plain(name), mark)
 	}
@@ -347,13 +347,13 @@ func runPlan(ctx context.Context, req plugin.Request) (view.View, error) {
 func actionCell(action string) view.Cell {
 	switch action {
 	case "create":
-		return view.Status(action, "ok")
+		return view.Status(action, view.GradeOK)
 	case "update", "move", "import":
-		return view.Status(action, "warn")
+		return view.Status(action, view.GradeWarn)
 	case "delete", "replace", "remove":
-		return view.Status(action, "fail")
+		return view.Status(action, view.GradeFail)
 	}
-	return view.Status(action, "info")
+	return view.Status(action, view.GradeInfo)
 }
 
 // --- overview --------------------------------------------------------------
@@ -414,7 +414,7 @@ func directoryLine(dir string, tile bool) view.Pair {
 	if tile && utf8.RuneCountInString(dir) > tileCells {
 		dir = filepath.Base(dir) + ", in " + filepath.Dir(dir)
 	}
-	return view.Pair{Key: "directory", Value: plugin.ListedName(dir), Status: view.StatusPlain}
+	return view.Pair{Key: "directory", Value: plugin.ListedName(dir), Status: view.GradePlain}
 }
 
 // driftLine says the question this page does not ask, and who does: a page that
@@ -434,7 +434,7 @@ func driftLine(req plugin.Request) view.Pair {
 	default:
 		value += " — " + planCall(req) + " plans it"
 	}
-	return view.Pair{Key: "drift", Value: value, Status: view.StatusPlain}
+	return view.Pair{Key: "drift", Value: value, Status: view.GradePlain}
 }
 
 // planCall is the plan of this very directory: the command alone would plan the one it is
@@ -510,7 +510,7 @@ func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 	if ws, verr := tf(ctx, req, readTimeout, "workspace", "show"); verr != nil {
 		missed("workspace", verr)
 	} else {
-		rows = append(rows, view.Pair{Key: "workspace", Value: plugin.ListedName(strings.TrimSpace(string(ws))), Status: view.StatusPlain})
+		rows = append(rows, view.Pair{Key: "workspace", Value: plugin.ListedName(strings.TrimSpace(string(ws))), Status: view.GradePlain})
 	}
 	if list, verr := tf(ctx, req, readTimeout, "state", "list"); verr != nil && verr.Code == noStateCode {
 		verdict.Warn("no state here")

@@ -36,39 +36,43 @@ func sealedAs(t *testing.T, changed map[string]any) string {
 // form: why it is stopped, and what opens it again.
 func TestAStoppedVaultSaysWhatOpensItAndIsAskedNothingElse(t *testing.T) {
 	const opened = "read this node's log for why; restart it if it was sealed by hand"
+	sealed := func(value string) view.Pair {
+		return view.Pair{Key: view.StatusKey, Value: value, Status: view.GradeFail}
+	}
+	notInitialized := view.Pair{Key: view.StatusKey, Value: "not initialized", Status: view.GradeWarn}
 	for name, tc := range map[string]struct {
 		changed map[string]any
 		status  view.Pair
 		next    string
 		vault   string
 	}{
-		"one share of three given": {nil, view.StatusLine("sealed", "1 of 3 key shares"),
+		"one share of three given": {nil, sealed("sealed — 1 of 3 key shares"),
 			"vault operator unseal, 2 more times, on this node", "1.19.0 · raft storage"},
-		"one share left": {map[string]any{"progress": 2}, view.StatusLine("sealed", "2 of 3 key shares"),
+		"one share left": {map[string]any{"progress": 2}, sealed("sealed — 2 of 3 key shares"),
 			"vault operator unseal, 1 more time, on this node", "1.19.0 · raft storage"},
-		"none given": {map[string]any{"progress": 0}, view.StatusLine("sealed", "0 of 3 key shares"),
+		"none given": {map[string]any{"progress": 0}, sealed("sealed — 0 of 3 key shares"),
 			"vault operator unseal, 3 times, on this node", "1.19.0 · raft storage"},
 		// t and n are the recovery key's here, which opens no Vault
 		// (https://developer.hashicorp.com/vault/docs/concepts/seal#recovery-key).
 		"a seal of a cloud's": {map[string]any{"type": "awskms", "recovery_seal": true, "recovery_seal_type": "shamir", "progress": 0},
-			view.StatusLine("sealed", "awskms has not opened it"), opened, "1.19.0 · raft storage"},
+			sealed("sealed — awskms has not opened it"), opened, "1.19.0 · raft storage"},
 		// What Vault answers when it cannot read the seal's configuration.
-		"no threshold known": {map[string]any{"t": 0, "n": 0, "progress": 0}, view.StatusLine("sealed", ""),
+		"no threshold known": {map[string]any{"t": 0, "n": 0, "progress": 0}, sealed("sealed"),
 			"vault operator unseal, on this node", "1.19.0 · raft storage"},
-		"its seal being changed": {map[string]any{"migration": true}, view.StatusLine("sealed", "its seal is being changed"),
+		"its seal being changed": {map[string]any{"migration": true}, sealed("sealed — its seal is being changed"),
 			"vault operator unseal -migrate, on this node", "1.19.0 · raft storage"},
 		"not initialized, raft": {map[string]any{"initialized": false, "t": 0, "n": 0, "progress": 0},
-			view.StatusLine("not initialized", ""),
+			notInitialized,
 			"vault operator init, or vault operator raft join to join a cluster", "1.19.0 · raft storage"},
 		"not initialized, its own storage": {map[string]any{"initialized": false, "t": 0, "n": 0, "progress": 0, "storage_type": "file"},
-			view.StatusLine("not initialized", ""), "vault operator init", "1.19.0 · file storage"},
+			notInitialized, "vault operator init", "1.19.0 · file storage"},
 		// https://developer.hashicorp.com/vault/docs/concepts/integrated-storage#removing-nodes-from-the-cluster
 		"removed from its cluster": {map[string]any{"removed_from_cluster": true, "progress": 0},
-			view.StatusLine("sealed", "removed from its cluster"),
+			sealed("sealed — removed from its cluster"),
 			"joins again only once its raft data is deleted and it is restarted", "1.19.0 · raft storage"},
-		"a version its operator hides": {map[string]any{"version": ""}, view.StatusLine("sealed", "1 of 3 key shares"),
+		"a version its operator hides": {map[string]any{"version": ""}, sealed("sealed — 1 of 3 key shares"),
 			"vault operator unseal, 2 more times, on this node", "raft storage"},
-		"no more than its state": {map[string]any{"version": "", "storage_type": ""}, view.StatusLine("sealed", "1 of 3 key shares"),
+		"no more than its state": {map[string]any{"version": "", "storage_type": ""}, sealed("sealed — 1 of 3 key shares"),
 			"vault operator unseal, 2 more times, on this node", ""},
 	} {
 		for _, detail := range []bool{false, true} {
@@ -85,7 +89,7 @@ func TestAStoppedVaultSaysWhatOpensItAndIsAskedNothingElse(t *testing.T) {
 					}
 					v = page.Items[0].View
 				}
-				want := []view.Pair{tc.status, {Key: "next", Value: tc.next, Status: view.StatusPlain}}
+				want := []view.Pair{tc.status, {Key: "next", Value: tc.next, Status: view.GradePlain}}
 				if tc.vault != "" {
 					want = append(want, view.Pair{Key: "vault", Value: tc.vault})
 				}

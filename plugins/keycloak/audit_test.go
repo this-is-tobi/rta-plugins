@@ -455,7 +455,7 @@ func TestARoleWhoseHoldersCannotBeReadSaysSo(t *testing.T) {
 	f := newFakeKeycloak(t)
 	f.deny = []string{"/roles/realm-admin/users"}
 	got := graded(t, auditOf(t, f, map[string]any{"detail": true}))
-	expect(t, got, "realm-admin", findings.Info, "could not be read")
+	expect(t, got, "realm-admin", findings.Unchecked, "could not be read")
 }
 
 // The MFA coverage count is a sentence with two exact numbers in it, so a

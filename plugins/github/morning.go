@@ -194,7 +194,7 @@ func (m *morning) readIncidents(ctx context.Context, tracker, label string) {
 		return
 	}
 	m.found.Warn(format.CountOf(total, "open incident"))
-	line := view.Pair{Key: "incidents", Value: strconv.Itoa(total) + " open", Status: "warn"}
+	line := view.Pair{Key: "incidents", Value: strconv.Itoa(total) + " open", Status: view.GradeWarn}
 	if len(issues) > 0 {
 		newest := age(issues[0].CreatedAt)
 		if total > 1 {
@@ -269,13 +269,13 @@ func (m *morning) readBranch(ctx context.Context, path, branch string) {
 	m.lists = append(m.lists, listSection(id, title, t, len(t.Rows), empty))
 
 	m.count("red_workflows", len(red))
-	line := view.Pair{Key: key, Value: "no finished run", Status: view.StatusPlain}
+	line := view.Pair{Key: key, Value: "no finished run", Status: view.GradePlain}
 	switch {
 	case len(red) > 0:
 		m.found.Fail(branch + " is red")
-		line.Value, line.Status = redNames(red), "fail"
+		line.Value, line.Status = redNames(red), view.GradeFail
 	case judged:
-		line.Value, line.Status = "ok", "ok"
+		line.Value, line.Status = "ok", view.GradeOK
 	}
 	m.say(line)
 }

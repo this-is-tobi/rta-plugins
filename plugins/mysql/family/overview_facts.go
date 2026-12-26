@@ -125,10 +125,10 @@ func serverText(address string, i serverInfo) string {
 	return address + " · " + what
 }
 
-// The two words a row or the status line is graded by.
+// The two grades a row or the status line is given.
 const (
-	gradeWarn = "warn"
-	gradeFail = "fail"
+	gradeWarn = view.GradeWarn
+	gradeFail = view.GradeFail
 )
 
 // valueWidth is how much of a line the value of a row has at 80 columns beside
@@ -164,7 +164,7 @@ func fit(text string, width int) string {
 // tile has some twenty columns for a value, and "fail — " is a third of them beside a
 // colour that says the same. What it adds to the verdict is the first of its reasons,
 // without the explanation after its dash, which the row itself has.
-func graded(key, grade, body string, found *verdict) view.Pair {
+func graded(key string, grade view.Grade, body string, found *verdict) view.Pair {
 	first, _, _ := strings.Cut(body, "; ")
 	first, _, _ = strings.Cut(first, " — ")
 	why := fit(key+": "+first, valueWidth-len(grade+" — "))
@@ -183,9 +183,9 @@ func graded(key, grade, body string, found *verdict) view.Pair {
 func gradedFacet(key string, f facet, okBody string, found *verdict) view.Pair {
 	switch f.status {
 	case "ok", "none":
-		return view.Pair{Key: key, Value: fit(okBody, valueWidth), Status: view.StatusPlain}
-	case gradeWarn, gradeFail:
-		return graded(key, f.status, firstSet(f.short, f.detail), found)
+		return view.Pair{Key: key, Value: fit(okBody, valueWidth), Status: view.GradePlain}
+	case "warn", "fail":
+		return graded(key, view.GradeOf(f.status), firstSet(f.short, f.detail), found)
 	}
 	return graded(key, gradeWarn, join(": ", f.role, f.detail), found)
 }
@@ -224,7 +224,8 @@ func (v verdict) line() view.Pair {
 	if !v.OK() || len(v.hidden) == 0 {
 		return v.Line()
 	}
-	return view.StatusLine("partial", fit(strings.Join(v.hidden, ", ")+" "+hiddenFromAccount, valueWidth-len("partial — ")))
+	why := fit(strings.Join(v.hidden, ", ")+" "+hiddenFromAccount, valueWidth-len("partial — "))
+	return view.Pair{Key: view.StatusKey, Value: "partial — " + why, Status: view.GradePlain}
 }
 
 // denied is whether a part was refused for want of a privilege.
@@ -269,7 +270,7 @@ func replicationRowOf(st state, found *verdict) view.Pair {
 	if worst == 0 && st.denied(sectionBinlog) {
 		found.hidden = append(found.hidden, string(sectionBinlog))
 		return view.Pair{Key: "replication", Value: fit(body+"; "+string(sectionBinlog)+" "+st.needs(sectionBinlog), valueWidth),
-			Status: view.StatusPlain}
+			Status: view.GradePlain}
 	}
 	return gradedFacet("replication", f, body, found)
 }

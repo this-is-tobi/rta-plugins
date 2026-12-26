@@ -323,7 +323,7 @@ func (o ownRep) merge() string {
 // "1 ready" alone would read as the whole of it.
 func (m *morning) sayYours(y you) {
 	m.lists = append(m.lists, y.ownSection(m.rows))
-	line := view.Pair{Key: "my MRs", Status: view.StatusPlain}
+	line := view.Pair{Key: "my MRs", Status: view.GradePlain}
 	if y.unread != nil {
 		line.Value = view.CouldNotRead("")
 		m.say(line)

@@ -84,7 +84,7 @@ func TestTheDirectoryIsNamedAsItsReaderKnowsIt(t *testing.T) {
 			{plugin.SurfaceMCP, false, tc.page},
 		} {
 			got := pairs(t, overviewOn(t, drawn.surface, drawn.detail, map[string]any{"dir": dir}))["directory"]
-			if got.Value != drawn.want || got.Status != view.StatusPlain {
+			if got.Value != drawn.want || got.Status != view.GradePlain {
 				t.Errorf("%s, detail %t: directory = %+v, want %q declared plain", drawn.surface, drawn.detail, got, drawn.want)
 			}
 		}
@@ -121,7 +121,7 @@ func TestTheOverviewSaysDriftIsNotCheckedAndWhatPlansIt(t *testing.T) {
 		{plugin.SurfaceMCP, false, "not checked — the `terraform_plan_show` tool plans it, behind a grant"},
 	} {
 		got := pairs(t, overviewOn(t, tc.surface, tc.detail, nil))["drift"]
-		if got.Value != tc.want || got.Status != view.StatusPlain {
+		if got.Value != tc.want || got.Status != view.GradePlain {
 			t.Errorf("%s, detail %t: drift = %+v, want %q declared plain", tc.surface, tc.detail, got, tc.want)
 		}
 	}
@@ -252,7 +252,7 @@ func TestAWorkspaceIsNotColouredByItsName(t *testing.T) {
 				t.Fatal(err)
 			}
 			got := pairs(t, v)["workspace"]
-			if got.Value != name || got.Status != view.StatusPlain {
+			if got.Value != name || got.Status != view.GradePlain {
 				t.Errorf("workspace = %+v, want %s declared plain", got, name)
 			}
 		})

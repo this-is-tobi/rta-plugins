@@ -59,7 +59,7 @@ func TestAStoredValueIsGradedByNothingAndDrawnInItsLanguage(t *testing.T) {
 			if p.Value != value {
 				t.Errorf("%s: %q came back as %q", id, value, p.Value)
 			}
-			if p.Status != view.StatusPlain {
+			if p.Status != view.GradePlain {
 				t.Errorf("%s: %q is graded %q by the page, want a line nothing grades", id, value, p.Status)
 			}
 			if p.Syntax != syntax {
@@ -108,7 +108,7 @@ func TestAPlaintextThatIsNotTextComesBackInBase64(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		want := view.Pair{Key: "plaintext (base64)", Value: encoded, Status: view.StatusPlain}
+		want := view.Pair{Key: "plaintext (base64)", Value: encoded, Status: view.GradePlain}
 		if page := v.(view.KeyValue); len(page.Pairs) != 1 || page.Pairs[0] != want {
 			t.Errorf("%q: %+v, want %+v", raw, page.Pairs, want)
 		}

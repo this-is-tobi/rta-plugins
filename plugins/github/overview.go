@@ -138,7 +138,7 @@ func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 				m.readBranch(ctx, path, r.DefaultBranch)
 				// A state somebody chose, and nothing to act on.
 				if r.Archived {
-					m.say(view.Pair{Key: "repository", Value: "archived", Status: view.StatusPlain})
+					m.say(view.Pair{Key: "repository", Value: "archived", Status: view.GradePlain})
 				}
 			}
 		}
@@ -162,7 +162,7 @@ func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 			m.readBudget(ctx)
 			if s.token == "" {
 				return m.summary(view.Pair{Key: "account", Value: "anonymous, a token shows what waits on you",
-					Status: view.StatusPlain}), nil
+					Status: view.GradePlain}), nil
 			}
 			return m.summary(), nil
 		}
@@ -230,7 +230,7 @@ func (m *morning) readBudget(ctx context.Context) {
 	}
 	m.found.Warn("the request budget is nearly spent")
 	m.count("requests_left", core.Remaining)
-	m.say(view.Pair{Key: "requests", Status: "warn", Figure: "requests_left",
+	m.say(view.Pair{Key: "requests", Status: view.GradeWarn, Figure: "requests_left",
 		Value: strconv.Itoa(core.Remaining) + " of " + strconv.Itoa(core.Limit) + " left, back to full at " +
 			time.Unix(core.Reset, 0).UTC().Format(time.RFC3339)})
 }

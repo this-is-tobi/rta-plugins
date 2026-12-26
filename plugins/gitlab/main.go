@@ -166,7 +166,7 @@ func col(name string) view.Column { return view.Column{Name: name} }
 // named is a line whose text somebody else wrote: a title, a name, a label, a
 // branch. It is drawn plain, whatever word it happens to begin with.
 func named(key, text string) view.Pair {
-	return view.Pair{Key: key, Value: text, Status: view.StatusPlain}
+	return view.Pair{Key: key, Value: text, Status: view.GradePlain}
 }
 
 func timeCol(name string) view.Column { return view.Column{Name: name, Kind: view.KindTimestamp} }

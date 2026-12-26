@@ -670,7 +670,7 @@ func TestAnAccountOfMoreThanThirtyBucketsReadsTheFirstThirtyAndSaysSo(t *testing
 	if got, want := rowOf(kv, "status"), "ok — 30 of 41 buckets read"; got != want {
 		t.Errorf("status = %q, want %q", got, want)
 	}
-	if got := pairOf(kv, "status"); got.Status != "ok" {
+	if got := pairOf(kv, "status"); got.Status != view.GradeOK {
 		t.Errorf("status = %+v, want the word it is graded by declared", got)
 	}
 	if got := rowOf(kv, "buckets"); got != "41" {
@@ -774,7 +774,7 @@ func TestAFoldedRowSaysHowManyOfTheBucketsItHidesCouldNotBeRead(t *testing.T) {
 		a.buckets[name].listDenied = true
 	}
 	kv := tileOn(t, a, map[string]any{})
-	if got, want := pairOf(kv, "more"), (view.Pair{Key: "more", Value: "8 buckets, 6 could not be read", Status: "warn"}); got != want {
+	if got, want := pairOf(kv, "more"), (view.Pair{Key: "more", Value: "8 buckets, 6 could not be read", Status: view.GradeWarn}); got != want {
 		t.Errorf("more = %+v, want %+v", got, want)
 	}
 	if got, want := rowOf(kv, "status"), "warn — 10 buckets could not be read, first b00"; got != want {
@@ -972,7 +972,7 @@ func TestTheDetailOfSeveralBucketsIsOneTableWorstFirst(t *testing.T) {
 	if got, want := keysOf(status), "status,buckets,address"; got != want {
 		t.Errorf("status block = %s, want %s", got, want)
 	}
-	if got, want := pairOf(status, "status"), view.StatusLine("warn", "photos could not be read"); got != want {
+	if got, want := pairOf(status, "status"), view.StatusLine(view.GradeWarn, "photos could not be read"); got != want {
 		t.Errorf("status = %+v, want %+v", got, want)
 	}
 	if status.Numbers["buckets"] != 5 || status.Numbers["buckets_unreadable"] != 1 {
@@ -998,8 +998,8 @@ func TestTheDetailOfSeveralBucketsIsOneTableWorstFirst(t *testing.T) {
 			}
 		}
 	}
-	for i, word := range []string{"warn", "ok", "ok", "ok", "ok"} {
-		if got := table.GradeWord(i, 1); got != word {
+	for i, word := range []view.Grade{view.GradeWarn, view.GradeOK, view.GradeOK, view.GradeOK, view.GradeOK} {
+		if got := table.Grade(i, 1); got != word {
 			t.Errorf("row %d is graded %q, want %q", i, got, word)
 		}
 	}
@@ -1018,7 +1018,7 @@ func TestTheDetailOfSeveralBucketsIsOneTableWorstFirst(t *testing.T) {
 func TestTheDetailOfSeveralBucketsSaysThePrefixItIsHeldTo(t *testing.T) {
 	a := newAccount(t, map[string][]fakeKey{"backups": numberedKeys(3), "logs": numberedKeys(1)})
 	status, _, rows := tableOn(t, a, map[string]any{"prefix": "nothing/"})
-	if got, want := pairOf(status, "prefix"), (view.Pair{Key: "prefix", Value: "nothing/", Status: view.StatusPlain}); got != want {
+	if got, want := pairOf(status, "prefix"), (view.Pair{Key: "prefix", Value: "nothing/", Status: view.GradePlain}); got != want {
 		t.Errorf("prefix = %+v, want %+v", got, want)
 	}
 	if got := rows["backups"]["Objects"]; got != "0" {
@@ -1032,7 +1032,7 @@ func TestADetailRowSaysWhichSettingFailed(t *testing.T) {
 	a := newAccount(t, map[string][]fakeKey{"backups": numberedKeys(3), "logs": numberedKeys(5)})
 	a.buckets["logs"].lifecycle = "broken"
 	status, table, rows := tableOn(t, a, map[string]any{"bucket": []string{"backups", "logs"}})
-	if got, want := pairOf(status, "status"), view.StatusLine("warn", "logs retention could not be read"); got != want {
+	if got, want := pairOf(status, "status"), view.StatusLine(view.GradeWarn, "logs retention could not be read"); got != want {
 		t.Errorf("status = %+v, want %+v", got, want)
 	}
 	if got, want := rowOf(status, "buckets"), "2 named"; got != want {
@@ -1044,7 +1044,7 @@ func TestADetailRowSaysWhichSettingFailed(t *testing.T) {
 	if got := rows["logs"]; got["Status"] != "retention could not be read" || got["Objects"] != "5" || !strings.HasPrefix(got["Retention"], "InternalError") {
 		t.Errorf("logs = %v, want the setting that failed named and the objects standing", got)
 	}
-	if got := table.GradeWord(0, 1); got != "warn" {
+	if got := table.Grade(0, 1); got != view.GradeWarn {
 		t.Errorf("logs is graded %q, want warn", got)
 	}
 }

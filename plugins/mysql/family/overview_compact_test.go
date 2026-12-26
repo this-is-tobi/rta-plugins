@@ -131,19 +131,17 @@ func TestAReplicaBehindItsSourceWarnsWithHowFarBehind(t *testing.T) {
 	})
 }
 
-// gradedRows is the rows a renderer colours for trouble, by their key: the word a row
-// declares, or the one its text begins with.
+// gradedRows is the rows a renderer colours for trouble, by their key: the grade a
+// row declares, or that of the word its text begins with.
 func gradedRows(rows []view.Pair) string {
 	var graded []string
 	for i := range rows {
 		if rows[i].Key == view.StatusKey {
 			continue
 		}
-		word := view.KeyValue{Pairs: rows}.GradeWord(i)
-		for _, trouble := range []string{gradeWarn, gradeFail, "could not be read"} {
-			if strings.HasPrefix(word, trouble) {
-				graded = append(graded, rows[i].Key+" "+trouble)
-			}
+		grade := view.KeyValue{Pairs: rows}.Grade(i)
+		if grade == gradeWarn || grade == gradeFail {
+			graded = append(graded, rows[i].Key+" "+string(grade))
 		}
 	}
 	return strings.Join(graded, ", ")
@@ -216,6 +214,9 @@ func TestAccountWithoutTheReplicationGrantIsToldWhatItNeedsAndTheStatusSaysSo(t 
 		if got, want := valueOf(rows, "status"), "partial — replication hidden from this account"; got != want {
 			t.Errorf("status = %q, want %q", got, want)
 		}
+		if got := (view.KeyValue{Pairs: rows}).Grade(0); got != view.GradePlain {
+			t.Errorf("status is graded %q, want none: a limited account is not a fault", got)
+		}
 		if got := gradedRows(rows); got != "" {
 			t.Errorf("graded rows = %q, want none: an ordinary account has nothing to repair", got)
 		}
@@ -273,7 +274,7 @@ func TestAReplicationReadThatFailsIsAWarning(t *testing.T) {
 		if got, want := valueOf(rows, "status"), "warn — replication could not be read"; got != want {
 			t.Errorf("status = %q, want %q", got, want)
 		}
-		if got := gradedRows(rows); got != "replication could not be read" {
+		if got := gradedRows(rows); got != "replication warn" {
 			t.Errorf("graded rows = %q", got)
 		}
 	})

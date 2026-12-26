@@ -11,8 +11,8 @@ import (
 func gradedLines(kv view.KeyValue) []string {
 	var got []string
 	for _, p := range kv.Pairs {
-		if p.Key != view.StatusKey && p.Status != "" && p.Status != view.StatusPlain {
-			got = append(got, p.Key+" "+p.Status)
+		if p.Key != view.StatusKey && p.Status != "" && p.Status != view.GradePlain {
+			got = append(got, p.Key+" "+string(p.Status))
 		}
 	}
 	return got
@@ -23,14 +23,14 @@ func gradedLines(kv view.KeyValue) []string {
 func TestAPageGradesTheSettingsItsVerdictNames(t *testing.T) {
 	for name, tc := range map[string]struct {
 		change obj
-		word   string
+		word   view.Grade
 		want   []string
 	}{
-		"nothing wrong":   {hardened(nil), "ok", nil},
-		"brute force off": {obj{}, "warn", []string{"brute force warn"}},
+		"nothing wrong":   {hardened(nil), view.GradeOK, nil},
+		"brute force off": {obj{}, view.GradeWarn, []string{"brute force warn"}},
 		"ssl not required, and the admin events off": {hardened(obj{"sslRequired": "none", "adminEventsEnabled": false}),
-			"warn", []string{"ssl required warn", "events warn"}},
-		"a realm that refuses every login": {hardened(obj{"enabled": false}), "fail", []string{"realm fail"}},
+			view.GradeWarn, []string{"ssl required warn", "events warn"}},
+		"a realm that refuses every login": {hardened(obj{"enabled": false}), view.GradeFail, []string{"realm fail"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newFakeKeycloak(t)
@@ -82,7 +82,7 @@ func TestALineSomebodyElseWroteIsNotGradedByIt(t *testing.T) {
 		}
 		for _, key := range keys {
 			at := slices.IndexFunc(kv.Pairs, func(p view.Pair) bool { return p.Key == key })
-			if at < 0 || kv.Pairs[at].Status != view.StatusPlain {
+			if at < 0 || kv.Pairs[at].Status != view.GradePlain {
 				t.Errorf("%s: %s is graded by its text in %+v", section, key, kv.Pairs)
 			}
 		}
@@ -91,7 +91,7 @@ func TestALineSomebodyElseWroteIsNotGradedByIt(t *testing.T) {
 
 func TestTheAuditedRealmIsNotGradedByItsName(t *testing.T) {
 	page := run(t, newFakeKeycloak(t), "keycloak.audit", map[string]any{"detail": true}).(view.Sections)
-	if kv, ok := page.Items[0].View.(view.KeyValue); !ok || kv.Pairs[0].Key != "realm" || kv.Pairs[0].Status != view.StatusPlain {
+	if kv, ok := page.Items[0].View.(view.KeyValue); !ok || kv.Pairs[0].Key != "realm" || kv.Pairs[0].Status != view.GradePlain {
 		t.Errorf("the page opens with %+v", page.Items[0].View)
 	}
 }
