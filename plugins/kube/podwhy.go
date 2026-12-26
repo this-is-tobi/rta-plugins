@@ -3,7 +3,6 @@ package main
 import (
 	"fmt"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/this-is-tobi/rta/pkg/format"
@@ -139,7 +138,7 @@ func (t termination) words() string {
 // each is as it is and since when, in place of its age. grade is what the page makes
 // of all of them, which the word of each does not say: an eviction of last month is
 // red by its word.
-func podTrouble(pods []podItem, grade string, now time.Time) view.Table {
+func podTrouble(pods []podItem, grade view.Grade, now time.Time) view.Table {
 	t := view.Table{Columns: []view.Column{
 		{Name: "namespace"},
 		{Name: "pod", Role: view.RoleTitle},
@@ -154,30 +153,13 @@ func podTrouble(pods []podItem, grade string, now time.Time) view.Table {
 	}}
 	for _, p := range pods {
 		h, reason := healthOf(p), notReadyReason(p)
-		word := grade
-		if grade != view.StatusPlain {
-			word = grade + " " + stateWord(reason)
-		}
 		since := downSince(p)
 		if finished(p.Status.Phase) {
 			since = endedAt(p)
 		}
-		t.Add(view.Plain(p.Metadata.Namespace), view.Plain(p.Metadata.Name), view.Status(reason, word), ageCell(since),
+		t.Add(view.Plain(p.Metadata.Namespace), view.Plain(p.Metadata.Name), view.Status(reason, grade), ageCell(since),
 			view.Plain(whyOf(p, now)), view.Plain(fmt.Sprintf("%d", h.restarts)), view.Plain(h.ready), view.Plain(p.Spec.NodeName))
 	}
 	t.Total = len(t.Rows)
 	return t
-}
-
-// stateWord is the state a pod's status names, in the one lower-case word a program
-// compares.
-func stateWord(status string) string {
-	word := podStatusCell(status).Value
-	if word == "" {
-		word, _, _ = strings.Cut(strings.ToLower(status), ":")
-	}
-	if strings.Trim(word, "abcdefghijklmnopqrstuvwxyz") != "" {
-		return "other"
-	}
-	return word
 }

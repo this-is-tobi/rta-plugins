@@ -5,7 +5,6 @@ import (
 	"slices"
 	"sort"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -245,15 +244,19 @@ func runNodeList(ctx context.Context, req plugin.Request) (view.View, error) {
 	return withEmpty(nodeTable(nodes.Items), "no nodes"), nil
 }
 
-// nodeStatusCell is a node's status valued as both its facts. kubectl writes
-// a cordoned node as "Ready,SchedulingDisabled", and read by its first word
-// that is "ready", the same as a node taking pods: the cordon never reached a
-// program.
+// nodeStatusCell is a node's status graded as the overview grades its node.
+// kubectl writes a cordoned node as "Ready,SchedulingDisabled", and read by its
+// first word that is "ready", the same as a node taking pods. Somebody took it
+// out of use, so it has no grade; one that went away after that is worth a
+// look, and not a node the cluster lost.
 func nodeStatusCell(h nodeHealth) view.Cell {
-	if !h.cordoned {
+	switch {
+	case !h.cordoned:
 		return view.Plain(h.status)
+	case h.ready:
+		return view.Status(h.status, view.GradePlain)
 	}
-	return view.Status(h.status, strings.ToLower(h.condition)+" schedulingdisabled")
+	return view.Status(h.status, view.GradeWarn)
 }
 
 func nodeTable(nodes []nodeItem) view.Table {

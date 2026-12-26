@@ -8,8 +8,8 @@ import (
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
-func statusesOf(pairs []view.Pair) map[string]string {
-	out := map[string]string{}
+func statusesOf(pairs []view.Pair) map[string]view.Grade {
+	out := map[string]view.Grade{}
 	for _, p := range pairs {
 		out[p.Key] = p.Status
 	}
@@ -21,9 +21,9 @@ func statusesOf(pairs []view.Pair) map[string]string {
 func TestEveryRowOfTheTileDeclaresHowItStands(t *testing.T) {
 	anUnwellCluster(t)
 	got := statusesOf(compactOf(t, map[string]any{}))
-	for key, want := range map[string]string{
-		"status": "fail", "nodes": "fail", "pods": "fail", "deployments": "fail", "certs": "fail", "quotas": "warn",
-		"pod slots": view.StatusPlain, "context": view.StatusPlain,
+	for key, want := range map[string]view.Grade{
+		"status": view.GradeFail, "nodes": view.GradeFail, "pods": view.GradeFail, "deployments": view.GradeFail, "certs": view.GradeFail, "quotas": view.GradeWarn,
+		"pod slots": view.GradePlain, "context": view.GradePlain,
 	} {
 		if got[key] != want {
 			t.Errorf("%s is graded %q, want %q", key, got[key], want)
@@ -32,9 +32,9 @@ func TestEveryRowOfTheTileDeclaresHowItStands(t *testing.T) {
 
 	aHealthyCluster(t)
 	for key, status := range statusesOf(compactOf(t, map[string]any{})) {
-		want := view.StatusPlain
+		want := view.GradePlain
 		if key == view.StatusKey {
-			want = "ok"
+			want = view.GradeOK
 		}
 		if status != want {
 			t.Errorf("%s of a healthy cluster is graded %q, want %q", key, status, want)
@@ -50,7 +50,7 @@ func TestAContextNamedLikeAVerdictHasNoColour(t *testing.T) {
 		"the tile": compactOf(t, map[string]any{}),
 		"the page": detailOf(t, nil).Items[0].View.(view.KeyValue).Pairs,
 	} {
-		if got := statusesOf(pairs)["context"]; got != view.StatusPlain {
+		if got := statusesOf(pairs)["context"]; got != view.GradePlain {
 			t.Errorf("%s: the context is graded %q", name, got)
 		}
 	}
@@ -64,15 +64,18 @@ func TestARefusalAnOrdinaryCredentialGetsIsSaidAndNotGraded(t *testing.T) {
 	forbidden := func(resource string) string {
 		return `Error from server (Forbidden): ` + resource + ` is forbidden: User "u" cannot list resource "` + resource + `" in API group "" at the cluster scope`
 	}
-	for _, tc := range []struct{ resource, stderr, key, status, grade string }{
-		{"nodes", forbidden("nodes"), "nodes", "ok — nodes could not be read", view.StatusPlain},
-		{"secrets", forbidden("secrets"), "certs", "ok — certs could not be read", view.StatusPlain},
-		{"pods", forbidden("pods"), "pods", "warn — pods could not be read", "warn"},
-		{"deployments", forbidden("deployments"), "deployments", "warn — deployments could not be read", "warn"},
+	for _, tc := range []struct {
+		resource, stderr, key, status string
+		grade                         view.Grade
+	}{
+		{"nodes", forbidden("nodes"), "nodes", "ok — nodes could not be read", view.GradePlain},
+		{"secrets", forbidden("secrets"), "certs", "ok — certs could not be read", view.GradePlain},
+		{"pods", forbidden("pods"), "pods", "warn — pods could not be read", view.GradeWarn},
+		{"deployments", forbidden("deployments"), "deployments", "warn — deployments could not be read", view.GradeWarn},
 		// Not a refusal: the read that is allowed did not come back.
-		{"nodes", `Error from server (InternalError): etcdserver: request timed out`, "nodes", "warn — nodes could not be read", "warn"},
+		{"nodes", `Error from server (InternalError): etcdserver: request timed out`, "nodes", "warn — nodes could not be read", view.GradeWarn},
 	} {
-		t.Run(tc.resource+" "+tc.grade, func(t *testing.T) {
+		t.Run(tc.resource+" "+string(tc.grade), func(t *testing.T) {
 			c := aHealthyCluster(t)
 			scriptRefusing(t, c, tc.resource, tc.stderr)
 			pairs := compactOf(t, map[string]any{})
@@ -104,8 +107,8 @@ func TestTroubleThatWasReadComesBeforeWhatWasNot(t *testing.T) {
 func TestAClusterThatDoesNotAnswerIsGradedAsOneTrouble(t *testing.T) {
 	refusingKubectl(t, "Unable to connect to the server: dial tcp 10.0.0.1:6443: i/o timeout")
 	got := statusesOf(compactOf(t, map[string]any{}))
-	for key, want := range map[string]string{
-		"status": "fail", "cluster": "fail", "what to check": view.StatusPlain, "context": view.StatusPlain,
+	for key, want := range map[string]view.Grade{
+		"status": view.GradeFail, "cluster": view.GradeFail, "what to check": view.GradePlain, "context": view.GradePlain,
 	} {
 		if got[key] != want {
 			t.Errorf("%s is graded %q, want %q", key, got[key], want)
@@ -118,10 +121,10 @@ func TestAClusterThatDoesNotAnswerIsGradedAsOneTrouble(t *testing.T) {
 func TestTheDetailedPageGradesTheNamesAndNotTheirCount(t *testing.T) {
 	anUnwellCluster(t)
 	got := statusesOf(detailOf(t, nil).Items[0].View.(view.KeyValue).Pairs)
-	for key, want := range map[string]string{
-		"status": "fail", "nodes": view.StatusPlain, "nodes not ready": "fail", "cordoned": view.StatusPlain, "under pressure": "warn",
-		"pods": view.StatusPlain, "pods not ready": "fail", "deployments short": "fail", "quotas over 80%": "warn",
-		"cert expired": "fail", "cert expiring soon": "warn", "pods over 10 restarts": "warn", "server": view.StatusPlain,
+	for key, want := range map[string]view.Grade{
+		"status": view.GradeFail, "nodes": view.GradePlain, "nodes not ready": view.GradeFail, "cordoned": view.GradePlain, "under pressure": view.GradeWarn,
+		"pods": view.GradePlain, "pods not ready": view.GradeFail, "deployments short": view.GradeFail, "quotas over 80%": view.GradeWarn,
+		"cert expired": view.GradeFail, "cert expiring soon": view.GradeWarn, "pods over 10 restarts": view.GradeWarn, "server": view.GradePlain,
 	} {
 		if got[key] != want {
 			t.Errorf("%s is graded %q, want %q", key, got[key], want)

@@ -389,9 +389,9 @@ func unanswered(sf plugin.Surface, id identity, names []string, e *view.Error, d
 	case "kube.unreachable":
 		answer = "did not answer"
 	}
-	status := view.StatusLine("fail", "the cluster "+answer)
+	status := view.StatusLine(view.GradeFail, "the cluster "+answer)
 	hint := plainRow("what to check", hintOf(sf, e))
-	why := view.Pair{Key: "cluster", Value: oneLine(answer + " — " + e.Message), Status: "fail"}
+	why := view.Pair{Key: "cluster", Value: oneLine(answer + " — " + e.Message), Status: view.GradeFail}
 	if detail {
 		return view.KeyValue{Pairs: append(append([]view.Pair{status}, id.rows()...), why, hint)}
 	}
@@ -440,7 +440,7 @@ func (p overviewPage) detail(id identity) view.View {
 	}
 	if len(p.notReady) > 0 {
 		sections = append(sections, view.Section{
-			ID: "pods", Title: "Pods that are not ready", View: podTrouble(p.notReady, "fail", p.now)})
+			ID: "pods", Title: "Pods that are not ready", View: podTrouble(p.notReady, view.GradeFail, p.now)})
 	}
 	if len(p.storm) > 0 {
 		sections = append(sections, view.Section{
@@ -449,11 +449,11 @@ func (p overviewPage) detail(id identity) view.View {
 	}
 	if len(p.failed) > 0 {
 		sections = append(sections, view.Section{
-			ID: "failed", Title: "Pods left over from a failure", View: podTrouble(p.failed, "warn", p.now)})
+			ID: "failed", Title: "Pods left over from a failure", View: podTrouble(p.failed, view.GradeWarn, p.now)})
 	}
 	if waiting := slices.Concat(p.starting, p.gated); len(waiting) > 0 {
 		sections = append(sections, view.Section{
-			ID: "starting", Title: "Pods that are starting", View: podTrouble(waiting, view.StatusPlain, p.now)})
+			ID: "starting", Title: "Pods that are starting", View: podTrouble(waiting, view.GradePlain, p.now)})
 	}
 	if p.f.depErr == nil {
 		if len(p.short) > 0 {
@@ -537,7 +537,7 @@ func (p overviewPage) clusterRows(id identity) []view.Pair {
 			pairs = append(pairs, plainRow("cordoned", truncate(cordoned, 6)))
 		}
 		if len(pressured) > 0 {
-			pairs = append(pairs, view.Pair{Key: "under pressure", Value: truncate(pressured, 6), Status: "warn"})
+			pairs = append(pairs, view.Pair{Key: "under pressure", Value: truncate(pressured, 6), Status: view.GradeWarn})
 		}
 	}
 	if p.f.podErr != nil {
@@ -549,14 +549,14 @@ func (p overviewPage) clusterRows(id identity) []view.Pair {
 			for i, pod := range p.notReady {
 				names[i] = pod.Metadata.Namespace + "/" + pod.Metadata.Name
 			}
-			pairs = append(pairs, view.Pair{Key: "pods not ready", Value: truncate(names, 6), Status: "fail"})
+			pairs = append(pairs, view.Pair{Key: "pods not ready", Value: truncate(names, 6), Status: view.GradeFail})
 		}
 		if len(p.failed) > 0 {
 			names := make([]string, len(p.failed))
 			for i, pod := range p.failed {
 				names[i] = joinWords(pod.Metadata.Namespace+"/"+pod.Metadata.Name, endedWords(pod, p.now))
 			}
-			pairs = append(pairs, view.Pair{Key: "pods failed", Value: truncate(names, 6), Status: "warn"})
+			pairs = append(pairs, view.Pair{Key: "pods failed", Value: truncate(names, 6), Status: view.GradeWarn})
 		}
 		if n := len(p.starting); n > 0 {
 			pairs = append(pairs, plainRow("pods starting", strconv.Itoa(n)))
@@ -588,7 +588,7 @@ func (p overviewPage) clusterRows(id identity) []view.Pair {
 		for i, pod := range p.storm {
 			names[i] = fmt.Sprintf("%s/%s (%d)", pod.Metadata.Namespace, pod.Metadata.Name, healthOf(pod).restarts)
 		}
-		pairs = append(pairs, view.Pair{Key: fmt.Sprintf("pods over %d restarts", restartStorm), Value: truncate(names, 6), Status: "warn"})
+		pairs = append(pairs, view.Pair{Key: fmt.Sprintf("pods over %d restarts", restartStorm), Value: truncate(names, 6), Status: view.GradeWarn})
 	}
 	pairs = append(pairs, unreadRows("deployments", p.deployments, p.f.depMiss, p.f.depErr)...)
 	if p.f.quotaErr != nil {
@@ -602,15 +602,16 @@ func (p overviewPage) clusterRows(id identity) []view.Pair {
 	if len(p.pressure) > 0 {
 		pairs = append(pairs, view.Pair{
 			Key:   plural(len(p.pressure), "quota over 80%", "quotas over 80%"),
-			Value: truncate(p.pressure, 6), Status: "warn"})
+			Value: truncate(p.pressure, 6), Status: view.GradeWarn})
 	}
 	for _, row := range []struct {
-		one, many, grade string
-		certs            []tlsCert
+		one, many string
+		grade     view.Grade
+		certs     []tlsCert
 	}{
-		{"cert expired", "certs expired", "fail", p.lapsing.expired},
-		{"cert invalid", "certs invalid", "fail", p.lapsing.invalid},
-		{"cert expiring soon", "certs expiring soon", "warn", p.lapsing.soon},
+		{"cert expired", "certs expired", view.GradeFail, p.lapsing.expired},
+		{"cert invalid", "certs invalid", view.GradeFail, p.lapsing.invalid},
+		{"cert expiring soon", "certs expiring soon", view.GradeWarn, p.lapsing.soon},
 	} {
 		if n := len(row.certs); n > 0 {
 			pairs = append(pairs, view.Pair{Key: plural(n, row.one, row.many),

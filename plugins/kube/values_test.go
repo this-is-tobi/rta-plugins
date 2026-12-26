@@ -1,6 +1,7 @@
 package main
 
 import (
+	"slices"
 	"strconv"
 	"testing"
 	"time"
@@ -26,11 +27,11 @@ func TestTheCellsCarryWhatTheirTextWasMadeFrom(t *testing.T) {
 		{"no share", shareCell("", 0), view.KindUsage, "", ""},
 		{"pressure", pctCell(12.5, true), view.KindPercent, "12.5%", "12.5"},
 		{"no pressure", pctCell(0, false), view.KindPercent, "", ""},
-		{"an init crash", podStatusCell("Init:CrashLoopBackOff"), view.KindStatus, "Init:CrashLoopBackOff", "crashloopbackoff"},
-		{"an init wait", podStatusCell("Init:0/1"), view.KindStatus, "Init:0/1", "init"},
-		{"an init exit", podStatusCell("Init:ExitCode:1"), view.KindStatus, "Init:ExitCode:1", "exitcode"},
-		{"a cordoned node", nodeStatusCell(nodeHealth{status: "Ready,SchedulingDisabled", condition: "Ready", cordoned: true}),
-			view.KindStatus, "Ready,SchedulingDisabled", "ready schedulingdisabled"},
+		{"an init crash", podStatusCell("Init:CrashLoopBackOff"), view.KindStatus, "Init:CrashLoopBackOff", ""},
+		{"an init wait", podStatusCell("Init:0/1"), view.KindStatus, "Init:0/1", "running"},
+		{"an init exit", podStatusCell("Init:ExitCode:1"), view.KindStatus, "Init:ExitCode:1", "fail"},
+		{"a cordoned node", nodeStatusCell(nodeHealth{status: "Ready,SchedulingDisabled", condition: "Ready", cordoned: true, ready: true}),
+			view.KindStatus, "Ready,SchedulingDisabled", "plain"},
 		{"a schedulable node", nodeStatusCell(nodeHealth{status: "Ready", condition: "Ready"}), view.KindStatus, "Ready", ""},
 		{"a running pod", podStatusCell("Running"), view.KindStatus, "Running", ""},
 		{"no age", ageCell(time.Time{}), view.KindDuration, "", ""},
@@ -55,5 +56,66 @@ func TestTheCellsCarryWhatTheirTextWasMadeFrom(t *testing.T) {
 	}, false)
 	if len(deployments.Values) != 2 || deployments.Values[0] == nil || deployments.Values[0][4] == "" || deployments.Values[1] != nil {
 		t.Errorf("the deployments are valued %q, want an age for the first and nothing for the one with no creation time", deployments.Values)
+	}
+}
+
+// A state a pod, a claim or a node is in has the colour it deserves, whether or
+// not the word for it is one rta knows.
+func TestAStateIsGradedWhateverItIsCalled(t *testing.T) {
+	for _, tc := range []struct {
+		cell view.Cell
+		want view.Grade
+	}{
+		{podStatusCell("Running"), view.GradeRunning},
+		{podStatusCell("Pending"), view.GradeWarn},
+		{podStatusCell("ContainerCreating"), view.GradeRunning},
+		{podStatusCell("PodInitializing"), view.GradeRunning},
+		{podStatusCell("SchedulingGated"), view.GradeRunning},
+		{podStatusCell("Completed"), view.GradeInfo},
+		{podStatusCell("Succeeded"), view.GradeInfo},
+		{podStatusCell("NodeLost"), view.GradeWarn},
+		{podStatusCell("CreateContainerConfigError"), view.GradeFail},
+		{podStatusCell("CreateContainerError"), view.GradeFail},
+		{podStatusCell("RunContainerError"), view.GradeFail},
+		{podStatusCell("ContainerCannotRun"), view.GradeFail},
+		{podStatusCell("StartError"), view.GradeFail},
+		{podStatusCell("DeadlineExceeded"), view.GradeFail},
+		{podStatusCell("ExitCode:1"), view.GradeFail},
+		{podStatusCell("Signal:9"), view.GradeFail},
+		{podStatusCell("Init:CrashLoopBackOff"), view.GradeFail},
+		{podStatusCell("Init:CreateContainerConfigError"), view.GradeFail},
+		{podStatusCell("Init:1/3"), view.GradeRunning},
+		{podStatusCell("ImageInspectError"), view.GradeFail},
+		{podStatusCell("Init:ImageInspectError"), view.GradeFail},
+		{podStatusCell("OutOfcpu"), view.GradeFail},
+		{podStatusCell("NodeAffinity"), view.GradeWarn},
+		{podStatusCell("SomethingNew"), view.GradeWarn},
+		{podCell(podHealth{status: "Running", healthy: true}), view.GradeOK},
+		{podCell(podHealth{status: "Running"}), view.GradeRunning},
+		{podCell(podHealth{status: "Completed", healthy: true}), view.GradeInfo},
+		{claimCell("Bound"), view.GradeOK},
+		{claimCell("Pending"), view.GradeWarn},
+		{claimCell("Lost"), view.GradeFail},
+		{nodeStatusCell(nodeHealth{status: "Ready,SchedulingDisabled", cordoned: true, ready: true}), view.GradePlain},
+		{nodeStatusCell(nodeHealth{status: "NotReady,SchedulingDisabled", cordoned: true}), view.GradeWarn},
+		{nodeStatusCell(nodeHealth{status: "NotReady"}), view.GradeFail},
+	} {
+		table := view.Table{Columns: []view.Column{{Name: "status", Kind: view.KindStatus}}}
+		table.Add(tc.cell)
+		if got := table.Grade(0, 0); got != tc.want {
+			t.Errorf("%q is graded %q, want %q", tc.cell.Text, got, tc.want)
+		}
+	}
+}
+
+// A Normal event is no state anybody has to act on, and is declared as that: rta
+// has no grade for the word.
+func TestTheTypeOfAnEventIsDeclared(t *testing.T) {
+	table := eventTable([]eventItem{{Type: "Normal"}, {Type: "Warning"}}, false, true)
+	col := slices.IndexFunc(table.Columns, func(c view.Column) bool { return c.Name == "type" })
+	for row, want := range []view.Grade{view.GradePlain, view.GradeWarn} {
+		if got := table.Declared(row, col); got != want {
+			t.Errorf("%q is declared %q, want %q", table.Rows[row][col], got, want)
+		}
 	}
 }
