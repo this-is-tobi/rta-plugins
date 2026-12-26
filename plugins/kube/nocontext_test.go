@@ -258,7 +258,15 @@ func TestAnOverviewOfAContextItIsGivenNeedsNoneToBeCurrent(t *testing.T) {
 	if status := keyValues(t, v)["status"]; status != "fail — the cluster did not answer" {
 		t.Errorf("status = %q, want a cluster that did not answer", status)
 	}
-	if n := len(c.listed(t, "namespaces")); n != 1 {
-		t.Errorf("its cluster was asked for its namespaces %d times, want once", n)
+	// Which of its lists, nobody can say: the first to learn that the cluster does not
+	// answer says it for those that have yet to start.
+	asked := kubectlCalls(t, c)
+	if len(asked) == 0 {
+		t.Error("its cluster was asked nothing")
+	}
+	for _, line := range asked {
+		if !strings.Contains(line, "--context=prod") {
+			t.Errorf("%q: asked of another cluster than the one named", line)
+		}
 	}
 }
