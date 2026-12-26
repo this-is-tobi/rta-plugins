@@ -7,29 +7,29 @@
 #
 # Regenerate with `rta plugin manifest` rather than editing.
 name: mysql
-version: 0.21.2
+version: 0.21.3
 summary: "MySQL: connection health, schema, rows, activity and replication"
 homepage: https://github.com/this-is-tobi/rta-plugins/tree/main/plugins/mysql
 platforms:
 - os: darwin
   arch: amd64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fmysql%2Fv0.21.2/rta-plugin-mysql_0.21.2_darwin_amd64.tar.gz
-  sha256: e266edda147a4c75430d441e9019241dacbda0e41d3b586ffe2156ca0f912630
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fmysql%2Fv0.21.3/rta-plugin-mysql_0.21.3_darwin_amd64.tar.gz
+  sha256: b711af9573a701a48950084339ed8f9ecd2367281dd5a551ef7ae34f74f9415f
   bin: rta-plugin-mysql
 - os: darwin
   arch: arm64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fmysql%2Fv0.21.2/rta-plugin-mysql_0.21.2_darwin_arm64.tar.gz
-  sha256: cef6469b738fe410fd146886335da2527fb9dbb3e7be6644fc7b35a0a5195200
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fmysql%2Fv0.21.3/rta-plugin-mysql_0.21.3_darwin_arm64.tar.gz
+  sha256: 9d21b56d0f02b7063d5a9c295b8d816ac50930b0b539a20672d92b882f8722e5
   bin: rta-plugin-mysql
 - os: linux
   arch: amd64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fmysql%2Fv0.21.2/rta-plugin-mysql_0.21.2_linux_amd64.tar.gz
-  sha256: 23b597d3fe222c77c34856b1f5b7c00285ef8513048778e830e5101fdc2ba297
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fmysql%2Fv0.21.3/rta-plugin-mysql_0.21.3_linux_amd64.tar.gz
+  sha256: 825b6b1ce82bf02f1bdd59206f459b74973229e5527afc7c445ff696d5210aae
   bin: rta-plugin-mysql
 - os: linux
   arch: arm64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fmysql%2Fv0.21.2/rta-plugin-mysql_0.21.2_linux_arm64.tar.gz
-  sha256: 94741feca330ca28cf0ccc45cdcdbec97c3baf5227a37d05f2b7d04110e7005a
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fmysql%2Fv0.21.3/rta-plugin-mysql_0.21.3_linux_arm64.tar.gz
+  sha256: 941fedd791e5aecb30b1916b1454bce46a8b46259dbcdeed967844b0d530b8a7
   bin: rta-plugin-mysql
 capabilities:
 - id: mysql.overview
