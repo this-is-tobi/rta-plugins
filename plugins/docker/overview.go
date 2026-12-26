@@ -99,9 +99,9 @@ func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 func unanswered(e *view.Error, c connection) view.View {
 	answer := daemonAnswer(e.Code)
 	return view.KeyValue{Pairs: []view.Pair{
-		view.StatusLine("fail", "the daemon "+answer),
-		{Key: "daemon", Value: format.Clip(oneLine(answer+" — "+e.Message), unansweredRoom), Status: "fail"},
-		{Key: "what to check", Value: hintOf(e, c), Status: view.StatusPlain},
+		view.StatusLine(view.GradeFail, "the daemon "+answer),
+		{Key: "daemon", Value: format.Clip(oneLine(answer+" — "+e.Message), unansweredRoom), Status: view.GradeFail},
+		{Key: "what to check", Value: hintOf(e, c), Status: view.GradePlain},
 	}}
 }
 
@@ -182,15 +182,15 @@ func readOverview(rows []containerRow, states map[string]runState, usage []diskR
 
 // grade is the worst grade of what was found, and the facts that earn it in the
 // order they are said.
-func (p overviewPage) grade() (word string, texts []string) {
+func (p overviewPage) grade() (word view.Grade, texts []string) {
 	if len(p.clauses) == 0 {
-		return "ok", nil
+		return view.GradeOK, nil
 	}
 	all := append([]clause(nil), p.clauses...)
 	sort.SliceStable(all, func(i, j int) bool { return all[i].rank < all[j].rank })
-	word = "warn"
+	word = view.GradeWarn
 	if all[0].rank == rankFail {
-		word = "fail"
+		word = view.GradeFail
 	}
 	texts = make([]string, len(all))
 	for i, c := range all {
@@ -205,7 +205,7 @@ func (p overviewPage) statusLine() view.Pair {
 	word, texts := p.grade()
 	why := ""
 	if len(texts) > 0 {
-		why = fitList(texts, rowRoom-utf8.RuneCountInString(word+" — "), len(texts), moreCount)
+		why = fitList(texts, rowRoom-utf8.RuneCountInString(string(word)+" — "), len(texts), moreCount)
 	}
 	return view.StatusLine(word, why)
 }
@@ -215,11 +215,11 @@ func (p overviewPage) statusLine() view.Pair {
 // somebody chose, and it is where the trouble is said, so a tile leaves the
 // status line out for it.
 func (p overviewPage) problemsLine() view.Pair {
-	status := view.StatusPlain
+	status := view.GradePlain
 	if len(p.problems) > 0 {
-		status = "warn"
+		status = view.GradeWarn
 		if p.problems[0].kind.rank() == 0 {
-			status = "fail"
+			status = view.GradeFail
 		}
 	}
 	return view.Pair{Key: "problems", Value: p.problemsRow(), Status: status}
@@ -230,7 +230,7 @@ func (p overviewPage) numbers() map[string]float64 {
 }
 
 func (p overviewPage) containersLine() view.Pair {
-	return view.Pair{Key: "containers", Value: p.containersRow(), Status: view.StatusPlain, Figure: "running_containers"}
+	return view.Pair{Key: "containers", Value: p.containersRow(), Status: view.GradePlain, Figure: "running_containers"}
 }
 
 // containersRow is how many are running of those that exist, and the one-shots
@@ -278,7 +278,7 @@ func (p overviewPage) restartsLine() []view.Pair {
 	if p.statesErr == nil {
 		return nil
 	}
-	return []view.Pair{{Key: "restarts", Value: unreadable(p.statesErr), Status: view.StatusPlain}}
+	return []view.Pair{{Key: "restarts", Value: unreadable(p.statesErr), Status: view.GradePlain}}
 }
 
 // compact is the page a tile and an agent read.

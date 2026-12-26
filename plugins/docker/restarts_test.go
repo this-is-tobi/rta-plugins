@@ -115,7 +115,7 @@ func TestRestartsThatCannotBeReadAreSaid(t *testing.T) {
 		t.Errorf("rows = %v", rows)
 	}
 	for _, p := range pairs {
-		if p.Key == "restarts" && p.Status != view.StatusPlain {
+		if p.Key == "restarts" && p.Status != view.GradePlain {
 			t.Errorf("restarts declares %q: the status line holds the grade", p.Status)
 		}
 	}

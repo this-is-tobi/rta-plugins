@@ -42,3 +42,34 @@ func TestASizeIsValuedAsTheBytesTheCLIWrote(t *testing.T) {
 		}
 	}
 }
+
+// The daemon names a state in its own words, and each is graded in the list as the
+// overview grades that container, whether or not rta knows the word.
+func TestTheListGradesEveryStateTheDaemonNames(t *testing.T) {
+	for _, tc := range []struct {
+		row           containerRow
+		state, health view.Grade
+	}{
+		{containerRow{State: "running"}, view.GradeOK, view.GradePlain},
+		{containerRow{State: "running", HealthStatus: "healthy"}, view.GradeOK, view.GradeOK},
+		{containerRow{State: "running", HealthStatus: "starting"}, view.GradeRunning, view.GradeRunning},
+		{containerRow{State: "running", HealthStatus: "unhealthy"}, view.GradeRunning, view.GradeFail},
+		{containerRow{State: "restarting"}, view.GradeWarn, view.GradePlain},
+		{containerRow{State: "dead"}, view.GradeFail, view.GradePlain},
+		{containerRow{State: "paused"}, view.GradeWarn, view.GradePlain},
+		{containerRow{State: "exited", Status: "Exited (0) 2 hours ago"}, view.GradeInfo, view.GradePlain},
+		{containerRow{State: "exited", Status: "Exited (1) 2 hours ago"}, view.GradeWarn, view.GradePlain},
+		{containerRow{State: "exited", Status: "Exited (1) 3 days ago"}, view.GradePlain, view.GradePlain},
+		{containerRow{State: "created", RunningFor: "2 hours ago"}, view.GradeWarn, view.GradePlain},
+		{containerRow{State: "created", RunningFor: "3 days ago"}, view.GradePlain, view.GradePlain},
+	} {
+		table := containerTable([]containerRow{tc.row})
+		state := slices.IndexFunc(table.Columns, func(c view.Column) bool { return c.Name == "state" })
+		if got := table.Grade(0, state); got != tc.state {
+			t.Errorf("%+v: the state is graded %q, want %q", tc.row, got, tc.state)
+		}
+		if got := table.Grade(0, state+1); got != tc.health {
+			t.Errorf("%+v: the health is graded %q, want %q", tc.row, got, tc.health)
+		}
+	}
+}
