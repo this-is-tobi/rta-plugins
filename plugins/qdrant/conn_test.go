@@ -272,14 +272,13 @@ func TestWhatStopsACallIsNamedForWhatItIs(t *testing.T) {
 	named := serveTLS(t, ca.issue(t, soon(), "vectors.example.internal"), noCollections).URL
 	expired := serveTLS(t, ca.issue(t, past, "127.0.0.1"), noCollections).URL
 	plain := serve(t, noCollections).URL
-	gone, _ := refusedDial(t)
 	for _, tc := range []struct {
 		name        string
 		values      map[string]any
 		code, input string
 		says        string
 	}{
-		{"nothing listening", map[string]any{"url": "http://" + gone}, "qdrant.conn.refused", "", "is --url right?"},
+		{"nothing listening", map[string]any{"url": "http://" + nothingListens}, "qdrant.conn.refused", "", "is --url right?"},
 		{"a server that wants TLS, in the clear", map[string]any{"url": strings.Replace(secure, "https:", "http:", 1)},
 			"qdrant.tls.expected", "", "--url names the scheme"},
 		{"a plain server, over TLS", map[string]any{"url": strings.Replace(plain, "http:", "https:", 1)},

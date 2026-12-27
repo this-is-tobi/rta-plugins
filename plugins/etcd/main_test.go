@@ -414,18 +414,9 @@ func TestATimeoutPointsAtQuorumRatherThanTheNetwork(t *testing.T) {
 	}
 }
 
-// closedPort is an address nothing listens on: one the kernel handed out a
-// moment ago and took back.
-func closedPort(t *testing.T) string {
-	t.Helper()
-	l, err := stdnet.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	addr := l.Addr().String()
-	_ = l.Close()
-	return addr
-}
+// nothingListens is the address of no server: port 1, which the kernel hands to nobody. The port
+// of a listener closed a moment ago is one it may give to the next server that asks.
+const nothingListens = "127.0.0.1:1"
 
 // listener serves each connection with serve, for as long as the test runs.
 func listener(t *testing.T, serve func(stdnet.Conn)) string {
@@ -466,7 +457,7 @@ func connectRefusal(t *testing.T, values map[string]any, within time.Duration) (
 // connection keeps its reason to itself, and waiting it out to report a
 // timeout would name a cluster that answers nothing, not a port nobody is on.
 func TestAClosedPortIsRefusedAtOnceAndNamed(t *testing.T) {
-	endpoint := closedPort(t)
+	endpoint := nothingListens
 	verr, took := connectRefusal(t, map[string]any{"address": endpoint}, 10*time.Second)
 	if verr.Code != "etcd.conn.refused" || !strings.Contains(verr.Message, endpoint) {
 		t.Errorf("got %s %q, want etcd.conn.refused naming %s", verr.Code, verr.Message, endpoint)
@@ -480,7 +471,7 @@ func TestAClosedPortIsRefusedAtOnceAndNamed(t *testing.T) {
 // and that request ends as a bare deadline when the connection never came up.
 // The endpoint is still what is named, and why.
 func TestAClosedPortWithCredentialsIsStillRefusedAsOne(t *testing.T) {
-	endpoint := closedPort(t)
+	endpoint := nothingListens
 	verr, _ := connectRefusal(t, map[string]any{
 		"address": endpoint, "username": "root", "password": "hunter2",
 	}, 300*time.Millisecond)

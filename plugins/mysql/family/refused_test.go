@@ -10,13 +10,9 @@ import (
 // settings to change, and which port the product serves on. The hint named the
 // settings and left its reader to know the port.
 func TestARefusedConnectionNamesTheSettingsAndThePortTheServerServesOn(t *testing.T) {
-	lis, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	addr := lis.Addr().String()
-	_ = lis.Close()
-	_, dialErr := net.Dial("tcp", addr)
+	// Port 1, which the kernel hands to nobody, and not the port of a listener closed a
+	// moment ago, which it may give to the next server that asks.
+	_, dialErr := net.Dial("tcp", "127.0.0.1:1")
 	if dialErr == nil {
 		t.Fatal("a port nothing listens on accepted a connection")
 	}

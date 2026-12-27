@@ -92,7 +92,6 @@ func TestARefusalOfOneInputNamesIt(t *testing.T) {
 		"TYPE elsewhere": "-MOVED 3999 10.0.0.2:6379\r\n",
 	})
 	answering := func(answers map[string]string) string { return newFakeServer(t, answers).addr() }
-	const nowhere = "127.0.0.1:1"
 	dialFailed := func(dnsErr *stdnet.DNSError) error {
 		return &stdnet.OpError{Op: "dial", Net: "tcp", Err: dnsErr}
 	}
@@ -106,23 +105,23 @@ func TestARefusalOfOneInputNamesIt(t *testing.T) {
 	}{
 		{name: "a CA file that is not there", id: "redis.overview", code: "redis.tls.ca.unreadable", input: "ca-file",
 			run: func(t *testing.T) error {
-				return runOn(t, "redis.overview", map[string]any{"address": nowhere, "ca-file": absent})
+				return runOn(t, "redis.overview", map[string]any{"address": nothingListens, "ca-file": absent})
 			}},
 		{name: "a CA file that is a directory", id: "redis.overview", code: "redis.tls.ca.unreadable", input: "ca-file",
 			run: func(t *testing.T) error {
-				return runOn(t, "redis.overview", map[string]any{"address": nowhere, "ca-file": dir})
+				return runOn(t, "redis.overview", map[string]any{"address": nothingListens, "ca-file": dir})
 			}},
 		{name: "a CA file that holds no certificate", id: "redis.overview", code: "redis.tls.ca.invalid", input: "ca-file",
 			run: func(t *testing.T) error {
-				return runOn(t, "redis.overview", map[string]any{"address": nowhere, "ca-file": notACert})
+				return runOn(t, "redis.overview", map[string]any{"address": nothingListens, "ca-file": notACert})
 			}},
 		{name: "a client certificate that is not there", id: "redis.overview", code: "redis.tls.cert.unreadable", input: "cert-file",
 			run: func(t *testing.T) error {
-				return runOn(t, "redis.overview", map[string]any{"address": nowhere, "cert-file": absent, "key-file": key})
+				return runOn(t, "redis.overview", map[string]any{"address": nothingListens, "cert-file": absent, "key-file": key})
 			}},
 		{name: "a client key that is not there", id: "redis.overview", code: "redis.tls.key.unreadable", input: "key-file",
 			run: func(t *testing.T) error {
-				return runOn(t, "redis.overview", map[string]any{"address": nowhere, "cert-file": cert, "key-file": absent})
+				return runOn(t, "redis.overview", map[string]any{"address": nothingListens, "cert-file": cert, "key-file": absent})
 			}},
 		{name: "a database index the server does not have", id: "redis.overview", code: "redis.db.range", input: "db",
 			run: func(t *testing.T) error {
@@ -142,12 +141,12 @@ func TestARefusalOfOneInputNamesIt(t *testing.T) {
 			}},
 
 		{name: "a port nothing listens on", id: "redis.overview", code: "redis.conn.refused",
-			run: func(t *testing.T) error { return runOn(t, "redis.overview", map[string]any{"address": nowhere}) }},
+			run: func(t *testing.T) error { return runOn(t, "redis.overview", map[string]any{"address": nothingListens}) }},
 		// Given alone, a key asked for nothing: the call went out in the clear,
 		// AUTH sent the password over it, and this refusal was never reached.
 		{name: "a client key given without its certificate", id: "redis.overview", code: "redis.tls.cert.missing", input: "cert-file",
 			run: func(t *testing.T) error {
-				return runOn(t, "redis.overview", map[string]any{"address": nowhere, "key-file": key, "password": "secret"})
+				return runOn(t, "redis.overview", map[string]any{"address": nothingListens, "key-file": key, "password": "secret"})
 			}},
 		{name: "a resolver that failed", id: "redis.overview", code: "redis.host.unknown",
 			run: func(t *testing.T) error {
@@ -182,11 +181,11 @@ func TestARefusalOfOneInputNamesIt(t *testing.T) {
 			}},
 		{name: "a certificate and a key that are not a pair", id: "redis.overview", code: "redis.tls.pair.invalid", input: "cert-file",
 			run: func(t *testing.T) error {
-				return runOn(t, "redis.overview", map[string]any{"address": nowhere, "cert-file": cert, "key-file": otherKey})
+				return runOn(t, "redis.overview", map[string]any{"address": nothingListens, "cert-file": cert, "key-file": otherKey})
 			}},
 		{name: "a certificate without its key", id: "redis.overview", code: "redis.tls.key.missing", input: "key-file",
 			run: func(t *testing.T) error {
-				return runOn(t, "redis.overview", map[string]any{"address": nowhere, "cert-file": cert})
+				return runOn(t, "redis.overview", map[string]any{"address": nothingListens, "cert-file": cert})
 			}},
 	} {
 		t.Run(c.id+": "+c.name, func(t *testing.T) {
@@ -217,7 +216,7 @@ func TestACertificateFileThatCannotBeReadNamesNoInput(t *testing.T) {
 		{"the client certificate", "redis.tls.cert.unreadable", map[string]any{"cert-file": shut, "key-file": key}},
 		{"the client key", "redis.tls.key.unreadable", map[string]any{"cert-file": cert, "key-file": shut}},
 	} {
-		c.values["address"] = "127.0.0.1:1"
+		c.values["address"] = nothingListens
 		verr := refusedBy(t, "redis.overview", runOn(t, "redis.overview", c.values))
 		if verr.Code != c.code || verr.Input != "" {
 			t.Errorf("%s: %s naming %q, want %s naming none", c.name, verr.Code, verr.Input, c.code)

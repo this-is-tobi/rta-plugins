@@ -6,16 +6,14 @@ import (
 	"testing"
 )
 
+// nothingListens is the address of no server: port 1, which the kernel hands to nobody. The port
+// of a listener closed a moment ago is one it may give to the next server that asks.
+const nothingListens = "127.0.0.1:1"
+
 // refusedDial is the error a dial to a port nothing listens on returns.
 func refusedDial(t *testing.T) error {
 	t.Helper()
-	lis, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	addr := lis.Addr().String()
-	_ = lis.Close()
-	_, err = net.Dial("tcp", addr)
+	_, err := net.Dial("tcp", nothingListens)
 	if err == nil {
 		t.Fatal("a port nothing listens on accepted a connection")
 	}

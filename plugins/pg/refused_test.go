@@ -2,6 +2,7 @@ package main
 
 import (
 	"net"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -16,17 +17,11 @@ import (
 // forward follows. Through a forward the host opened the port was its own end,
 // and no terminal is the one to check.
 func TestARefusedPortOnThisMachineAsksAboutTheServerBeforeTheForward(t *testing.T) {
-	lis, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := lis.Addr().(*net.TCPAddr).Port
-	_ = lis.Close()
-	_, dialErr := net.Dial("tcp", lis.Addr().String())
+	_, dialErr := net.Dial("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(closedPort)))
 	if dialErr == nil {
 		t.Fatal("a port nothing listens on accepted a connection")
 	}
-	values := map[string]any{"host": "localhost", "port": port}
+	values := map[string]any{"host": "localhost", "port": closedPort}
 
 	verr := classify(dialErr, req(t, values))
 	if verr.Code != "pg.conn.refused" {
