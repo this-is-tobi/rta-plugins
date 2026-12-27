@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/this-is-tobi/rta/pkg/plugin"
+	"github.com/this-is-tobi/rta/pkg/view"
 )
 
 // A fixture shaped like `kubectl config view --raw -o json` really is: two
@@ -59,6 +60,26 @@ func withFixtureKubectl(t *testing.T, stdout string) {
 	orig := kubectlBin
 	kubectlBin = script
 	t.Cleanup(func() { kubectlBin = orig })
+}
+
+// "current" is no word rta grades, and the column holds no other: the context every
+// call goes to was drawn as plainly as the ones none does.
+func TestTheCurrentContextIsGraded(t *testing.T) {
+	withFixtureKubectl(t, rawConfigFixture)
+	v, err := runContextList(t.Context(), saReq(plugin.SurfaceCLI, false, nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tbl := v.(view.Table)
+	if len(tbl.Rows) != 2 || tbl.Rows[0][1] != "kind" || tbl.Rows[1][1] != "prod" {
+		t.Fatalf("contexts = %v, want kind and prod, by name", tbl.Rows)
+	}
+	if tbl.Rows[1][0] != "current" || tbl.Declared(1, 0) != view.GradeOK {
+		t.Errorf("the current context says %q, graded %q, want current, graded ok", tbl.Rows[1][0], tbl.Declared(1, 0))
+	}
+	if tbl.Rows[0][0] != "" || tbl.Grade(0, 0) != view.GradePlain {
+		t.Errorf("another context says %q, graded %q, want nothing", tbl.Rows[0][0], tbl.Grade(0, 0))
+	}
 }
 
 func TestRawConfigNeverExposesTheUsersSection(t *testing.T) {
