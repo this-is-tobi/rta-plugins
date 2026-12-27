@@ -57,6 +57,41 @@ func TestTheWordsForTheDaemonAreKubesAndTheDefaultClaimsNothing(t *testing.T) {
 	}
 }
 
+const dockersWarning = "WARNING: Error loading config file: open /home/me/.docker/config.json: operation not permitted"
+
+// The CLI warns about a config.json it may not open before it says anything
+// else, and a sandbox that hides the file has every call begin with it: the
+// first line of stderr was taken for the failure, and a container that is not
+// there, a daemon that is down and a context nobody made all read as
+// "operation not permitted".
+func TestAFailureIsDockersErrorAndNotTheWarningBeforeIt(t *testing.T) {
+	for _, tc := range []struct{ name, stderr, code, says string }{
+		{"a container that is not there", "Error response from daemon: No such container: web", "docker.notfound", "No such container: web"},
+		{"a daemon that is down", "Cannot connect to the Docker daemon at tcp://127.0.0.1:1. Is the docker daemon running?",
+			"docker.unreachable", "Cannot connect to the Docker daemon"},
+		{"a context nobody made", `context "lab": context not found: open /nowhere: no such file or directory`,
+			"docker.context.unknown", "context not found"},
+		{"a refusal of the daemon's own", "Error response from daemon: exec: permission denied", "docker.failed", "exec: permission denied"},
+		{"a failure nobody classified", "boom", "docker.failed", "boom"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, before := range []string{"", dockersWarning + "\n", dockersWarning + "\nWARNING: another\n"} {
+				scriptedDocker(t, "printf '%s\\n' '"+before+tc.stderr+"' >&2\nexit 1\n")
+				_, verr := run(t.Context(), connection{}, "ps")
+				if verr == nil || verr.Code != tc.code || !strings.Contains(verr.Message, tc.says) {
+					t.Errorf("after %q: %+v, want %s saying %q", before, verr, tc.code, tc.says)
+				} else if strings.Contains(verr.Message, "WARNING") {
+					t.Errorf("after %q the failure still begins with docker's warning: %s", before, verr.Message)
+				}
+			}
+		})
+	}
+	scriptedDocker(t, "echo '"+dockersWarning+"' >&2\nexit 1\n")
+	if _, verr := run(t.Context(), connection{}, "ps"); verr == nil || verr.Code != "docker.failed" || verr.Message != dockersWarning {
+		t.Errorf("a docker that said nothing else: %+v, want its warning, which is all there is", verr)
+	}
+}
+
 func daemonRow(t *testing.T) string {
 	t.Helper()
 	v, err := runOverview(t.Context(), overviewReq(t, map[string]any{}))

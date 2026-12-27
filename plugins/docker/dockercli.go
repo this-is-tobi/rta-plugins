@@ -282,7 +282,8 @@ func classify(ctx context.Context, err error, stderr string, args []string, c co
 		}
 		return missing
 	}
-	msg := firstLine(stderr)
+	said := withoutWarnings(stderr)
+	msg := firstLine(said)
 	low := strings.ToLower(msg)
 	switch {
 	case strings.Contains(low, "cannot connect to the docker daemon"),
@@ -303,7 +304,7 @@ func classify(ctx context.Context, err error, stderr string, args []string, c co
 			WithHint("start Docker, or point this at the right daemon with " + c.sf.SettingName("host", "context"))
 	// Not what the daemon answers with, which it was reached to say: a program in
 	// a container it may not run is no refusal of this account.
-	case strings.Contains(low, "permission denied") && !strings.HasPrefix(strings.TrimSpace(stderr), daemonSaid):
+	case strings.Contains(low, "permission denied") && !strings.HasPrefix(said, daemonSaid):
 		return view.Errorf("docker.denied", "%s", msg).WithHint(c.deniedHint(low))
 	case strings.Contains(low, "no such container"), strings.Contains(low, "no such object"),
 		strings.Contains(low, "no such image"):
@@ -326,6 +327,9 @@ func classify(ctx context.Context, err error, stderr string, args []string, c co
 			" can name another")
 	case msg != "":
 		return view.Errorf("docker.failed", "%s", msg)
+	}
+	if warned := firstLine(stderr); warned != "" {
+		return view.Errorf("docker.failed", "%s", warned)
 	}
 	return view.Errorf("docker.failed", "docker %s failed: %v", strings.Join(args, " "), err)
 }
@@ -355,6 +359,20 @@ func (c connection) setting(names ...string) string {
 
 // daemonSaid is how the CLI begins what the daemon answered with, where it was reached.
 const daemonSaid = "Error response from daemon:"
+
+// withoutWarnings is what docker wrote on stderr less the warnings it begins
+// with. It warns before it does anything of a config.json it may not open, which
+// is every call of a plugin whose sandbox hides that file, and the
+// first line was taken for the failure: a container that is not there and a
+// daemon that is down both read as "config.json: operation not permitted".
+func withoutWarnings(stderr string) string {
+	rest := strings.TrimSpace(stderr)
+	for strings.HasPrefix(rest, "WARNING: ") {
+		_, rest, _ = strings.Cut(rest, "\n")
+		rest = strings.TrimSpace(rest)
+	}
+	return rest
+}
 
 func firstLine(s string) string {
 	s = strings.TrimSpace(s)
