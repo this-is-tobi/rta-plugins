@@ -19,7 +19,7 @@ Runs `terraform` (or the program the `binary` setting names), looked up on $PATH
 
 ## Configuration
 
-Under `plugins: terraform@<digest>:` in rta's configuration, or in a profile's `set:`. An installed plugin's section is pinned to the artifact it is for, and `rta doctor` prints the exact line. The caller always wins, so a configured value is a default, never a lock. A profile can state a lock where it matters: its `only:` list fences an input to the values that connection reaches, and a call outside it is refused.
+Under `plugins: terraform@<digest>:` in rta's configuration, or in a profile's `set:` but for `dir`, which a profile may neither set nor fence. An installed plugin's section is pinned to the artifact it is for, and `rta doctor` prints the exact line. The caller always wins, so a configured value is a default, never a lock. A profile can state a lock where it matters: its `only:` list fences an input to the values that connection reaches, and a call outside it is refused.
 
 | Key    | Read By                                                                                                                              | Help                                                                               |
 |--------|--------------------------------------------------------------------------------------------------------------------------------------|------------------------------------------------------------------------------------|
