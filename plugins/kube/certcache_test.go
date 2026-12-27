@@ -53,7 +53,7 @@ if [ "$1" = get ] && [ -f ` + dir + `/conc.slow ]; then
 	echo down >> ` + dir + `/conc
 fi
 if [ "$1" = get ] && [ -f ` + shellQuote(filepath.Join(c.dir, "get.fail")) + ` ]; then
-	cat ` + shellQuote(filepath.Join(c.dir, "get.fail")) + ` >&2
+	. ` + shellQuote(filepath.Join(c.dir, "get.fail")) + ` >&2
 	exit 1
 fi
 if [ "$1" = get ] && [ -n "$all" ] && [ -f ` + dir + `/forbid-clusterwide ]; then
@@ -61,14 +61,14 @@ if [ "$1" = get ] && [ -n "$all" ] && [ -f ` + dir + `/forbid-clusterwide ]; the
 	exit 1
 fi
 if [ "$1 $2" = "config view" ] && [ -f ` + shellQuote(filepath.Join(c.dir, "config.fail")) + ` ]; then
-	cat ` + shellQuote(filepath.Join(c.dir, "config.fail")) + ` >&2
+	. ` + shellQuote(filepath.Join(c.dir, "config.fail")) + ` >&2
 	exit 1
 fi
 case "$1 $2" in
-"config view") cat ` + shellQuote(filepath.Join(c.dir, "config.json")) + ` ;;
+"config view") . ` + shellQuote(filepath.Join(c.dir, "config.json")) + ` ;;
 "get --raw")
 	if [ -f ` + dir + `/list---raw.fail ]; then
-		cat ` + dir + `/list---raw.fail >&2
+		. ` + dir + `/list---raw.fail >&2
 		exit 1
 	fi
 	case "$3" in
@@ -81,35 +81,35 @@ case "$1 $2" in
 	esac
 	key=$(printf %s "$3" | tr / _)
 	if [ -f ` + dir + `/raw"$key".fail ]; then
-		cat ` + dir + `/raw"$key".fail >&2
+		. ` + dir + `/raw"$key".fail >&2
 		exit 1
 	fi
-	if [ -f ` + dir + `/raw"$key".json ]; then cat ` + dir + `/raw"$key".json; exit 0; fi
+	if [ -f ` + dir + `/raw"$key".json ]; then . ` + dir + `/raw"$key".json; exit 0; fi
 	echo "Error from server (NotFound): the server could not find the requested resource" >&2
 	exit 1 ;;
 "get secrets")
 	if [ -f ` + shellQuote(filepath.Join(c.dir, "secrets.slow")) + ` ]; then sleep 1; fi
 	if [ -n "$ns" ] && [ -f ` + dir + `/secrets."$ns".fail ]; then
-		cat ` + dir + `/secrets."$ns".fail >&2
+		. ` + dir + `/secrets."$ns".fail >&2
 		exit 1
 	fi
 	if [ -f ` + shellQuote(filepath.Join(c.dir, "secrets.fail")) + ` ]; then
-		cat ` + shellQuote(filepath.Join(c.dir, "secrets.fail")) + ` >&2
+		. ` + shellQuote(filepath.Join(c.dir, "secrets.fail")) + ` >&2
 		exit 1
 	fi
-	if [ -n "$ns" ] && [ -f ` + dir + `/secrets."$ns".json ]; then cat ` + dir + `/secrets."$ns".json; exit 0; fi
-	cat ` + shellQuote(filepath.Join(c.dir, "secrets.json")) + ` ;;
+	if [ -n "$ns" ] && [ -f ` + dir + `/secrets."$ns".json ]; then . ` + dir + `/secrets."$ns".json; exit 0; fi
+	. ` + shellQuote(filepath.Join(c.dir, "secrets.json")) + ` ;;
 "get "*)
 	if [ -n "$ns" ] && [ -f ` + dir + `/list-"$2"."$ns".fail ]; then
-		cat ` + dir + `/list-"$2"."$ns".fail >&2
+		. ` + dir + `/list-"$2"."$ns".fail >&2
 		exit 1
 	fi
 	if [ -f ` + dir + `/list-"$2".fail ]; then
-		cat ` + dir + `/list-"$2".fail >&2
+		. ` + dir + `/list-"$2".fail >&2
 		exit 1
 	fi
-	if [ -n "$ns" ] && [ -f ` + dir + `/list-"$2"."$ns".json ]; then cat ` + dir + `/list-"$2"."$ns".json; exit 0; fi
-	if [ -f ` + dir + `/list-"$2".json ]; then cat ` + dir + `/list-"$2".json; else echo '{"items":[]}'; fi ;;
+	if [ -n "$ns" ] && [ -f ` + dir + `/list-"$2"."$ns".json ]; then . ` + dir + `/list-"$2"."$ns".json; exit 0; fi
+	if [ -f ` + dir + `/list-"$2".json ]; then . ` + dir + `/list-"$2".json; else echo '{"items":[]}'; fi ;;
 *) echo '{"items":[]}' ;;
 esac
 `
@@ -128,16 +128,20 @@ esac
 
 func (c *scriptedCluster) write(t *testing.T, name, body string) {
 	t.Helper()
-	if err := os.WriteFile(filepath.Join(c.dir, name), []byte(body), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(c.dir, name), printing(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
 }
+
+// printing is a script that says body, which is how the stand-in is told all it answers:
+// it reads one with the dot, where cat would be a second program to start for every call.
+func printing(body string) []byte { return []byte("printf %s " + shellQuote(body) + "\n") }
 
 func (c *scriptedCluster) currentContext(name, namespace string) {
 	body := fmt.Sprintf(`{"current-context":%q,"contexts":[{"name":%q,"context":{"cluster":"c","user":"u","namespace":%q}},`+
 		`{"name":"staging","context":{"cluster":"c","user":"u"}}],"clusters":[{"name":"c","cluster":{"server":"https://10.0.0.1"}}]}`,
 		name, name, namespace)
-	if err := os.WriteFile(filepath.Join(c.dir, "config.json"), []byte(body), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(c.dir, "config.json"), printing(body), 0o600); err != nil {
 		panic(err)
 	}
 }
@@ -145,7 +149,7 @@ func (c *scriptedCluster) currentContext(name, namespace string) {
 // secrets sets the TLS Secrets the cluster holds: namespace/name -> tls.crt.
 func (c *scriptedCluster) secrets(items []string) {
 	body := `{"items":[` + strings.Join(items, ",") + `]}`
-	if err := os.WriteFile(filepath.Join(c.dir, "secrets.json"), []byte(body), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(c.dir, "secrets.json"), printing(body), 0o600); err != nil {
 		panic(err)
 	}
 }
