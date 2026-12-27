@@ -858,7 +858,8 @@ func runRemove(ctx context.Context, req plugin.Request) (view.View, error) {
 // exactly the containers `rm` exists for.
 func suggestContainers(ctx context.Context, req plugin.Request) []string {
 	c, verr := connectionOf(req)
-	if verr != nil {
+	// None of a daemon whose containers the call would then refuse to touch.
+	if verr != nil || c.contextUnread() {
 		return nil
 	}
 	rows, verr := fetchContainers(ctx, c, true)

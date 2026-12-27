@@ -9,8 +9,10 @@
 //
 // It needs the `docker` CLI and nothing else. Whatever daemon docker can
 // already reach — Docker Desktop's socket, a rootless one, a remote context
-// over SSH — this can reach, with no address to configure. See dockercli.go
-// for why driving the CLI is a decision rather than a shortcut.
+// over SSH — this can reach, with no address to configure. The one thing to
+// name is a context other than `default`, where rta's sandbox hides the file
+// that says which is in use (context.go). See dockercli.go for why driving the
+// CLI is a decision rather than a shortcut.
 //
 // # Why this one is not read-only, when kube is
 //
@@ -58,15 +60,17 @@ func connFields() []plugin.Field {
 		{Name: "host", Type: plugin.String, Config: "host", Local: true,
 			Help: "daemon address, e.g. unix:///var/run/docker.sock — the CLI's own default when omitted"},
 		{Name: "context", Type: plugin.String, Config: "context", Local: true,
-			Help: "docker context to use — the current one when omitted"},
+			Help: "docker context to use — the current one when omitted, or `default` where a sandbox hides it"},
 	}
 }
 
 // cap appends the connection inputs and marks the capability off-dashboard,
-// the way plugins/pg, plugins/vault and plugins/kube each do for their own.
+// the way plugins/pg, plugins/vault and plugins/kube each do for their own, and
+// has it say or refuse what reaches a daemon nobody chose (knowingTheContext).
 func cap(c plugin.Capability, own ...plugin.Field) plugin.Capability {
 	c.Inputs = append(append(own, c.Inputs...), connFields()...)
 	c.NoPreview = true
+	c.Run = knowingTheContext(c.Safety, c.Run)
 	return c
 }
 

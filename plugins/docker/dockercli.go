@@ -289,6 +289,13 @@ func classify(ctx context.Context, err error, stderr string, args []string, c co
 	case strings.Contains(low, "cannot connect to the docker daemon"),
 		strings.Contains(low, "is the docker daemon running"),
 		strings.Contains(low, "connection refused"):
+		// The daemon of the `default` context is often not there at all on a
+		// machine whose docker runs somewhere else, and starting one is not
+		// what is wanted.
+		if c.contextUnread() {
+			return view.Errorf("docker.unreachable", "%s", msg).
+				WithHint("this asked docker's `default` context, since the one in use cannot be read here. " + c.contextHint())
+		}
 		// The daemon a profile names is where its host and context point,
 		// and "the host input" sent the reader to a setting of this call
 		// when the call's was the profile's.
@@ -362,7 +369,7 @@ const daemonSaid = "Error response from daemon:"
 
 // withoutWarnings is what docker wrote on stderr less the warnings it begins
 // with. It warns before it does anything of a config.json it may not open, which
-// is every call of a plugin whose sandbox hides that file, and the
+// is every call of a plugin whose sandbox hides that file (context.go), and the
 // first line was taken for the failure: a container that is not there and a
 // daemon that is down both read as "config.json: operation not permitted".
 func withoutWarnings(stderr string) string {
