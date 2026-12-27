@@ -261,10 +261,13 @@ jobs:
         cache: true
         cache-dependency-path: plugins/*/go.sum
 
+    # A target on each core. Two targets have no compiled package in common, so
+    # unlike the modules of `check` above they do no work twice, and what one
+    # leaves idle while it links, another uses.
     - name: Cross-compile
       env:
         SCOPE: ${{ needs.scope.outputs.plugins }}
-      run: make cross PLUGINS="$SCOPE"
+      run: make -j"$(getconf _NPROCESSORS_ONLN)" cross PLUGINS="$SCOPE"
 
   # These plugins are what an agent reaches a database through. A credential
   # in their own history would be the kind of thing rta exists to find in
