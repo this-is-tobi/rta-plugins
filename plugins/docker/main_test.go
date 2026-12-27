@@ -13,9 +13,20 @@ const noDocker = "rta-test-no-docker-on-this-path"
 // No test reaches the docker of whoever runs the suite. There is no program to
 // run until a test puts a fake one in its place (scriptedDocker): a test that
 // forgot to, on a machine with a daemon, would stop and remove containers there.
+// And the plugin looks at docker's configuration and environment to tell which
+// daemon a call reaches, so every test starts from one with nothing in it.
 func TestMain(m *testing.M) {
 	dockerBin = noDocker
-	os.Exit(m.Run())
+	dir, err := os.MkdirTemp("", "docker-config")
+	if err != nil {
+		panic(err)
+	}
+	_ = os.Setenv("DOCKER_CONFIG", dir)
+	_ = os.Unsetenv("DOCKER_HOST")
+	_ = os.Unsetenv("DOCKER_CONTEXT")
+	code := m.Run()
+	_ = os.Remove(dir)
+	os.Exit(code)
 }
 
 // sdktest is the definition of "a correct plugin" — no exemption for docker,
