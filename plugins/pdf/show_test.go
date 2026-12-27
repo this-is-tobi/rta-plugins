@@ -14,7 +14,7 @@ import (
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
-func shown(t *testing.T, inputs map[string]any) (view.Image, image.Image) {
+func shown(t *testing.T, inputs map[string]any) (view.Image, *image.RGBA) {
 	t.Helper()
 	v, err := run(t, "pdf.show", inputs)
 	if err != nil {
@@ -28,15 +28,23 @@ func shown(t *testing.T, inputs map[string]any) (view.Image, image.Image) {
 	if err != nil {
 		t.Fatalf("the page is not a PNG: %v", err)
 	}
-	return page, drawn
+	// What a PNG of an opaque picture in colours is decoded to.
+	opaque, ok := drawn.(*image.RGBA)
+	if !ok {
+		t.Fatalf("the page is drawn as %T, want an opaque picture", drawn)
+	}
+	return page, opaque
 }
 
-// inkIn is how many pixels of a drawn page inside r are dark.
-func inkIn(page image.Image, r image.Rectangle) int {
+// inkIn is how many pixels of a drawn page inside r are dark. It reads the bytes of the
+// picture rather than ask it for each pixel: a page is millions of them, and a call and
+// a colour made for each is slow under the race detector.
+func inkIn(page *image.RGBA, r image.Rectangle) int {
 	n := 0
 	for y := r.Min.Y; y < r.Max.Y; y++ {
-		for x := r.Min.X; x < r.Max.X; x++ {
-			if red, green, blue, _ := page.At(x, y).RGBA(); red+green+blue < 3*0x8000 {
+		row := page.Pix[page.PixOffset(r.Min.X, y):page.PixOffset(r.Max.X, y)]
+		for i := 0; i < len(row); i += 4 {
+			if red, green, blue := int(row[i]), int(row[i+1]), int(row[i+2]); (red+green+blue)*0x101 < 3*0x8000 {
 				n++
 			}
 		}
