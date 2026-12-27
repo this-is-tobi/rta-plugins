@@ -89,7 +89,10 @@ stamp = v="$(VERSION)"; \
 
 # Release flags on the ordinary build: -s -w drop what nobody reads from a
 # CLI binary, -trimpath keeps the build machine's layout out of the artifact.
-GOBUILD = go build -trimpath -ldflags "-s -w -X main.version=$$v"
+# The tag leaves out grpc's pages on its own requests, which a plugin never
+# serves and which bring html/template and an HTTP server's debug pages along.
+BUILD_TAGS := grpcnotrace
+GOBUILD = go build -trimpath -tags $(BUILD_TAGS) -ldflags "-s -w -X main.version=$$v"
 
 # Deterministic archives where the tools allow it. GNU tar (every Linux
 # runner, so every release) takes an explicit member order, mtime and owner;
@@ -346,7 +349,7 @@ cross: $(CROSS_TARGETS) ## Compile every plugin for every release target and dis
 $(CROSS_TARGETS): cross-%: name-check
 	@t=$(subst -,/,$*); for p in $(PLUGIN_LIST); do \
 		echo "==> plugins/$$p ($$t)"; \
-		(cd plugins/$$p && CGO_ENABLED=0 GOOS=$${t%/*} GOARCH=$${t#*/} go build -o /dev/null .) || exit 1; \
+		(cd plugins/$$p && CGO_ENABLED=0 GOOS=$${t%/*} GOARCH=$${t#*/} go build -tags $(BUILD_TAGS) -o /dev/null .) || exit 1; \
 	done
 
 # A directory name is a plugin namespace and a word make splices into recipe
