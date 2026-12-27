@@ -97,28 +97,31 @@ func runContextList(ctx context.Context, req plugin.Request) (view.View, error) 
 	if verr != nil {
 		return nil, verr
 	}
-	rows := make([][]string, 0, len(cfg.Contexts))
+	rows := make([][]view.Cell, 0, len(cfg.Contexts))
 	for _, c := range cfg.Contexts {
-		current := ""
+		current := view.Plain("")
 		if c.Name == cfg.CurrentContext {
-			current = "current"
+			current = view.Status("current", view.GradeOK)
 		}
 		ns := c.Context.Namespace
 		if ns == "" {
 			ns = "default"
 		}
-		rows = append(rows, []string{
-			current, c.Name, c.Context.Cluster, ns, cfg.server(c.Context.Cluster),
-		})
+		rows = append(rows, append([]view.Cell{current},
+			view.PlainRow(c.Name, c.Context.Cluster, ns, cfg.server(c.Context.Cluster))...))
 	}
-	sort.Slice(rows, func(i, j int) bool { return rows[i][1] < rows[j][1] })
-	return withEmpty(view.Table{
+	sort.Slice(rows, func(i, j int) bool { return rows[i][1].Text < rows[j][1].Text })
+	t := view.Table{
 		Columns: []view.Column{
 			{Name: "", Kind: view.KindStatus}, {Name: "context", Role: view.RoleTitle},
 			{Name: "cluster", Priority: 1}, {Name: "namespace"}, {Name: "server", Priority: 2},
 		},
-		Rows: rows, Total: len(rows),
-	}, "no contexts in the kubeconfig"), nil
+		Total: len(rows),
+	}
+	for _, row := range rows {
+		t.Add(row...)
+	}
+	return withEmpty(t, "no contexts in the kubeconfig"), nil
 }
 
 func runContextGet(ctx context.Context, req plugin.Request) (view.View, error) {
