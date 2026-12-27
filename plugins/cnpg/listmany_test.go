@@ -60,8 +60,9 @@ for a in "$@"; do
     --all-namespaces) ns=all ;;
   esac
 done
-touch `+dir+`/running/$$
-ls `+dir+`/running | wc -l | tr -d ' ' >> `+dir+`/concurrency
+: > `+dir+`/running/$$
+set -- `+dir+`/running/*
+echo $# >> `+dir+`/concurrency
 `+linger+`
 rm -f `+dir+`/running/$$
 if [ -f `+dir+`/$ns.err ]; then cat `+dir+`/$ns.err >&2; exit 1; fi
