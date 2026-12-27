@@ -180,6 +180,9 @@ INSTALL_PLUGINS  := $(ALL_PLUGINS:%=install-%)
 TIDY_PLUGINS     := $(ALL_PLUGINS:%=tidy-%)
 DOWNLOAD_PLUGINS := $(ALL_PLUGINS:%=download-%)
 
+# And over the release targets, darwin/arm64 as cross-darwin-arm64.
+CROSS_TARGETS := $(subst /,-,$(RELEASE_TARGETS:%=cross-%))
+
 # The linter, pinned at the version rta gates on, so a finding here is a
 # finding there and neither is a surprise about the tool's version. Installed
 # under .tools on first use rather than run through `go run`, matching rta's
@@ -193,7 +196,7 @@ GOLANGCI ?= $(TOOLS)/golangci-lint-$(GOLANGCI_VERSION)
 	name-check replace-check version-check docs-check docs docs-drift bump-rta bump-siblings index release release-plan index-release \
 	dev dev-off canary ci list clean \
 	$(CHECK_PLUGINS) $(COMPILE_PLUGINS) $(LINT_PLUGINS) $(BUILD_PLUGINS) $(INSTALL_PLUGINS) $(TIDY_PLUGINS) \
-	$(DOWNLOAD_PLUGINS)
+	$(DOWNLOAD_PLUGINS) $(CROSS_TARGETS)
 
 ##@ General
 
@@ -335,11 +338,16 @@ $(COMPILE_PLUGINS): compile-%: name-check
 	@echo "==> plugins/$*"
 	@cd plugins/$* && go build -o /dev/null . && go vet ./... && go test ./... -race -exec true >/dev/null
 
-cross: name-check ## Compile every plugin for every release target and discard the output
-	@for p in $(PLUGIN_LIST); do for t in $(RELEASE_TARGETS); do \
+cross: $(CROSS_TARGETS) ## Compile every plugin for every release target and discard the output
+
+# A job for each target and not for each plugin, so that -j does no work twice:
+# two plugins built for one target at the same time both compile the standard
+# library and the SDK for it, and two targets have nothing in common.
+$(CROSS_TARGETS): cross-%: name-check
+	@t=$(subst -,/,$*); for p in $(PLUGIN_LIST); do \
 		echo "==> plugins/$$p ($$t)"; \
 		(cd plugins/$$p && CGO_ENABLED=0 GOOS=$${t%/*} GOARCH=$${t#*/} go build -o /dev/null .) || exit 1; \
-	done; done
+	done
 
 # A directory name is a plugin namespace and a word make splices into recipe
 # lines. Make does not expand `$(...)` inside a value it read from the
