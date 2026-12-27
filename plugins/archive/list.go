@@ -64,10 +64,9 @@ func runList(ctx context.Context, req plugin.Request) (view.View, error) {
 	b := newBudget(req, src.size)
 	j := newJudge()
 	limit, onlyProblems := req.Int("limit"), req.Bool("problems")
-	fileCol, fileCell := fileColumn(req, src)
-	t := view.Table{Columns: append([]view.Column{{Name: "Name", Kind: view.KindName}, col("Kind"), {Name: "Size", Kind: view.KindBytes},
+	t := view.Table{Columns: []view.Column{{Name: "Name", Kind: view.KindName}, col("Kind"), {Name: "Size", Kind: view.KindBytes},
 		{Name: "Packed", Kind: view.KindBytes, Priority: 3}, {Name: "Modified", Kind: view.KindTimestamp, Priority: 2},
-		{Name: "Mode", Priority: 1}, {Name: "Problem", Kind: view.KindStatus}}, fileCol...)}
+		{Name: "Mode", Priority: 1}, {Name: "Problem", Kind: view.KindStatus}}}
 	folder := folderOf(req.String("folder"))
 	refused, changed, listed, shown := 0, 0, 0, 0
 	// What the entries say they hold. A zip is listed from its directory and a tar's holes
@@ -112,8 +111,8 @@ func runList(ctx context.Context, req plugin.Request) (view.View, error) {
 		if e.kind != kindFile {
 			size, e.packed = -1, -1
 		}
-		t.Add(append([]view.Cell{nameCell(e), view.Plain(e.kind.String()), sizeCell(size), sizeCell(e.packed),
-			whenCell(e.mtime), view.Plain(modeText(e)), problemCell(problems)}, fileCell...)...)
+		t.Add(nameCell(e), view.Plain(e.kind.String()), sizeCell(size), sizeCell(e.packed),
+			whenCell(e.mtime), view.Plain(modeText(e)), problemCell(problems))
 		return nil
 	})
 	// The walk that stopped at a bound has counted what it read and no further.

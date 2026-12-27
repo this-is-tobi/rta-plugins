@@ -635,7 +635,8 @@ func TestARowOpensTheEntryItNames(t *testing.T) {
 	for _, id := range []string{"archive.list", "archive.show"} {
 		c := Plugin().Capability(id)
 		if !slices.ContainsFunc(c.Actions, func(a plugin.Action) bool {
-			return a.Key == "enter" && a.Target == "archive.show" && a.Source == plugin.ActionRow && a.Bare && a.Seed["entry"] == "Name"
+			return a.Key == "enter" && a.Target == "archive.show" && a.Source == plugin.ActionRow && a.Bare &&
+				a.Seed["entry"] == "Name" && a.Seed["file"] == plugin.FromPage
 		}) {
 			t.Errorf("%s has no enter that shows the entry: %+v", id, c.Actions)
 		}
@@ -644,16 +645,15 @@ func TestARowOpensTheEntryItNames(t *testing.T) {
 			t.Fatal(err)
 		}
 		tbl := v.(view.Table)
-		file := slices.IndexFunc(tbl.Columns, func(c view.Column) bool { return c.Name == "File" })
-		if file < 0 || len(tbl.Rows) != len(names) {
+		if len(tbl.Rows) != len(names) {
 			t.Fatalf("%s: %+v", id, tbl)
 		}
 		for i := range tbl.Rows {
 			entry := tbl.Value(i, 0)
-			if tbl.Value(i, file) != arc || !view.ValueOK(view.KindName, entry) {
-				t.Fatalf("%s: %q is an entry %q of %q", id, tbl.Rows[i][0], entry, tbl.Value(i, file))
+			if !view.ValueOK(view.KindName, entry) {
+				t.Fatalf("%s: %q is an entry %q", id, tbl.Rows[i][0], entry)
 			}
-			v, err := runAs(t, plugin.SurfaceTUI, "archive.show", map[string]any{"file": tbl.Value(i, file), "entry": entry})
+			v, err := runAs(t, plugin.SurfaceTUI, "archive.show", map[string]any{"file": arc, "entry": entry})
 			if err != nil {
 				t.Errorf("%s: %q: %v", id, entry, err)
 				continue
@@ -682,28 +682,27 @@ func TestADrawingIsReadBackOnlyWhenNoEntryIsNamedThat(t *testing.T) {
 	}
 }
 
-// The path is one a key needs and nobody reads: on a screen it is held and not drawn, and a
-// listing for a terminal, a pipe or an agent has it once, in the call.
-func TestOnlyAScreenWithKeysHoldsTheArchiveInEveryRow(t *testing.T) {
+// A listing says the archive once, in the call it answers, and never again in each row.
+func TestNoRowRepeatsTheArchiveItIsAnEntryOf(t *testing.T) {
 	arc := filepath.Join(t.TempDir(), "a.tar.gz")
 	writeTar(t, arc, treeItems)
-	for _, sf := range []plugin.Surface{plugin.SurfaceCLI, plugin.SurfaceMCP} {
-		v, err := runAs(t, sf, "archive.list", map[string]any{"file": arc})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if slices.ContainsFunc(v.(view.Table).Columns, func(c view.Column) bool { return c.Name == "File" }) {
-			t.Errorf("%v: %+v", sf, v.(view.Table).Columns)
-		}
-	}
-	v, err := runAs(t, plugin.SurfaceTUI, "archive.list", map[string]any{"file": arc})
-	if err != nil {
-		t.Fatal(err)
-	}
-	tbl := v.(view.Table)
-	for i, row := range tbl.Rows {
-		if last := len(tbl.Columns) - 1; tbl.Columns[last].Name != "File" || row[last] != "" || tbl.Value(i, last) != arc {
-			t.Errorf("row %d draws %q and holds %q", i, row[last], tbl.Value(i, last))
+	for _, sf := range []plugin.Surface{plugin.SurfaceTUI, plugin.SurfaceCLI, plugin.SurfaceMCP} {
+		for _, id := range []string{"archive.list", "archive.show"} {
+			if id == "archive.show" && sf == plugin.SurfaceMCP {
+				continue // for a person alone
+			}
+			v, err := runAs(t, sf, id, map[string]any{"file": arc})
+			if err != nil {
+				t.Fatal(err)
+			}
+			tbl := v.(view.Table)
+			for i := range tbl.Rows {
+				for c := range tbl.Columns {
+					if tbl.Value(i, c) == arc {
+						t.Errorf("%v %s: row %d holds the archive's path in %q", sf, id, i, tbl.Columns[c].Name)
+					}
+				}
+			}
 		}
 	}
 }

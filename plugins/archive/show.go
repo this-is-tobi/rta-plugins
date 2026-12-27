@@ -71,25 +71,11 @@ func showCapability() plugin.Capability {
 	}
 }
 
-// opensEntry is enter on a row that lists an entry, the archive read off the row as well
-// (fileColumn).
+// opensEntry is enter on a row that lists an entry: the row names it, and the archive it is
+// in is the one the page was asked for.
 func opensEntry() plugin.Action {
 	return plugin.Action{Key: "enter", Label: "show", Target: "archive.show", Source: plugin.ActionRow,
-		Seed: map[string]string{"entry": "Name"}, Bare: true}
-}
-
-// fileColumn is the archive a row is an entry of, held by every row for the key that opens
-// one: the first thing a target takes by its place is read from the row, and never from what
-// the page was asked about, so a row without it would open nothing.
-//
-// Held and not drawn, since it is the path the page was asked for, the same on each, and the
-// width is the names'. On the TUI alone, where there are keys: anywhere else a value is
-// encoded, and an agent would pay for one path once for each row.
-func fileColumn(req plugin.Request, src *source) ([]view.Column, []view.Cell) {
-	if req.Surface() != plugin.SurfaceTUI {
-		return nil, nil
-	}
-	return []view.Column{{Name: "File", Kind: view.KindName}}, []view.Cell{{Value: src.path}}
+		Seed: map[string]string{"file": plugin.FromPage, "entry": "Name"}, Bare: true}
 }
 
 func runShow(ctx context.Context, req plugin.Request) (view.View, error) {
@@ -294,10 +280,9 @@ func (l *looked) showBytes(ctx context.Context, req plugin.Request, src *source)
 
 // showFolder is what is in a folder, one level of it, the folders in it first.
 func (l *looked) showFolder(req plugin.Request, src *source) view.Table {
-	fileCol, fileCell := fileColumn(req, src)
 	t := view.Table{
-		Columns: append([]view.Column{{Name: "Name", Kind: view.KindName}, col("Kind"), {Name: "Size", Kind: view.KindBytes},
-			{Name: "Modified", Kind: view.KindTimestamp, Priority: 1}, {Name: "Problem", Kind: view.KindStatus}}, fileCol...),
+		Columns: []view.Column{{Name: "Name", Kind: view.KindName}, col("Kind"), {Name: "Size", Kind: view.KindBytes},
+			{Name: "Modified", Kind: view.KindTimestamp, Priority: 1}, {Name: "Problem", Kind: view.KindStatus}},
 		Total: len(l.children),
 		Empty: plugin.ListedName(l.folder+"/") + " is empty.",
 	}
@@ -323,8 +308,7 @@ func (l *looked) showFolder(req plugin.Request, src *source) view.Table {
 		if c.entry.kind != kindFile {
 			size = -1
 		}
-		t.Add(append([]view.Cell{nameCell(c.entry), view.Plain(c.entry.kind.String()), sizeCell(size), whenCell(c.entry.mtime),
-			problemCell(c.problems)}, fileCell...)...)
+		t.Add(nameCell(c.entry), view.Plain(c.entry.kind.String()), sizeCell(size), whenCell(c.entry.mtime), problemCell(c.problems))
 	}
 	return t
 }
