@@ -29,8 +29,10 @@ type thread struct {
 	seconds                  int64
 	state                    string
 	transaction, rowsChanged int64
-	// statement is the number of what it runs, on a server that numbers them.
-	statement int64
+	// statement is the number of what it runs, on a server that numbers them, and
+	// runsNothing one that is at none.
+	statement   int64
+	runsNothing bool
 	// inTransaction is a transaction InnoDB has open for it.
 	inTransaction bool
 	// started is what the performance schema says its thread was started for.
@@ -196,9 +198,9 @@ func (t threadStmt) Query(args []driver.Value) (driver.Rows, error) {
 			row = []string{s.threads[i].command, strconv.FormatInt(s.threads[i].statement, 10)}
 		}
 	default:
-		columns = 2
+		columns = 3
 		if i >= 0 {
-			row = []string{s.threads[i].command, strconv.FormatInt(s.threads[i].seconds, 10)}
+			row = []string{s.threads[i].command, strconv.FormatInt(s.threads[i].seconds, 10), strconv.FormatBool(s.threads[i].runsNothing)}
 		}
 	}
 	if row == nil {

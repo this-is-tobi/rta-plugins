@@ -156,6 +156,18 @@ func TestLiveACancelStopsTheStatementItNamesAlone(t *testing.T) {
 	if a := <-sleeps(1); a.interrupted || a.err != nil {
 		t.Errorf("the next statement of that session ended with %+v", a)
 	}
+
+	// The same of a KILL that names the session, which is asleep by then.
+	if _, err := other.ExecContext(ctx, "KILL QUERY "+strconv.Itoa(id)); err != nil {
+		t.Errorf("a KILL of what a session runs that is asleep: %v", err)
+	}
+	s = session{id: int64(id)}
+	if command, over, err := s.left(ctx, other); command != asleep || !over || err != nil {
+		t.Errorf("the session is at %q then, what it ran over: %v, %v", command, over, err)
+	}
+	if a := <-sleeps(1); a.interrupted || a.err != nil {
+		t.Errorf("the statement after that ended with %+v", a)
+	}
 }
 
 // liveSessions opens sessions on that server and cancels and ends them: victim is one of the
