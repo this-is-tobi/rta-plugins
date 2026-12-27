@@ -139,21 +139,29 @@ func versionTime(t time.Time) string {
 // other: destroyed is final, deleted is reversible, and current names the
 // head of the chain — which can itself be deleted, so it is a suffix rather
 // than an alternative.
-func versionState(v vaultapi.KVVersionMetadata, current int) string {
-	state := "kept"
+//
+// An older version that is gone was put away by somebody and needs nobody. The
+// current one gone is worth a look: whoever reads the path is given nothing, and
+// the versions behind it may still hold what they were after.
+func versionState(v vaultapi.KVVersionMetadata, current int) view.Cell {
+	state, gone := "kept", true
 	switch {
 	case v.Destroyed:
 		state = "destroyed"
 	case !v.DeletionTime.IsZero():
 		state = "deleted " + versionTime(v.DeletionTime)
+	default:
+		gone = false
 	}
-	if v.Version != current {
-		return state
+	switch {
+	case v.Version == current && gone:
+		return view.Status(state+", current", view.GradeWarn)
+	case v.Version == current:
+		return view.Status("current", view.GradeOK)
+	case gone:
+		return view.Status(state, view.GradeInfo)
 	}
-	if state == "kept" {
-		return "current"
-	}
-	return state + ", current"
+	return view.Status(state, view.GradePlain)
 }
 
 // vault.kv.history is Read, like vault.kv.list: it is the shape of the chain
@@ -201,16 +209,15 @@ func runKVHistory(ctx context.Context, req plugin.Request) (view.View, error) {
 			versions = append(versions, v)
 		}
 		sort.Slice(versions, func(i, j int) bool { return versions[i].Version < versions[j].Version })
-		// Each column is a kind whose cells' text is already their value — a
-		// number, an RFC 3339 time and a state that leads with its word — so
-		// the host values all three from the rows.
+		// The number and the RFC 3339 time are kinds whose text is already their
+		// value, so the host reads both from the rows.
 		t := view.Table{Columns: []view.Column{
 			{Name: "Version", Kind: view.KindNumber},
 			{Name: "Created", Kind: view.KindTimestamp},
 			{Name: "State", Kind: view.KindStatus},
 		}}
 		for _, v := range versions {
-			t.Rows = append(t.Rows, []string{strconv.Itoa(v.Version), versionTime(v.CreatedTime), versionState(v, meta.CurrentVersion)})
+			t.Add(view.Plain(strconv.Itoa(v.Version)), view.Plain(versionTime(v.CreatedTime)), versionState(v, meta.CurrentVersion))
 		}
 		t.Total = len(t.Rows)
 		limit := "10 (Vault's default)"
