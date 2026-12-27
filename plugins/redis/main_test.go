@@ -781,10 +781,7 @@ func TestAuthIsSentAsTheServerExpects(t *testing.T) {
 }
 
 func TestNothingListeningIsCoded(t *testing.T) {
-	ln, _ := stdnet.Listen("tcp", "127.0.0.1:0")
-	addr := ln.Addr().String()
-	_ = ln.Close()
-	_, err := run(t, "redis.overview", &fakeServer{ln: closedListener{addr}}, nil)
+	_, err := run(t, "redis.overview", &fakeServer{ln: closedListener{nothingListens}}, nil)
 	if ve := view.AsError(err, "x"); ve.Code != "redis.conn.refused" || ve.CredentialRefused() {
 		t.Errorf("closed port = %+v, want redis.conn.refused, which is not a refused credential", ve)
 	}

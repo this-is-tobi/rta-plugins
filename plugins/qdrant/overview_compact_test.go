@@ -324,10 +324,7 @@ func TestTheOverviewDeclaresADetailedPageAndSaysSoToAgents(t *testing.T) {
 
 // An instance that is not there is the error it always was.
 func TestAnInstanceNothingListensForIsTheErrorItAlwaysWas(t *testing.T) {
-	f := newFakeQdrant(t, nil)
-	r := reqAt(t, f, "qdrant.overview", map[string]any{})
-	f.Close()
-	_, err := runOverview(t.Context(), r)
+	_, err := runOverview(t.Context(), req(t, "qdrant.overview", map[string]any{"url": "http://" + nothingListens}))
 	verr, ok := err.(*view.Error)
 	if !ok || verr.Code != "qdrant.conn.refused" {
 		t.Errorf("err = %#v, want qdrant.conn.refused", err)

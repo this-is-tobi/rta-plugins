@@ -392,13 +392,7 @@ func TestAHangUpOverTLSDoesNotAskForTLS(t *testing.T) {
 // a loopback address is a server not running here or a port-forward the
 // operator runs; elsewhere the refusal is the server's port.
 func TestARefusalOnThisMachineIsAForwardThatExited(t *testing.T) {
-	ln, err := stdnet.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	closed := ln.Addr().String()
-	_ = ln.Close()
-	values := map[string]any{"address": closed}
+	values := map[string]any{"address": nothingListens}
 
 	_, verr := connect(context.Background(), req(t, "redis.overview", values).WithProfile("prod", plugin.TunnelKube))
 	if verr == nil || verr.Code != "redis.conn.refused" {

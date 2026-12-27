@@ -94,51 +94,51 @@ func TestARefusalOfOneInputNamesIt(t *testing.T) {
 	}{
 		{why: "a CA file that is not there", id: "etcd.overview", code: "etcd.tls.ca.unreadable", input: "ca-file",
 			values: func(t *testing.T) map[string]any {
-				return map[string]any{"address": closedPort(t), "ca-file": filepath.Join(t.TempDir(), "absent.pem")}
+				return map[string]any{"address": nothingListens, "ca-file": filepath.Join(t.TempDir(), "absent.pem")}
 			}},
 		{why: "a CA file that is a directory", id: "etcd.kv.list", code: "etcd.tls.ca.unreadable", input: "ca-file",
 			values: func(t *testing.T) map[string]any {
-				return map[string]any{"address": closedPort(t), "ca-file": t.TempDir()}
+				return map[string]any{"address": nothingListens, "ca-file": t.TempDir()}
 			}},
 		{why: "a CA file that holds no certificate", id: "etcd.overview", code: "etcd.tls.ca.invalid", input: "ca-file",
 			values: func(t *testing.T) map[string]any {
-				return map[string]any{"address": closedPort(t), "ca-file": fileHolding(t, "ca.pem", "hello\n")}
+				return map[string]any{"address": nothingListens, "ca-file": fileHolding(t, "ca.pem", "hello\n")}
 			}},
 		{why: "a client certificate that is not there", id: "etcd.overview", code: "etcd.tls.cert.unreadable", input: "cert-file",
 			values: func(t *testing.T) map[string]any {
-				return map[string]any{"address": closedPort(t), "cert-file": filepath.Join(t.TempDir(), "absent.crt"),
+				return map[string]any{"address": nothingListens, "cert-file": filepath.Join(t.TempDir(), "absent.crt"),
 					"key-file": fileHolding(t, "client.key", "not a key\n")}
 			}},
 		{why: "a client key that is not there", id: "etcd.member.list", code: "etcd.tls.key.unreadable", input: "key-file",
 			values: func(t *testing.T) map[string]any {
-				return map[string]any{"address": closedPort(t), "cert-file": fileHolding(t, "client.crt", "not a certificate\n"),
+				return map[string]any{"address": nothingListens, "cert-file": fileHolding(t, "client.crt", "not a certificate\n"),
 					"key-file": filepath.Join(t.TempDir(), "absent.key")}
 			}},
 		{why: "a certificate and a key that make no pair", id: "etcd.overview", code: "etcd.tls.pair.invalid", input: "cert-file",
 			values: func(t *testing.T) map[string]any {
-				return map[string]any{"address": closedPort(t), "cert-file": fileHolding(t, "client.crt", "not a certificate\n"),
+				return map[string]any{"address": nothingListens, "cert-file": fileHolding(t, "client.crt", "not a certificate\n"),
 					"key-file": fileHolding(t, "client.key", "not a key\n")}
 			}},
 		{why: "a client certificate without its key", id: "etcd.overview", code: "etcd.tls.key.missing", input: "key-file",
 			values: func(t *testing.T) map[string]any {
-				return map[string]any{"address": closedPort(t), "cert-file": fileHolding(t, "client.crt", "not a certificate\n")}
+				return map[string]any{"address": nothingListens, "cert-file": fileHolding(t, "client.crt", "not a certificate\n")}
 			}},
 		// A key-file alone asks for TLS as a cert-file does: it
 		// went out in the clear, and this refusal was never reached.
 		{why: "a client key without its certificate", id: "etcd.overview", code: "etcd.tls.cert.missing", input: "cert-file",
 			values: func(t *testing.T) map[string]any {
-				return map[string]any{"address": closedPort(t), "key-file": fileHolding(t, "client.key", "not a key\n")}
+				return map[string]any{"address": nothingListens, "key-file": fileHolding(t, "client.key", "not a key\n")}
 			}},
 		{why: "a CA beside a plain HTTP endpoint", id: "etcd.overview", code: "etcd.tls.ca.unused", input: "",
 			values: func(t *testing.T) map[string]any {
-				return map[string]any{"address": "http://" + closedPort(t), "ca-file": writeCAFile(t)}
+				return map[string]any{"address": "http://" + nothingListens, "ca-file": writeCAFile(t)}
 			}},
 		{why: "TLS beside a plain HTTP endpoint", id: "etcd.overview", code: "etcd.tls.plaintext", input: "",
 			values: func(t *testing.T) map[string]any {
-				return map[string]any{"address": "http://" + closedPort(t), "tls": true}
+				return map[string]any{"address": "http://" + nothingListens, "tls": true}
 			}},
 		{why: "a port nothing listens on", id: "etcd.overview", code: "etcd.conn.refused", input: "",
-			values: func(t *testing.T) map[string]any { return map[string]any{"address": closedPort(t)} }},
+			values: func(t *testing.T) map[string]any { return map[string]any{"address": nothingListens} }},
 
 		{why: "a key that is not stored", id: "etcd.kv.get", code: "etcd.key.notfound", input: "key",
 			values: func(t *testing.T) map[string]any {
@@ -147,10 +147,10 @@ func TestARefusalOfOneInputNamesIt(t *testing.T) {
 			}},
 
 		{why: "no file to write to", id: "etcd.snapshot", code: "etcd.snapshot.nooutput", input: "out",
-			values: func(t *testing.T) map[string]any { return map[string]any{"address": closedPort(t)} }},
+			values: func(t *testing.T) map[string]any { return map[string]any{"address": nothingListens} }},
 		{why: "a file that is there already", id: "etcd.snapshot", code: "etcd.snapshot.exists", input: "out",
 			values: func(t *testing.T) map[string]any {
-				return map[string]any{"address": closedPort(t), "out": fileHolding(t, "etcd.snap", "an older backup")}
+				return map[string]any{"address": nothingListens, "out": fileHolding(t, "etcd.snap", "an older backup")}
 			}},
 		{why: "a file in a directory that is not there", id: "etcd.snapshot", code: "etcd.snapshot.create", input: "out",
 			values: func(t *testing.T) map[string]any {
@@ -159,7 +159,7 @@ func TestARefusalOfOneInputNamesIt(t *testing.T) {
 			}},
 		{why: "a call from an agent", id: "etcd.snapshot", sf: plugin.SurfaceMCP, code: "etcd.human", input: "",
 			values: func(t *testing.T) map[string]any {
-				return map[string]any{"address": closedPort(t), "out": filepath.Join(t.TempDir(), "etcd.snap")}
+				return map[string]any{"address": nothingListens, "out": filepath.Join(t.TempDir(), "etcd.snap")}
 			}},
 	} {
 		t.Run(c.id+": "+c.why, func(t *testing.T) {
@@ -185,7 +185,7 @@ func TestACAFileThatCannotBeReadNamesNoInput(t *testing.T) {
 		t.Fatal(err)
 	}
 	ve := refusedInput(t, "etcd.overview", plugin.SurfaceCLI,
-		map[string]any{"address": closedPort(t), "ca-file": shut}, "etcd.tls.ca.unreadable")
+		map[string]any{"address": nothingListens, "ca-file": shut}, "etcd.tls.ca.unreadable")
 	if ve.Input != "" {
 		t.Errorf("a CA file that cannot be read names %q, want none", ve.Input)
 	}

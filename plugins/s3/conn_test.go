@@ -330,18 +330,12 @@ func TestEachFailedConnectionIsSaidAsWhatItIs(t *testing.T) {
 	expired := ca.serve(t, true, time.Now().Add(-time.Hour))
 	plain := httptest.NewServer(http.HandlerFunc(answerNoBuckets))
 	t.Cleanup(plain.Close)
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	closed := "http://" + l.Addr().String()
-	_ = l.Close()
 	clear := "http" + strings.TrimPrefix(good.URL, "https")
 	secured := "https" + strings.TrimPrefix(plain.URL, "http")
 	for _, tc := range []struct {
 		why, url, ca, code, hint string
 	}{
-		{"nothing listening", closed, "", "s3.conn.refused", "MinIO serves S3 on 9000 by default"},
+		{"nothing listening", nothingListens, "", "s3.conn.refused", "MinIO serves S3 on 9000 by default"},
 		{"a server that wants TLS", clear, "", "s3.tls.expected", "--url names the scheme"},
 		{"a plain server spoken to over TLS", secured, "", "s3.tls.unexpected", "--url names the port"},
 		{"an issuer nothing vouches for", good.URL, "", "s3.tls.untrusted", "public.crt"},

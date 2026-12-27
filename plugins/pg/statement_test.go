@@ -1,7 +1,6 @@
 package main
 
 import (
-	"net"
 	"strings"
 	"testing"
 
@@ -13,13 +12,7 @@ import (
 // it says never got as far as the network.
 func asked(t *testing.T, sql string) *view.Error {
 	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := ln.Addr().(*net.TCPAddr).Port
-	_ = ln.Close()
-	verr := view.AsError(runOn(t, "pg.query", at(port, map[string]any{"sql": sql})), "")
+	verr := view.AsError(runOn(t, "pg.query", at(closedPort, map[string]any{"sql": sql})), "")
 	if verr == nil {
 		t.Fatalf("%q was answered where there is no server", sql)
 	}

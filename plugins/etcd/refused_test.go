@@ -6,28 +6,16 @@ import (
 	"testing"
 )
 
-// refusedDial is the error a dial to a port nothing listens on returns.
-func refusedDial(t *testing.T) (addr string, err error) {
-	t.Helper()
-	lis, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	addr = lis.Addr().String()
-	_ = lis.Close()
-	if _, err = net.Dial("tcp", addr); err == nil {
-		t.Fatal("a port nothing listens on accepted a connection")
-	}
-	return addr, err
-}
-
 // A port nothing listens on is answered with what a person asks next: which
 // setting to change, and which port the product serves on. etcd named its ports
 // and never the setting, and sent its reader to guess which one held the
 // address.
 func TestARefusedConnectionNamesTheSettingAndThePortTheClusterServesOn(t *testing.T) {
-	addr, dialErr := refusedDial(t)
-	verr := classify(dialErr, req(t, "etcd.overview", map[string]any{"address": addr}))
+	_, dialErr := net.Dial("tcp", nothingListens)
+	if dialErr == nil {
+		t.Fatal("a port nothing listens on accepted a connection")
+	}
+	verr := classify(dialErr, req(t, "etcd.overview", map[string]any{"address": nothingListens}))
 	if verr.Code != "etcd.conn.refused" {
 		t.Fatalf("code = %q, want etcd.conn.refused", verr.Code)
 	}

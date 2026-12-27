@@ -209,8 +209,7 @@ func TestARefusalOfOneInputNamesIt(t *testing.T) {
 		{name: "a connection nothing answers", cap: "qdrant.collection.show",
 			code: "qdrant.conn.refused",
 			given: func(t *testing.T) map[string]any {
-				addr, _ := refusedDial(t)
-				return map[string]any{"url": "http://" + addr, "collection": "docs"}
+				return map[string]any{"url": "http://" + nothingListens, "collection": "docs"}
 			}},
 		{name: "a key the instance rejects", cap: "qdrant.collection.show",
 			code: "qdrant.auth.failed",

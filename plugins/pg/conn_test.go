@@ -347,12 +347,11 @@ func TestAnAddressTypedIntoTheHostIsRefusedWithoutBeingRepeated(t *testing.T) {
 // connection string it could not use, and its redaction ends at a quote.
 func TestNoRefusalRepeatsThePassword(t *testing.T) {
 	password := "zq1' " + "zq2" + "@zq3"
-	closed := closedPort(t)
 	bare, _ := fakePG(t, nil)
 	ca, _ := newCA(t)
 	tlsOnly, _ := fakePG(t, &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{certFor(t, ca, "127.0.0.1")}})
 	for name, values := range map[string]map[string]any{
-		"nothing listening":          {"port": closed},
+		"nothing listening":          {"port": closedPort},
 		"no TLS there":               {"port": bare, "tls": "require"},
 		"a certificate nobody knows": {"port": tlsOnly, "tls": "verify-full"},
 		"a mode that is none":        {"port": bare, "tls": "strict"},
@@ -372,15 +371,9 @@ func TestNoRefusalRepeatsThePassword(t *testing.T) {
 	}
 }
 
-func closedPort(t *testing.T) int {
-	t.Helper()
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = l.Close() }()
-	return l.Addr().(*net.TCPAddr).Port
-}
+// closedPort is one nothing listens on: 1, which the kernel hands to nobody. The port of
+// a listener closed a moment ago is one it may give to the next server that asks.
+const closedPort = 1
 
 // Through a kube: forward TLS ends the forward at the first clean disconnect, and
 // the host trusts a server's first certificate there as it arrives and makes the
@@ -388,7 +381,7 @@ func closedPort(t *testing.T) int {
 // to run again, and one that trusted nothing is not.
 func TestTheCallThatTrustedACertificateOverAKubeForwardIsToldToRunAgain(t *testing.T) {
 	ca, _ := newCA(t)
-	r := reqFor(t, "pg.status", map[string]any{"host": "127.0.0.1", "port": closedPort(t), "tls": "disable",
+	r := reqFor(t, "pg.status", map[string]any{"host": "127.0.0.1", "port": closedPort, "tls": "disable",
 		"tls-server-name": "db.internal"}).WithProfile("lab", plugin.TunnelKube)
 	for name, tc := range map[string]struct {
 		req   plugin.Request

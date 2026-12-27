@@ -313,7 +313,6 @@ type fakeMember struct {
 	id      uint64
 	name    string
 	status  etcdserverpb.StatusResponse
-	port    int
 	silent  bool
 	address string
 }
@@ -338,21 +337,21 @@ func (m fakeMembership) MemberList(context.Context, *etcdserverpb.MemberListRequ
 }
 
 // startCluster serves every member that is not silent on a port of its own and
-// returns the address of the first one. A silent member has a port reserved and
-// closed: its advertised URL is the address of nothing, which the client retries
-// until its bound and then reports.
+// returns the address of the first one. A silent member advertises the address of
+// nothing, which the client retries until its bound and then reports.
 func startCluster(t *testing.T, members []*fakeMember) string {
 	t.Helper()
 	var listed []*etcdserverpb.Member
 	listeners := make([]stdnet.Listener, len(members))
 	for i, m := range members {
-		ln, err := stdnet.Listen("tcp", "127.0.0.1:0")
-		if err != nil {
-			t.Fatal(err)
+		m.address = nothingListens
+		if !m.silent {
+			ln, err := stdnet.Listen("tcp", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			listeners[i], m.address = ln, ln.Addr().String()
 		}
-		listeners[i] = ln
-		m.port = ln.Addr().(*stdnet.TCPAddr).Port
-		m.address = "127.0.0.1:" + strconv.Itoa(m.port)
 		listed = append(listed, &etcdserverpb.Member{
 			ID: m.id, Name: m.name,
 			PeerURLs:   []string{"http://" + m.address + "0"},
@@ -361,7 +360,6 @@ func startCluster(t *testing.T, members []*fakeMember) string {
 	}
 	for i, m := range members {
 		if m.silent {
-			_ = listeners[i].Close()
 			continue
 		}
 		srv := grpc.NewServer()
@@ -530,20 +528,14 @@ func (deniedStatus) Status(context.Context, *etcdserverpb.StatusRequest) (*etcds
 
 // A member that is not there at all is the error it always was.
 func TestAClusterNothingListensForIsTheErrorItAlwaysWas(t *testing.T) {
-	ln, err := stdnet.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	addr := ln.Addr().String()
-	_ = ln.Close()
-	c, err := clientv3.New(clientv3.Config{Endpoints: []string{addr}, DialTimeout: 500 * time.Millisecond})
+	c, err := clientv3.New(clientv3.Config{Endpoints: []string{nothingListens}, DialTimeout: 500 * time.Millisecond})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer c.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	_, err = overviewView(ctx, c, req(t, "etcd.overview", map[string]any{"address": addr}))
+	_, err = overviewView(ctx, c, req(t, "etcd.overview", map[string]any{"address": nothingListens}))
 	if err == nil {
 		t.Fatal("an overview of a port nothing listens on answered")
 	}
