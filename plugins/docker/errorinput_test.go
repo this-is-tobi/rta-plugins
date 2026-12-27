@@ -231,7 +231,7 @@ func TestARefusalOfTheDaemonSaysWhatToDoNext(t *testing.T) {
 // given, the fix is installing the CLI.
 func TestAMissingDockerNamesNoInput(t *testing.T) {
 	old := dockerBin
-	dockerBin = "rta-test-no-docker-on-this-path"
+	dockerBin = noDocker
 	t.Cleanup(func() { dockerBin = old })
 	_, err := runInspect(t.Context(), capReq(t, "docker.container.inspect", map[string]any{"container": "web"}))
 	if verr := view.AsError(err, "docker.test.none"); verr == nil || verr.Code != "docker.cli.missing" || verr.Input != "" {
