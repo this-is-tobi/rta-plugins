@@ -122,6 +122,11 @@ func (s *loginServer) seen() sight {
 // scramble is the greeting's challenge, in the two parts it is sent in.
 const scramble = "12345678" + "123456789012"
 
+// loginKey is the key every login server has the password sealed with, made once: looking
+// for its primes is most of what a server costs. No test sees another's through it, since a
+// server only reads it, and what each was sent is its own.
+var loginKey = sync.OnceValues(func() (*rsa.PrivateKey, error) { return rsa.GenerateKey(rand.Reader, 2048) })
+
 func (s *loginServer) start(t *testing.T) *loginServer {
 	t.Helper()
 	ln, err := stdnet.Listen("tcp", "127.0.0.1:0")
@@ -129,7 +134,7 @@ func (s *loginServer) start(t *testing.T) *loginServer {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = ln.Close() })
-	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	key, err := loginKey()
 	if err != nil {
 		t.Fatal(err)
 	}
