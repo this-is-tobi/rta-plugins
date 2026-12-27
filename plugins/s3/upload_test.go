@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -51,14 +52,16 @@ func uploadServer(t *testing.T, listing string) (*httptest.Server, *map[string]s
 // "<hex-size>;chunk-signature=…\r\n<data>\r\n" until a zero-size chunk.
 func decodeAWSChunks(t *testing.T, body []byte) []byte {
 	t.Helper()
-	var out []byte
-	rest := body
+	// What is left is a piece of body, never a copy of it: a part of a stream is hundreds of
+	// chunks, and one copy of the rest for each came to gigabytes for one upload.
+	rest, newline := body, []byte("\r\n")
+	out := make([]byte, 0, len(body))
 	for {
-		head, tail, ok := strings.Cut(string(rest), "\r\n")
+		head, tail, ok := bytes.Cut(rest, newline)
 		if !ok {
 			t.Fatalf("aws-chunked body with no header line: %q", rest)
 		}
-		sizeHex, _, _ := strings.Cut(head, ";")
+		sizeHex, _, _ := strings.Cut(string(head), ";")
 		var size int64
 		if _, err := fmt.Sscanf(sizeHex, "%x", &size); err != nil {
 			t.Fatalf("aws-chunked size %q: %v", sizeHex, err)
@@ -70,7 +73,7 @@ func decodeAWSChunks(t *testing.T, body []byte) []byte {
 			t.Fatalf("aws-chunked chunk shorter than its size %d: %q", size, tail)
 		}
 		out = append(out, tail[:size]...)
-		rest = []byte(strings.TrimPrefix(tail[size:], "\r\n"))
+		rest = bytes.TrimPrefix(tail[size:], newline)
 	}
 }
 
