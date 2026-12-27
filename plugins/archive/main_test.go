@@ -89,7 +89,12 @@ type item struct {
 func writeTar(t *testing.T, path string, items []item) {
 	t.Helper()
 	var buf bytes.Buffer
-	gw := gzip.NewWriter(&buf)
+	// At its fastest: some of these are tens of megabytes of zeros, and no test here is
+	// about how small they get.
+	gw, err := gzip.NewWriterLevel(&buf, gzip.BestSpeed)
+	if err != nil {
+		t.Fatal(err)
+	}
 	tw := tar.NewWriter(gw)
 	for _, it := range items {
 		typ := it.typ
