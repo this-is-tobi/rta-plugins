@@ -269,7 +269,19 @@ trust: install ## Build, install and approve this repository's plugins
 
 ##@ Check
 
-check: $(PLUGIN_LIST:%=check-%) ## Build, vet, test (race, shuffled) and format-check every module
+# The modules whose tests take longest, longest first. make starts them in the
+# order they are given, so under -j a long one at the end of the alphabet
+# began when the others were done and ran alone, the other cores idle.
+#
+# Only an order, never the list of what is checked: a module not named here
+# comes after these, and a name here that is no module is passed over.
+SLOW_PLUGINS := kube pdf s3 cnpg vault
+
+# `filter` keeps its text in the order given, so the names are the text here
+# and the modules asked for the patterns.
+CHECK_ORDER := $(filter $(PLUGIN_LIST),$(SLOW_PLUGINS)) $(filter-out $(SLOW_PLUGINS),$(PLUGIN_LIST))
+
+check: $(CHECK_ORDER:%=check-%) ## Build, vet, test (race, shuffled) and format-check every module
 
 # One config at the repository root, which golangci-lint finds by walking up
 # from the module it is pointed at — twelve copies would be twelve things to
