@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.15.1](https://github.com/this-is-tobi/rta-plugins/compare/plugins/docker/v0.15.0...plugins/docker/v0.15.1) (2026-12-27)
+
+
+### Bug Fixes
+
+* **docker:** a failure is docker's error and not the warning before it ([97bdf52](https://github.com/this-is-tobi/rta-plugins/commit/97bdf520c32aeb8245a620d7a538629796596a2e))
+* **docker:** no container is stopped or removed in a context nobody chose ([7272f05](https://github.com/this-is-tobi/rta-plugins/commit/7272f05de46e1c0243c586b295eae10bd3d4c588))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.87.1 ([5113666](https://github.com/this-is-tobi/rta-plugins/commit/51136661496875f5a0432cc17ef7565a05bea239))
+* every plugin builds against rta v0.87.2 ([21c00f0](https://github.com/this-is-tobi/rta-plugins/commit/21c00f0c039b3dc8d394bdd290efb91c72a92381))
+
 ## [0.15.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/docker/v0.14.2...plugins/docker/v0.15.0) (2026-12-26)
 
 

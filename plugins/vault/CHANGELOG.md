@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.18.4](https://github.com/this-is-tobi/rta-plugins/compare/plugins/vault/v0.18.3...plugins/vault/v0.18.4) (2026-12-27)
+
+
+### Bug Fixes
+
+* **vault:** the versions of a secret say how they stand ([76ec3bf](https://github.com/this-is-tobi/rta-plugins/commit/76ec3bf949ddd3f130ba44804adba9a7571eceef))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.87.1 ([5113666](https://github.com/this-is-tobi/rta-plugins/commit/51136661496875f5a0432cc17ef7565a05bea239))
+* every plugin builds against rta v0.87.2 ([21c00f0](https://github.com/this-is-tobi/rta-plugins/commit/21c00f0c039b3dc8d394bdd290efb91c72a92381))
+
 ## [0.18.3](https://github.com/this-is-tobi/rta-plugins/compare/plugins/vault/v0.18.2...plugins/vault/v0.18.3) (2026-12-26)
 
 

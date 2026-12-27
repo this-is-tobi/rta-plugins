@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.22.1](https://github.com/this-is-tobi/rta-plugins/compare/plugins/cnpg/v0.22.0...plugins/cnpg/v0.22.1) (2026-12-27)
+
+
+### Dependencies
+
+* every plugin builds against rta v0.87.1 ([5113666](https://github.com/this-is-tobi/rta-plugins/commit/51136661496875f5a0432cc17ef7565a05bea239))
+* every plugin builds against rta v0.87.2 ([21c00f0](https://github.com/this-is-tobi/rta-plugins/commit/21c00f0c039b3dc8d394bdd290efb91c72a92381))
+
 ## [0.22.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/cnpg/v0.21.2...plugins/cnpg/v0.22.0) (2026-12-26)
 
 
