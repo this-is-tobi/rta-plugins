@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -81,6 +82,51 @@ func TestHistoryListsEveryVersionWithItsState(t *testing.T) {
 		if strings.Contains(line, "/data/") {
 			t.Errorf("history fetched a version's data: %s", line)
 		}
+	}
+}
+
+// How each version stands, which its word does not say to rta: every one was drawn
+// plain and handed a program no grade, and a path whose current version is deleted,
+// where a reader gets nothing, looked like one that is well.
+func TestHistorySaysHowEachVersionStands(t *testing.T) {
+	const live, deleted, destroyed = `"deletion_time":"","destroyed":false`,
+		`"deletion_time":"2026-02-15T00:00:00Z","destroyed":false`, `"deletion_time":"","destroyed":true`
+	for _, tc := range []struct {
+		name     string
+		versions []string
+		text     []string
+		grades   []view.Grade
+	}{
+		{"a current version that is there", []string{destroyed, deleted, live, live},
+			[]string{"destroyed", "deleted 2026-02-15T00:00:00Z", "kept", "current"},
+			[]view.Grade{view.GradeInfo, view.GradeInfo, view.GradePlain, view.GradeOK}},
+		{"a current version that was deleted", []string{live, deleted},
+			[]string{"kept", "deleted 2026-02-15T00:00:00Z, current"}, []view.Grade{view.GradePlain, view.GradeWarn}},
+		{"a current version that was destroyed", []string{live, destroyed},
+			[]string{"kept", "destroyed, current"}, []view.Grade{view.GradePlain, view.GradeWarn}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var chain []string
+			for i, state := range tc.versions {
+				chain = append(chain, `"`+strconv.Itoa(i+1)+`":{"created_time":"2026-01-01T00:00:00Z",`+state+`}`)
+			}
+			srv, _ := recordingVault(t, map[string]string{"/v1/secret/metadata/app/db": `{"data":{"current_version":` +
+				strconv.Itoa(len(chain)) + `,"versions":{` + strings.Join(chain, ",") + `}}}`})
+			v, err := runKVHistory(t.Context(), vaultReq(t, "vault.kv.history", srv.URL, map[string]any{"path": "app/db"}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			tbl := v.(view.Sections).Items[0].View.(view.Table)
+			for i, want := range tc.grades {
+				if tbl.Rows[i][2] != tc.text[i] || tbl.Declared(i, 2) != want {
+					t.Errorf("version %d is %q, graded %q, want %q, graded %q", i+1, tbl.Rows[i][2], tbl.Declared(i, 2), tc.text[i], want)
+				}
+				// What a program reads of the other two is their text, as it was.
+				if tbl.Value(i, 0) != strconv.Itoa(i+1) || tbl.Value(i, 1) != "2026-01-01T00:00:00Z" {
+					t.Errorf("version %d reads %q, created %q", i+1, tbl.Value(i, 0), tbl.Value(i, 1))
+				}
+			}
+		})
 	}
 }
 
