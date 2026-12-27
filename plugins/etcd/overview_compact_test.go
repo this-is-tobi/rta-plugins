@@ -427,6 +427,7 @@ func TestTheOverviewRunEndToEndAsksEveryMemberOnceAndAnswersRows(t *testing.T) {
 // A member nothing answers for costs the refresh the bound and not the sum of
 // the waits, and is named, with the member it is.
 func TestAMemberNothingAnswersForCostsTwoSecondsAndIsNamed(t *testing.T) {
+	waits(t)
 	down := healthyMember(3, "etcd-2", 2)
 	down.silent = true
 	address := startCluster(t, []*fakeMember{healthyMember(1, "etcd-0", 2), healthyMember(2, "etcd-1", 2), down})
@@ -528,6 +529,7 @@ func (deniedStatus) Status(context.Context, *etcdserverpb.StatusRequest) (*etcds
 
 // A member that is not there at all is the error it always was.
 func TestAClusterNothingListensForIsTheErrorItAlwaysWas(t *testing.T) {
+	waits(t)
 	c, err := clientv3.New(clientv3.Config{Endpoints: []string{nothingListens}, DialTimeout: 500 * time.Millisecond})
 	if err != nil {
 		t.Fatal(err)

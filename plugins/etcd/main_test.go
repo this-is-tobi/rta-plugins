@@ -418,6 +418,15 @@ func TestATimeoutPointsAtQuorumRatherThanTheNetwork(t *testing.T) {
 // of a listener closed a moment ago is one it may give to the next server that asks.
 const nothingListens = "127.0.0.1:1"
 
+// waits has a test that spends its time on an address that does not answer wait beside the
+// others that do. None can see another: each has servers and a client of its own, the plugin
+// keeps nothing between two calls, and the tests that change what is around it are over
+// when these go on.
+func waits(t *testing.T) {
+	t.Helper()
+	t.Parallel()
+}
+
 // listener serves each connection with serve, for as long as the test runs.
 func listener(t *testing.T, serve func(stdnet.Conn)) string {
 	t.Helper()
@@ -502,6 +511,7 @@ func TestAnEndpointThatNeverSpeaksIsATimeoutNamingIt(t *testing.T) {
 // port, or TLS the client is not using — and is named as that at the
 // client's second attempt, not at the end of the bound as a firewall.
 func TestAPortThatHangsUpIsNamedAsTheWrongOne(t *testing.T) {
+	waits(t)
 	endpoint := listener(t, func(conn stdnet.Conn) { _ = conn.Close() })
 	verr, took := connectRefusal(t, map[string]any{"address": endpoint}, 10*time.Second)
 	if verr.Code != "etcd.conn.protocol" || !strings.Contains(verr.Message, endpoint) {
