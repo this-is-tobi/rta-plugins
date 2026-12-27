@@ -66,6 +66,10 @@ type Engine struct {
 	// killedMayBeAStatement is a server that lists a session as Killed from a KILL
 	// QUERY on, and not only from a KILL CONNECTION on (session.toldToStop).
 	killedMayBeAStatement bool
+	// numbersStatements is a server that gives every statement a number, which its
+	// process list shows and a KILL can name in place of the session
+	// (session.statement).
+	numbersStatements bool
 	// processHint is the hint for a dump the server refused PROCESS.
 	processHint string
 	// toolSkewHint is the hint for a client that does not know a flag this
@@ -224,6 +228,7 @@ var MariaDB = Engine{
 	// Split out of SUPER in 10.5.2, which went on allowing it until 11.0.
 	killPrivilege:         "CONNECTION ADMIN, or SUPER on a server older than 11.0",
 	killedMayBeAStatement: true,
+	numbersStatements:     true,
 	processHint: "this is the server refusing a privilege, not rta — check SHOW GRANTS for " +
 		"the user this dump connects as",
 	// The likelier failure on this side: the --ssl family is MariaDB's, so a

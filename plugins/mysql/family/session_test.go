@@ -29,6 +29,8 @@ type thread struct {
 	seconds                  int64
 	state                    string
 	transaction, rowsChanged int64
+	// statement is the number of what it runs, on a server that numbers them.
+	statement int64
 	// inTransaction is a transaction InnoDB has open for it.
 	inTransaction bool
 	// started is what the performance schema says its thread was started for.
@@ -57,6 +59,7 @@ type threadServer struct {
 
 	mu     sync.Mutex
 	killed []string
+	read   []string
 	looked int
 }
 
@@ -94,7 +97,7 @@ func (t threadStmt) Exec(args []driver.Value) (driver.Result, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	verb, number, found := "", "", false
-	for _, v := range []string{"KILL CONNECTION ", "KILL QUERY "} {
+	for _, v := range []string{"KILL CONNECTION ", "KILL QUERY ID ", "KILL QUERY "} {
 		if number, found = strings.CutPrefix(t.q, v); found {
 			verb = v
 			break
@@ -107,7 +110,15 @@ func (t threadStmt) Exec(args []driver.Value) (driver.Result, error) {
 	if s.before != nil {
 		s.before(s)
 	}
-	i := slices.IndexFunc(s.threads, func(t thread) bool { return t.id == id })
+	i := slices.IndexFunc(s.threads, func(t thread) bool {
+		if verb == "KILL QUERY ID " {
+			return t.statement == id
+		}
+		return t.id == id
+	})
+	if i < 0 && verb == "KILL QUERY ID " {
+		return nil, &mysql.MySQLError{Number: 1957, Message: "Unknown query id: " + number}
+	}
 	if i < 0 {
 		return nil, &mysql.MySQLError{Number: 1094, Message: "Unknown thread id: " + number}
 	}
@@ -140,6 +151,7 @@ func (t threadStmt) Query(args []driver.Value) (driver.Rows, error) {
 	s := t.s
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.read = append(s.read, t.q)
 	if len(s.killed) > 0 {
 		s.looked++
 		if s.lost != nil {
@@ -171,6 +183,17 @@ func (t threadStmt) Query(args []driver.Value) (driver.Rows, error) {
 		if i >= 0 {
 			b := s.threads[i]
 			row = []string{b.user, b.host, b.db, b.command, strconv.FormatInt(b.seconds, 10), b.state, strconv.FormatInt(s.own, 10)}
+		}
+		if strings.Contains(t.q, "QUERY_ID") {
+			columns++
+			if i >= 0 {
+				row = append(row, strconv.FormatInt(s.threads[i].statement, 10))
+			}
+		}
+	case strings.Contains(t.q, "QUERY_ID"):
+		columns = 2
+		if i >= 0 {
+			row = []string{s.threads[i].command, strconv.FormatInt(s.threads[i].statement, 10)}
 		}
 	default:
 		columns = 2
@@ -206,7 +229,7 @@ func (s *threadServer) obeys() *threadServer {
 			s.threads = nil
 			return
 		}
-		s.threads[0].command, s.threads[0].seconds, s.threads[0].state = "Sleep", 0, ""
+		s.threads[0].command, s.threads[0].seconds, s.threads[0].state, s.threads[0].statement = "Sleep", 0, "", 0
 	}
 	return s
 }
@@ -797,8 +820,11 @@ func TestAnAgentNamesTheClientAndNotOnlyTheID(t *testing.T) {
 
 func TestTheTextOfAStatementIsNeverAskedFor(t *testing.T) {
 	for name, q := range map[string]string{"reading": sessionSQL, "its transaction": sessionTransactionSQL,
-		"its thread": sessionThreadSQL, "looking again": sessionLeftSQL} {
-		for _, word := range strings.FieldsFunc(q, func(r rune) bool { return (r < 'A' || r > 'z') && r != '_' }) {
+		"its thread": sessionThreadSQL, "looking again": sessionLeftSQL, "reading for one statement": sessionAndStatementSQL,
+		"looking again at one statement": statementLeftSQL} {
+		// Whether there is one is not what it says.
+		asked := strings.ReplaceAll(q, "INFO IS NULL", "")
+		for _, word := range strings.FieldsFunc(asked, func(r rune) bool { return (r < 'A' || r > 'z') && r != '_' }) {
 			if word == "INFO" || word == "trx_query" || word == "PROCESSLIST_INFO" || word == "*" {
 				t.Errorf("%s asks for the text of a statement:\n%s", name, q)
 			}
@@ -808,10 +834,14 @@ func TestTheTextOfAStatementIsNeverAskedFor(t *testing.T) {
 
 func TestAKeyOnASessionHandsOverWhatTellsItApart(t *testing.T) {
 	forEachEngine(t, func(t *testing.T) {
+		cancels := map[string]string{"client": "Host"}
+		if engine.NS == "mariadb" {
+			cancels["statement"] = "Query ID"
+		}
 		keys := func(section string) []plugin.Action {
 			return []plugin.Action{
 				{Key: "X", Label: "cancel statement", Target: engine.NS + ".session.cancel", Source: plugin.ActionRow,
-					Seed: map[string]string{"client": "Host"}, Confirm: true, Section: section},
+					Seed: cancels, Confirm: true, Section: section},
 				{Key: "x", Label: "end session", Target: engine.NS + ".session.end", Source: plugin.ActionRow,
 					Seed: map[string]string{"client": "Host"}, Bare: true, Section: section},
 			}
@@ -828,7 +858,7 @@ func TestAKeyOnASessionHandsOverWhatTellsItApart(t *testing.T) {
 				}
 			case engine.NS + ".session.end", engine.NS + ".session.cancel":
 				for _, f := range c.Inputs {
-					if (f.Name == "id" || f.Name == "client") && !f.Seedable() {
+					if (f.Name == "id" || f.Name == "client" || f.Name == "statement") && !f.Seedable() {
 						t.Errorf("%s: no row can fill %s", c.ID, f.Name)
 					}
 				}
@@ -850,6 +880,13 @@ func TestTheKeysOfTheOverviewAreOnItsListOfSessions(t *testing.T) {
 			}
 			if item.ID != "activity" || !slices.Contains(columns, "ID") || !slices.Contains(columns, "Host") {
 				t.Errorf("the list is section %q with columns %v; the keys name \"activity\" and read ID and Host", item.ID, columns)
+			}
+			for _, key := range sessionKeys(activitySection) {
+				for input, column := range key.Seed {
+					if !slices.Contains(columns, column) {
+						t.Errorf("%s reads %s from %q, and the columns are %v", key.Key, input, column, columns)
+					}
+				}
 			}
 			return
 		}

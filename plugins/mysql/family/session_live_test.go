@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -23,57 +24,8 @@ import (
 // Every session stopped here is one the test opened.
 func TestLiveSessionsAreStopped(t *testing.T) {
 	forEachEngine(t, func(t *testing.T) {
-		env := func(name string) string { return os.Getenv("RTA_TEST_" + strings.ToUpper(engine.NS) + "_" + name) }
-		port, err := strconv.Atoi(env("PORT"))
-		if err != nil {
-			t.Skipf("no %s server: RTA_TEST_%s_PORT names none", engine.Product, strings.ToUpper(engine.NS))
-		}
 		ctx := context.Background()
-		with := func(more map[string]any) map[string]any {
-			values := map[string]any{"host": "127.0.0.1", "port": port, "user": "root", "password": env("PASSWORD")}
-			for k, v := range more {
-				values[k] = v
-			}
-			return values
-		}
-		// victim is a session of the test's, with its id and what the Host column has for it.
-		victim := func() (conn *sql.Conn, id int, client string) {
-			t.Helper()
-			db, verr := connect(ctx, req(t, engine.NS+".status", with(nil)))
-			if verr != nil {
-				t.Fatal(verr)
-			}
-			t.Cleanup(func() { _ = db.Close() })
-			conn, err := db.Conn(ctx)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := conn.QueryRowContext(ctx, "SELECT ID, HOST FROM INFORMATION_SCHEMA.PROCESSLIST WHERE ID = CONNECTION_ID()").
-				Scan(&id, &client); err != nil {
-				t.Fatal(err)
-			}
-			return conn, id, listed(client)
-		}
-		run := func(verb string, dry bool, values map[string]any) (view.KeyValue, *view.Error) {
-			t.Helper()
-			r := sessionReq(t, verb, with(values))
-			act := endSession
-			if verb == "cancel" {
-				act = cancelSession
-			}
-			if dry {
-				r = dryRunSession(t, verb, with(values))
-			}
-			v, err := act.onSession(ctx, r)
-			var verr *view.Error
-			if errors.As(err, &verr) {
-				return view.KeyValue{}, verr
-			} else if err != nil {
-				t.Fatal(err)
-			}
-			return v.(view.KeyValue), nil
-		}
-
+		victim, run, _ := liveSessions(t)
 		conn, id, client := victim()
 		which := map[string]any{"id": id, "client": client}
 		if _, verr := run("end", false, map[string]any{"id": id, "client": "192.0.2.7:1"}); verr == nil ||
@@ -120,4 +72,161 @@ func TestLiveSessionsAreStopped(t *testing.T) {
 			t.Errorf("a session that is gone: %v, want session.missing", verr)
 		}
 	})
+}
+
+// What only the server knows of its statements: that a number stops the one it is of and no
+// other, and what it makes of one that has ended.
+func TestLiveACancelStopsTheStatementItNamesAlone(t *testing.T) {
+	useEngine(t, MariaDB)
+	ctx := context.Background()
+	victim, run, numberOf := liveSessions(t)
+	conn, id, client := victim()
+	cancelling := func(number string) map[string]any {
+		statement, err := strconv.Atoi(number)
+		if err != nil {
+			t.Fatalf("the Query ID of session %d is %q", id, number)
+		}
+		return map[string]any{"id": id, "client": client, "statement": statement}
+	}
+	type answer struct {
+		interrupted bool
+		err         error
+		took        time.Duration
+	}
+	sleeps := func(seconds int) chan answer {
+		ended := make(chan answer, 1)
+		go func() {
+			var a answer
+			since := time.Now()
+			// As text: closing a prepared one takes a number too.
+			a.err = conn.QueryRowContext(ctx, "SELECT SLEEP("+strconv.Itoa(seconds)+")").Scan(&a.interrupted)
+			a.took = time.Since(since)
+			ended <- a
+		}()
+		time.Sleep(700 * time.Millisecond)
+		return ended
+	}
+
+	first := sleeps(60)
+	old := numberOf(id)
+	if v, verr := run("cancel", false, cancelling(old)); verr != nil || v.Pairs[0].Key != "cancelled" ||
+		!strings.HasPrefix(v.Pairs[0].Value, "statement "+old+" of session ") || len(v.Warnings) > 0 {
+		t.Fatalf("cancelling statement %s: %+v %v", old, v, verr)
+	}
+	select {
+	case a := <-first:
+		var refused *mysql.MySQLError
+		if !a.interrupted && (!errors.As(a.err, &refused) || refused.Number != 1317) {
+			t.Errorf("the statement ended with %+v", a)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the statement still runs")
+	}
+	if err := conn.PingContext(ctx); err != nil {
+		t.Errorf("the session went with its statement: %v", err)
+	}
+
+	second := sleeps(3)
+	if now := numberOf(id); now == old {
+		t.Fatalf("both statements are number %s", now)
+	}
+	if v, verr := run("cancel", false, cancelling(old)); verr == nil || verr.Code != "mariadb.session.statement.changed" {
+		t.Errorf("cancelling the statement before: %+v %v, want session.statement.changed", v, verr)
+	}
+	// Sent all the same, as where the statement ends between the reading and the KILL.
+	other, _, _ := victim()
+	var refused *mysql.MySQLError
+	if _, err := other.ExecContext(ctx, "KILL QUERY ID "+old); !errors.As(err, &refused) || refused.Number != 1957 {
+		t.Errorf("a KILL of the statement before: %v, want 1957", err)
+	}
+	current := numberOf(id)
+	if a := <-second; a.interrupted || a.err != nil || a.took < 3*time.Second {
+		t.Errorf("the statement after the one that was named ended with %+v", a)
+	}
+
+	// The session is asleep behind it, and still has its number.
+	if _, err := other.ExecContext(ctx, "KILL QUERY ID "+current); err != nil {
+		t.Errorf("a KILL of a statement that has just ended: %v", err)
+	}
+	s := session{id: int64(id)}
+	s.statement, _ = strconv.ParseInt(current, 10, 64)
+	if command, over, err := s.left(ctx, other); command != asleep || !over || err != nil {
+		t.Errorf("the session is at %q then, its statement over: %v, %v", command, over, err)
+	}
+	if a := <-sleeps(1); a.interrupted || a.err != nil {
+		t.Errorf("the next statement of that session ended with %+v", a)
+	}
+}
+
+// liveSessions opens sessions on that server and cancels and ends them: victim is one of the
+// test's, with its id and what the Host column has for it, and numberOf what the list has for
+// the number of its statement.
+func liveSessions(t *testing.T) (victim func() (conn *sql.Conn, id int, client string),
+	run func(verb string, dry bool, values map[string]any) (view.KeyValue, *view.Error), numberOf func(id int) string) {
+	t.Helper()
+	ctx := context.Background()
+	env := func(name string) string { return os.Getenv("RTA_TEST_" + strings.ToUpper(engine.NS) + "_" + name) }
+	port, err := strconv.Atoi(env("PORT"))
+	if err != nil {
+		t.Skipf("no %s server: RTA_TEST_%s_PORT names none", engine.Product, strings.ToUpper(engine.NS))
+	}
+	with := func(more map[string]any) map[string]any {
+		values := map[string]any{"host": "127.0.0.1", "port": port, "user": "root", "password": env("PASSWORD")}
+		for k, v := range more {
+			values[k] = v
+		}
+		return values
+	}
+	victim = func() (conn *sql.Conn, id int, client string) {
+		t.Helper()
+		db, verr := connect(ctx, req(t, engine.NS+".status", with(nil)))
+		if verr != nil {
+			t.Fatal(verr)
+		}
+		t.Cleanup(func() { _ = db.Close() })
+		conn, err := db.Conn(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := conn.QueryRowContext(ctx, "SELECT ID, HOST FROM INFORMATION_SCHEMA.PROCESSLIST WHERE ID = CONNECTION_ID()").
+			Scan(&id, &client); err != nil {
+			t.Fatal(err)
+		}
+		return conn, id, listed(client)
+	}
+	run = func(verb string, dry bool, values map[string]any) (view.KeyValue, *view.Error) {
+		t.Helper()
+		r := sessionReq(t, verb, with(values))
+		act := endSession
+		if verb == "cancel" {
+			act = cancelSession
+		}
+		if dry {
+			r = dryRunSession(t, verb, with(values))
+		}
+		v, err := act.onSession(ctx, r)
+		var verr *view.Error
+		if errors.As(err, &verr) {
+			return view.KeyValue{}, verr
+		} else if err != nil {
+			t.Fatal(err)
+		}
+		return v.(view.KeyValue), nil
+	}
+	numberOf = func(id int) string {
+		t.Helper()
+		v, err := activityCapability().Run(ctx, req(t, engine.NS+".activity", with(nil)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		list := v.(view.Table)
+		for _, row := range list.Rows {
+			if row[0] == strconv.Itoa(id) {
+				return row[slices.IndexFunc(list.Columns, func(c view.Column) bool { return c.Name == "Query ID" })]
+			}
+		}
+		t.Fatalf("session %d is not on the list", id)
+		return ""
+	}
+	return victim, run, numberOf
 }
