@@ -496,6 +496,11 @@ func TestAnInstanceThatSpeaksOnlyTLSIsSaidToBeOne(t *testing.T) {
 	}
 }
 
+// endsAtOnce, in the environment of a test that is run in a process of its own, has it end
+// with its answer. With the race detector a program otherwise waits a second before it
+// exits, for what its goroutines may still do: here that is nothing, the one call being over.
+const endsAtOnce = "GORACE=atexit_sleep_ms=0"
+
 // An https:// proxy presents a certificate of its own before the instance's is
 // seen. One that does not verify is said to be the proxy's, with ways past it
 // that work, and never handed to the host: kept as GitLab's, it would vouch for
@@ -540,7 +545,7 @@ func TestAProxysCertificateIsNeverTakenForGitLabs(t *testing.T) {
 		scheme, _, _ := strings.Cut(at, "://")
 		cmd := exec.Command(this, "-test.run=^"+t.Name()+"$")
 		cmd.Dir = t.TempDir()
-		cmd.Env = []string{"HOME=" + cmd.Dir, "HTTP_PROXY=" + proxy, "HTTPS_PROXY=" + proxy, over + "=" + scheme}
+		cmd.Env = []string{endsAtOnce, "HOME=" + cmd.Dir, "HTTP_PROXY=" + proxy, "HTTPS_PROXY=" + proxy, over + "=" + scheme}
 		if caFile != "" {
 			if err := os.Symlink(caFile, filepath.Join(cmd.Dir, file)); err != nil {
 				t.Fatal(err)
@@ -659,7 +664,7 @@ func TestAProxyThatWantsAPasswordIsNotReadAsGitLab(t *testing.T) {
 		t.Fatal(err)
 	}
 	cmd := exec.Command(this, "-test.run=^"+t.Name()+"$")
-	cmd.Env = []string{"HOME=" + t.TempDir(), behindAProxy + "=yes", "HTTP_PROXY=" + proxy.URL}
+	cmd.Env = []string{endsAtOnce, "HOME=" + t.TempDir(), behindAProxy + "=yes", "HTTP_PROXY=" + proxy.URL}
 	said, err := cmd.CombinedOutput()
 	if err != nil || !strings.HasPrefix(string(said), "gitlab.proxy.auth.missing ") ||
 		!strings.Contains(string(said), strings.TrimPrefix(proxy.URL, "http://")) {

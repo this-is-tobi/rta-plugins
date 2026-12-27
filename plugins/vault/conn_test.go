@@ -520,8 +520,12 @@ func TestACallInAProcessOfItsOwn(t *testing.T) {
 }
 
 // alone is how the seal status asked with values ends where env is the whole of
-// the environment. Go reads the operator's proxy from it once for a process, so
+// the environment a call reads. Go reads the operator's proxy from it once for a process, so
 // one that sets it needs a process to itself.
+//
+// GORACE has that process end with its answer. With the race detector a program
+// otherwise waits a second before it exits, for what its goroutines may still do:
+// here that is nothing, the one call being over.
 func alone(t *testing.T, values map[string]any, env ...string) string {
 	t.Helper()
 	this, err := os.Executable()
@@ -529,7 +533,7 @@ func alone(t *testing.T, values map[string]any, env ...string) string {
 		t.Fatal(err)
 	}
 	cmd := exec.Command(this, "-test.run=^TestACallInAProcessOfItsOwn$")
-	cmd.Env = append([]string{"HOME=" + t.TempDir(), callAlone + "=" + asJSON(t, values)}, env...)
+	cmd.Env = append([]string{"GORACE=atexit_sleep_ms=0", "HOME=" + t.TempDir(), callAlone + "=" + asJSON(t, values)}, env...)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("%v: %s", err, out)
