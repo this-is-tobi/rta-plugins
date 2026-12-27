@@ -194,6 +194,11 @@ func statementFailure(err error, req plugin.Request) *view.Error {
 }
 
 func activityCapability() plugin.Capability {
+	numbered := ""
+	if engine.numbersStatements {
+		numbered = " The Query ID is the number of what it runs, blank where it runs nothing, and holds a cancel to that " +
+			"one statement."
+	}
 	return cap(plugin.Capability{
 		ID:       engine.NS + ".activity",
 		Title:    "Activity",
@@ -219,7 +224,7 @@ func activityCapability() plugin.Capability {
 			"command — which answers \"is anything stuck\" without handing back anything anybody " +
 			"stored, so the glanceable form stays in the read tier.\n\n" +
 			"`" + engine.NS + ".session.cancel` stops what a session runs and `" + engine.NS + ".session.end` ends it, by " +
-			"its id and its client's address, the ID and the Host of the row.",
+			"its id and its client's address, the ID and the Host of the row." + numbered,
 		Run: func(ctx context.Context, req plugin.Request) (view.View, error) {
 			return withDB(ctx, req, func(ctx context.Context, db *sql.DB) (view.View, error) {
 				return activityView(ctx, db, req, true, true)
@@ -249,6 +254,10 @@ func activityView(ctx context.Context, db *sql.DB, req plugin.Request, withState
 	if withStatements {
 		info = "COALESCE(INFO,'')"
 	}
+	number := ""
+	if engine.numbersStatements {
+		number = ", " + statementNumberSQL
+	}
 	which := "COMMAND <> 'Sleep'"
 	args := make([]any, 0, len(named)+1)
 	for _, id := range named {
@@ -260,7 +269,7 @@ func activityView(ctx context.Context, db *sql.DB, req plugin.Request, withState
 	// any real server they are most of the list and none of the answer.
 	rows, err := db.QueryContext(ctx, `
 		SELECT ID, COALESCE(USER,''), COALESCE(HOST,''), COALESCE(DB,''),
-		       COALESCE(COMMAND,''), TIME, COALESCE(STATE,''), `+info+`
+		       COALESCE(COMMAND,''), TIME, COALESCE(STATE,''), `+info+number+`
 		  FROM INFORMATION_SCHEMA.PROCESSLIST
 		 WHERE `+which+`
 		 ORDER BY TIME DESC
@@ -275,7 +284,8 @@ func activityView(ctx context.Context, db *sql.DB, req plugin.Request, withState
 	// statement heads nothing either, being blank for every thread of the server's
 	// own and the same for all that wait on one row. What a short line gives up is
 	// where a session is from and what it is connected to, never who runs it, nor
-	// the time and the state that say it is stuck.
+	// the time and the state that say it is stuck. The number of what it runs goes
+	// before any of them: it is there for a cancel to name, and tells a reader nothing.
 	cols := []view.Column{
 		{Name: "ID", Kind: view.KindNumber},
 		{Name: "User", Kind: view.KindName},
@@ -285,21 +295,37 @@ func activityView(ctx context.Context, db *sql.DB, req plugin.Request, withState
 		{Name: "Time", Kind: view.KindDuration},
 		{Name: "State"},
 	}
+	if engine.numbersStatements {
+		cols = append(cols, view.Column{Name: "Query ID", Kind: view.KindNumber, Priority: 4})
+	}
 	if withStatements {
 		cols = append(cols, view.Column{Name: "Statement"})
 	}
 	t := view.Table{Columns: cols}
 
 	for rows.Next() {
-		var id, seconds int64
+		var id, seconds, statement int64
 		var user, host, dbName, command, state, info string
-		if err := rows.Scan(&id, &user, &host, &dbName, &command, &seconds, &state, &info); err != nil {
+		into := []any{&id, &user, &host, &dbName, &command, &seconds, &state, &info}
+		if engine.numbersStatements {
+			into = append(into, &statement)
+		}
+		if err := rows.Scan(into...); err != nil {
 			return nil, classify(err, req)
 		}
 		took := time.Duration(seconds) * time.Second
 		row := []view.Cell{
 			view.Plain(strconv.FormatInt(id, 10)), nameCell(user), view.Plain(listed(host)), nameCell(dbName),
 			view.Plain(command), view.Duration(format.Duration(took), took), view.Plain(state),
+		}
+		if engine.numbersStatements {
+			// Blank where there is none to cancel, since a key hands over what is here. The
+			// server keeps the number of the last one for a session that is asleep.
+			cell := ""
+			if statement != 0 && command != asleep {
+				cell = strconv.FormatInt(statement, 10)
+			}
+			row = append(row, view.Plain(cell))
 		}
 		if withStatements {
 			row = append(row, view.Plain(truncateStatement(info)))

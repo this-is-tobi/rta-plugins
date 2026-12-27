@@ -32,6 +32,9 @@ import (
 //
 // **A cancel stops what the session runs when it arrives**, which can be the statement after
 // the one that was read. KILL QUERY has no condition to say otherwise, and the texts say so.
+// MariaDB numbers its statements, no two alike until it restarts, and takes such a number in
+// place of the id (KILL QUERY ID). There a call can name the statement that was read, as the
+// key does, and stops that one or none.
 //
 // **The reading and the KILL are on one connection**, held for both. KILL takes a number and
 // no condition, so what was read has to be true when it is sent: it is, of the id, for as
@@ -47,11 +50,35 @@ import (
 //
 // The text of its statement is not among the columns: it is what makes activity Write, and
 // neither a preview nor a receipt is where anybody agreed to see it.
-const sessionSQL = `
+const sessionSQL = sessionColumns + ofOneSession
+
+const sessionColumns = `
 	SELECT COALESCE(USER,''), COALESCE(HOST,''), COALESCE(DB,''), COALESCE(COMMAND,''),
-	       COALESCE(TIME,0), COALESCE(STATE,''), CONNECTION_ID()
+	       COALESCE(TIME,0), COALESCE(STATE,''), CONNECTION_ID()`
+
+const ofOneSession = `
 	  FROM INFORMATION_SCHEMA.PROCESSLIST
 	 WHERE ID = ?`
+
+// sessionAndStatementSQL is sessionSQL with the number of what the session runs, for a call
+// that names one.
+const sessionAndStatementSQL = sessionColumns + ", " + runningNumberSQL + ofOneSession
+
+// statementNumberSQL is the number of the last statement a session began, 0 where there is none.
+//
+// The comment is one that MariaDB runs, from the version that has the column on, and that
+// MySQL skips: the plugin of the one lists the sessions of the other too, and a column that is
+// not there would cost the list.
+const statementNumberSQL = `/*M!100005 COALESCE(QUERY_ID,0) + */ 0`
+
+// runningNumberSQL is the number of the statement a session runs, 0 where it runs none.
+//
+// **The server keeps the number of a statement that has ended**, until the session's next one,
+// and answers a KILL that names it as done. It stops nothing then, and the next statement runs,
+// but the session is listed as Killed until that one comes. What tells it from a session that
+// is slow to stop is that it has no statement: whether there is one is asked, never its text.
+// Where another thread held the session (notLookedAt) the server does not say.
+const runningNumberSQL = `IF(INFO IS NULL AND COMMAND <> '` + notLookedAt + `', 0, ` + statementNumberSQL + `)`
 
 // sessionThreadSQL is what the server started the session's thread for.
 //
@@ -71,6 +98,10 @@ const sessionTransactionSQL = `
 const sessionLeftSQL = `
 	SELECT COALESCE(COMMAND,''), COALESCE(TIME,0) FROM INFORMATION_SCHEMA.PROCESSLIST WHERE ID = ?`
 
+// statementLeftSQL is the same of a session that was told to stop one statement.
+const statementLeftSQL = `
+	SELECT COALESCE(COMMAND,''), ` + runningNumberSQL + ofOneSession
+
 // session is one row of the process list, as the page of it and the refusals need it.
 type session struct {
 	id                               int64
@@ -78,6 +109,9 @@ type session struct {
 	inState                          time.Duration
 	// server is the number the server has for the connection that asks.
 	server int64
+	// statement is the number of what it runs, read for a call that names one and 0 for any
+	// other.
+	statement int64
 	// thread is what the server started its thread for, and unread why that is not known.
 	thread, unread  string
 	inTransaction   bool
@@ -179,10 +213,10 @@ var (
 )
 
 // sessionAsked is the session a call names: an id, and the client it is one of, "" where the
-// call gave none.
+// call gave none. statement is the one statement to cancel, 0 for whatever the session runs.
 type sessionAsked struct {
-	id     int64
-	client string
+	id, statement int64
+	client        string
 }
 
 // askedSession reads what a call names before anything is connected to.
@@ -191,7 +225,8 @@ type sessionAsked struct {
 // left out is not one the gate asks a person about, so a call by the id alone would go ahead
 // on a grant for that id, against whichever server answers to the name by then.
 func askedSession(req plugin.Request) (sessionAsked, *view.Error) {
-	asked := sessionAsked{id: int64(req.Int("id")), client: strings.TrimSpace(req.String("client"))}
+	asked := sessionAsked{id: int64(req.Int("id")), statement: int64(req.Int("statement")),
+		client: strings.TrimSpace(req.String("client"))}
 	if asked.client == "" && req.Surface() == plugin.SurfaceMCP {
 		sf := req.Surface()
 		return asked, view.Refusef(engine.NS+".session.client.missing",
@@ -211,7 +246,7 @@ func (a sessionAct) run(ctx context.Context, db *sql.DB, req plugin.Request, ask
 		return nil, classify(err, req)
 	}
 	defer func() { _ = conn.Close() }()
-	s, err := readSession(ctx, conn, asked.id)
+	s, err := readSession(ctx, conn, asked)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		return nil, gone(asked.id, req)
@@ -230,17 +265,20 @@ func (a sessionAct) run(ctx context.Context, db *sql.DB, req plugin.Request, ask
 	if req.DryRun {
 		return view.KeyValue{Pairs: a.page(a.would, a.named(s, "runs"), s)}, nil
 	}
-	_, err = conn.ExecContext(ctx, a.statement+strconv.FormatInt(s.id, 10))
+	kill, onRDS := a.kill(s)
+	_, err = conn.ExecContext(ctx, kill)
 	var refused *mysql.MySQLError
 	switch {
 	case errors.As(err, &refused) && refused.Number == 1094: // ER_NO_SUCH_THREAD
 		return nil, gone(s.id, req)
-	case errors.As(err, &refused) && (refused.Number == 1095 || refused.Number == 1227):
-		// ER_KILL_DENIED_ERROR, ER_SPECIFIC_ACCESS_DENIED_ERROR
+	case errors.As(err, &refused) && refused.Number == 1957: // ER_NO_SUCH_QUERY
+		return nil, s.movedOn(asked.statement, req)
+	case errors.As(err, &refused) && (refused.Number == 1095 || refused.Number == 1227 || refused.Number == 1979):
+		// ER_KILL_DENIED_ERROR, ER_SPECIFIC_ACCESS_DENIED_ERROR, ER_KILL_QUERY_DENIED_ERROR
 		return nil, view.Errorf(engine.NS+".denied", "%q may not stop a session of %s: %s", req.String("user"),
 			listed(s.user), refused.Message).
 			WithHint("this is the server refusing: another account's session takes " + engine.killPrivilege + ". On Amazon " +
-				"RDS and Aurora an administrator runs `CALL " + a.onRDS + "(" + strconv.FormatInt(s.id, 10) + ")` for it")
+				"RDS and Aurora an administrator runs `CALL " + onRDS + "` for it")
 	case err != nil && unanswered(err):
 		return nil, view.Errorf(engine.NS+".session.unanswered", "the KILL of %s may have arrived: the call ended before "+
 			"the server answered it", s.name()+s.owner()).
@@ -249,6 +287,16 @@ func (a sessionAct) run(ctx context.Context, db *sql.DB, req plugin.Request, ask
 		return nil, classify(err, req)
 	}
 	return a.answer(ctx, conn, req, s, wait), nil
+}
+
+// kill is the statement that does a to s, and the call Amazon has in its place.
+func (a sessionAct) kill(s session) (command, onRDS string) {
+	if s.statement != 0 {
+		number := strconv.FormatInt(s.statement, 10)
+		return a.statement + "ID " + number, a.onRDS + "_id(" + number + ")"
+	}
+	id := strconv.FormatInt(s.id, 10)
+	return a.statement + id, a.onRDS + "(" + id + ")"
 }
 
 // unanswered is whether err leaves it open that a KILL was carried out: the connection or the
@@ -264,11 +312,15 @@ func unanswered(err error) bool {
 	return !errors.Is(err, driver.ErrBadConn)
 }
 
-func readSession(ctx context.Context, conn *sql.Conn, id int64) (session, error) {
+func readSession(ctx context.Context, conn *sql.Conn, asked sessionAsked) (session, error) {
+	id := asked.id
 	s := session{id: id}
 	var seconds int64
-	if err := conn.QueryRowContext(ctx, sessionSQL, id).Scan(&s.user, &s.client, &s.db, &s.command, &seconds,
-		&s.state, &s.server); err != nil {
+	q, into := sessionSQL, []any{&s.user, &s.client, &s.db, &s.command, &seconds, &s.state, &s.server}
+	if asked.statement != 0 {
+		q, into = sessionAndStatementSQL, append(into, &s.statement)
+	}
+	if err := conn.QueryRowContext(ctx, q, id).Scan(into...); err != nil {
 		return s, err
 	}
 	s.inState = lasting(seconds)
@@ -307,11 +359,14 @@ func (a sessionAct) refusal(s session, asked sessionAsked, req plugin.Request) *
 				nextCall(req, engine.NS+".activity") + " shows the sessions there are").WithInput("client")
 	case s.servers():
 		return s.notAClients()
+	// One that is asleep is said to be, below, with what its transaction holds.
+	case s.statement != asked.statement && s.command != asleep:
+		return s.movedOn(asked.statement, req)
 	case s.command == toldToStop && engine.killedMayBeAStatement && a.stopsRunning:
 		return view.Errorf(engine.NS+".session.stopping", "session %d was told to stop already, what it runs or the whole "+
 			"of it, and has not yet", s.id).
 			WithHint("it stops when it next looks, and a second cancel does not hurry it; this closes its connection " +
-				"too: " + s.endCall(req)).WithInput("id")
+				"too: " + s.call(req, "end")).WithInput("id")
 	case s.command == toldToStop && !engine.killedMayBeAStatement:
 		return view.Errorf(engine.NS+".session.stopping", "session %d was told to end already, and has not yet", s.id).
 			WithHint("it stops when it next looks, and a transaction that changed many rows is as long in rolling them " +
@@ -331,18 +386,27 @@ func (a sessionAct) refusal(s session, asked sessionAsked, req plugin.Request) *
 		if !s.inTransaction {
 			return verr.WithHint("no transaction of it is known to be open: a connection that waits for its next statement")
 		}
-		return verr.WithHint("what its open transaction holds is let go when the session ends: " + s.endCall(req))
+		return verr.WithHint("what its open transaction holds is let go when the session ends: " + s.call(req, "end"))
 	}
 	return nil
 }
 
-// endCall is the call that ends this session, for a hint.
-func (s session) endCall(req plugin.Request) string {
+// movedOn is the no to a call for one statement that the session does not run any more, which
+// the reading shows or the server answers the KILL with.
+func (s session) movedOn(statement int64, req plugin.Request) *view.Error {
+	return view.Errorf(engine.NS+".session.statement.changed", "session %d is not at statement %d any more", s.id, statement).
+		WithHint("it went on to another one or has none, and nothing was cancelled. Without " +
+			req.Surface().InputName("statement") + " a cancel stops whatever the session runs, which is how to stop a stored " +
+			"procedure, whose statements each have a number of their own: " + s.call(req, "cancel")).WithInput("statement")
+}
+
+// call is the call that ends this session or cancels what it runs, for a hint.
+func (s session) call(req plugin.Request, verb string) string {
 	args := []plugin.Arg{{Name: "id", Value: s.id, Positional: true}}
 	if s.client != "" {
 		args = append(args, plugin.Arg{Name: "client", Value: listed(s.client)})
 	}
-	return nextCall(req, engine.NS+".session.end", args...)
+	return nextCall(req, engine.NS+".session."+verb, args...)
 }
 
 func (s session) notAClients() *view.Error {
@@ -405,7 +469,10 @@ func (s session) name() string { return "session " + strconv.FormatInt(s.id, 10)
 
 // named is what an act is done to: the session, or what it runs.
 func (a sessionAct) named(s session, verb string) string {
-	if a.stopsRunning {
+	switch {
+	case s.statement != 0:
+		return "statement " + strconv.FormatInt(s.statement, 10) + " of " + s.name() + s.owner()
+	case a.stopsRunning:
 		return "what " + s.name() + " " + verb + s.owner()
 	}
 	return s.name() + s.owner()
@@ -463,9 +530,6 @@ func (a sessionAct) answer(ctx context.Context, conn *sql.Conn, req plugin.Reque
 // settle waits until the session, or the statement it ran, is gone, and says what the session
 // does then; or it says what is known in place of that.
 //
-// The process list has no name for a statement. One that has been at it for less time than
-// before is another one.
-//
 // The limit is on the reads as well as between them: a server that says nothing any more would
 // hold the call for as long as its caller waits, over a KILL that is out. So it runs out in the
 // middle of a read as often as between two, and the read before that one saw the session.
@@ -481,9 +545,7 @@ func (a sessionAct) settle(ctx context.Context, conn *sql.Conn, s session, wait 
 			format.Duration(wait.limit))
 	}
 	for seen := false; ; seen = true {
-		var command string
-		var seconds int64
-		err := conn.QueryRowContext(ctx, sessionLeftSQL, s.id).Scan(&command, &seconds)
+		command, over, err := s.left(ctx, conn)
 		switch {
 		case errors.Is(err, sql.ErrNoRows) && a.stopsRunning:
 			return "gone, its session too", nil
@@ -493,7 +555,7 @@ func (a sessionAct) settle(ctx context.Context, conn *sql.Conn, s session, wait 
 			return "", pending()
 		case err != nil:
 			return "", view.Errorf(engine.NS+".session.unread", "%s was told to stop, and what that did could not be read", s.name())
-		case a.stopsRunning && (command == asleep || lasting(seconds) < s.inState):
+		case a.stopsRunning && over:
 			return listed(command) + ", still connected", nil
 		}
 		select {
@@ -502,6 +564,26 @@ func (a sessionAct) settle(ctx context.Context, conn *sql.Conn, s session, wait 
 		case <-time.After(wait.every):
 		}
 	}
+}
+
+// left is the command a session that was told to stop is at, and whether what it ran is over.
+//
+// A statement that was named is, once the session is at another number or at none. Of any
+// other nothing in the process list says which it is, and one that has been at it for less
+// time than before is another one.
+func (s session) left(ctx context.Context, conn *sql.Conn) (command string, over bool, err error) {
+	if s.statement == 0 {
+		var seconds int64
+		err = conn.QueryRowContext(ctx, sessionLeftSQL, s.id).Scan(&command, &seconds)
+		return command, command == asleep || lasting(seconds) < s.inState, err
+	}
+	var number int64
+	err = conn.QueryRowContext(ctx, statementLeftSQL, s.id).Scan(&command, &number)
+	if command == toldToStop && number == 0 {
+		// The KILL came as the statement ended (runningNumberSQL).
+		command = asleep
+	}
+	return command, number != s.statement, err
 }
 
 // onSession is a's Run.
@@ -544,8 +626,12 @@ func sessionInputs() []plugin.Field {
 // and the only other boxes a form had were where the server is, which the list was read with.
 func sessionKeys(section string) []plugin.Action {
 	from := map[string]string{"client": "Host"}
+	cancels := from
+	if engine.numbersStatements {
+		cancels = map[string]string{"client": "Host", "statement": "Query ID"}
+	}
 	return []plugin.Action{
-		{Key: "X", Label: "cancel statement", Target: engine.NS + ".session.cancel", Source: plugin.ActionRow, Seed: from,
+		{Key: "X", Label: "cancel statement", Target: engine.NS + ".session.cancel", Source: plugin.ActionRow, Seed: cancels,
 			Confirm: true, Section: section},
 		{Key: "x", Label: "end session", Target: engine.NS + ".session.end", Source: plugin.ActionRow, Seed: from,
 			Bare: true, Section: section},
@@ -585,7 +671,28 @@ func agentNamesOne() string {
 		"the call. "
 }
 
+// cancelInputs name one session too, and the one statement of it on a server that numbers them.
+//
+// **The statement is not of the scope.** Every value of the scope takes a grant, and one for
+// the session is to cover this call as well: beside the session the number only makes the call
+// do less, and as a value to be granted it would be one more reason to leave it out.
+func cancelInputs() []plugin.Field {
+	if !engine.numbersStatements {
+		return sessionInputs()
+	}
+	return append(sessionInputs(), plugin.Field{Name: "statement", Type: plugin.Int, Min: 1,
+		Help: "the one statement to cancel, by its number as the Query ID column has it: any other is left to run"})
+}
+
 func sessionCancelCapability() plugin.Capability {
+	held, heldAgent := "", ""
+	if engine.numbersStatements {
+		held = " `statement`, the Query ID of both lists, which their key gives, holds the call to that one (`KILL QUERY " +
+			"ID`): once the session is at another, it is refused. A stored procedure's statements each have a number of " +
+			"their own, so a procedure is cancelled without it."
+		heldAgent = "Give `statement` too, the row's Query ID: no other one is stopped. Not for a stored procedure, whose " +
+			"statements each have their own. "
+	}
 	return cap(plugin.Capability{
 		ID:       engine.NS + ".session.cancel",
 		Title:    "Cancel a statement",
@@ -603,14 +710,14 @@ func sessionCancelCapability() plugin.Capability {
 		Flash:      true,
 		Description: "Stops the statement one session is running (`KILL QUERY`), says whose session it is, and looks for a " +
 			"moment at whether it stopped. That is whatever it runs when the call is made, which can be the statement after " +
-			"the one that was seen. The session stays connected, and a transaction it was in stays open. One that is asleep " +
-			"is refused: `" + engine.NS + ".session.end` lets go of what its transaction holds.\n\n" +
+			"the one that was seen." + held + " The session stays connected, and a transaction it was in stays open. One " +
+			"that is asleep is refused: `" + engine.NS + ".session.end` lets go of what its transaction holds.\n\n" +
 			aboutSessions(engine.NS+".session.cancel"),
-		Agent: "Stops whatever the session runs at that moment; its transaction stays open. " + agentNamesOne() +
+		Agent: "Stops whatever the session runs at that moment; its transaction stays open. " + agentNamesOne() + heldAgent +
 			"Refused for a session that is asleep, one that is gone, a thread of the server's own, and through a proxy. " +
 			"Answers with whose session it was and whether the statement stopped, never with its text.",
 		Run: cancelSession.onSession,
-	}, sessionInputs()...)
+	}, cancelInputs()...)
 }
 
 func sessionEndCapability() plugin.Capability {
