@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.20.1](https://github.com/this-is-tobi/rta-plugins/compare/plugins/kube/v0.20.0...plugins/kube/v0.20.1) (2026-12-27)
+
+
+### Bug Fixes
+
+* **kube:** the current context is graded in the list of contexts ([da191da](https://github.com/this-is-tobi/rta-plugins/commit/da191dabf1e21562998d65f23713522e34a7a167))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.87.1 ([5113666](https://github.com/this-is-tobi/rta-plugins/commit/51136661496875f5a0432cc17ef7565a05bea239))
+* every plugin builds against rta v0.87.2 ([21c00f0](https://github.com/this-is-tobi/rta-plugins/commit/21c00f0c039b3dc8d394bdd290efb91c72a92381))
+
 ## [0.20.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/kube/v0.19.2...plugins/kube/v0.20.0) (2026-12-26)
 
 
