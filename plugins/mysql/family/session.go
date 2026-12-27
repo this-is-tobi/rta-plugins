@@ -96,7 +96,7 @@ const sessionTransactionSQL = `
 
 // sessionLeftSQL is what is left of a session once it was told to stop.
 const sessionLeftSQL = `
-	SELECT COALESCE(COMMAND,''), COALESCE(TIME,0) FROM INFORMATION_SCHEMA.PROCESSLIST WHERE ID = ?`
+	SELECT COALESCE(COMMAND,''), COALESCE(TIME,0), INFO IS NULL FROM INFORMATION_SCHEMA.PROCESSLIST WHERE ID = ?`
 
 // statementLeftSQL is the same of a session that was told to stop one statement.
 const statementLeftSQL = `
@@ -571,19 +571,25 @@ func (a sessionAct) settle(ctx context.Context, conn *sql.Conn, s session, wait 
 // A statement that was named is, once the session is at another number or at none. Of any
 // other nothing in the process list says which it is, and one that has been at it for less
 // time than before is another one.
+//
+// A KILL can come as the statement ends, and a session that is at none is then listed as told
+// to stop until its next one (runningNumberSQL).
 func (s session) left(ctx context.Context, conn *sql.Conn) (command string, over bool, err error) {
+	var seconds, number int64
+	var atNone bool
 	if s.statement == 0 {
-		var seconds int64
-		err = conn.QueryRowContext(ctx, sessionLeftSQL, s.id).Scan(&command, &seconds)
-		return command, command == asleep || lasting(seconds) < s.inState, err
+		err = conn.QueryRowContext(ctx, sessionLeftSQL, s.id).Scan(&command, &seconds, &atNone)
+	} else {
+		err = conn.QueryRowContext(ctx, statementLeftSQL, s.id).Scan(&command, &number)
+		atNone = number == 0
 	}
-	var number int64
-	err = conn.QueryRowContext(ctx, statementLeftSQL, s.id).Scan(&command, &number)
-	if command == toldToStop && number == 0 {
-		// The KILL came as the statement ended (runningNumberSQL).
+	if command == toldToStop && atNone && engine.killedMayBeAStatement {
 		command = asleep
 	}
-	return command, number != s.statement, err
+	if s.statement != 0 {
+		return command, number != s.statement, err
+	}
+	return command, command == asleep || lasting(seconds) < s.inState, err
 }
 
 // onSession is a's Run.

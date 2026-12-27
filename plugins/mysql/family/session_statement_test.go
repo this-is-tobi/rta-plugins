@@ -248,3 +248,26 @@ func TestTheNumberOfAStatementIsAskedOnlyOfAServerThatHasIt(t *testing.T) {
 		}
 	}
 }
+
+// A cancel that comes as the statement ends has the session listed as Killed until its next
+// one, by MariaDB: it was said not to have stopped, and the cancel after it advised to end
+// the session. MySQL lists one as Killed whose connection is being closed.
+func TestACancelThatComesAsTheStatementEndsHasNothingLeftToStop(t *testing.T) {
+	forEachEngine(t, func(t *testing.T) {
+		for name, runsNothing := range map[string]bool{"at none": true, "still at it": false} {
+			s := threadsOf(running())
+			s.after = func(s *threadServer) { s.threads[0].command, s.threads[0].runsNothing = "Killed", runsNothing }
+			v, verr := actOn(t, s, "cancel", sessionReq(t, "cancel", theStuckOne))
+			if verr != nil {
+				t.Fatalf("%s: %+v", name, verr)
+			}
+			want := ""
+			if runsNothing && engine.NS == "mariadb" {
+				want = "Sleep, still connected"
+			}
+			if got := linesOf(t, v)["now"]; got != want || (len(v.(view.KeyValue).Warnings) == 0) != (want != "") {
+				t.Errorf("%s: now %q with %+v, want %q", name, got, v.(view.KeyValue).Warnings, want)
+			}
+		}
+	})
+}
