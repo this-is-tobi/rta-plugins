@@ -368,7 +368,7 @@ func TestADaemonThatDoesNotAnswerIsTheVerdictAndKeepsItsReasonAndItsHint(t *test
 // would fill it in. One that was given a daemon asked about that one, and keeps its error.
 func TestAMissingDockerIsNoVerdictOnAnEngine(t *testing.T) {
 	old := dockerBin
-	dockerBin = "rta-test-no-docker-on-this-path"
+	dockerBin = noDocker
 	t.Cleanup(func() { dockerBin = old })
 	for _, tc := range []struct {
 		name   string
