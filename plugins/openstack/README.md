@@ -133,7 +133,7 @@ A quota warns from nine tenths of its limit, which is when the next server or vo
 
 ## openstack.secgroup.list
 
-Every rule of every security group — direction, protocol, port range and where it lets traffic from or to, a CIDR or another group by name — sorted with ingress first. A rule open to 0.0.0.0/0 or ::/0 is what to look at first when a port is reachable that should not be, and a missing ingress rule when one is not.
+Every rule of every security group — direction, protocol, port range and where it lets traffic from or to, a CIDR, another group by name or an address group by its id — sorted with ingress first. A rule open to 0.0.0.0/0 or ::/0 is what to look at first when a port is reachable that should not be, and a missing ingress rule when one is not.
 
 | Field                               | Value                                                                                                                                                                                                                                                                                                                                                                                                       |
 |-------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|

@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -21,6 +22,8 @@ type ruleRep struct {
 	PortMax       *int   `json:"port_range_max"`
 	RemoteIP      string `json:"remote_ip_prefix"`
 	RemoteGroupID string `json:"remote_group_id"`
+	// RemoteAddressGroupID is a list of CIDRs kept as an object of its own.
+	RemoteAddressGroupID string `json:"remote_address_group_id"`
 }
 
 type secgroupRep struct {
@@ -37,7 +40,7 @@ func secgroupListCapability() plugin.Capability {
 		Keywords: []string{"firewall", "ports", "ingress", "egress"},
 		Examples: []plugin.Example{{Title: "one group's rules", Inputs: map[string]any{"group": "web"}}},
 		Description: "Every rule of every security group — direction, protocol, port range and where it lets " +
-			"traffic from or to, a CIDR or another group by name — sorted with ingress first. A rule open to " +
+			"traffic from or to, a CIDR, another group by name or an address group by its id — sorted with ingress first. A rule open to " +
 			"0.0.0.0/0 or ::/0 is what to look at first when a port is reachable that should not be, and a " +
 			"missing ingress rule when one is not.",
 		Agent: "Security group rules, one row each: group, direction, ethertype, protocol, ports, remote (CIDR or group name); `group` filters by name.",
@@ -53,20 +56,18 @@ func runSecgroupList(ctx context.Context, req plugin.Request) (view.View, error)
 		if g := strings.TrimSpace(req.String("group")); g != "" {
 			q.Set("name", g)
 		}
-		var answer struct {
-			Groups []secgroupRep `json:"security_groups"`
-		}
-		if verr := s.get(ctx, networkTypes, s.neutronPath("security-groups"), q, &answer); verr != nil {
+		groups, more, verr := s.secgroups(ctx, q)
+		if verr != nil {
 			return nil, verr
 		}
 		names := map[string]string{}
-		for _, g := range answer.Groups {
+		for _, g := range groups {
 			names[g.ID] = g.Name
 		}
-		sort.Slice(answer.Groups, func(i, j int) bool { return answer.Groups[i].Name < answer.Groups[j].Name })
+		sort.Slice(groups, func(i, j int) bool { return groups[i].Name < groups[j].Name })
 		t := view.Table{Columns: []view.Column{col("Group"), col("Direction"), {Name: "Ethertype", Priority: 1}, col("Protocol"),
 			col("Ports"), col("Remote")}}
-		for _, g := range answer.Groups {
+		for _, g := range groups {
 			rules := g.Rules
 			sort.SliceStable(rules, func(i, j int) bool { return rules[i].Direction == "ingress" && rules[j].Direction != "ingress" })
 			for _, r := range rules {
@@ -74,11 +75,64 @@ func runSecgroupList(ctx context.Context, req plugin.Request) (view.View, error)
 					view.Plain(ports(r)), view.Plain(remote(r, names)))
 			}
 		}
-		return finish(t, "no security group rules"), nil
+		t = finish(t, "no security group rules")
+		if more {
+			// No Total, which would say that these are all of them.
+			t.Total = 0
+			t.Warnings = append(t.Warnings, view.Error{Code: "openstack.list.partial",
+				Message: "stopped at " + format.CountOf(len(groups), "security group") + "; there are more",
+				Hint:    "name one with " + req.Surface().InputName("group")})
+		}
+		return t, nil
 	})
 }
 
+// mostSecgroupPages bounds how many pages of security groups are read. How long
+// a page may be is the cloud's to say, and most say nothing and answer with all
+// of them at once.
+const mostSecgroupPages = 20
+
+// secgroups reads the groups q asks for, page by page, and reports whether there
+// are more than it read. The next page is asked for by the last group of this
+// one, as the next link does: the link itself is an address the cloud wrote, and
+// the token goes to none but the catalog's.
+func (s *session) secgroups(ctx context.Context, q url.Values) ([]secgroupRep, bool, *view.Error) {
+	var groups []secgroupRep
+	for range mostSecgroupPages {
+		var page struct {
+			Groups []secgroupRep `json:"security_groups"`
+			Links  []link        `json:"security_groups_links"`
+		}
+		if verr := s.get(ctx, networkTypes, s.neutronPath("security-groups"), q, &page); verr != nil {
+			return nil, false, verr
+		}
+		last := len(page.Groups) - 1
+		if last >= 0 && page.Groups[last].ID == q.Get("marker") {
+			return groups, true, nil // the same page again: this cloud does not go on by a marker
+		}
+		groups = append(groups, page.Groups...)
+		if last < 0 || !hasNext(page.Links) {
+			return groups, false, nil
+		}
+		q.Set("marker", page.Groups[last].ID)
+	}
+	return groups, true, nil
+}
+
+// ports is what a rule opens of its protocol. ICMP has no ports, and Neutron keeps
+// the type of a message and its code in their place; a rule of one type and no code
+// is for every code of it.
 func ports(r ruleRep) string {
+	if r.PortMin != nil {
+		switch r.Protocol {
+		case "icmp", "icmpv6", "ipv6-icmp", "1", "58":
+			said := "type " + strconv.Itoa(*r.PortMin)
+			if r.PortMax != nil {
+				said += ", code " + strconv.Itoa(*r.PortMax)
+			}
+			return said
+		}
+	}
 	switch {
 	case r.PortMin == nil && r.PortMax == nil:
 		return "any"
@@ -93,8 +147,9 @@ func ports(r ruleRep) string {
 }
 
 // remote is where a rule lets traffic from or to: a CIDR, another group (by
-// name where this listing holds it), or anywhere — which Neutron spells as no
-// remote at all.
+// name where this listing holds it), an address group, or anywhere — which
+// Neutron spells as no remote at all, so a kind of remote left out here is shown
+// as open to everybody.
 func remote(r ruleRep, names map[string]string) string {
 	switch {
 	case r.RemoteGroupID != "":
@@ -102,6 +157,8 @@ func remote(r ruleRep, names map[string]string) string {
 			return "group " + n
 		}
 		return "group " + r.RemoteGroupID
+	case r.RemoteAddressGroupID != "":
+		return "address group " + r.RemoteAddressGroupID
 	case r.RemoteIP != "":
 		return r.RemoteIP
 	case r.Ethertype == "IPv6":

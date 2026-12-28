@@ -3,12 +3,14 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -62,6 +64,8 @@ type fakeCloud struct {
 	project string
 	codes   map[string]int
 	sent    []string
+	// paged answers a path by what it was asked, for a list that comes in pages.
+	paged map[string]func(url.Values) string
 }
 
 func newFakeCloud(t *testing.T, routes map[string]string) *fakeCloud {
@@ -103,6 +107,9 @@ func newFakeCloud(t *testing.T, routes map[string]string) *fakeCloud {
 			return
 		}
 		body, ok := f.routes[r.URL.Path]
+		if page := f.paged[r.URL.Path]; page != nil {
+			body, ok = page(r.URL.Query()), true
+		}
 		if !ok {
 			w.WriteHeader(http.StatusNotFound)
 			_, _ = w.Write([]byte(`{"itemNotFound":{"message":"not here"}}`))
@@ -265,6 +272,112 @@ func TestSecurityGroupRulesNameTheirRemoteAndPorts(t *testing.T) {
 	if len(rows) != 3 || rows[0][1] != "ingress" || rows[0][4] != "443" || rows[0][5] != "0.0.0.0/0" ||
 		rows[1][5] != "group db" || rows[2][1] != "egress" || rows[2][3] != "any" {
 		t.Errorf("rows = %v", rows)
+	}
+}
+
+// A rule limited to an address group names no CIDR and no security group, which
+// is also how Neutron writes a rule open to everybody, and it was shown as one.
+func TestARuleForAnAddressGroupIsNotOpenToAll(t *testing.T) {
+	f := newFakeCloud(t, map[string]string{
+		"/network/v2.0/security-groups": `{"security_groups":[{"id":"g1","name":"db","security_group_rules":[
+			{"direction":"ingress","ethertype":"IPv4","protocol":"tcp","port_range_min":5432,"port_range_max":5432,
+				"remote_address_group_id":"ag-1","remote_group_id":null,"remote_ip_prefix":null},
+			{"direction":"ingress","ethertype":"IPv6","remote_address_group_id":"ag-2"},
+			{"direction":"ingress","ethertype":"IPv6","remote_address_group_id":null}]}]}`,
+	})
+	v, err := run(t, "openstack.secgroup.list", appCred(f))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := v.(view.Table).Rows
+	for i, want := range []string{"address group ag-1", "address group ag-2", "::/0"} {
+		if rows[i][5] != want {
+			t.Errorf("rule %d lets in %q, want %q", i, rows[i][5], want)
+		}
+	}
+}
+
+// Neutron keeps the type and the code of an ICMP rule where it keeps the ports of
+// any other, and a ping let in was listed as open on ports 8-0.
+func TestAnICMPRuleHasATypeAndNoPorts(t *testing.T) {
+	for _, tc := range []struct{ rule, want string }{
+		{`"protocol":"icmp","port_range_min":8,"port_range_max":0`, "type 8, code 0"},
+		{`"protocol":"icmp","port_range_min":0,"port_range_max":0`, "type 0, code 0"},
+		{`"protocol":"icmp","port_range_min":3`, "type 3"},
+		{`"protocol":"icmp"`, "any"},
+		{`"protocol":"ipv6-icmp","port_range_min":128,"port_range_max":0`, "type 128, code 0"},
+		{`"protocol":"icmpv6","port_range_min":128`, "type 128"},
+		{`"protocol":"1","port_range_min":8,"port_range_max":0`, "type 8, code 0"},
+		{`"protocol":"58","port_range_min":128,"port_range_max":0`, "type 128, code 0"},
+		{`"protocol":"tcp","port_range_min":80,"port_range_max":443`, "80-443"},
+	} {
+		f := newFakeCloud(t, map[string]string{"/network/v2.0/security-groups": `{"security_groups":[
+			{"id":"g1","name":"web","security_group_rules":[{"direction":"ingress",` + tc.rule + `}]}]}`})
+		v, err := run(t, "openstack.secgroup.list", appCred(f))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := v.(view.Table).Rows[0][4]; got != tc.want {
+			t.Errorf("%s is listed as %q, want %q", tc.rule, got, tc.want)
+		}
+	}
+}
+
+// A cloud caps how long a page may be and marks one that goes on with a next
+// link. The groups past the first page were left out without a word, which is
+// how a project whose port is open reads as one whose port is not.
+func TestEveryPageOfSecurityGroupsIsRead(t *testing.T) {
+	const path, perPage = "/network/v2.0/security-groups", 2
+	// cloud has as many groups of one rule as it is told, and stuck answers its
+	// first page whatever it is asked.
+	cloud := func(groups int, stuck bool) *fakeCloud {
+		f := newFakeCloud(t, nil)
+		f.paged = map[string]func(url.Values) string{path: func(q url.Values) string {
+			from := 0
+			if marker, err := strconv.Atoi(strings.TrimPrefix(q.Get("marker"), "id-")); err == nil && !stuck {
+				from = marker + 1
+			}
+			var page []string
+			for i := from; i < min(from+perPage, groups); i++ {
+				page = append(page, fmt.Sprintf(`{"id":"id-%d","name":"group %03d","security_group_rules":[{"direction":"ingress"}]}`, i, i))
+			}
+			links := ""
+			if len(page) == perPage {
+				links = `{"rel":"next","href":"http://elsewhere.invalid/v2.0/security-groups?marker=nowhere"}`
+			}
+			return `{"security_groups":[` + strings.Join(page, ",") + `],"security_groups_links":[` + links + `]}`
+		}}
+		return f
+	}
+	for name, tc := range map[string]struct {
+		cloud *fakeCloud
+		rows  int
+		more  bool
+	}{
+		"one page":                   {cloud(1, false), 1, false},
+		"three pages":                {cloud(5, false), 5, false},
+		"a last page that is full":   {cloud(4, false), 4, false},
+		"as many pages as are read":  {cloud(mostSecgroupPages*perPage-1, false), mostSecgroupPages*perPage - 1, false},
+		"more pages than are read":   {cloud(mostSecgroupPages*perPage+1, false), mostSecgroupPages * perPage, true},
+		"a cloud that never goes on": {cloud(5, true), perPage, true},
+	} {
+		in := appCred(tc.cloud)
+		in["group"] = "group"
+		v, err := run(t, "openstack.secgroup.list", in)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		tbl := v.(view.Table)
+		if len(tbl.Rows) != tc.rows {
+			t.Errorf("%s: %d rows, want %d", name, len(tbl.Rows), tc.rows)
+		}
+		if got := tc.cloud.asked[path].Get("name"); got != "group" {
+			t.Errorf("%s: the last page was asked for name %q, want the group's", name, got)
+		}
+		if said := len(tbl.Warnings) == 1 && tbl.Warnings[0].Code == "openstack.list.partial" && tbl.Total == 0; said != tc.more ||
+			!tc.more && (len(tbl.Warnings) > 0 || tbl.Total != tc.rows) {
+			t.Errorf("%s: warnings = %+v, total = %d; want it said to go on: %v", name, tbl.Warnings, tbl.Total, tc.more)
+		}
 	}
 }
 
