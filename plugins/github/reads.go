@@ -170,6 +170,12 @@ func runRepoList(ctx context.Context, req plugin.Request) (view.View, error) {
 			}
 			more, verr = s.page(ctx, "user/repos", q, &repos)
 		default:
+			if !isRepoName(owner) {
+				return nil, view.Errorf("github.owner.invalid", "%q is not the name of an organization or a user", owner).
+					WithHint("the first part of the address of its repositories after the host, such as octocat; " +
+						"a name holds letters, digits, '-', '_' and '.'").
+					WithInput("owner")
+			}
 			// An organization first, since only that endpoint lists its private
 			// repositories; a user answers it with 404, and has their own.
 			more, verr = s.page(ctx, "orgs/"+url.PathEscape(owner)+"/repos", q, &repos)
