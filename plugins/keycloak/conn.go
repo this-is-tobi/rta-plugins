@@ -23,20 +23,22 @@ import (
 // service is the connection to Keycloak: its settings, the client a call goes
 // through and the words for a call that never got an answer are the SDK's.
 // What is left here is Keycloak's own: the realm and the service account a
-// call acts as, the /auth a forward drops (underAuth), which redirects the
-// token request follows (checkRedirect) and what its answers mean.
+// call acts as, the /auth a forward drops (underAuth) and what its answers mean.
 //
 // A redirect is followed within the address url names and nowhere else, so
 // that neither the secret nor a token goes to a host, a port or a scheme the
 // operator did not name; a proxy that adds a trailing slash or moves a path
-// keeps working.
+// keeps working. The token request, which is the one POST made here and has the
+// client secret in its body, is followed nowhere at all (plugin.RedirectReads).
 var service = plugin.Service{
 	Namespace: "keycloak",
 	Product:   "Keycloak",
 	Reach:     plugin.EndpointURL,
 	Switch:    plugin.TLSByScheme,
 	Default:   "http://127.0.0.1:8080",
-	Redirects: plugin.RedirectSameOrigin,
+	URLForm:   "the base, the part before /realms",
+	PortHint:  "Keycloak listens on 8080 for HTTP and 8443 for HTTPS by default",
+	Redirects: plugin.RedirectReads,
 	RedirectCause: "a Keycloak sends one to its frontend URL, the hostname it is configured with, and so does a proxy in " +
 		"front of it",
 }
@@ -60,13 +62,7 @@ var service = plugin.Service{
 // same questions through the direct access grant, and that grant is one of
 // the things keycloak.audit flags: the plugin must not be what it grades.
 func connFields() []plugin.Field {
-	fields := service.Fields()
-	for i := range fields {
-		if fields[i].Name == "url" {
-			fields[i].Help += " — the base, the part before /realms"
-		}
-	}
-	return append(fields,
+	return append(service.Fields(),
 		plugin.Field{Name: "realm", Short: "r", Type: plugin.String, Default: "master", Config: "realm",
 			Local: true, Help: "the realm to read"},
 		// A master-realm client with realm-management roles on every realm
@@ -133,7 +129,7 @@ func connect(ctx context.Context, req plugin.Request) (*session, *view.Error) {
 func newSession(req plugin.Request) (*session, *view.Error) {
 	target, verr := service.Target(req)
 	if verr != nil {
-		return nil, verr.WithHint(verr.Hint + "; the Keycloak base URL is the part of the address before /realms")
+		return nil, verr
 	}
 	realm := req.String("realm")
 	if realm == "" {
@@ -153,22 +149,7 @@ func newSession(req plugin.Request) (*session, *view.Error) {
 	if verr != nil {
 		return nil, verr
 	}
-	client.CheckRedirect = checkRedirect
 	return &session{req: req, base: target.String(), realm: realm, http: client}, nil
-}
-
-// checkRedirect is service.Redirects, less the token request: the one POST this
-// plugin makes, with the client secret in its body.
-//
-// **A redirect of it is followed nowhere, the same address included.** A 307
-// or a 308 sends the secret again whole, to a path the server chose, and the
-// token endpoint is the one place it is for. The policy is asked first, so a
-// redirect to another address or scheme is refused for what it is.
-func checkRedirect(next *http.Request, via []*http.Request) error {
-	if err := service.Redirects.CheckRedirect(next, via); err != nil || via[0].Method != http.MethodPost {
-		return err
-	}
-	return plugin.RedirectNever.CheckRedirect(next, via)
 }
 
 // authRealm is the realm the client lives in, which the token is asked of:
@@ -574,29 +555,12 @@ func (s *session) settingsDenied() *view.Error {
 }
 
 // classifyTransport words a call to Keycloak that ended before an answer came
-// back, as service does, and adds what service cannot know.
+// back, as service does, and what service has no word for itself.
 func (s *session) classifyTransport(err error) *view.Error {
-	sf := s.req.Surface()
-	verr := service.Refusal(s.req, err)
-	if verr == nil {
-		return s.unworded(err)
+	if verr := service.Refusal(s.req, err); verr != nil {
+		return verr
 	}
-	var moved *plugin.RedirectRefusal
-	switch {
-	// Keycloak has two ports of its own, and a URL service has no one Port for
-	// the refusal to name. Not said of a proxy that did not take the call.
-	case verr.Code == "keycloak.conn.refused" && !plugin.AtProxy(err):
-		return verr.WithHint(verr.Hint + " Keycloak listens on 8080 for HTTP and 8443 for HTTPS by default")
-	// The one redirect refused for no reason of its address: the token request's
-	// own (checkRedirect).
-	// Service's own words name the address redirected to, which here may be the
-	// one asked.
-	case errors.As(err, &moved) && moved.Reason == plugin.RedirectPolicyNever:
-		return view.Errorf(verr.Code, "%s redirected the token request, which is followed nowhere", s.reached()).
-			WithHint("it carries the client secret, and is sent to the path asked for and no other: " +
-				sf.SettingName("url") + " is the base the token endpoint answers under, a path such as /auth included")
-	}
-	return verr
+	return s.unworded(err)
 }
 
 // unworded is a failure none of service's refusals names.
