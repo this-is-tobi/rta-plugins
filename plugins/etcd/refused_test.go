@@ -19,7 +19,7 @@ func TestARefusedConnectionNamesTheSettingAndThePortTheClusterServesOn(t *testin
 	if verr.Code != "etcd.conn.refused" {
 		t.Fatalf("code = %q, want etcd.conn.refused", verr.Code)
 	}
-	for _, want := range []string{"is the cluster up, and is --address right?", "2379 for clients", "2380 for peers"} {
+	for _, want := range []string{"is the server up, and is --address right?", "2379 for clients", "2380 for peers"} {
 		if !strings.Contains(verr.Hint, want) {
 			t.Errorf("hint %q does not say %q", verr.Hint, want)
 		}
