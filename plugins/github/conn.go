@@ -102,8 +102,12 @@ func withSession(ctx context.Context, req plugin.Request,
 // Each holds what a GitHub name can, and nothing more: the pair also reaches
 // the search API's query, where a space or a colon starts a qualifier of its
 // own, and "o/r user:x" widened a listing to x's repositories.
+//
+// The "/" an address has before the owner is dropped, and one after the name is
+// not: a grant is held to the input as it was given, and one of the folder o/r/
+// is none of the repository o/r.
 func (s *session) repo() (string, *view.Error) {
-	r := strings.Trim(strings.TrimSpace(s.req.String("repo")), "/")
+	r := strings.TrimPrefix(strings.TrimSpace(s.req.String("repo")), "/")
 	if r == "" {
 		return "", view.Errorf("github.repo.missing", "no repository named").
 			WithHint(s.req.Surface().InputName("repo") + " owner/name, or `repo:` under this plugin's section in rta's config; " +

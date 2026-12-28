@@ -150,6 +150,60 @@ func TestARepoThatIsNotOwnerNameIsRefused(t *testing.T) {
 	}
 }
 
+// A grant is held to the name as it was given, and one of the folder o/r/ is none
+// of o/r: a name that ends in "/", or starts with two, is asked for nowhere.
+func TestAGrantOfAFolderDoesNotReachTheRepositoryBesideIt(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		t.Errorf("the server was asked for %s", r.URL.EscapedPath())
+	}))
+	t.Cleanup(srv.Close)
+	held := 0
+	for _, c := range Plugin().Capabilities {
+		if c.Scope != "repo" {
+			continue
+		}
+		held++
+		for _, repo := range []string{"o/r/", "o/r//", " o/r/ ", "//o/r", "/o/r/"} {
+			for _, dry := range []bool{false, true} {
+				inputs := map[string]any{"url": srv.URL, "token": fakeToken, "repo": repo, "id": 7}
+				_, err := sdktest.Run(t.Context(), Plugin(), c.ID, inputs, dry)
+				if verr := view.AsError(err, ""); verr == nil || verr.Code != "github.repo.invalid" || verr.Input != "repo" {
+					t.Errorf("%s of %q (dry run %v): %v, want github.repo.invalid on repo", c.ID, repo, dry, err)
+				}
+			}
+		}
+	}
+	if held == 0 {
+		t.Fatal("no grant names a repository: the declarations are no longer read")
+	}
+}
+
+// The owner whose repositories are listed is a segment of the address too, and
+// escaping leaves ".." as it is.
+func TestAnOwnerThatIsNoNameIsRefused(t *testing.T) {
+	var asked []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked = append(asked, r.URL.EscapedPath())
+		_, _ = w.Write([]byte(`[]`))
+	}))
+	t.Cleanup(srv.Close)
+	for _, owner := range []string{"..", ".", "o/r", "../user", "o x"} {
+		_, err := run(t, "github.repo.list", map[string]any{"url": srv.URL, "token": fakeToken, "owner": owner})
+		if verr, ok := err.(*view.Error); !ok || verr.Code != "github.owner.invalid" || verr.Input != "owner" || verr.Hint == "" {
+			t.Errorf("owner %q: err = %v, want github.owner.invalid on owner", owner, err)
+		}
+	}
+	if len(asked) > 0 {
+		t.Errorf("the server was asked for %q", asked)
+	}
+	if _, err := run(t, "github.repo.list", map[string]any{"url": srv.URL, "token": fakeToken, "owner": " an-owner_x "}); err != nil {
+		t.Errorf("%v", err)
+	}
+	if len(asked) != 1 || asked[0] != "/orgs/an-owner_x/repos" {
+		t.Errorf("asked %q, want /orgs/an-owner_x/repos", asked)
+	}
+}
+
 // A log is served by a redirect to storage on another host: it is followed
 // over https, the token is not carried there, and the tail comes back.
 func TestAJobLogIsFetchedWithoutCarryingTheToken(t *testing.T) {
