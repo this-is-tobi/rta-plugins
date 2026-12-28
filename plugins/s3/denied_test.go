@@ -37,7 +37,7 @@ func TestACallThatWentOutUnsignedIsNotSaidToHaveValidCredentials(t *testing.T) {
 	const (
 		access, secret = "an-identifier", "not-to-be-shown"
 		fromAccess     = "the access key is read from --access-key or `access-key:` under this plugin's section in rta's config"
-		fromSecret     = "the secret key is read from $RTA_S3_SECRET_KEY or --secret-key"
+		fromSecret     = "the secret key is read from $RTA_S3_SECRET_KEY or --secret-key, or mapped from the store in a profile's secrets:"
 	)
 	for name, tc := range map[string]struct {
 		access, secret string
@@ -180,7 +180,7 @@ func TestARefusedKeyNamesWhereTheProfileReadsItFrom(t *testing.T) {
 	for _, tc := range []struct {
 		profile, secret, access, not string
 	}{
-		{"", "the secret key is read from $RTA_S3_SECRET_KEY or --secret-key",
+		{"", "the secret key is read from $RTA_S3_SECRET_KEY or --secret-key, or mapped from the store in a profile's secrets:",
 			"--access-key or `access-key:` under this plugin's section in rta's config", "RTA_PROFILE_"},
 		{"lab", "the secret key is read from $RTA_PROFILE_LAB_SECRET_KEY or --secret-key, or mapped from the store in profile lab's secrets:",
 			"--access-key or `access-key:` in profile lab's set:", "RTA_S3_SECRET_KEY"},

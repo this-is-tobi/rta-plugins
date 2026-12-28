@@ -339,30 +339,9 @@ func (s *session) redacted(body []byte) []byte {
 	return body
 }
 
-// secretSources names where this call's client secret is read from, for a
-// refusal that has to say where one goes: the variable the host reads, the
-// setting, and the store a profile's secrets: maps from.
-//
-// **The variable is the profile's own while a profile is in play.** The host
-// reads RTA_PROFILE_<PROFILE>_CLIENT_SECRET for one (plugin.ProfileEnvVar),
-// and $RTA_KEYCLOAK_CLIENT_SECRET not at all — plugin.Resolve switches the
-// namespace-wide layer off whenever a profile is active — so a refusal that
-// named the latter sent the reader to export a variable this call would never
-// read. A labeled instance, profile/label, has no variable: the host derives
-// none for one, since a spelling like that could be forged by naming another
-// profile carefully, and its credential comes from secrets: alone.
+// secretSources says where the client secret is read from.
 func secretSources(req plugin.Request) string {
-	sf := req.Surface()
-	profile := req.Profile()
-	switch {
-	case profile == "":
-		return "$" + plugin.LocalEnvVar("keycloak.overview", "client-secret") + " or " +
-			sf.SettingName("client-secret") + ", or mapped from the store in a profile's secrets:"
-	case strings.Contains(profile, "/"):
-		return sf.SettingName("client-secret") + ", or mapped from the store in profile " + profile + "'s secrets:"
-	}
-	return "$" + plugin.ProfileEnvVar(profile, "client-secret") + " or " + sf.SettingName("client-secret") +
-		", or mapped from the store in profile " + profile + "'s secrets:"
+	return plugin.CredentialSources(req, "keycloak.overview", "client-secret")
 }
 
 // reachArgs points a call this one hands its reader at the Keycloak and the
