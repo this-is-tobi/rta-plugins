@@ -180,7 +180,14 @@ func (e *serverError) Error() string { return e.msg }
 // do sends one command and reads its reply. Every command is an array of
 // bulk strings on the wire, which is the only request form Redis has needed
 // since 1.2 and the one every version accepts.
+//
+// It is not sent for a caller that has stopped waiting. The connection reads
+// ctx for its deadline alone, so a walk of many commands asked before each one
+// is what ends when its caller does.
 func (c *client) do(ctx context.Context, args ...string) (reply, error) {
+	if err := ctx.Err(); err != nil {
+		return reply{}, err
+	}
 	deadline := time.Now().Add(ioTimeout)
 	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
 		deadline = d
@@ -354,6 +361,9 @@ func classify(err error, addr string, req plugin.Request) *view.Error {
 	var already *view.Error
 	if errors.As(err, &already) {
 		return already
+	}
+	if errors.Is(err, context.Canceled) {
+		return view.Errorf("redis.cancelled", "the call was cancelled")
 	}
 	reached, sf := req.Reached(addr), req.Surface()
 	var srv *serverError
