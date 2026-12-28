@@ -30,6 +30,7 @@ var service = plugin.Service{
 	Reach:     plugin.EndpointAddress,
 	Default:   "127.0.0.1:" + clientPort,
 	Port:      2379,
+	PortHint:  "etcd listens on 2379 for clients and 2380 for peers, and the peer port will not answer this",
 	// Off by default because that is what a local `etcd` started for a try
 	// answers on. Every production cluster is the other way, and says so in its
 	// config rather than being guessed at here.
@@ -512,10 +513,6 @@ func classify(err error, req plugin.Request) *view.Error {
 		seen = req
 	}
 	if refusal := service.Refusal(seen, err); refusal != nil {
-		if refusal.Code == "etcd.conn.refused" {
-			refusal.Hint = "is the cluster up, and is " + sf.SettingName("address") + " right? etcd listens on " +
-				"2379 for clients and 2380 for peers, and the peer port will not answer this"
-		}
 		return refusal
 	}
 	var hsErr handshakeError
