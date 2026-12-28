@@ -93,8 +93,12 @@ func withSession(ctx context.Context, req plugin.Request,
 // by its full path with every slash encoded, as one segment: a group nests
 // to any depth, so the path is a name and not a route. Empty and dot
 // segments are refused rather than encoded, since they name no project.
+//
+// The "/" an address has before the path is dropped, and one after it is not: a
+// grant is held to the input as it was given, and one of the folder g/p/ is none
+// of the project g/p.
 func (s *session) project() (string, *view.Error) {
-	p := strings.Trim(strings.TrimSpace(s.req.String("project")), "/")
+	p := strings.TrimPrefix(strings.TrimSpace(s.req.String("project")), "/")
 	if p == "" {
 		return "", view.Errorf("gitlab.project.missing", "no project named").
 			WithHint(s.req.Surface().InputName("project") + " group/name, or `project:` under this plugin's section in rta's config; " +
@@ -107,20 +111,29 @@ func (s *session) project() (string, *view.Error) {
 // projectPath is the API path of the project whose full path is p, refused
 // unless p is one; input is the input p was given as, which the refusal names.
 func projectPath(p, input string) (string, *view.Error) {
-	parts := strings.Split(p, "/")
-	for _, part := range parts {
-		if part == "" || part == "." || part == ".." {
-			return "", view.Errorf("gitlab.project.invalid", "%q is not a project's path", p).
-				WithHint("the part of the project's address after the host, such as group/subgroup/name").
-				WithInput(input)
-		}
+	if !isFullPath(p) {
+		return "", view.Errorf("gitlab.project.invalid", "%q is not a project's path", p).
+			WithHint("the part of the project's address after the host, such as group/subgroup/name").
+			WithInput(input)
 	}
-	if len(parts) < 2 {
+	if !strings.Contains(p, "/") {
 		return "", view.Errorf("gitlab.project.invalid", "%q names no group", p).
 			WithHint("a project's full path starts with its group or user: group/name").
 			WithInput(input)
 	}
 	return "projects/" + encodePath(p), nil
+}
+
+// isFullPath reports whether p can be the full path of a group or a project. An
+// empty or a dot segment names none, and encodePath leaves ".." as it is, which
+// an address reads as a step out of the place p is put in.
+func isFullPath(p string) bool {
+	for part := range strings.SplitSeq(p, "/") {
+		if part == "" || part == "." || part == ".." {
+			return false
+		}
+	}
+	return true
 }
 
 // encodePath is a full path as one URL segment, %2F between its parts.

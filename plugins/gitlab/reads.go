@@ -183,6 +183,10 @@ func runProjectList(ctx context.Context, req plugin.Request) (view.View, error) 
 		path := "projects"
 		group := strings.Trim(strings.TrimSpace(req.String("group")), "/")
 		switch {
+		case group != "" && !isFullPath(group):
+			return nil, view.Errorf("gitlab.group.invalid", "%q is not a group's path", group).
+				WithHint("the part of the group's address after the host, such as group/subgroup").
+				WithInput("group")
 		case group != "":
 			path = "groups/" + encodePath(group) + "/projects"
 			q.Set("include_subgroups", "true")
