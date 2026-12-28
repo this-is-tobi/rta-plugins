@@ -99,6 +99,10 @@ func policyDrawing(ctx context.Context, client *vaultapi.Client, req plugin.Requ
 	return plugin.Drawing{
 		Code: "vault.policy.notfound", Input: "name", What: "policy",
 		Exists: func(name string) bool {
+			// Decoded here, so keptInPlace never saw it.
+			if inPlace(plugin.Field{Name: "name", Required: true}, name) != nil {
+				return false
+			}
 			rules, err := client.Sys().GetPolicyWithContext(ctx, name)
 			return err == nil && rules != ""
 		},

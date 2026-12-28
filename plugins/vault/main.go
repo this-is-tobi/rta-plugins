@@ -55,8 +55,12 @@ func withClient(req plugin.Request, fn func(*vaultapi.Client) (view.View, error)
 // seconds. An operator who has looked at their own deployment and decided
 // otherwise still can — dashboard.tiles accepts any capability regardless
 // of NoPreview, because naming one in a config file is the asking.
+//
+// It is also where an input that names something in the Vault is held to the
+// place it names (keptInPlace): no capability here connects without it.
 func cap(c plugin.Capability, own ...plugin.Field) plugin.Capability {
-	c.Inputs = append(own, connFields()...)
+	c = keptInPlace(c, own)
+	c.Inputs = append(c.Inputs, connFields()...)
 	c.NoPreview = true
 	return c
 }

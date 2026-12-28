@@ -2,8 +2,10 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -153,6 +155,38 @@ func TestAForbiddenFolderIsMarkedAndSteppedOver(t *testing.T) {
 		t.Error("a folder the token may not list is drawn as an empty one")
 	} else if !strings.Contains(strings.ToLower(d), "denied") {
 		t.Errorf("locked/ detail = %q, want the classified reason", d)
+	}
+}
+
+// The names in a listing are the server's, and a walk asks for each folder among
+// them in its turn: one named ".." is another engine to list, and one named "/"
+// is the folder it was listed in, over again.
+func TestAListedFolderThatIsNoNameIsNotFollowed(t *testing.T) {
+	odd := []string{"../", "../../prod-kv/metadata/", "app/../../", "./", "/", "/app/", "app//"}
+	keys, err := json.Marshal(append([]string{"open/"}, odd...))
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv, asked := recordingVault(t, map[string]string{
+		"/v1/secret/metadata":      `{"data":{"keys":` + string(keys) + `}}`,
+		"/v1/secret/metadata/open": `{"data":{"keys":["visible","../"]}}`,
+	})
+	tree := treeOf(t, srv, map[string]any{})
+	drawn := map[string]view.Node{}
+	for _, n := range tree.Roots[0].Children {
+		drawn[n.Label] = n
+	}
+	for _, name := range odd {
+		if n, ok := drawn[listedEntry(name)]; !ok || n.Detail == "" || len(n.Children) > 0 {
+			t.Errorf("%q is drawn as %+v, want it marked as not expanded", name, n)
+		}
+	}
+	if got := paths(drawn["open/"].Children, ""); !slices.Equal(got, []string{"../", "visible"}) {
+		t.Errorf("open/ holds %q", got)
+	}
+	want := []string{"GET /v1/secret/metadata?list=true", "GET /v1/secret/metadata/open?list=true"}
+	if got := asked(); !slices.Equal(got[len(got)-2:], want) || len(got) != 3 {
+		t.Errorf("asked %q, want the look at the mount and %q", got, want)
 	}
 }
 

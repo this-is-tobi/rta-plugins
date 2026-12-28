@@ -193,6 +193,11 @@ func (w *treeWalk) expand(parent string, names []string, depth int) []view.Node 
 		folder := strings.TrimSuffix(full, "/")
 		node := view.Node{Label: listedEntry(name)}
 		switch {
+		case !areNames(folder):
+			// The names are the server's, and one that is a step has the next
+			// listing made somewhere else: in another engine, or in this folder
+			// again until the depth runs out.
+			node.Detail = "not expanded — this is no name a folder can have"
 		case depth <= 0:
 			node.Detail = "not expanded — raise " + w.req.Surface().InputName("depth")
 		case w.requests >= maxTreeRequests:
