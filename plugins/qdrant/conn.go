@@ -24,12 +24,14 @@ import (
 // what only somebody who knows the product adds to a failure (classify), and
 // how long a snapshot may take.
 var service = plugin.Service{
-	Namespace: "qdrant",
-	Product:   "Qdrant",
-	Reach:     plugin.EndpointURL,
-	Switch:    plugin.TLSByScheme,
-	Default:   "http://127.0.0.1:6333",
-	Port:      6333,
+	Namespace:     "qdrant",
+	Product:       "Qdrant",
+	Reach:         plugin.EndpointURL,
+	Switch:        plugin.TLSByScheme,
+	Default:       "http://127.0.0.1:6333",
+	Port:          6333,
+	PortHint:      "Qdrant listens on 6333 by default; 6334 is its gRPC port, which will not answer this",
+	RedirectCause: "Qdrant's API sends no redirect of its own, so a proxy in front of it sent this one",
 	// A server asked to write a snapshot, or to recover a collection from one,
 	// answers once that is done, which takes as long as the collection is large.
 	// Every other request is given up on by its own context (call).
@@ -411,15 +413,9 @@ func classify(err error, req plugin.Request) *view.Error {
 	if verr == nil {
 		return unanswered(err, req)
 	}
-	var moved *plugin.RedirectRefusal
-	switch {
-	case errors.As(err, &moved) && moved.Reason == plugin.RedirectElsewhere:
-		return verr.WithHint(verr.Hint + "; Qdrant's API sends no redirect of its own, so a proxy in front of it sent this one")
-	case verr.Code == "qdrant.timeout":
+	if verr.Code == "qdrant.timeout" {
 		return verr.WithHint(verr.Hint + "; a count or a scroll over a large collection with no index is one such " +
 			"request: narrow it, or check the collection is indexed")
-	case verr.Code == "qdrant.conn.refused" && !plugin.AtProxy(err):
-		return verr.WithHint(verr.Hint + "; 6334 is its gRPC port, which will not answer this")
 	}
 	return verr
 }
