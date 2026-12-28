@@ -542,7 +542,7 @@ func Plugin() plugin.Plugin {
 					return withConn(ctx, req, func(ctx context.Context, conn *pgx.Conn) (view.View, error) {
 						var out view.View
 						err := readOnly(ctx, conn, func(tx pgx.Tx) error {
-							rows, err := tx.Query(ctx, req.String("sql"))
+							rows, err := tx.Query(ctx, req.String("sql"), asPsql)
 							if err != nil {
 								return err
 							}
@@ -559,7 +559,7 @@ func Plugin() plugin.Plugin {
 								return view.Errorf("pg.query.toolarge",
 									"the query returned more than %s", format.Bytes(maxBytes)).
 									WithHint("select fewer columns, or fewer rows — a row bound is not a " +
-										"size bound, and one wide text or bytea column is usually what " +
+										"size bound, and one wide text column is usually what " +
 										"does this").WithInput("sql")
 							}
 							if err != nil {

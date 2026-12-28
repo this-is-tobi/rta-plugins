@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"database/sql/driver"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"net"
@@ -15,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -288,6 +290,10 @@ func classify(err error, req plugin.Request) *view.Error {
 	if errors.As(err, &pgErr) {
 		return classifyServer(pgErr, req)
 	}
+	var unread pgx.ScanArgError
+	if errors.As(err, &unread) {
+		return unreadableValue(unread, req)
+	}
 	if verr := refusedConnection(err, req); verr != nil {
 		return verr
 	}
@@ -300,6 +306,20 @@ func classify(err error, req plugin.Request) *view.Error {
 	}
 	return view.Errorf("pg.conn.failed", "could not connect to %s: %v", where, err).
 		WithHint(req.Surface().SettingsHint("pg.status"))
+}
+
+// unreadableValue is a value the server sent and the driver could not take, over a
+// connection that works. A server that only speaks PostgreSQL's protocol may write
+// a type its own way.
+func unreadableValue(err pgx.ScanArgError, req plugin.Request) *view.Error {
+	column := plugin.ListedName(err.FieldName)
+	if err.FieldName == "" || err.FieldName == "?column?" { // the server's word for a column of no name
+		column = strconv.Itoa(err.ColumnIndex + 1)
+	}
+	return view.Errorf("pg.value.unreadable", "%s answered, and column %s of its answer could not be read: %v",
+		address(req), column, err.Err).
+		WithHint("a statement for " + req.Surface().CapabilityName("pg.query") + " that casts the column to text (`::text`) " +
+			"has the server write it")
 }
 
 // classifyServer reads what the server itself answered, by its SQLSTATE.
@@ -580,9 +600,8 @@ const maxRows = 10000
 
 // maxBytes bounds the same result set by size, because **a row bound is not
 // a size bound**: `select body from documents` at two hundred rows is two
-// hundred rows of whatever a text column holds, and a bytea column makes
-// that arbitrary. The row bound alone was the whole protection here, and it
-// counts the wrong thing.
+// hundred rows of whatever a text column holds, which is arbitrary. The row
+// bound alone was the whole protection here, and it counts the wrong thing.
 //
 // What it protects is this process's memory and the size of an answer anybody
 // can use, and it leaves room under the one limit that is not this plugin's.
@@ -628,12 +647,6 @@ func rowsToTable(rows pgx.Rows, bound int) (view.Table, error) {
 	for _, fd := range fields {
 		t.Columns = append(t.Columns, view.Column{Name: plugin.ListedName(fd.Name), Kind: kindOf(fd.DataTypeOID)})
 	}
-	typeOf := func(i int) uint32 {
-		if i < len(fields) {
-			return fields[i].DataTypeOID
-		}
-		return 0
-	}
 	if bound <= 0 {
 		bound = maxRows
 	}
@@ -642,13 +655,13 @@ func rowsToTable(rows pgx.Rows, bound int) (view.Table, error) {
 		if len(t.Rows) == bound {
 			return t, ErrTooManyRows
 		}
-		vals, err := rows.Values()
-		if err != nil {
-			return t, err
-		}
-		row := make([]string, len(vals))
-		for i, v := range vals {
-			row[i] = cell(v, typeOf(i))
+		raw := rows.RawValues()
+		row := make([]string, len(raw))
+		for i, sent := range raw {
+			var err error
+			if row[i], err = cell(rows.TypeMap(), fields[i], sent); err != nil {
+				return t, pgx.ScanArgError{ColumnIndex: i, FieldName: fields[i].Name, Err: err}
+			}
 			size += len(row[i])
 		}
 		// Checked after the row is built rather than before, so the refusal
@@ -681,23 +694,67 @@ func kindOf(oid uint32) view.ColumnKind {
 	return ""
 }
 
-// cell renders one value as text, a time as its column's type holds it
-// (timeCell).
+// asPsql are the formats a caller's own rows are asked for in, given to the
+// query before its arguments. A type it does not name comes as text, written by
+// the server, which is what psql prints: no reading of a value here can lose a
+// digit of it, and a type this plugin never heard of reads as well as any other.
+//
+// The four it names come in binary, because their text hangs on a setting of
+// the server's (DateStyle, bytea_output) and cell writes them one way.
+var asPsql = pgx.QueryResultFormatsByOID{
+	pgtype.TimestamptzOID: pgtype.BinaryFormatCode,
+	pgtype.TimestampOID:   pgtype.BinaryFormatCode,
+	pgtype.DateOID:        pgtype.BinaryFormatCode,
+	pgtype.ByteaOID:       pgtype.BinaryFormatCode,
+}
+
+// cell renders one value as the server sent it: text as it is, and what came in
+// binary, as most of this plugin's own listings do, by its type.
+func cell(types *pgtype.Map, column pgconn.FieldDescription, sent []byte) (string, error) {
+	switch {
+	case sent == nil:
+		// NULL is not the empty string, but a table cell has nowhere to say
+		// so; empty at least reads as absent rather than as a value.
+		return "", nil
+	case column.Format == pgtype.TextFormatCode:
+		return string(sent), nil
+	case column.DataTypeOID == pgtype.ByteaOID:
+		return byteaCell(sent), nil
+	}
+	known, ok := types.TypeForOID(column.DataTypeOID)
+	if !ok {
+		return string(sent), nil
+	}
+	v, err := known.Codec.DecodeValue(types, column.DataTypeOID, column.Format, sent)
+	if err != nil {
+		return "", err
+	}
+	return decodedCell(v, column.DataTypeOID), nil
+}
+
+// byteaShown is how much of a bytea a cell writes out: a digest or a key whole,
+// and of a file what tells which kind it is.
+const byteaShown = 64
+
+// byteaCell writes bytes as psql does, and says how many there are where it
+// stops short of them. As they are, they are no text: a terminal acts on them,
+// and an answer in JSON replaces the ones it cannot hold.
+func byteaCell(b []byte) string {
+	if len(b) <= byteaShown {
+		return `\x` + hex.EncodeToString(b)
+	}
+	return `\x` + hex.EncodeToString(b[:byteaShown]) + "… (" + format.CountOf(len(b), "byte") + ")"
+}
+
+// decodedCell renders a value the driver decoded, a time as its column's type
+// holds it (timeCell).
 //
 // fmt.Sprint alone is wrong here and the failure is loud: pgx decodes
 // `numeric` into a pgtype.Numeric struct, so `select total from orders`
 // printed `{5 3 false finite true}` — the struct's fields — in the first
 // version of this. Every pgtype scalar implements driver.Valuer and knows how
 // to render itself, so ask it before falling back.
-func cell(v any, oid uint32) string {
-	if v == nil {
-		// NULL is not the empty string, but a table cell has nowhere to say
-		// so; empty at least reads as absent rather than as a value.
-		return ""
-	}
-	if b, ok := v.([]byte); ok {
-		return string(b)
-	}
+func decodedCell(v any, oid uint32) string {
 	if valuer, ok := v.(driver.Valuer); ok {
 		if dv, err := valuer.Value(); err == nil && dv != nil {
 			if b, ok := dv.([]byte); ok {

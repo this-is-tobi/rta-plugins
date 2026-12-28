@@ -110,9 +110,22 @@ func (r *valueRows) Next() bool {
 }
 func (r *valueRows) Scan(dest ...any) error { return assignAll(dest, r.rows[r.at-1]) }
 func (r *valueRows) Values() ([]any, error) { return r.rows[r.at-1], nil }
-func (r *valueRows) RawValues() [][]byte    { return nil }
+func (r *valueRows) RawValues() [][]byte    { return asText(r.rows[r.at-1]) }
 func (r *valueRows) Conn() *pgx.Conn        { return nil }
 func (r *valueRows) TypeMap() *pgtype.Map   { return nil }
+
+// asText is a row as a server sends it in text, for values whose text is what
+// Go prints.
+func asText(vals []any) [][]byte {
+	sent := make([][]byte, len(vals))
+	for i, v := range vals {
+		if v != nil {
+			sent[i] = fmt.Append(nil, v)
+		}
+	}
+	return sent
+}
+
 func assignAll(dest, vals []any) error {
 	if len(dest) != len(vals) {
 		return errors.New("scanned the wrong number of columns")

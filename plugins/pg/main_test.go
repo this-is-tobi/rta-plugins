@@ -22,6 +22,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -516,6 +517,8 @@ func TestEveryClassifiedFailureNamesTheNextStep(t *testing.T) {
 		{"timed out", context.DeadlineExceeded, "pg.timeout"},
 		{"no TLS", errors.New("tls error: server refused TLS connection"), "pg.tls.unsupported"},
 		{"untrusted CA", x509.UnknownAuthorityError{}, "pg.tls.untrusted"},
+		{"a value of a listing", pgx.ScanArgError{FieldName: "size", Err: errors.New("cannot scan NULL")}, "pg.value.unreadable"},
+		{"a value of no name", pgx.ScanArgError{FieldName: "?column?", Err: errors.New("cannot scan NULL")}, "pg.value.unreadable"},
 		{"anything else", errors.New("something unexpected"), "pg.conn.failed"},
 	}
 	for _, tc := range cases {

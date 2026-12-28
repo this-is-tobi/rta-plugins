@@ -13,10 +13,11 @@ import (
 )
 
 // typedRows is a result set of the columns and rows given, for what
-// rowsToTable makes of the types and values pgx hands it.
+// rowsToTable makes of the types and values a server sends it.
 type typedRows struct {
 	fields []pgconn.FieldDescription
 	rows   [][]any
+	types  *pgtype.Map
 	at     int
 }
 
@@ -27,9 +28,20 @@ func (r *typedRows) FieldDescriptions() []pgconn.FieldDescription { return r.fie
 func (r *typedRows) Next() bool                                   { r.at++; return r.at <= len(r.rows) }
 func (r *typedRows) Scan(...any) error                            { return nil }
 func (r *typedRows) Values() ([]any, error)                       { return r.rows[r.at-1], nil }
-func (r *typedRows) RawValues() [][]byte                          { return nil }
 func (r *typedRows) Conn() *pgx.Conn                              { return nil }
-func (r *typedRows) TypeMap() *pgtype.Map                         { return nil }
+func (r *typedRows) TypeMap() *pgtype.Map                         { return r.types }
+
+// RawValues is the row as a server sends it, by the driver's own codecs.
+func (r *typedRows) RawValues() [][]byte {
+	sent := make([][]byte, len(r.fields))
+	for i, f := range r.fields {
+		var err error
+		if sent[i], err = r.types.Encode(f.DataTypeOID, f.Format, r.rows[r.at-1][i], nil); err != nil {
+			panic(err)
+		}
+	}
+	return sent
+}
 
 // A result's columns say what they hold, from the type each was declared
 // with, as mysql.query's do: every column was text, so a count sorted as a
@@ -39,9 +51,13 @@ func (r *typedRows) TypeMap() *pgtype.Map                         { return nil }
 // none rather than with the UTC pgx hands them back in.
 func TestAResultColumnHasTheKindItsTypeHolds(t *testing.T) {
 	col := func(name string, oid uint32) pgconn.FieldDescription {
-		return pgconn.FieldDescription{Name: name, DataTypeOID: oid}
+		return pgconn.FieldDescription{Name: name, DataTypeOID: oid, Format: pgtype.BinaryFormatCode}
 	}
+	types := pgtype.NewMap()
+	types.RegisterType(&pgtype.Type{Name: "timestamptz", OID: pgtype.TimestamptzOID,
+		Codec: &pgtype.TimestamptzCodec{ScanLocation: time.FixedZone("CET", 3600)}})
 	rows := &typedRows{
+		types: types,
 		fields: []pgconn.FieldDescription{
 			col("id", pgtype.Int8OID), col("total", pgtype.NumericOID), col("ratio", pgtype.Float8OID),
 			col("seen", pgtype.TimestamptzOID), col("at", pgtype.TimestampOID), col("day", pgtype.DateOID),
