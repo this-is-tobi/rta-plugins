@@ -476,7 +476,7 @@ func TestAnAddressAServerGaveIsNeverRepeated(t *testing.T) {
 	garbling := answers(garbled, http.StatusFound)
 	for _, tc := range []struct{ name, url, compute, code, says string }{
 		{"Keystone sends no address", keystone.URL, "", "openstack.redirect.refused", strings.TrimPrefix(keystone.URL, "http://")},
-		{"Keystone drops the call it sent on", dropping.URL, "", "openstack.conn.failed", strings.TrimPrefix(dropping.URL, "http://")},
+		{"Keystone sends the password on", dropping.URL, "", "openstack.redirect.refused", strings.TrimPrefix(dropping.URL, "http://")},
 		{"Keystone sends no header", garbling.URL, "", "openstack.response.malformed", strings.TrimPrefix(garbling.URL, "http://")},
 		{"a service sends no address", "", nova.URL, "openstack.redirect.refused", strings.TrimPrefix(nova.URL, "http://")},
 		{"a service sends no header", "", garbling.URL, "openstack.response.malformed", strings.TrimPrefix(garbling.URL, "http://")},
