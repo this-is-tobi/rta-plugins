@@ -7,29 +7,29 @@
 #
 # Regenerate with `rta plugin manifest` rather than editing.
 name: cnpg
-version: 0.22.1
+version: 0.22.2
 summary: Read the state of CloudNativePG PostgreSQL clusters
 homepage: https://github.com/this-is-tobi/rta-plugins/tree/main/plugins/cnpg
 platforms:
 - os: darwin
   arch: amd64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fcnpg%2Fv0.22.1/rta-plugin-cnpg_0.22.1_darwin_amd64.tar.gz
-  sha256: 35dbe424c267f193898e0a5da3055be79aedb400c6b0bd1a7a54cd92a0f22499
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fcnpg%2Fv0.22.2/rta-plugin-cnpg_0.22.2_darwin_amd64.tar.gz
+  sha256: 9dd2c786d1df0ba197f86d8e786b8c56206730b34b651dcb58cbccdd0ecb405d
   bin: rta-plugin-cnpg
 - os: darwin
   arch: arm64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fcnpg%2Fv0.22.1/rta-plugin-cnpg_0.22.1_darwin_arm64.tar.gz
-  sha256: 7e898c6a18f79031e7d77f3d9ec36403f58df631d157a5b2686c90bce269fc54
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fcnpg%2Fv0.22.2/rta-plugin-cnpg_0.22.2_darwin_arm64.tar.gz
+  sha256: fccd84d5b4a041272b1d36fa3b60f57dba0dc8d395ff2cc3ef4a5df7a93aaea6
   bin: rta-plugin-cnpg
 - os: linux
   arch: amd64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fcnpg%2Fv0.22.1/rta-plugin-cnpg_0.22.1_linux_amd64.tar.gz
-  sha256: 15887e7655b763b937763ebc67d9215288922c554b707ecc8cd8c67b20713e12
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fcnpg%2Fv0.22.2/rta-plugin-cnpg_0.22.2_linux_amd64.tar.gz
+  sha256: 74e06deb0eb3d61e54e1c15e69779c53e430ee072ed79425976aa46434e09a82
   bin: rta-plugin-cnpg
 - os: linux
   arch: arm64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fcnpg%2Fv0.22.1/rta-plugin-cnpg_0.22.1_linux_arm64.tar.gz
-  sha256: c218a5abc44d20a327f5bc418b95cbacbf4b3584000114074493931c432c7f5a
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fcnpg%2Fv0.22.2/rta-plugin-cnpg_0.22.2_linux_arm64.tar.gz
+  sha256: d48e3a2f5ccd440af703b63410206fb46e7c8fdb750092326537f2249a013ed2
   bin: rta-plugin-cnpg
 capabilities:
 - id: cnpg.list
