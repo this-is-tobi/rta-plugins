@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -46,5 +47,33 @@ func TestARootCertificateSSLHomeFoundIsHeldToTheSameRulesAndNamesSSLHome(t *test
 	if invalid == nil || invalid.Code != "pg.tls.ca.invalid" || !strings.Contains(invalid.Hint, "--ssl-home") ||
 		strings.Contains(invalid.Hint, "--ca-file") || invalid.Input != "" {
 		t.Errorf("a found file that is no CA: %v, want pg.tls.ca.invalid naming --ssl-home", invalid)
+	}
+}
+
+// A certificate the server did not accept is named by its file where ssl-home found
+// it: cert-file, which names nothing, holds nothing to change.
+func TestARefusedClientCertificateIsNamedAsWhatNamedIt(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	dir := filepath.Join(home, ".postgresql")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	cert, key := pairIn(t, dir, "postgresql")
+	alert := errors.New("failed to receive message: remote error: tls: expired certificate")
+	for _, tc := range []struct {
+		name, message, input string
+		values               map[string]any
+	}{
+		{"one a setting names", " refused the client certificate in --cert-file: expired certificate", "cert-file",
+			map[string]any{"cert-file": cert, "key-file": key}},
+		{"one ssl-home found", " refused the client certificate in " + cert + ", which --ssl-home found: expired certificate", "",
+			map[string]any{"ssl-home": true}},
+	} {
+		tc.values["tls"] = "require"
+		got := classify(alert, reqFor(t, "pg.status", tc.values))
+		if got.Code != "pg.tls.client.auth.failed" || !strings.HasSuffix(got.Message, tc.message) || got.Input != tc.input {
+			t.Errorf("%s: %s on %q saying %q, want pg.tls.client.auth.failed on %q ending %q", tc.name, got.Code, got.Input, got.Message, tc.input, tc.message)
+		}
 	}
 }

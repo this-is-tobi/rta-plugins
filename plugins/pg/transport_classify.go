@@ -52,19 +52,6 @@ func clientCertRole(where string, req plugin.Request) *view.Error {
 			"pg_ident.conf map says otherwise — " + sf.SettingName("user") + " is the role the call asks for")
 }
 
-// tlsAlert reads a TLS alert the server sent about the client's certificate,
-// as Go's TLS reports it, or nil when text holds none.
-func tlsAlert(text, where string, req plugin.Request) *view.Error {
-	for _, alert := range []string{"tls: certificate required", "tls: unknown certificate authority",
-		"tls: bad certificate", "tls: certificate unknown", "tls: unsupported certificate",
-		"tls: expired certificate", "tls: revoked certificate"} {
-		if strings.Contains(text, "remote error: "+alert) {
-			return clientCertRequired(where, req)
-		}
-	}
-	return nil
-}
-
 // childTLS names a failure of the TLS files a libpq child was handed, read
 // from its stderr, which is pinned to the C locale (childEnv) so the words
 // are the ones below. nil when stderr says nothing about them.

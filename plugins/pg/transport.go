@@ -300,7 +300,9 @@ const unreadable = "/nonexistent/rta-refuses-ambient-tls-files"
 func (t transport) reworded(req plugin.Request, verr *view.Error) *view.Error {
 	sf, told := req.Surface(), *verr
 	say := func(was, is string) {
-		told.Message = strings.ReplaceAll(told.Message, was, is)
+		// The comma that closes "which ssl-home found" is for the words after it, and
+		// a colon there closes it already.
+		told.Message = strings.ReplaceAll(strings.ReplaceAll(told.Message, was+":", strings.TrimSuffix(is, ",")+":"), was, is)
 		told.Hint = strings.ReplaceAll(told.Hint, was, is)
 	}
 	found := " which " + sf.SettingName("ssl-home") + " found,"
