@@ -118,9 +118,10 @@ func driverConfig(req plugin.Request) (*mysql.Config, *view.Error) {
 	// says to go on in the clear. That is what prefer means, and no other mode
 	// does.
 	c.AllowFallbackToPlaintext = plan.Mode == plugin.TLSPrefer
-	// Timestamps come back as time.Time rather than []byte, so a column of
-	// them formats the same way everywhere instead of once per call site.
-	c.ParseTime = true
+	// Times come back as the server writes them, for no time.Time holds them all:
+	// a zero date came out as the first day of year 1, and one whose month is zero
+	// as a day of the year before.
+	c.ParseTime = false
 	// Without this the driver reports a lost connection as a bare
 	// "invalid connection" with nothing to classify. Named errors are what
 	// classify below turns into something an operator can act on.
