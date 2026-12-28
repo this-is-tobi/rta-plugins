@@ -144,6 +144,64 @@ func TestAProjectThatIsNotAPathIsRefused(t *testing.T) {
 	}
 }
 
+// A grant is held to the name as it was given, and one of the folder g/p/ is none
+// of g/p: a name that ends in "/", or starts with two, is asked for nowhere.
+func TestAGrantOfAFolderDoesNotReachTheProjectBesideIt(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		t.Errorf("the server was asked for %s", r.URL.EscapedPath())
+	}))
+	t.Cleanup(srv.Close)
+	held := 0
+	for _, c := range Plugin().Capabilities {
+		if c.Scope != "project" {
+			continue
+		}
+		held++
+		for _, project := range []string{"g/p/", "g/p//", " g/p/ ", "//g/p", "/g/p/"} {
+			for _, dry := range []bool{false, true} {
+				inputs := map[string]any{"url": srv.URL, "token": fakeToken, "project": project, "id": 7}
+				_, err := sdktest.Run(t.Context(), Plugin(), c.ID, inputs, dry)
+				if verr := view.AsError(err, ""); verr == nil || verr.Code != "gitlab.project.invalid" || verr.Input != "project" {
+					t.Errorf("%s of %q (dry run %v): %v, want gitlab.project.invalid on project", c.ID, project, dry, err)
+				}
+			}
+		}
+	}
+	if held == 0 {
+		t.Fatal("no grant names a project: the declarations are no longer read")
+	}
+}
+
+// The group is one segment of the address as a project is, and escaping leaves
+// ".." as it is: the projects of the group ".." are every project the token can
+// see.
+func TestAGroupThatIsNotAPathIsRefused(t *testing.T) {
+	var asked []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked = append(asked, r.URL.EscapedPath())
+		_, _ = w.Write([]byte(`[]`))
+	}))
+	t.Cleanup(srv.Close)
+	for _, group := range []string{"..", ".", "g/..", "../g", "g//sub", "g/./sub"} {
+		_, err := run(t, "gitlab.project.list", map[string]any{"url": srv.URL, "token": fakeToken, "group": group})
+		if verr, ok := err.(*view.Error); !ok || verr.Code != "gitlab.group.invalid" || verr.Input != "group" || verr.Hint == "" {
+			t.Errorf("group %q: err = %v, want gitlab.group.invalid on group", group, err)
+		}
+	}
+	if len(asked) > 0 {
+		t.Errorf("the instance was asked for %q", asked)
+	}
+	for _, group := range []string{"g/sub", "/g/sub/"} {
+		asked = nil
+		if _, err := run(t, "gitlab.project.list", map[string]any{"url": srv.URL, "token": fakeToken, "group": group}); err != nil {
+			t.Errorf("group %q: %v", group, err)
+		}
+		if len(asked) != 1 || asked[0] != "/groups/g%2Fsub/projects" {
+			t.Errorf("group %q asked %q, want /groups/g%%2Fsub/projects", group, asked)
+		}
+	}
+}
+
 // A log reads as the terminal left it: colours gone, a section's heading
 // kept, its end marker dropped, and a progress bar at its last state.
 func TestALogReadsAsTheTerminalLeftIt(t *testing.T) {
