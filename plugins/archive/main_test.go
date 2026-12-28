@@ -6,11 +6,13 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -398,6 +400,159 @@ func TestCredentialsAreLeftOutAndNamed(t *testing.T) {
 	}
 }
 
+// Named as the thing to pack, a credential folder was packed whole: a name was
+// only looked at below the folder the call gave. So was a folder or a file
+// inside one, whose own name says nothing of what it is. Links on the way are
+// resolved, and the way as it was given counts too, since a folder of
+// credentials is itself a link where a home is kept in a repository.
+func TestCredentialsNamedAsWhatToPackAreLeftOut(t *testing.T) {
+	home := t.TempDir()
+	for _, n := range []string{".aws/sso/cache/token.json", ".aws/config", "Secrets/app/db.yaml", ".kube/config", ".docker/config.json",
+		"dotfiles/ssh/keys/work", "work/app/main.go", ".env"} {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(home, n)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(home, n), []byte("FAKE"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for link, target := range map[string]string{"work/cloud": filepath.Join(home, ".aws"), ".ssh": "dotfiles/ssh"} {
+		if err := os.Symlink(target, filepath.Join(home, link)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Chdir(filepath.Join(home, ".aws"))
+	for from, named := range map[string]string{
+		filepath.Join(home, ".aws"):                ".aws",
+		filepath.Join(home, ".aws") + "/":          ".aws",
+		filepath.Join(home, ".aws/sso"):            ".aws/sso",
+		filepath.Join(home, ".aws/sso/cache"):      ".aws/sso/cache",
+		filepath.Join(home, ".aws/config"):         ".aws/config",
+		filepath.Join(home, "Secrets"):             "Secrets",
+		filepath.Join(home, "Secrets/app/db.yaml"): "Secrets/app/db.yaml",
+		filepath.Join(home, ".kube/config"):        ".kube/config",
+		filepath.Join(home, ".docker"):             ".docker",
+		filepath.Join(home, "work/cloud/sso"):      ".aws/sso",
+		filepath.Join(home, "work/cloud") + "/":    ".aws",
+		filepath.Join(home, ".ssh/keys"):           ".ssh/keys",
+		filepath.Join(home, ".env"):                ".env",
+		"sso":                                      ".aws/sso",
+		".":                                        ".aws",
+	} {
+		out := filepath.Join(t.TempDir(), "out.tar")
+		v, err := dry(t, "archive.pack", map[string]any{"from": from, "out": out})
+		if err != nil {
+			t.Fatalf("%s, dry run: %v", from, err)
+		}
+		if said := v.(view.Text).Body; !strings.Contains(said, "would pack 0 files, 0 folders") ||
+			!strings.HasSuffix(said, "leaving out, as named like credentials: "+named) {
+			t.Errorf("%s, dry run: %q, want nothing packed and %s left out", from, said, named)
+		}
+		v, err = run(t, "archive.pack", map[string]any{"from": from, "out": out})
+		if err != nil {
+			t.Fatalf("%s: %v", from, err)
+		}
+		if left := pair(v, "left out"); !strings.HasPrefix(left, named+" — named like credentials") {
+			t.Errorf("%s: left out %q, want %s", from, left, named)
+		}
+		if raw, err := os.ReadFile(out); err != nil || bytes.Contains(raw, []byte("FAKE")) {
+			t.Errorf("%s: the archive holds what was left out, or cannot be read: %v", from, err)
+		}
+
+		// The operator's own word still packs it.
+		all := filepath.Join(t.TempDir(), "all.tar")
+		if _, err := run(t, "archive.pack", map[string]any{"from": from, "out": all, "with-credentials": true}); err != nil {
+			t.Fatalf("%s with credentials: %v", from, err)
+		}
+		if raw, err := os.ReadFile(all); err != nil || !bytes.Contains(raw, []byte("FAKE")) {
+			t.Errorf("%s with credentials holds none: %v", from, err)
+		}
+	}
+	// Beside a credential folder, or with a name that only resembles one, is not in it.
+	for _, from := range []string{"work/app", "work/app/main.go", "dotfiles/ssh/keys", "work"} {
+		out := filepath.Join(t.TempDir(), "out.tar")
+		if _, err := run(t, "archive.pack", map[string]any{"from": filepath.Join(home, from), "out": out}); err != nil {
+			t.Fatalf("%s: %v", from, err)
+		}
+		if raw, err := os.ReadFile(out); err != nil || !bytes.Contains(raw, []byte("FAKE")) {
+			t.Errorf("%s was left out, and is no credential: %v", from, err)
+		}
+	}
+}
+
+// The way to what is packed is the one the system goes, link by link: each name on
+// it can be the only one that says what is kept there, the one in the middle of a
+// chain as well, and a ".." after a link leaves the folder the link leads to.
+func TestEveryNameOnTheWayToWhatIsPackedIsLookedAt(t *testing.T) {
+	home := t.TempDir()
+	const otherLetters = ".\u017f\u017fh"
+	for _, n := range []string{"dotfiles/aws/sso/token.json", ".kube/cache/index", ".kube/clusters/prod", "work/clusters/list.md",
+		"work/app/main.go", ".gnupg/pubring", otherLetters + "/keys/work"} {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(home, n)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(home, n), []byte("FAKE"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for link, target := range map[string]string{
+		".aws": "dotfiles/aws", "work/cloud": filepath.Join(home, ".aws"),
+		"work/l": "../.kube/cache", ".gnupg/out": filepath.Join(home, "work/app"),
+	} {
+		if err := os.Symlink(target, filepath.Join(home, link)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Chdir(filepath.Join(home, "work"))
+	for from, named := range map[string]string{
+		home + "/work/cloud/sso":            ".aws/sso",
+		home + "/work/cloud/.":              ".aws",
+		"cloud/sso/token.json":              ".aws/sso/token.json",
+		home + "/work/l/../clusters":        ".kube/clusters",
+		"l/../clusters/prod":                ".kube/clusters/prod",
+		"./l/.././clusters//":               ".kube/clusters",
+		home + "/.gnupg/out/":               ".gnupg/out",
+		home + "/.gnupg/out/main.go":        ".gnupg/out/main.go",
+		home + "/" + otherLetters + "/keys": otherLetters + "/keys",
+	} {
+		out := filepath.Join(t.TempDir(), "out.tar")
+		v, err := run(t, "archive.pack", map[string]any{"from": from, "out": out})
+		if err != nil {
+			t.Fatalf("%s: %v", from, err)
+		}
+		if left := pair(v, "left out"); !strings.HasPrefix(left, named+" — named like credentials") {
+			t.Errorf("%s: left out %q, want %s", from, left, named)
+		}
+		if raw, err := os.ReadFile(out); err != nil || bytes.Contains(raw, []byte("FAKE")) {
+			t.Errorf("%s: the archive holds what was left out, or cannot be read: %v", from, err)
+		}
+	}
+	// A name the way goes through and leaves again says nothing of where it ends.
+	for _, from := range []string{"clusters", "app", home + "/.kube/../work/app", "l/../../work/clusters", "../dotfiles"} {
+		out := filepath.Join(t.TempDir(), "out.tar")
+		if _, err := run(t, "archive.pack", map[string]any{"from": from + "/", "out": out}); err != nil {
+			t.Fatalf("%s: %v", from, err)
+		}
+		if raw, err := os.ReadFile(out); err != nil || !bytes.Contains(raw, []byte("FAKE")) {
+			t.Errorf("%s was left out, and is no credential: %v", from, err)
+		}
+	}
+}
+
+// The links were there to be followed when what is packed was looked at, and may
+// be another set by the time the way is walked.
+func TestAWayThatNeverEndsIsAnError(t *testing.T) {
+	dir := t.TempDir()
+	for link, target := range map[string]string{"a": "b/x", "b": "a/x"} {
+		if err := os.Symlink(target, filepath.Join(dir, link)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if kept, err := amongCredentials(filepath.Join(dir, "a")); !errors.Is(err, syscall.ELOOP) {
+		t.Errorf("a loop of links: %q and %v, want %v", kept, err, syscall.ELOOP)
+	}
+}
+
 // Packing never follows a link out of the folder: it is stored as a link.
 func TestPackingStoresALinkOutAsALinkAndExtractRefusesIt(t *testing.T) {
 	dir := t.TempDir()
@@ -500,6 +655,28 @@ func TestCredentialNames(t *testing.T) {
 	} {
 		if got := credentialLike(name, false); got != want {
 			t.Errorf("%s: %v, want %v", name, got, want)
+		}
+	}
+	for name, want := range map[string]bool{
+		".ssh": true, ".AWS": true, "Secrets": true, "secrets.go": false, ".sh": false, "docker": false,
+	} {
+		if got := credentialLike(name, true); got != want {
+			t.Errorf("the folder %s: %v, want %v", name, got, want)
+		}
+	}
+}
+
+// A file system that is told no case is told no other form of a letter either: the
+// long s opens what is kept under an s, and one letter what is kept under two.
+func TestACredentialNameInOtherLettersIsOne(t *testing.T) {
+	for name, dir := range map[string]bool{
+		".\u017f\u017fh": true, ".\u017fSH": true, ".aw\u017f": true, "\u017fecret\u017f": true, ".\u00dfh": true, ".\u1e9eH": true,
+		".\u212aube": true, ".doc\u212aer": true,
+		".pgpa\u00df": false, "credential\u017f": false, "kubecon\ufb01g": false, "app.tf\ufb05ate": false, "app.key\ufb06ore": false,
+		"app.\u212aEY": false,
+	} {
+		if !credentialLike(name, dir) {
+			t.Errorf("%q (folder: %v) is packed", name, dir)
 		}
 	}
 }

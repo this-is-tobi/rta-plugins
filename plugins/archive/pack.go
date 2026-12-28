@@ -12,6 +12,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"filippo.io/age"
@@ -348,12 +349,18 @@ func write(ctx context.Context, req plugin.Request, f archiveFormat, file *os.Fi
 func walkFrom(ctx context.Context, req plugin.Request, from string, info, self fs.FileInfo, p *packed,
 	add func(name string, fi fs.FileInfo, link string, content io.Reader) error) error {
 	withCredentials := req.Bool("with-credentials")
-	base := filepath.Base(from)
-	if info.Mode().IsRegular() {
-		if !withCredentials && credentialLike(base, false) {
-			p.leftOut = append(p.leftOut, base)
+	if !withCredentials {
+		kept, err := amongCredentials(from)
+		if err != nil {
+			return err
+		}
+		if kept != "" {
+			p.leftOut = append(p.leftOut, kept)
 			return nil
 		}
+	}
+	base := filepath.Base(from)
+	if info.Mode().IsRegular() {
 		file, err := os.Open(from)
 		if err != nil {
 			return err
@@ -416,12 +423,110 @@ func walkFrom(ctx context.Context, req plugin.Request, from string, info, self f
 	})
 }
 
+// amongCredentials is from, spelled from the first name on its way that is one a
+// credential is kept under, or "" when none is.
+//
+// **The way to from is looked at, and not its own name alone.** The walk leaves
+// out what is named so below from, and never saw from itself: a folder of
+// credentials was left out of its parent and packed whole when it was the one
+// named, and so was anything inside it, whose own name, "sso" or "config", says
+// nothing.
+func amongCredentials(from string) (string, error) {
+	if !filepath.IsAbs(from) {
+		wd, err := os.Getwd()
+		if err != nil {
+			return "", err
+		}
+		// Not filepath.Join, which takes a ".." away together with the name
+		// before it: the system follows that name first, and it can be a link.
+		from = wd + "/" + from
+	}
+	var w way
+	if err := w.follow(from); err != nil {
+		return "", err
+	}
+	return w.at[len(w.at)-1].kept, nil
+}
+
+// way is how far a path has been followed: each folder from the root down, and
+// what the path ends at, with no link among them.
+type way struct {
+	at    []place
+	links int
+}
+
+// place is one step of a way. kept is how the names that led there say that
+// credentials are kept in it, and "" when none does.
+type place struct {
+	path, kept string
+	dir        bool
+}
+
+// maxLinks is how many links a way may hold, well over what a system follows.
+const maxLinks = 255
+
+// follow goes on along p as the system does, one name at a time and each link
+// where it stands. The two ends of a chain are not enough to know what it leads
+// to: a link can go into a folder of credentials under another name, that folder
+// can be a link itself, as in a home kept in a repository, and then neither the
+// path as given nor the one it ends at has the name that says so.
+func (w *way) follow(p string) error {
+	if filepath.IsAbs(p) {
+		w.at = []place{{path: "/", dir: true}}
+	}
+	for name := range strings.SplitSeq(p, "/") {
+		switch name {
+		case "", ".":
+			continue
+		case "..":
+			w.at = w.at[:max(1, len(w.at)-1)]
+			continue
+		}
+		here := w.at[len(w.at)-1]
+		next := filepath.Join(here.path, name)
+		fi, err := os.Lstat(next)
+		if err != nil {
+			return err
+		}
+		if fi.Mode()&fs.ModeSymlink == 0 {
+			w.at = append(w.at, place{path: next, dir: fi.IsDir()})
+		} else {
+			if w.links++; w.links > maxLinks {
+				return &fs.PathError{Op: "readlink", Path: next, Err: syscall.ELOOP}
+			}
+			target, err := os.Readlink(next)
+			if err != nil {
+				return err
+			}
+			if err := w.follow(target); err != nil {
+				return err
+			}
+		}
+		// A link says of where it leads what its own name and folder say, and
+		// where it leads keeps what was said of it already.
+		end := &w.at[len(w.at)-1]
+		switch {
+		case here.kept != "":
+			end.kept = path.Join(here.kept, name)
+		case credentialLike(name, end.dir):
+			end.kept = name
+		}
+	}
+	return nil
+}
+
+// plainLetters are the letters a file system that is told no case reads as other
+// ones, where they stand in a name below: macOS opens .ssh for a long s, or for
+// the one letter that is two of them, and lowering the case leaves them as they
+// are.
+var plainLetters = strings.NewReplacer("\u017f", "s", "\u00df", "ss", "\u1e9e", "ss", "\ufb01", "fi", "\ufb05", "st", "\ufb06", "st")
+
 // credentialLike is whether a name is one a credential is usually kept
 // under. A name, not a look inside: it errs towards leaving a public
 // certificate out, which the receipt says, over packing a private key, which
 // nothing would.
 func credentialLike(name string, dir bool) bool {
-	n := strings.ToLower(name)
+	n := strings.ToLower(plainLetters.Replace(name))
 	if dir {
 		switch n {
 		case "secrets", ".ssh", ".aws", ".gnupg", ".kube", ".docker":

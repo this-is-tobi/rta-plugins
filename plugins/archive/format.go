@@ -8,6 +8,7 @@ import (
 	"compress/bzip2"
 	"compress/gzip"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"iter"
@@ -238,6 +239,16 @@ func openSource(req plugin.Request, input string) (*source, *view.Error) {
 
 func (s *source) Close() { _ = s.file.Close() }
 
+// maxWorkFactor is the most a sealed archive may ask to be spent on trying the
+// passphrase, as a power of two: 2^20 rounds, which hold a gigabyte.
+//
+// **The archive chooses that cost itself**, in a header anybody can write, and
+// the library meets 2^22 unless told otherwise: four gigabytes held for as long
+// as the rounds take, asked for by a file of a thousand bytes through a list,
+// which is a read. age seals at 2^18, so does archive.pack, and what is above it
+// is left to a tool that sets the cost by how fast its own machine is.
+const maxWorkFactor = 20
+
 // identities are what opens a sealed archive: the passphrase, or the keys in
 // the identity file. Both are the operator's (see openFields).
 func identities(req plugin.Request) ([]age.Identity, *view.Error) {
@@ -248,6 +259,7 @@ func identities(req plugin.Request) ([]age.Identity, *view.Error) {
 		if err != nil {
 			return nil, view.Errorf("archive.passphrase.invalid", "the passphrase cannot be used: %v", err).WithInput("passphrase")
 		}
+		id.SetMaxWorkFactor(maxWorkFactor)
 		ids = append(ids, id)
 	}
 	if p := plugin.ExpandHome(strings.TrimSpace(req.String("identity"))); p != "" {
@@ -370,6 +382,13 @@ func (s *source) openRefused(err error) *view.Error {
 	if errors.As(err, &nomatch) {
 		return view.Errorf("archive.sealed.refused", "nothing given opens %s", filepath.Base(s.path)).
 			WithHint("it was sealed to other keys, or with another passphrase")
+	}
+	// The library gives this refusal no type of its own, only its words.
+	if strings.Contains(err.Error(), "work factor too large") {
+		return view.Errorf("archive.sealed.costly", "%s asks for more work to try one passphrase than is spent here: %v",
+			filepath.Base(s.path), err).
+			WithHint(fmt.Sprintf("the file sets that cost itself: age seals at 18, and up to %d is accepted — one you trust "+
+				"opens with age itself", maxWorkFactor))
 	}
 	return view.Errorf("archive.sealed.unreadable", "%s cannot be opened as an age file: %v", filepath.Base(s.path), err).
 		WithHint("its name ends in .age, and its content is not an age file")
