@@ -659,18 +659,36 @@ func runPRShow(ctx context.Context, req plugin.Request) (view.View, error) {
 			{Key: "created", Value: p.CreatedAt.UTC().Format(time.RFC3339)},
 			{Key: "updated", Value: p.UpdatedAt.UTC().Format(time.RFC3339)},
 		}
+		var warnings []view.Error
 		var reviews []reviewRep
-		if verr := s.get(ctx, path+"/pulls/"+strconv.Itoa(req.Int("number"))+"/reviews", url.Values{"per_page": {"100"}}, &reviews); verr != nil {
+		more, verr := everyPage(func(q url.Values) (bool, *view.Error) {
+			var got []reviewRep
+			next, verr := s.page(ctx, path+"/pulls/"+strconv.Itoa(req.Int("number"))+"/reviews", q, &got)
+			reviews = append(reviews, got...)
+			return next, verr
+		})
+		switch {
+		case verr != nil:
 			rows = append(rows, view.Pair{Key: "reviews", Value: view.CouldNotRead(verr.Message)})
-		} else {
+		case more:
+			// A review past the ones read may be the last word of any reviewer.
+			rows = append(rows, view.Pair{Key: "reviews", Status: view.GradeWarn,
+				Value: "unknown — " + reviewSummary(reviews) + amongTheFirst(len(reviews))})
+			warnings = append(warnings, stoppedShort(len(reviews), "review"))
+		default:
 			rows = append(rows, view.Pair{Key: "reviews", Value: reviewSummary(reviews)})
 		}
-		var checks struct {
-			CheckRuns []checkRunRep `json:"check_runs"`
-		}
 		if p.Head.SHA != "" {
-			q := url.Values{"per_page": {"100"}}
-			if verr := s.get(ctx, path+"/commits/"+url.PathEscape(p.Head.SHA)+"/check-runs", q, &checks); verr != nil {
+			var checks []checkRunRep
+			more, verr := everyPage(func(q url.Values) (bool, *view.Error) {
+				var got struct {
+					CheckRuns []checkRunRep `json:"check_runs"`
+				}
+				next, verr := s.page(ctx, path+"/commits/"+url.PathEscape(p.Head.SHA)+"/check-runs", q, &got)
+				checks = append(checks, got.CheckRuns...)
+				return next, verr
+			})
+			if verr != nil {
 				unread := view.Pair{Key: "checks", Value: view.CouldNotRead(verr.Message)}
 				// No fine-grained token can be given the checks of a private
 				// repository: a refusal is said, and warning of it on every page
@@ -680,15 +698,53 @@ func runPRShow(ctx context.Context, req plugin.Request) (view.View, error) {
 				}
 				rows = append(rows, unread)
 			} else {
-				rows = append(rows, view.Pair{Key: "checks", Value: checkTally(checks.CheckRuns), Status: checksGrade(checks.CheckRuns)})
-				if failed := failedChecks(checks.CheckRuns); failed != "" {
+				line := view.Pair{Key: "checks", Value: checkTally(checks), Status: checksGrade(checks)}
+				if more {
+					line.Value += amongTheFirst(len(checks))
+					// One that failed is a failure whatever the rest did, and
+					// without one there is no verdict.
+					if line.Status != view.GradeFail {
+						line.Value, line.Status = "unknown — "+line.Value, view.GradeWarn
+					}
+					warnings = append(warnings, stoppedShort(len(checks), "check"))
+				}
+				rows = append(rows, line)
+				if failed := failedChecks(checks); failed != "" {
 					rows = append(rows, named("failed", failed))
 				}
 			}
 		}
 		rows = append(rows, view.Pair{Key: "url", Value: p.HTMLURL})
-		return view.KeyValue{Pairs: rows}, nil
+		return view.KeyValue{Pairs: rows, Warnings: warnings}, nil
 	})
+}
+
+// mostPages bounds how many pages of a hundred are read of a pull request's
+// checks, and how many of its reviews.
+const mostPages = 10
+
+// everyPage has read ask for a list one page at a time until it ends, and
+// reports whether it goes on past mostPages.
+func everyPage(read func(url.Values) (bool, *view.Error)) (bool, *view.Error) {
+	for page := 1; page <= mostPages; page++ {
+		more, verr := read(url.Values{"per_page": {"100"}, "page": {strconv.Itoa(page)}})
+		if verr != nil || !more {
+			return false, verr
+		}
+	}
+	return true, nil
+}
+
+func amongTheFirst(n int) string {
+	return " among the first " + strconv.Itoa(n) + ", and there are more"
+}
+
+func stoppedShort(n int, noun string) view.Error {
+	return view.Error{
+		Code:    "github.list.partial",
+		Message: "stopped at " + format.CountOf(n, noun) + "; there are more",
+		Hint:    "the pull request's page on GitHub has them all",
+	}
 }
 
 func draftNote(p prRep) string {
