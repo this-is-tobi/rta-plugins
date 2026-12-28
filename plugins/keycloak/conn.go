@@ -137,6 +137,12 @@ func newSession(req plugin.Request) (*session, *view.Error) {
 			WithHint(req.Surface().SettingName("realm") + ", or `realm:` under this plugin's section in rta's config").
 			WithInput("realm")
 	}
+	// The inputs that are put in an address as they are given.
+	for _, input := range []string{"realm", "auth-realm", "flow"} {
+		if verr := notAStep(strings.TrimSpace(req.String(input))); verr != nil {
+			return nil, verr.WithInput(input)
+		}
+	}
 	// Where the secret comes from rather than a verb telling the reader to
 	// set one: an agent has no host environment to set, and no secret
 	// argument either, since the bridge drops a Local input given.
@@ -280,6 +286,16 @@ func (s *session) post(ctx context.Context, u string, form url.Values, out any,
 
 func (s *session) call(ctx context.Context, method, u string, body io.Reader, contentType string,
 	out any, classify func(int, []byte) *view.Error) *view.Error {
+	// Every request is made here, so the ids Keycloak itself answered with are
+	// held to it as the caller's names are (newSession).
+	path, _, _ := strings.Cut(strings.TrimPrefix(u, s.base), "?")
+	for escaped := range strings.SplitSeq(path, "/") {
+		// What does not unescape is no address, and is refused below.
+		name, _ := url.PathUnescape(escaped)
+		if verr := notAStep(name); verr != nil {
+			return verr
+		}
+	}
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
 
@@ -368,8 +384,28 @@ func nextCall(req plugin.Request, id string, args ...plugin.Arg) string {
 	return "`" + sf.Call(id, args...) + "`"
 }
 
-// segment escapes one caller-supplied value into a path segment.
+// segment escapes one caller-supplied value into a path segment. What escaping
+// does not settle, a value with a step in it, is refused where the request is
+// made (notAStep).
 func segment(v string) string { return url.PathEscape(v) }
+
+// notAStep refuses a name an address reads as a step and not as a name.
+//
+// **Escaping does nothing for "." and "..".** Keycloak, or a proxy in front of
+// it, resolves them as it would a file's path, and the steps of the flow ".."
+// are then authentication/executions, which is no flow's. No escape says
+// otherwise either: %2E%2E is the same step.
+//
+// Nor is an escaped "/" sure to stay one: a proxy that reads it as a "/" before it
+// resolves the address finds the step inside a name too. A "/" by itself is no
+// step, and a flow can have one in its name.
+func notAStep(name string) *view.Error {
+	if !slices.ContainsFunc(strings.Split(name, "/"), func(part string) bool { return part == "." || part == ".." }) {
+		return nil
+	}
+	return view.Errorf("keycloak.name.invalid", "%q holds a step in an address and names nothing in Keycloak", name).
+		WithHint("a request for it could reach another part of the server, so none is made")
+}
 
 // classifyToken turns the token endpoint's refusal into something an
 // operator can act on. The endpoint speaks OAuth's error vocabulary

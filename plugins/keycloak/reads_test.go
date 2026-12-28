@@ -354,18 +354,69 @@ func TestEventsNameTheUserByUsernameWhenTheEventCarriesIt(t *testing.T) {
 // a different endpoint.
 func TestCallerNamesAreEscapedIntoOneSegment(t *testing.T) {
 	f := newFakeKeycloak(t)
-	_, _ = capability(t, "keycloak.flow.show").Run(t.Context(), reqAt(t, f, "keycloak.flow.show", map[string]any{"flow": "../clients"}))
+	_, _ = capability(t, "keycloak.flow.show").Run(t.Context(), reqAt(t, f, "keycloak.flow.show", map[string]any{"flow": "a/b"}))
 	found := false
 	for _, p := range f.paths() {
-		if strings.Contains(p, "/authentication/flows/..%2Fclients/executions") {
+		if strings.Contains(p, "/authentication/flows/a%2Fb/executions") {
 			found = true
 		}
-		if strings.Contains(p, "/authentication/flows/../") {
+		if strings.Contains(p, "/authentication/flows/a/") {
 			t.Errorf("a name escaped its segment: %s", p)
 		}
 	}
 	if !found {
 		t.Errorf("the escaped path was not requested: %v", f.paths())
+	}
+}
+
+// "." and ".." are what escaping leaves as they are, and an address holds each
+// as a step: the flow ".." is asked for at authentication/executions, and a
+// realm of that name above every realm. Neither is asked for, nor is a name that
+// holds a step, which is the same to a proxy that reads an escaped "/" as one.
+func TestANameThatIsAStepIsNeverAskedFor(t *testing.T) {
+	for _, name := range []string{".", "..", " .. ", "../", "../clients", "x/../..", "../../users/1", "x/./y"} {
+		f := newFakeKeycloak(t)
+		_, err := capability(t, "keycloak.flow.show").Run(t.Context(), reqAt(t, f, "keycloak.flow.show", map[string]any{"flow": name}))
+		if ve := view.AsError(err, ""); ve == nil || ve.Code != "keycloak.name.invalid" || ve.Input != "flow" || ve.Hint == "" {
+			t.Errorf("the flow %q: %+v, want keycloak.name.invalid on flow", name, ve)
+		}
+		if asked := f.paths(); len(asked) > 0 {
+			t.Errorf("the flow %q asked %q", name, asked)
+		}
+	}
+	for _, input := range []string{"realm", "auth-realm"} {
+		for _, name := range []string{".", "..", "../", "x/../..", "../../users/1"} {
+			f := newFakeKeycloak(t)
+			r := reqAt(t, f, "keycloak.flow.list", map[string]any{}).With(map[string]any{input: name})
+			_, err := capability(t, "keycloak.flow.list").Run(t.Context(), r)
+			if ve := view.AsError(err, ""); ve == nil || ve.Code != "keycloak.name.invalid" || ve.Input != input {
+				t.Errorf("%s %q: %+v, want keycloak.name.invalid on %s", input, name, ve, input)
+			}
+			if asked := f.paths(); len(asked) > 0 {
+				t.Errorf("%s %q asked %q", input, name, asked)
+			}
+		}
+	}
+	// A name that only resembles a step is asked for.
+	f := newFakeKeycloak(t)
+	_, _ = capability(t, "keycloak.flow.show").Run(t.Context(), reqAt(t, f, "keycloak.flow.show", map[string]any{"flow": "..."}))
+	if !slices.ContainsFunc(f.paths(), func(p string) bool { return strings.Contains(p, "/authentication/flows/.../executions") }) {
+		t.Errorf("asked %q, want the flow ...", f.paths())
+	}
+
+	// An id is Keycloak's own answer, and no input of the call's.
+	s, verr := newSession(reqAt(t, f, "keycloak.user.list", map[string]any{}))
+	if verr != nil {
+		t.Fatal(verr)
+	}
+	before := len(f.paths())
+	for _, id := range []string{"..", "../..", "x/../../clients"} {
+		if verr := s.get(t.Context(), "users/"+segment(id)+"/sessions", nil, nil); verr == nil || verr.Code != "keycloak.name.invalid" || verr.Input != "" {
+			t.Errorf("the id %q: %+v, want keycloak.name.invalid naming no input", id, verr)
+		}
+	}
+	if asked := f.paths()[before:]; len(asked) > 0 {
+		t.Errorf("an id with a step in it asked %q", asked)
 	}
 }
 
