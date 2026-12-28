@@ -37,8 +37,8 @@ var service = plugin.Service{
 	Switch:    plugin.TLSByScheme,
 	Default:   "http://127.0.0.1:8080",
 	Redirects: plugin.RedirectSameOrigin,
-	RedirectHint: "a Keycloak sends one to its frontend URL (the hostname it is configured with), and so does a proxy " +
-		"in front of it: url is the address the token and Admin API endpoints themselves answer on",
+	RedirectCause: "a Keycloak sends one to its frontend URL, the hostname it is configured with, and so does a proxy in " +
+		"front of it",
 }
 
 // connFields are the inputs every capability here shares.
