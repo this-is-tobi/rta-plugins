@@ -102,6 +102,11 @@ func pathDrawing(ctx context.Context, client *vaultapi.Client, req plugin.Reques
 	return plugin.Drawing{
 		Code: "vault.notfound", Input: "path", What: "path", After: "/",
 		Exists: func(name string) bool {
+			// The name is decoded here and no input, so keptInPlace never saw it: a
+			// drawing whose name holds a step spells none itself.
+			if inPlace(pathField(""), name) != nil {
+				return false
+			}
 			_, err := client.KVv2(req.String("mount")).GetMetadata(ctx, name)
 			return err == nil
 		},
