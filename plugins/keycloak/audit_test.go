@@ -269,6 +269,84 @@ func TestGradeBrowserFlowReadsTheTreeTheConsoleDraws(t *testing.T) {
 	})
 }
 
+// What a browser flow requires is what its whole graph requires: a REQUIRED step
+// proves nothing under a sub-flow that is off, passed over or one way in of
+// several. The tree is written as the console draws it, a level to an indent.
+func TestASecondFactorIsRequiredOnlyWhereNoLoginGetsPastIt(t *testing.T) {
+	const (
+		password = "REQUIRED auth-username-password-form"
+		otp      = "REQUIRED auth-otp-form"
+	)
+	for _, tc := range []struct {
+		name   string
+		flow   []string
+		status string
+		want   []string
+		not    string
+	}{
+		{"a sub-flow that is required", []string{"ALTERNATIVE auth-cookie", "ALTERNATIVE identity-provider-redirector",
+			"ALTERNATIVE forms", "  " + password, "  REQUIRED 2fa", "    " + otp},
+			findings.OK, []string{"required of every browser login: auth-otp-form", "an identity provider"}, ""},
+		{"a sub-flow that is disabled", []string{"ALTERNATIVE forms", "  " + password, "  DISABLED 2fa", "    " + otp},
+			findings.Fail, []string{"no second-factor step is enabled"}, "auth-otp-form"},
+		{"a step two levels under a disabled sub-flow", []string{"ALTERNATIVE forms", "  " + password,
+			"  DISABLED 2fa", "    REQUIRED inner", "      " + otp},
+			findings.Fail, []string{"no second-factor step is enabled"}, "auth-otp-form"},
+		{"the step after a disabled sub-flow", []string{"ALTERNATIVE forms", "  " + password,
+			"  DISABLED 2fa", "    REQUIRED webauthn-authenticator", "  " + otp},
+			findings.OK, []string{"every browser login: auth-otp-form"}, "webauthn"},
+		{"an alternative beside a required step never runs", []string{"ALTERNATIVE forms", "  " + password,
+			"  ALTERNATIVE 2fa", "    " + otp},
+			findings.Fail, []string{"no second-factor step runs", "auth-otp-form", "beside a required step"}, "offered"},
+		{"another way in asks for none", []string{"ALTERNATIVE auth-cookie", "ALTERNATIVE auth-spnego",
+			"ALTERNATIVE forms", "  " + password, "  " + otp},
+			findings.Warn, []string{"not required", "auth-otp-form", "auth-spnego logs in without it"}, "configured one"},
+		{"two ways in that both ask", []string{"ALTERNATIVE auth-cookie", "ALTERNATIVE passkey",
+			"  REQUIRED webauthn-authenticator-passwordless", "ALTERNATIVE forms", "  " + password, "  " + otp},
+			findings.OK, []string{"webauthn-authenticator-passwordless", "auth-otp-form"}, ""},
+		{"either of two second factors", []string{"ALTERNATIVE forms", "  " + password, "  REQUIRED 2fa",
+			"    ALTERNATIVE auth-otp-form", "    ALTERNATIVE webauthn-authenticator"},
+			findings.OK, []string{"auth-otp-form, webauthn-authenticator"}, ""},
+		{"a second factor or a step nobody here knows", []string{"ALTERNATIVE forms", "  " + password, "  REQUIRED 2fa",
+			"    ALTERNATIVE auth-otp-form", "    ALTERNATIVE trusted-device"},
+			findings.Warn, []string{"not required", "trusted-device logs in without it"}, ""},
+		{"a sub-flow under a role", []string{"ALTERNATIVE forms", "  " + password, "  CONDITIONAL 2fa",
+			"    REQUIRED conditional-user-role", "    " + otp},
+			findings.Warn, []string{"offered, not required", "auth-otp-form runs only when the condition of its sub-flow holds"},
+			"configured one"},
+		{"a step whose own settings say whom it asks", []string{"ALTERNATIVE forms", "  " + password,
+			"  REQUIRED auth-conditional-otp-form"},
+			findings.Warn, []string{"not required", "auth-conditional-otp-form asks only whom its own settings name"}, "configured one"},
+		{"a requirement this does not know", []string{"ALTERNATIVE forms", "  " + password, "  OPTIONAL auth-otp-form"},
+			findings.Warn, []string{"not required", "auth-otp-form"}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var execs []executionRep
+			for i, line := range tc.flow {
+				requirement, name, _ := strings.Cut(strings.TrimLeft(line, " "), " ")
+				e := executionRep{Requirement: requirement, DisplayName: name, ProviderID: name, Index: i,
+					Level: (len(line) - len(strings.TrimLeft(line, " "))) / 2}
+				if !strings.Contains(name, "-") {
+					e.ProviderID, e.AuthenticationFlow = "", true
+				}
+				execs = append(execs, e)
+			}
+			status, detail := gradeBrowserFlow(execs)
+			if status != tc.status {
+				t.Errorf("graded %q, want %q: %s", status, tc.status, detail)
+			}
+			for _, want := range tc.want {
+				if !strings.Contains(detail, want) {
+					t.Errorf("%q does not say %q", detail, want)
+				}
+			}
+			if tc.not != "" && strings.Contains(detail, tc.not) {
+				t.Errorf("%q says %q", detail, tc.not)
+			}
+		})
+	}
+}
+
 func TestPasswordPolicyIsParsedAndGraded(t *testing.T) {
 	rules := passwordRules("length(12) and digits(1) and notUsername(undefined) and passwordHistory(3)")
 	if rules["length"] != "12" || rules["digits"] != "1" || rules["passwordHistory"] != "3" {
@@ -306,13 +384,17 @@ func TestClientRedirectsAndOriginsAreGraded(t *testing.T) {
 	}
 	expect(t, grade(clientRep{RedirectURIs: []string{"*"}}), "app/redirect", findings.Fail, "anywhere")
 	expect(t, grade(clientRep{RedirectURIs: []string{"http://app.example.com/cb"}}), "app/redirect", findings.Fail, "in the clear")
+	expect(t, grade(clientRep{RedirectURIs: []string{"HTTP://app.example.com/cb"}}), "app/redirect", findings.Fail, "in the clear")
+	expect(t, grade(clientRep{RedirectURIs: []string{"Https://*"}}), "app/redirect", findings.Fail, "anywhere")
+	expect(t, grade(clientRep{RedirectURIs: []string{"http://[2001:db8::1]:3000/cb"}}), "app/redirect", findings.Fail, "in the clear")
+	expect(t, grade(clientRep{RedirectURIs: []string{"http://[::1].example.com/cb"}}), "app/redirect", findings.Fail, "in the clear")
 	expect(t, grade(clientRep{RedirectURIs: []string{"http://localhost:3000/*"}}), "app/redirect", findings.Warn, "wildcard")
 	expect(t, grade(clientRep{WebOrigins: []string{"*"}}), "app/origin", findings.Fail, "")
 	for _, clean := range []clientRep{
 		{RedirectURIs: []string{"https://app.example.com/cb"}},
 		{RedirectURIs: []string{"/realms/x/account/*"}},
 		{WebOrigins: []string{"+"}},
-		{RedirectURIs: []string{"http://localhost:3000/cb", "http://127.0.0.1/cb"}},
+		{RedirectURIs: []string{"http://localhost:3000/cb", "http://127.0.0.1/cb", "http://[::1]:3000/cb", "http://[::1]/cb"}},
 	} {
 		if got := grade(clean); len(got) != 0 {
 			t.Errorf("%v graded %v, want nothing", clean, got)
@@ -323,6 +405,46 @@ func TestClientRedirectsAndOriginsAreGraded(t *testing.T) {
 	}
 	if got := grade(clientRep{PublicClient: false, StandardFlowEnabled: true}); len(got) != 0 {
 		t.Errorf("a confidential client without PKCE graded %v, want nothing — PKCE is the public client's control", got)
+	}
+}
+
+// The code stays on the machine only when the whole of the host says so. A name
+// that begins like a loopback one, or that stands where the user does, is another
+// machine's, and one taken for loopback was not said to be sent a code in the
+// clear.
+func TestARedirectIsLoopbackByItsWholeHost(t *testing.T) {
+	for uri, loopback := range map[string]bool{
+		"http://localhost/*":                true,
+		"http://localhost:*":                true,
+		"http://localhost:*/cb":             true,
+		"http://localhost:3000*":            true,
+		"http://127.0.0.1:*":                true,
+		"http://127.0.0.1:3000/*":           true,
+		"http://[::1]:*":                    true,
+		"http://[::1]/*":                    true,
+		"http://LocalHost:3000/cb":          true,
+		"http://localhost:x@other.host/":    false,
+		"http://localhost:*@other.host/":    false,
+		"http://localhost@other.host/cb":    false,
+		"http://127.0.0.1:80@other.host/cb": false,
+		"http://[::1]:x@other.host/":        false,
+		"http://user@localhost/cb":          false,
+		"http://localhost.other.host/cb":    false,
+		"http://LOCALHOST.OTHER.HOST/cb":    false,
+		"http://127.0.0.1.other.host/cb":    false,
+		"http://localhost*":                 false,
+		"http://127.0.0.1*":                 false,
+		`http://localhost\.other.host/cb`:   false,
+		`http://localhost:80\@other.host/`:  false,
+		`http://other.host\@localhost/cb`:   false,
+		"http://localhost:port/cb":          false,
+	} {
+		r := &findings.Report{}
+		auditClient(r, clientRep{ClientID: "app", Enabled: true, RedirectURIs: []string{uri}})
+		got := graded(t, r.Table(false))["app/redirect"]
+		if clear := got.status == findings.Fail; clear == loopback {
+			t.Errorf("%s: graded %q %s, want it taken for loopback: %v", uri, got.status, got.detail, loopback)
+		}
 	}
 }
 

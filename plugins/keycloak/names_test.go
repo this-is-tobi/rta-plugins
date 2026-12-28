@@ -500,11 +500,13 @@ func TestTheAuditNamesTheBootstrapAdministratorAndTheMasterRealmsApplicationsAsA
 func TestTheBrowserFlowGradeNamesTheStepsAsAReaderCanTellApart(t *testing.T) {
 	eachNaming(t, func(t *testing.T, n naming) {
 		_, offered := gradeBrowserFlow([]executionRep{{DisplayName: n.name("offered"), ProviderID: "webauthn-authenticator",
-			Requirement: "ALTERNATIVE"}})
+			Requirement: "ALTERNATIVE"}, {DisplayName: n.name("without"), ProviderID: "auth-spnego", Requirement: "ALTERNATIVE"}})
+		_, passedOver := gradeBrowserFlow([]executionRep{{DisplayName: n.name("passed over"), ProviderID: "webauthn-authenticator",
+			Requirement: "ALTERNATIVE"}, {ProviderID: "auth-username-password-form", Requirement: "REQUIRED"}})
 		_, enforced := gradeBrowserFlow([]executionRep{{DisplayName: n.name("enforced"), ProviderID: "auth-otp-form",
 			Requirement: "REQUIRED"}})
-		n.reads(t, view.KeyValue{Pairs: []view.Pair{{Value: offered}, {Value: enforced}}},
-			n.seen("offered"), n.seen("enforced"))
+		n.reads(t, view.KeyValue{Pairs: []view.Pair{{Value: offered}, {Value: passedOver}, {Value: enforced}}},
+			n.seen("offered"), n.seen("without"), n.seen("passed over"), n.seen("enforced"))
 	})
 }
 
