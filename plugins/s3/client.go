@@ -7,9 +7,12 @@ import (
 	"errors"
 	"iter"
 	"net/http"
+	"net/http/httptrace"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/minio/minio-go/v7"
@@ -412,7 +415,65 @@ func inputHolding(req plugin.Request, value string, names ...string) string {
 func listObjects(ctx context.Context, client *minio.Client, bucket string, opts minio.ListObjectsOptions) iter.Seq[minio.ObjectInfo] {
 	owner := false
 	opts.FetchOwner = &owner
-	return client.ListObjectsIter(ctx, bucket, opts)
+	if opts.Recursive {
+		return client.ListObjectsIter(ctx, bucket, opts)
+	}
+	return listInKeyOrder(ctx, client, bucket, opts)
+}
+
+// mostPageKeys is the most keys S3 answers in one page of a listing.
+const mostPageKeys = 1000
+
+// listInKeyOrder is a listing by folder, in the order of the keys.
+//
+// **minio-go gives the files of a page and then its folders**, which is how S3 writes
+// the answer, though a page is cut where the keys and the folders together are in
+// order. Whoever stopped at a bound inside a page had the files of it alone, and went
+// on after the last of them: each folder whose name sorts before that file was on no
+// page. So a page is read whole, sorted, and handed on.
+//
+// Where a page ends is not something the iterator says, and a server may end one short
+// of what it was asked for. It asks for the next one between two of its entries, so an
+// entry that comes after a request is the first of a page. A page as long as was asked
+// for is handed on without that, or a listing that wants no more would ask for one more
+// page to learn it.
+func listInKeyOrder(ctx context.Context, client *minio.Client, bucket string, opts minio.ListObjectsOptions) iter.Seq[minio.ObjectInfo] {
+	whole := mostPageKeys
+	if opts.MaxKeys > 0 {
+		whole = min(opts.MaxKeys, mostPageKeys)
+	}
+	return func(yield func(minio.ObjectInfo) bool) {
+		var page []minio.ObjectInfo
+		handOn := func() bool {
+			slices.SortFunc(page, func(a, b minio.ObjectInfo) int { return strings.Compare(a.Key, b.Key) })
+			for _, obj := range page {
+				if !yield(obj) {
+					return false
+				}
+			}
+			page = page[:0]
+			return true
+		}
+		var requests atomic.Int64
+		ctx := httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{GetConn: func(string) { requests.Add(1) }})
+		answered := int64(0)
+		for obj := range client.ListObjectsIter(ctx, bucket, opts) {
+			if n := requests.Load(); n != answered || obj.Err != nil {
+				answered = n
+				if !handOn() {
+					return
+				}
+			}
+			if obj.Err != nil {
+				yield(obj)
+				return
+			}
+			if page = append(page, obj); len(page) == whole && !handOn() {
+				return
+			}
+		}
+		handOn()
+	}
 }
 
 // ctxErr is what a ListObjectsIter walk needs checked once it stops,

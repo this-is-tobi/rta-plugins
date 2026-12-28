@@ -26,7 +26,8 @@ type fakeKey struct {
 
 // bucketFake is an S3 endpoint holding one bucket, listed the way S3 lists:
 // lexicographic key order, at most max-keys a page, a continuation token to
-// carry on, start-after and prefix honoured. The fakes before it answered
+// carry on, start-after, prefix and delimiter honoured, a folder counting as one of the
+// page and coming after every key of it. The fakes before it answered
 // every listing in one page, so nothing that read a second page, or decided
 // not to, could be seen through them. It records the query of every listing
 // request, which is what a test about how much of a bucket is read asks.
@@ -43,6 +44,9 @@ type bucketFake struct {
 	lifecycle  string
 	versioning string
 	listDenied bool
+	// shortPages is the most keys of a page whatever a request asks for, which S3
+	// allows itself, and 0 for as many as asked.
+	shortPages int
 	// accountDenied refuses the account's list of buckets, as a key scoped to
 	// one bucket is.
 	accountDenied bool
@@ -63,6 +67,9 @@ func newBucketFake(t *testing.T, bucket string, keys []fakeKey) *bucketFake {
 		ETag         string `xml:"ETag"`
 		Size         int64  `xml:"Size"`
 	}
+	type folder struct {
+		Prefix string `xml:"Prefix"`
+	}
 	type result struct {
 		XMLName               xml.Name   `xml:"ListBucketResult"`
 		Name                  string     `xml:"Name"`
@@ -71,6 +78,7 @@ func newBucketFake(t *testing.T, bucket string, keys []fakeKey) *bucketFake {
 		IsTruncated           bool       `xml:"IsTruncated"`
 		NextContinuationToken string     `xml:"NextContinuationToken,omitempty"`
 		Contents              []contents `xml:"Contents"`
+		CommonPrefixes        []folder   `xml:"CommonPrefixes"`
 	}
 
 	f := &bucketFake{bucket: bucket}
@@ -118,9 +126,15 @@ func newBucketFake(t *testing.T, bucket string, keys []fakeKey) *bucketFake {
 			if v, err := strconv.Atoi(q.Get("max-keys")); err == nil && v > 0 && v < max {
 				max = v
 			}
-			after := q.Get("start-after")
+			if f.shortPages > 0 {
+				max = min(max, f.shortPages)
+			}
+			after, listed := q.Get("start-after"), ""
 			if tok := q.Get("continuation-token"); tok != "" {
 				after = strings.TrimPrefix(tok, "after:")
+				// A folder a page ended at is not begun again by the next one. One
+				// given as start-after is: every key under it sorts after its name.
+				listed = after
 			}
 			res := result{Name: bucket, MaxKeys: max}
 			prefix := q.Get("prefix")
@@ -128,17 +142,31 @@ func newBucketFake(t *testing.T, bucket string, keys []fakeKey) *bucketFake {
 				if !strings.HasPrefix(k.Key, prefix) || k.Key <= after {
 					continue
 				}
-				if len(res.Contents) == max {
+				in := ""
+				if sep := q.Get("delimiter"); sep != "" {
+					if name, _, under := strings.Cut(k.Key[len(prefix):], sep); under {
+						in = prefix + name + sep
+					}
+				}
+				if in != "" && in == listed {
+					continue
+				}
+				if res.KeyCount == max {
 					res.IsTruncated = true
-					res.NextContinuationToken = "after:" + res.Contents[len(res.Contents)-1].Key
+					res.NextContinuationToken = "after:" + listed
 					break
+				}
+				res.KeyCount++
+				if listed = k.Key; in != "" {
+					listed = in
+					res.CommonPrefixes = append(res.CommonPrefixes, folder{in})
+					continue
 				}
 				res.Contents = append(res.Contents, contents{
 					Key: k.Key, Size: k.Size, ETag: `"e"`,
 					LastModified: k.Modified.UTC().Format("2006-01-02T15:04:05.000Z"),
 				})
 			}
-			res.KeyCount = len(res.Contents)
 			_ = xml.NewEncoder(w).Encode(res)
 		default:
 			w.WriteHeader(http.StatusNotFound)
