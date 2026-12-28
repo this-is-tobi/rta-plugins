@@ -335,22 +335,9 @@ func emptyKeys(req plugin.Request) string {
 		" empty, and a call missing either key is sent unsigned, which reaches only what is public; " + strings.Join(sources, ", and ")
 }
 
-// secretSources says where this call's secret key is read from: the variable
-// the host reads, the setting, and under a profile the store its secrets: maps
-// from. The variable is the profile's own while a profile is in play: the host
-// then reads no other, so naming the plugin's would send the reader to export
-// one this call never looks at. A labeled instance, profile/label, has none.
+// secretSources says where the secret key is read from.
 func secretSources(req plugin.Request) string {
-	from, profile := req.Surface().SettingName("secret-key"), req.Profile()
-	variable := plugin.LocalEnvVar("s3.overview", "secret-key")
-	if profile != "" {
-		from += ", or mapped from the store in profile " + profile + "'s secrets:"
-		variable = plugin.ProfileEnvVar(profile, "secret-key")
-	}
-	if !strings.Contains(profile, "/") {
-		from = "$" + variable + " or " + from
-	}
-	return "the secret key is read from " + from
+	return "the secret key is read from " + plugin.CredentialSources(req, "s3.overview", "secret-key")
 }
 
 // accessSources says where this call's access key is read from. An identifier

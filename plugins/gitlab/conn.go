@@ -328,20 +328,9 @@ func (s *session) tokenRequired() *view.Error {
 		WithHint("it is read from " + tokenSources(s.req)).WithInput("token")
 }
 
-// tokenSources says where the token is read from, in the words of the
-// surface that will act on it.
+// tokenSources says where the token is read from.
 func tokenSources(req plugin.Request) string {
-	sf := req.Surface()
-	profile := req.Profile()
-	switch {
-	case profile == "":
-		return "$" + plugin.LocalEnvVar("gitlab.overview", "token") + " or " + sf.SettingName("token") +
-			", or mapped from the store in a profile's secrets:"
-	case strings.Contains(profile, "/"):
-		return sf.SettingName("token") + ", or mapped from the store in profile " + profile + "'s secrets:"
-	}
-	return "$" + plugin.ProfileEnvVar(profile, "token") + " or " + sf.SettingName("token") +
-		", or mapped from the store in profile " + profile + "'s secrets:"
+	return plugin.CredentialSources(req, "gitlab.overview", "token")
 }
 
 func (s *session) reached() string { return s.req.Reached(s.base) }

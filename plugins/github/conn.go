@@ -395,20 +395,9 @@ func (s *session) refused(err error) *view.Error {
 		WithHint(s.req.Surface().SettingsHint("github.overview"))
 }
 
-// tokenSources says where the token is read from, in the words of the
-// surface that will act on it.
+// tokenSources says where the token is read from.
 func tokenSources(req plugin.Request) string {
-	sf := req.Surface()
-	profile := req.Profile()
-	switch {
-	case profile == "":
-		return "$" + plugin.LocalEnvVar("github.overview", "token") + " or " + sf.SettingName("token") +
-			", or mapped from the store in a profile's secrets:"
-	case strings.Contains(profile, "/"):
-		return sf.SettingName("token") + ", or mapped from the store in profile " + profile + "'s secrets:"
-	}
-	return "$" + plugin.ProfileEnvVar(profile, "token") + " or " + sf.SettingName("token") +
-		", or mapped from the store in profile " + profile + "'s secrets:"
+	return plugin.CredentialSources(req, "github.overview", "token")
 }
 
 func (s *session) reached() string { return s.req.Reached(s.base) }

@@ -459,17 +459,7 @@ func (s *session) refused(u *url.URL, err error) *view.Error {
 }
 
 func secretSources(req plugin.Request, input string) string {
-	sf := req.Surface()
-	profile := req.Profile()
-	switch {
-	case profile == "":
-		return "$" + plugin.LocalEnvVar("openstack.overview", input) + " or " + sf.SettingName(input) +
-			", or mapped from the store in a profile's secrets:"
-	case strings.Contains(profile, "/"):
-		return sf.SettingName(input) + ", or mapped from the store in profile " + profile + "'s secrets:"
-	}
-	return "$" + plugin.ProfileEnvVar(profile, input) + " or " + sf.SettingName(input) +
-		", or mapped from the store in profile " + profile + "'s secrets:"
+	return plugin.CredentialSources(req, "openstack.overview", input)
 }
 
 // reached names the server u is on. Only Keystone is at the end of a profile's
