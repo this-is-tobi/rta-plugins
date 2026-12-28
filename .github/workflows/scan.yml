@@ -110,3 +110,17 @@ jobs:
       pull-requests: write
     with:
       GITHUB_SECURITY_TAB: true
+
+  # A scheduled run is on no pull request, so one that fails is told to nobody. An
+  # issue is open while this workflow fails, and the run that passes closes it.
+  report:
+    name: Report a failure
+    if: ${{ !cancelled() }}
+    needs:
+    - scan-deps
+    - scan-secrets
+    uses: this-is-tobi/github-workflows/.github/workflows/report-failure.yml@v0
+    permissions:
+      issues: write
+    with:
+      NEEDS: ${{ toJson(needs) }}

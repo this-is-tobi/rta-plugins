@@ -41,3 +41,15 @@ jobs:
 
     - name: Build and test against rta main
       run: make canary RTA_REF=main
+
+  # As in scan.yml: an issue is open while this fails on its schedule.
+  report:
+    name: Report a failure
+    if: ${{ !cancelled() }}
+    needs:
+    - canary
+    uses: this-is-tobi/github-workflows/.github/workflows/report-failure.yml@v0
+    permissions:
+      issues: write
+    with:
+      NEEDS: ${{ toJson(needs) }}
