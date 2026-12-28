@@ -424,6 +424,7 @@ func Plugin() plugin.Plugin {
 				"names that in the error rather than a bare \"not found\". Sorted by memory " +
 				"pressure — the failure mode a container hits is OOMKilled, not \"CPU too high\" " +
 				"— so the pod closest to its own limit leads regardless of namespace or name. " +
+				"A pod's percentage is that of its container closest to its limit. " +
 				"Two calls for each namespace: the usage and the pods whose limits it is read against. " +
 				namespaceWords,
 			Safety:     plugin.Read,

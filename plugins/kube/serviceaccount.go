@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -630,17 +631,22 @@ func runServiceAccountRevoke(ctx context.Context, req plugin.Request) (view.View
 	// gets, just not escalated to a hard failure: the ServiceAccount — the
 	// object that actually matters for "every token stops working" — still
 	// gets deleted either way.
-	var skipped []string
-	for _, kind := range []string{"rolebinding", "role"} {
-		owned, verr := ownedByProvision(ctx, s, kind, name)
+	var gone, absent, skipped []string
+	for _, kind := range []string{"RoleBinding", "Role"} {
+		exists, owned, verr := ownedByProvision(ctx, s, strings.ToLower(kind), name)
 		if verr != nil {
 			return nil, verr
 		}
-		if !owned {
-			skipped = append(skipped, kind)
+		switch {
+		case !exists:
+			absent = append(absent, kind)
+			continue
+		case !owned:
+			skipped = append(skipped, strings.ToLower(kind))
 			continue
 		}
-		if _, verr := run(ctx, s.sf, s.args("delete", kind, name)...); verr != nil && verr.Code != "kube.notfound" {
+		gone = append(gone, kind)
+		if _, verr := run(ctx, s.sf, s.args("delete", strings.ToLower(kind), name)...); verr != nil && verr.Code != "kube.notfound" {
 			return nil, verr
 		}
 	}
@@ -650,27 +656,32 @@ func runServiceAccountRevoke(ctx context.Context, req plugin.Request) (view.View
 
 	body := "revoked " + name + " in namespace " + namespace +
 		" — its ServiceAccount is gone, and every token minted against it stops working immediately"
-	if len(skipped) == 0 {
-		body += "; its Role and RoleBinding are gone too"
-	} else {
+	if len(gone) > 0 {
+		body += "; its " + strings.Join(gone, " and ") + format.Plural(len(gone), " is", " are") + " gone too"
+	}
+	// A provision that stopped part way never made them, and its hint is this call.
+	if len(absent) > 0 {
+		body += "; there was no " + strings.Join(absent, " or ") + " of its name"
+	}
+	if len(skipped) > 0 {
 		body += ".\n\nLeft alone: " + strings.Join(skipped, " and ") + " named " + name +
-			" exist but were not created by kube.serviceaccount.provision, so this did not touch them"
+			format.Plural(len(skipped), " exists but was", " exist but were") +
+			" not created by kube.serviceaccount.provision, so this did not touch " + format.Plural(len(skipped), "it", "them")
 	}
 	return view.Text{Body: body}, nil
 }
 
-// ownedByProvision reports whether the named object exists and carries this
-// plugin's own provisioning label. "Does not exist" and "exists but is not
-// this plugin's" are both false — the caller decides what each means
-// (skip-and-note vs. tolerate-as-already-gone), which is why this returns a
-// bool rather than folding the two into one error.
-func ownedByProvision(ctx context.Context, s selection, kind, name string) (bool, *view.Error) {
+// ownedByProvision reports whether the named object exists, and whether it
+// carries this plugin's own provisioning label. The two are told apart because
+// the caller says something else of each: one that is not there is nobody's, and
+// one that is and has no label is somebody's.
+func ownedByProvision(ctx context.Context, s selection, kind, name string) (exists, owned bool, verr *view.Error) {
 	raw, verr := run(ctx, s.sf, s.args("get", kind, name, "-o", "json")...)
 	if verr != nil {
 		if verr.Code == "kube.notfound" {
-			return false, nil
+			return false, false, nil
 		}
-		return false, verr
+		return false, false, verr
 	}
 	var obj struct {
 		Metadata struct {
@@ -678,9 +689,9 @@ func ownedByProvision(ctx context.Context, s selection, kind, name string) (bool
 		} `json:"metadata"`
 	}
 	if err := json.Unmarshal(raw, &obj); err != nil {
-		return false, view.Errorf("kube.unreadable", "reading %s/%s: %v", kind, name, err)
+		return false, false, view.Errorf("kube.unreadable", "reading %s/%s: %v", kind, name, err)
 	}
-	return obj.Metadata.Labels[provisionedByLabel] == provisionedByValue, nil
+	return true, obj.Metadata.Labels[provisionedByLabel] == provisionedByValue, nil
 }
 
 // writeKubeconfig puts the minted credential at path, refusing to replace

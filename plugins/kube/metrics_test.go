@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -81,44 +82,6 @@ func TestCPUCores(t *testing.T) {
 	}
 }
 
-func TestBudgetOf(t *testing.T) {
-	p := podSpecItem{}
-	p.Spec.Containers = []struct {
-		Resources struct {
-			Limits map[string]string `json:"limits"`
-		} `json:"resources"`
-	}{
-		{Resources: struct {
-			Limits map[string]string `json:"limits"`
-		}{Limits: map[string]string{"cpu": "500m", "memory": "256Mi"}}},
-		{Resources: struct {
-			Limits map[string]string `json:"limits"`
-		}{Limits: map[string]string{"cpu": "250m", "memory": "128Mi"}}},
-	}
-	b := budgetOf(p)
-	if b.cpuLimit != 0.75 {
-		t.Errorf("cpuLimit = %v, want 0.75 (sum of both containers)", b.cpuLimit)
-	}
-	if b.memLimit != 384*1024*1024 {
-		t.Errorf("memLimit = %v, want 384Mi in bytes", b.memLimit)
-	}
-}
-
-func TestBudgetOfNoLimits(t *testing.T) {
-	// A container with no limits set is the ordinary case, not an error —
-	// the pod simply has no ceiling to measure pressure against.
-	p := podSpecItem{}
-	p.Spec.Containers = []struct {
-		Resources struct {
-			Limits map[string]string `json:"limits"`
-		} `json:"resources"`
-	}{{}}
-	b := budgetOf(p)
-	if b.cpuLimit != 0 || b.memLimit != 0 {
-		t.Errorf("budgetOf(no limits) = %+v, want the zero value", b)
-	}
-}
-
 // The command a missing metrics-server is checked with is asked of the context
 // the call read: bare it asks the context of the shell it is pasted into.
 func TestTheApiservicesCheckAMissingMetricsServerOffersAsksTheContextTheCallRead(t *testing.T) {
@@ -168,43 +131,92 @@ func TestRawArgs(t *testing.T) {
 	}
 }
 
-// A pod's memory is the sum of its containers' usage, read against the sum
-// of their limits: 96Mi and 32Mi under 192Mi and 64Mi of limits is one row
-// of 128 MiB at 50%. kubectl is a script answering the two calls the view
-// makes, so what is checked is the row the table carries, not a helper on
-// the way to it.
-func TestAPodsMemoryIsItsContainersSummedAgainstTheirLimits(t *testing.T) {
-	metrics := `{"items":[{"metadata":{"name":"api","namespace":"prod"},"containers":[` +
-		`{"usage":{"cpu":"100m","memory":"96Mi"}},{"usage":{"cpu":"50m","memory":"32Mi"}}]}]}`
-	specs := `{"items":[{"metadata":{"name":"api","namespace":"prod"},"spec":{"containers":[` +
-		`{"resources":{"limits":{"memory":"192Mi"}}},{"resources":{"limits":{"memory":"64Mi"}}}]}}]}`
-	// Single-quoted for the shell, which is safe because this test writes
-	// every byte of both answers and neither holds a single quote.
-	script := filepath.Join(t.TempDir(), "kubectl")
-	body := "#!/bin/sh\ncase \"$*\" in\n" +
-		"*--raw*) printf '%s\\n' '" + metrics + "' ;;\n" +
-		"*\"get pods\"*) printf '%s\\n' '" + specs + "' ;;\n" +
-		"*) exit 1 ;;\nesac\n"
-	if err := writeKubectl(script, body); err != nil {
-		t.Fatal(err)
+// A limit is a container's own: it is throttled or killed at that one, whatever
+// the others beside it have left. A pod's use is its containers' summed, and its
+// percentage is that of the container closest to its limit. The use of the whole
+// pod was read against the sum of the limits in spec.containers, so a native
+// sidecar, which is written among the init containers, or a container without a
+// limit added use that no limit answered for: 234% of a pod that was well.
+func TestAPodIsAsCloseToItsLimitAsItsClosestContainer(t *testing.T) {
+	c := newScriptedCluster(t)
+	const app, proxy = "app", "proxy"
+	used := func(name, appCPU, appMemory, proxyCPU, proxyMemory string) string {
+		return jsonOf(t, obj{"metadata": obj{"name": name, "namespace": "prod"}, "containers": []obj{
+			{"name": app, "usage": obj{"cpu": appCPU, "memory": appMemory}},
+			{"name": proxy, "usage": obj{"cpu": proxyCPU, "memory": proxyMemory}}}})
 	}
-	orig := kubectlBin
-	kubectlBin = script
-	t.Cleanup(func() { kubectlBin = orig })
+	limited := func(name string, limits obj) obj {
+		return obj{"name": name, "resources": obj{"limits": limits}}
+	}
+	pod := func(name string, spec obj) string {
+		return jsonOf(t, obj{"metadata": obj{"name": name, "namespace": "prod"}, "spec": spec})
+	}
+	sidecar := limited(proxy, obj{"memory": "1Gi"})
+	sidecar["restartPolicy"] = "Always"
+	c.rawAt(t, metricsRoot+"/namespaces/prod/pods",
+		used("app-close", "450m", "96Mi", "10m", "32Mi"),
+		used("native-sidecar", "570m", "400Mi", "0", "900Mi"),
+		used("app-without-limit", "570m", "400Mi", "0", "512Mi"),
+		used("no-limit", "100m", "10Mi", "0", "10Mi"),
+		used("idle", "0", "0", "0", "0"))
+	c.write(t, "list-pods.json", `{"items":[`+strings.Join([]string{
+		pod("app-close", obj{"containers": []obj{limited(app, obj{"cpu": "500m", "memory": "192Mi"}), limited(proxy, obj{"cpu": "1", "memory": "1Gi"})}}),
+		pod("native-sidecar", obj{"containers": []obj{limited(app, obj{"memory": "512Mi"})}, "initContainers": []obj{sidecar}}),
+		pod("app-without-limit", obj{"containers": []obj{{"name": app}, limited(proxy, obj{"memory": "1Gi"})}}),
+		pod("no-limit", obj{"containers": []obj{{"name": app}, {"name": proxy}}}),
+		pod("idle", obj{"containers": []obj{limited(app, obj{"cpu": "1", "memory": "1Gi"})}}),
+	}, ",")+`]}`)
 
-	v, err := runMetricsPod(context.Background(), plugin.NewRequest(map[string]any{"namespace": "prod"}, false, false))
+	table := metricsPodOf(t, map[string]any{"namespace": "prod"})
+	want := [][]string{
+		{"native-sidecar", "570m", "", "1.3 GiB", "87%"},
+		{"app-close", "460m", "90%", "128.0 MiB", "50%"},
+		{"app-without-limit", "570m", "", "912.0 MiB", "50%"},
+		{"idle", "0m", "0%", "0 B", "0%"},
+		{"no-limit", "100m", "", "20.0 MiB", ""},
+	}
+	if !reflect.DeepEqual(table.Rows, want) {
+		t.Errorf("rows =\n%q, want\n%q", table.Rows, want)
+	}
+	if len(table.Warnings) != 0 {
+		t.Errorf("warnings = %+v, want none", table.Warnings)
+	}
+}
+
+// Without the limits a pod has no percentage, and so has one that has no limit.
+// The page says which it is: the column was blank for a role that may read the
+// metrics and not the pods, as if nothing in the namespace had a limit.
+func TestLimitsThatCouldNotBeReadAreSaid(t *testing.T) {
+	c := newScriptedCluster(t)
+	c.rawAt(t, metricsRoot+"/namespaces/prod/pods", podUsageFx(t, "prod", "api", "100m", "490Mi"), podUsageFx(t, "prod", "web", "1m", "1Mi"))
+	c.write(t, "list-pods.fail", "Error from server (Forbidden): pods is forbidden")
+	table := metricsPodOf(t, map[string]any{"namespace": "prod"})
+	if len(table.Rows) != 2 || table.Rows[0][3] != "490.0 MiB" || table.Rows[0][4] != "" {
+		t.Errorf("rows = %q, want the use of both pods and no percentage", table.Rows)
+	}
+	if len(table.Warnings) != 1 || table.Warnings[0].Code != "kube.limits.unreadable" ||
+		!strings.Contains(table.Warnings[0].Message, "2 pods") || !strings.Contains(table.Warnings[0].Message, "forbidden") {
+		t.Errorf("warnings = %+v, want one that says the limits of 2 pods could not be read and why", table.Warnings)
+	}
+}
+
+// A node's percentages are of what it can allocate, which is read from the node:
+// a role that may read the metrics and not the nodes was shown two blank columns.
+func TestNodesThatCouldNotBeReadAreSaid(t *testing.T) {
+	c := newScriptedCluster(t)
+	c.rawAt(t, metricsRoot+"/nodes", `{"metadata":{"name":"worker-1"},"usage":{"cpu":"250m","memory":"1Gi"}}`)
+	c.write(t, "list-nodes.fail", "Error from server (Forbidden): nodes is forbidden")
+	v, err := runMetricsNode(context.Background(), saReq(plugin.SurfaceCLI, false, map[string]any{}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	rows := v.(view.Table).Rows
-	if len(rows) != 1 {
-		t.Fatalf("rows = %v, want one pod", rows)
+	table := v.(view.Table)
+	if want := [][]string{{"worker-1", "250m", "", "1.0 GiB", ""}}; !reflect.DeepEqual(table.Rows, want) {
+		t.Errorf("rows = %q, want %q", table.Rows, want)
 	}
-	if got := rows[0][3]; got != "128.0 MiB" {
-		t.Errorf("memory = %q, want 128.0 MiB, both containers summed", got)
-	}
-	if got := rows[0][4]; got != "50%" {
-		t.Errorf("memory %% = %q, want 50%% of both limits summed", got)
+	if len(table.Warnings) != 1 || table.Warnings[0].Code != "kube.allocatable.unreadable" ||
+		!strings.Contains(table.Warnings[0].Message, "1 node could not be read") || !strings.Contains(table.Warnings[0].Message, "forbidden") {
+		t.Errorf("warnings = %+v, want one that says what the node can allocate could not be read and why", table.Warnings)
 	}
 }
 

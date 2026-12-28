@@ -67,6 +67,14 @@ func TestPercentOf(t *testing.T) {
 		{0, 4, "0%"},
 		{1, 0, ""},
 		{1, -1, ""},
+		// The nearest float to 0.29 is a little under it, and so is the share a
+		// quota is worked out to before it is written.
+		{29, 100, "29%"},
+		{0.29, 1, "29%"},
+		{57, 100, "57%"},
+		// Whole means whole: what is not quite full is not said to be.
+		{996, 1000, "99%"},
+		{99.9999, 100, "99%"},
 	}
 	for _, c := range cases {
 		if got := percentOf(c.used, c.hard); got != c.want {
