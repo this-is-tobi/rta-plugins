@@ -70,6 +70,18 @@ func checkName(kind, v string) *view.Error {
 		return view.Errorf("docker.name.invalid", "%q is not a usable %s name", v, kind).
 			WithHint("names are letters, digits and ._:/@- and may not begin with a dash")
 	}
+	// **docker cleans the address it puts a name in**, so a name with ".." in it
+	// is a request for something else the daemon holds: an image, read and shown
+	// as a container. A slash at the end is dropped, and web/ is the container
+	// web, which a grant of the folder web/ does not cover. The daemon is asked at
+	// the clean address and has nothing to refuse, and no name of docker's holds
+	// such a part.
+	for part := range strings.SplitSeq(v, "/") {
+		if part == "" || part == "." || part == ".." {
+			return view.Errorf("docker.name.invalid", "%q is not a usable %s name: docker reads it as another one", v, kind).
+				WithHint("no part of a name is empty, . or .., before a slash or after one")
+		}
+	}
 	return nil
 }
 
