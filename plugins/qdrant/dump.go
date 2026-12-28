@@ -111,6 +111,9 @@ func runDump(ctx context.Context, req plugin.Request) (view.View, error) {
 		return nil, verr
 	}
 	collection := req.String("collection")
+	if verr := notAStep(collection); verr != nil {
+		return nil, verr.WithInput("collection")
+	}
 
 	out := strings.TrimSpace(req.String("out"))
 	if out == "" {
