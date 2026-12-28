@@ -608,16 +608,9 @@ func mutate(ctx context.Context, req plugin.Request, target string, a act) (view
 	if verr := checkName("container", target); verr != nil {
 		return nil, verr
 	}
-	// Every container, stopped ones included: `rm` acts on a stopped
-	// container and `stop` needs to know it is already stopped, so the
-	// running-only default would make both of them wrong.
-	rows, verr := fetchContainers(ctx, c, true)
+	found, verr := lookUp(ctx, c, name, target)
 	if verr != nil {
 		return nil, verr
-	}
-	found, ok := findContainer(rows, target)
-	if !ok {
-		return nil, c.notFound(name)
 	}
 	if a.idle != nil {
 		if nothing := a.idle(found); nothing != "" {
@@ -627,7 +620,7 @@ func mutate(ctx context.Context, req plugin.Request, target string, a act) (view
 	if req.DryRun {
 		return view.Text{Body: a.preview(found)}, nil
 	}
-	if _, verr := run(ctx, c, append(append([]string{a.verb}, a.args...), target)...); verr != nil {
+	if _, verr := run(ctx, c, append(append([]string{a.verb}, a.args...), found.ID)...); verr != nil {
 		return nil, ofContainer(verr)
 	}
 	return a.done(found), nil
@@ -654,9 +647,45 @@ func (r containerRow) down() bool {
 	return false
 }
 
-// findContainer matches the way docker does: by name, by full id, or by an
-// id prefix.
+// lookUp is the container target is on the daemon c reaches; name is what the
+// call gave, which the refusal of one that is not there says.
+//
+// **What is found is acted on by its id.** The card and the receipt are of the
+// row found here, and a command given the name again has the daemon resolve it
+// a second time, by rules of its own and among the containers there are by then.
+func lookUp(ctx context.Context, c connection, name, target string) (containerRow, *view.Error) {
+	// Every container, stopped ones included: `rm` acts on a stopped
+	// container and `stop` needs to know it is already stopped, so the
+	// running-only default would make both of them wrong.
+	rows, verr := fetchContainers(ctx, c, true)
+	if verr != nil {
+		return containerRow{}, verr
+	}
+	found, ok := findContainer(rows, target)
+	if !ok {
+		return containerRow{}, c.notFound(name)
+	}
+	// The id is docker's answer and goes on its command line, where one that
+	// opens with a dash is a flag. No input is named: none was given it.
+	if verr := checkName("container", found.ID); verr != nil {
+		return containerRow{}, verr
+	}
+	return found, nil
+}
+
+// findContainer matches the way docker does: by full id, then by name, then by
+// the start of an id that opens no other.
+//
+// **Each is looked for in every row before the next is.** A name may be the
+// first letters of another container's id, and row by row the first one either
+// fitted was taken: the preview named one container, and docker, which was
+// given the name, acted on the other.
 func findContainer(rows []containerRow, want string) (containerRow, bool) {
+	for _, r := range rows {
+		if r.ID == want {
+			return r, true
+		}
+	}
 	for _, r := range rows {
 		// Names is comma-separated when a container has several.
 		for _, n := range strings.Split(r.Names, ",") {
@@ -664,11 +693,17 @@ func findContainer(rows []containerRow, want string) (containerRow, bool) {
 				return r, true
 			}
 		}
-		if r.ID == want || (len(want) >= 4 && strings.HasPrefix(r.ID, want)) {
-			return r, true
+	}
+	var opened []containerRow
+	for _, r := range rows {
+		if len(want) >= 4 && strings.HasPrefix(r.ID, want) {
+			opened = append(opened, r)
 		}
 	}
-	return containerRow{}, false
+	if len(opened) != 1 {
+		return containerRow{}, false
+	}
+	return opened[0], true
 }
 
 func runStop(ctx context.Context, req plugin.Request) (view.View, error) {
@@ -816,13 +851,9 @@ func runRemove(ctx context.Context, req plugin.Request) (view.View, error) {
 	if verr := checkName("container", name); verr != nil {
 		return nil, verr.WithInput("container")
 	}
-	rows, verr := fetchContainers(ctx, c, true)
+	found, verr := lookUp(ctx, c, name, name)
 	if verr != nil {
 		return nil, verr
-	}
-	found, ok := findContainer(rows, name)
-	if !ok {
-		return nil, c.notFound(name)
 	}
 	// Refused before the daemon would refuse it, so the reason is rta's and
 	// names the remedy. **No --force here on purpose**: killing a running
@@ -841,7 +872,7 @@ func runRemove(ctx context.Context, req plugin.Request) (view.View, error) {
 			"would remove %s (%s, %s) — its writable layer goes with it, so anything written "+
 				"inside it that was not on a volume is gone for good", found.name(), found.Image, found.Status)}, nil
 	}
-	if _, verr := run(ctx, c, "rm", name); verr != nil {
+	if _, verr := run(ctx, c, "rm", found.ID); verr != nil {
 		return nil, ofContainer(verr)
 	}
 	return view.KeyValue{Pairs: []view.Pair{
