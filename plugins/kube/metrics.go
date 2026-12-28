@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -134,6 +135,7 @@ func rawJSON(ctx context.Context, s selection, path string, out any) *view.Error
 type podMetricsItem struct {
 	Metadata   meta `json:"metadata"`
 	Containers []struct {
+		Name  string `json:"name"`
 		Usage struct {
 			CPU    string `json:"cpu"`
 			Memory string `json:"memory"`
@@ -141,23 +143,27 @@ type podMetricsItem struct {
 	} `json:"containers"`
 }
 
-// podSpecItem reads only what pressure needs: every container's limits,
-// summed per pod the same way the kubelet sums them for eviction. Requests
-// are not read — a limit is the number that gets a container OOMKilled or
-// CPU-throttled, which is the failure mode this view exists to give a head
-// start on; a request is a scheduling input, a different question.
+// podSpecItem reads only what pressure needs: every container's limits.
+// Requests are not read — a limit is the number that gets a container
+// OOMKilled or CPU-throttled, which is the failure mode this view exists to
+// give a head start on; a request is a scheduling input, a different question.
 type podSpecItem struct {
 	Metadata meta `json:"metadata"`
 	Spec     struct {
-		Containers []struct {
-			Resources struct {
-				Limits map[string]string `json:"limits"`
-			} `json:"resources"`
-		} `json:"containers"`
+		Containers     []limitedContainer `json:"containers"`
+		InitContainers []limitedContainer `json:"initContainers"`
 	} `json:"spec"`
 }
 
-// podUsage is one pod's usage against its own limits, as a row of the table.
+type limitedContainer struct {
+	Name      string `json:"name"`
+	Resources struct {
+		Limits map[string]string `json:"limits"`
+	} `json:"resources"`
+}
+
+// podUsage is one pod's usage, and how close its closest container is to its
+// limit, as a row of the table.
 type podUsage struct {
 	ns, name       string
 	cpu            float64
@@ -165,6 +171,8 @@ type podUsage struct {
 	cpuPct, memPct string
 	cpuPctN        float64
 	memPctN        float64
+	// limitsErr is why the limits of its namespace could not be read.
+	limitsErr *view.Error
 }
 
 // fetchPodUsage reads the usage of the pods of one scope and the limits it is
@@ -190,32 +198,26 @@ func fetchPodUsage(ctx context.Context, s selection) ([]podUsage, *view.Error) {
 	}
 	var specs list[podSpecItem]
 	specErr := getJSON(ctx, s, "pods", &specs)
-	requests := make(map[string]podBudget, len(specs.Items))
+	limits := make(map[string]map[string]containerLimit, len(specs.Items))
 	if specErr == nil {
 		for _, p := range specs.Items {
-			requests[p.Metadata.Namespace+"/"+p.Metadata.Name] = budgetOf(p)
+			limits[p.Metadata.Namespace+"/"+p.Metadata.Name] = limitsOf(p)
 		}
 	}
 
 	rows := make([]podUsage, 0, len(metrics.Items))
 	for _, m := range metrics.Items {
-		var cpu float64
-		var mem uint64
+		r := podUsage{ns: m.Metadata.Namespace, name: m.Metadata.Name, limitsErr: specErr}
+		own := limits[m.Metadata.Namespace+"/"+m.Metadata.Name]
 		for _, c := range m.Containers {
 			if v, ok := format.ParseQuantity(c.Usage.CPU); ok {
-				cpu += v
+				r.cpu += v
+				r.cpuPct, r.cpuPctN = closer(r.cpuPct, r.cpuPctN, v, own[c.Name].cpu)
 			}
 			if v, ok := parseBytes(c.Usage.Memory); ok {
-				mem += v
+				r.mem += v
+				r.memPct, r.memPctN = closer(r.memPct, r.memPctN, float64(v), own[c.Name].mem)
 			}
-		}
-		b := requests[m.Metadata.Namespace+"/"+m.Metadata.Name]
-		r := podUsage{ns: m.Metadata.Namespace, name: m.Metadata.Name, cpu: cpu, mem: mem}
-		if b.memLimit > 0 {
-			r.memPct, r.memPctN = percentOf(float64(mem), b.memLimit), float64(mem)/b.memLimit
-		}
-		if b.cpuLimit > 0 {
-			r.cpuPct, r.cpuPctN = percentOf(cpu, b.cpuLimit), cpu/b.cpuLimit
 		}
 		rows = append(rows, r)
 	}
@@ -265,7 +267,11 @@ func runMetricsPod(ctx context.Context, req plugin.Request) (view.View, error) {
 
 	cols := podMetricColumns(l.wide())
 	out := view.Table{Columns: cols}
+	blind, why := 0, (*view.Error)(nil)
 	for _, r := range rows {
+		if r.limitsErr != nil {
+			blind, why = blind+1, r.limitsErr
+		}
 		var line []view.Cell
 		if l.wide() {
 			line = append(line, view.Plain(r.ns))
@@ -276,28 +282,53 @@ func runMetricsPod(ctx context.Context, req plugin.Request) (view.View, error) {
 			view.Bytes(r.mem), shareCell(r.memPct, r.memPctN))...)
 	}
 	out.Total = len(out.Rows)
+	if blind > 0 {
+		out.Warnings = append(out.Warnings, withoutShares("kube.limits.unreadable", "the limits of ", blind, "pod", why))
+	}
 	t := withEmpty(out,
 		"no pod metrics in "+l.scopeWords())
 	return withUnread(t, unread, 1), nil
 }
 
-// podBudget is one pod's summed container requests/limits — the ceiling
-// usage is measured against, not the usage itself.
-type podBudget struct {
-	cpuLimit, memLimit float64
+// withoutShares is the warning of a page that shows the use of n objects and no
+// percentage of it: what it is a percentage of could not be read. A blank column
+// alone says that there is nothing to measure against.
+func withoutShares(code, of string, n int, noun string, why *view.Error) view.Error {
+	return view.Error{Code: code, Hint: why.Hint,
+		Message: of + format.CountOf(n, noun) + " could not be read, so no percentage is shown for " +
+			format.Plural(n, "it", "them") + ": " + oneLine(why.Message)}
 }
 
-func budgetOf(p podSpecItem) podBudget {
-	var b podBudget
-	for _, c := range p.Spec.Containers {
+// containerLimit is what one container may use, 0 where it has no limit.
+type containerLimit struct {
+	cpu, mem float64
+}
+
+// limitsOf is the limit of each container of a pod by its name, the init
+// containers among them: one that keeps running beside the others, a native
+// sidecar, is written there and measured with them.
+func limitsOf(p podSpecItem) map[string]containerLimit {
+	limits := map[string]containerLimit{}
+	for _, c := range slices.Concat(p.Spec.InitContainers, p.Spec.Containers) {
+		var l containerLimit
 		if v, ok := format.ParseQuantity(c.Resources.Limits["cpu"]); ok {
-			b.cpuLimit += v
+			l.cpu = v
 		}
 		if v, ok := parseBytes(c.Resources.Limits["memory"]); ok {
-			b.memLimit += float64(v)
+			l.mem = float64(v)
 		}
+		limits[c.Name] = l
 	}
-	return b
+	return limits
+}
+
+// closer is the share of a limit that is nearer to it: the one a pod has so far,
+// or used of limit. A container without a limit has no share.
+func closer(text string, fraction, used, limit float64) (string, float64) {
+	if limit <= 0 || text != "" && used/limit <= fraction {
+		return text, fraction
+	}
+	return percentOf(used, limit), used / limit
 }
 
 // cpuCores renders a core count the way `kubectl top` does for anything
@@ -355,5 +386,9 @@ func runMetricsNode(ctx context.Context, req plugin.Request) (view.View, error) 
 		t.Add(view.Plain(m.Metadata.Name), view.Number(cpuCores(cpu), cpu), cpuPct, view.Bytes(mem), memPct)
 	}
 	t.Total = len(t.Rows)
+	if nodeErr != nil && len(t.Rows) > 0 {
+		t.Warnings = append(t.Warnings,
+			withoutShares("kube.allocatable.unreadable", "what can be allocated on ", len(t.Rows), "node", nodeErr))
+	}
 	return withEmpty(t, "no node metrics"), nil
 }

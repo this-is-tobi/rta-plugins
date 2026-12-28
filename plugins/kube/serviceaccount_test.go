@@ -147,6 +147,56 @@ func TestRevokeDeletesARoleAndRoleBindingItDoesOwn(t *testing.T) {
 	}
 }
 
+// A provision that stopped part way leaves an account with one of the two, or
+// neither, and its own hint is to revoke it. What was never made is not said to
+// exist and to be somebody else's.
+func TestRevokeSaysWhatWasNotThere(t *testing.T) {
+	ours := `{"metadata":{"labels":{"` + provisionedByLabel + `":"` + provisionedByValue + `"}}}`
+	missing := func(kind string) string {
+		return `Error from server (NotFound): ` + kind + `s.rbac.authorization.k8s.io "agent-a" not found`
+	}
+	for name, tc := range map[string]struct {
+		answers    map[string]string
+		want, also string
+		not        []string
+	}{
+		"neither was made": {map[string]string{"list-role.fail": missing("role"), "list-rolebinding.fail": missing("rolebinding")},
+			"; there was no RoleBinding or Role of its name", "", []string{"Left alone", "gone too"}},
+		"the binding was not made": {map[string]string{"list-role.json": ours, "list-rolebinding.fail": missing("rolebinding")},
+			"; its Role is gone too", "; there was no RoleBinding of its name", []string{"Left alone"}},
+		"the role is another's": {map[string]string{"list-role.json": `{"metadata":{}}`, "list-rolebinding.fail": missing("rolebinding")},
+			"; there was no RoleBinding of its name", "Left alone: role named agent-a exists but was not created by", []string{"gone too"}},
+		"both are another's": {map[string]string{"list-role.json": `{"metadata":{}}`, "list-rolebinding.json": `{"metadata":{}}`},
+			"Left alone: rolebinding and role named agent-a exist but were not created by", "", []string{"gone too", "there was no"}},
+		"both were made": {map[string]string{"list-role.json": ours, "list-rolebinding.json": ours},
+			"; its RoleBinding and Role are gone too", "", []string{"Left alone", "there was no"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := newScriptedCluster(t)
+			c.write(t, "list-serviceaccount.json", ours)
+			for file, answer := range tc.answers {
+				c.write(t, file, answer)
+			}
+			v, err := runServiceAccountRevoke(context.Background(), saReq(plugin.SurfaceCLI, false,
+				map[string]any{"name": "agent-a", "namespace": "prod"}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			body := v.(view.Text).Body
+			for _, want := range []string{"its ServiceAccount is gone", tc.want, tc.also} {
+				if !strings.Contains(body, want) {
+					t.Errorf("%q does not say %q", body, want)
+				}
+			}
+			for _, not := range tc.not {
+				if strings.Contains(body, not) {
+					t.Errorf("%q says %q", body, not)
+				}
+			}
+		})
+	}
+}
+
 func TestProvisionDryRunNeverTouchesTheCluster(t *testing.T) {
 	failIfInvoked(t)
 	v, err := runServiceAccountProvision(context.Background(), saReq(plugin.SurfaceCLI, true, map[string]any{

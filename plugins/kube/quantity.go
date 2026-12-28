@@ -15,13 +15,16 @@ func parseBytes(s string) (uint64, bool) {
 	return uint64(q), ok
 }
 
-// percent renders used/hard as a whole-number percentage, or "" when hard is
+// percentOf renders used/hard as a whole-number percentage, or "" when hard is
 // zero or unparseable — a quota with no limit set has no percentage to
 // report, and reporting "0%" would read as "plenty of headroom" for the
 // opposite reason.
+//
+// Rounded down, so that nothing is said to be full before it is, and from a hair
+// above: 0.29 as a float is a little less than that, and came out as 28%.
 func percentOf(used, hard float64) string {
 	if hard <= 0 {
 		return ""
 	}
-	return strconv.Itoa(int(used/hard*100)) + "%"
+	return strconv.Itoa(int(used/hard*100+1e-9)) + "%"
 }
