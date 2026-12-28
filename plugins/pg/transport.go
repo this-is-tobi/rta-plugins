@@ -134,10 +134,12 @@ func (t *transport) addHomeDefaults() {
 }
 
 // libpqDir is where libpq looks for its files: ~/.postgresql. "" when the
-// home directory is not known.
+// home directory is not known, as it is not where HOME names none from the
+// root: with HOME=. the CA a server is checked by would be a file of the
+// working directory.
 func libpqDir() string {
 	home, err := os.UserHomeDir()
-	if err != nil || home == "" {
+	if err != nil || !filepath.IsAbs(home) {
 		return ""
 	}
 	return filepath.Join(home, ".postgresql")
