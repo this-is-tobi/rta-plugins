@@ -218,3 +218,15 @@ jobs:
             "Every plugin's go.mod pins rta $VERSION; go.sum and .rta-version, which the workflows install from, follow, and every README is regenerated with rta $VERSION since it renders the card the README carries." \
             "Release notes: https://github.com/this-is-tobi/rta/releases/tag/$VERSION" \
             "Opened by the bump workflow. CI is the review: a red check here means the SDK moved under a plugin, and the fix can be pushed to this branch. When main comes to conflict with it, the workflow writes the branch again, unless somebody else has pushed to it.")"
+
+  # As in scan.yml: an issue is open while this fails on its schedule.
+  report:
+    name: Report a failure
+    if: ${{ !cancelled() }}
+    needs:
+    - bump
+    uses: this-is-tobi/github-workflows/.github/workflows/report-failure.yml@v0
+    permissions:
+      issues: write
+    with:
+      NEEDS: ${{ toJson(needs) }}
