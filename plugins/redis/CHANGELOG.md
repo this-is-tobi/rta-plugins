@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.17.2](https://github.com/this-is-tobi/rta-plugins/compare/plugins/redis/v0.17.1...plugins/redis/v0.17.2) (2026-12-28)
+
+
+### Code Refactoring
+
+* **redis:** the port and the address a server is bound to are the Service's to say ([5b9e3d1](https://github.com/this-is-tobi/rta-plugins/commit/5b9e3d15c06a9d993481436604f3578435c4683b))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.88.0 ([c26d9d1](https://github.com/this-is-tobi/rta-plugins/commit/c26d9d19d14059049aaf781a1e5c5b6b7b976c29))
+* every plugin builds against rta v0.89.0 ([7a1a17c](https://github.com/this-is-tobi/rta-plugins/commit/7a1a17c15a2ba02d7220c7db9c4853fe6516eb63))
+
 ## [0.17.1](https://github.com/this-is-tobi/rta-plugins/compare/plugins/redis/v0.17.0...plugins/redis/v0.17.1) (2026-12-27)
 
 

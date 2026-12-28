@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.22.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/mysql/v0.21.4...plugins/mysql/v0.22.0) (2026-12-28)
+
+
+### Features
+
+* **mysql:** a MariaDB cancel can be held to the statement that was read ([3bf203e](https://github.com/this-is-tobi/rta-plugins/commit/3bf203e3e8b075df99887c37d777ac8d68d5a348))
+
+
+### Bug Fixes
+
+* **mysql:** a MariaDB cancel that comes as the statement ends is said to be done ([952139f](https://github.com/this-is-tobi/rta-plugins/commit/952139f7c3be98f97a3abf5fb1bf6ff397203560))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.88.0 ([c26d9d1](https://github.com/this-is-tobi/rta-plugins/commit/c26d9d19d14059049aaf781a1e5c5b6b7b976c29))
+* every plugin builds against rta v0.89.0 ([7a1a17c](https://github.com/this-is-tobi/rta-plugins/commit/7a1a17c15a2ba02d7220c7db9c4853fe6516eb63))
+
 ## [0.21.4](https://github.com/this-is-tobi/rta-plugins/compare/plugins/mysql/v0.21.3...plugins/mysql/v0.21.4) (2026-12-27)
 
 
