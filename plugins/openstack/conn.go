@@ -29,6 +29,8 @@ var service = plugin.Service{
 	Reach:     plugin.EndpointURL,
 	Switch:    plugin.TLSByScheme,
 	Port:      5000,
+	// Keystone is handed the password in the body of a POST.
+	Redirects: plugin.RedirectReads,
 	URLForm: "Keystone's v3 address, such as https://keystone.example.com:5000/v3, which a cloud's openrc calls " +
 		"OS_AUTH_URL",
 	// A private cloud's one CA has issued the certificate of every service its
