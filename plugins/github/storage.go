@@ -20,12 +20,12 @@ import (
 // client that was never given the token, the name in tls-server-name, or a
 // certificate the operator trusted for GitHub. The storage's address is signed
 // and needs nothing else. Only over https, so a log never crosses in the clear.
-func (s *session) download(ctx context.Context, path string) ([]byte, *view.Error) {
+func (s *session) download(ctx context.Context, path string) (logEnd, *view.Error) {
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
 	httpReq, verr := s.request(ctx, http.MethodGet, s.address(path, nil), nil)
 	if verr != nil {
-		return nil, verr
+		return logEnd{}, verr
 	}
 	var storage *url.URL
 	client := *s.http
@@ -44,26 +44,30 @@ func (s *session) download(ctx context.Context, path string) ([]byte, *view.Erro
 	}
 	resp, err := client.Do(httpReq)
 	if err != nil {
-		return nil, s.refused(err)
+		return logEnd{}, s.refused(err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if storage != nil {
 		return s.stored(ctx, storage)
 	}
-	payload, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
-	if err != nil {
-		return nil, s.refused(err)
-	}
 	switch code := resp.StatusCode; {
 	case s.token == "" && (code == http.StatusForbidden || code == http.StatusNotFound):
-		return nil, view.Errorf("github.log.token", "reading a job's log needs a token, even on a public repository").
+		return logEnd{}, view.Errorf("github.log.token", "reading a job's log needs a token, even on a public repository").
 			WithHint("it is read from " + tokenSources(s.req))
 	case code == http.StatusGone || code == http.StatusNotFound:
-		return nil, logGone()
+		return logEnd{}, logGone()
 	case code >= 300:
-		return nil, s.classifyStatus(resp, payload)
+		payload, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
+		if err != nil {
+			return logEnd{}, s.refused(err)
+		}
+		return logEnd{}, s.classifyStatus(resp, payload)
 	}
-	return payload, nil
+	end, err := readLogEnd(resp.Body)
+	if err != nil {
+		return logEnd{}, s.refused(err)
+	}
+	return end, nil
 }
 
 // toStorage reports whether a redirect service did not follow, for reason, is
@@ -107,35 +111,35 @@ func (s *session) sentOn(asked, next *url.URL) bool {
 }
 
 // stored reads the log at u, the address GitHub signed for it.
-func (s *session) stored(ctx context.Context, u *url.URL) ([]byte, *view.Error) {
+func (s *session) stored(ctx context.Context, u *url.URL) (logEnd, *view.Error) {
 	client, verr := service.ElsewhereClient(s.req)
 	if verr != nil {
-		return nil, verr
+		return logEnd{}, verr
 	}
 	client.CheckRedirect = overHTTPS
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
 	if err != nil {
-		return nil, s.unstored(u, err)
+		return logEnd{}, s.unstored(u, err)
 	}
 	httpReq.Header.Set("User-Agent", "rta-plugin-github/"+version)
 	resp, err := client.Do(httpReq)
 	if err != nil {
-		return nil, s.unstored(u, err)
+		return logEnd{}, s.unstored(u, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	u = resp.Request.URL
 	switch code := resp.StatusCode; {
 	case code == http.StatusGone || code == http.StatusNotFound:
-		return nil, logGone()
+		return logEnd{}, logGone()
 	case code >= 300:
-		return nil, view.Errorf("github.log.failed", "%s, where GitHub keeps the log, answered %d", u.Host, code).
+		return logEnd{}, view.Errorf("github.log.failed", "%s, where GitHub keeps the log, answered %d", u.Host, code).
 			WithHint("GitHub signs the storage's address for a minute, and reading the log again asks for a new one")
 	}
-	payload, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
+	end, err := readLogEnd(resp.Body)
 	if err != nil {
-		return nil, s.unstored(u, err)
+		return logEnd{}, s.unstored(u, err)
 	}
-	return payload, nil
+	return end, nil
 }
 
 // overHTTPS follows the redirects of the storage itself, such as a bucket's to

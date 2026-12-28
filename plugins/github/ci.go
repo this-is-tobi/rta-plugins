@@ -1,7 +1,10 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"errors"
+	"io"
 	"net/url"
 	"strconv"
 	"strings"
@@ -153,12 +156,80 @@ func runLogGet(ctx context.Context, req plugin.Request) (view.View, error) {
 		if verr != nil {
 			return nil, verr
 		}
-		body, verr := s.download(ctx, path+"/actions/jobs/"+strconv.Itoa(req.Int("id"))+"/logs")
+		end, verr := s.download(ctx, path+"/actions/jobs/"+strconv.Itoa(req.Int("id"))+"/logs")
 		if verr != nil {
 			return nil, verr
 		}
-		return view.Text{Body: tail(string(body), req.Int("lines")), Syntax: "log", Empty: "the job wrote no log"}, nil
+		body := tail(end.text, req.Int("lines"))
+		return view.Text{Body: body, Syntax: "log", Empty: "the job wrote no log",
+			Warnings: end.warnings(body, req.Int("lines"))}, nil
 	})
+}
+
+// maxLogBytes bounds what is read of a log to reach its end, which is served from
+// the front only; maxResponseBytes is what is held of it meanwhile.
+var maxLogBytes int64 = 256 << 20
+
+// logEnd is the last of a log.
+type logEnd struct {
+	text string
+	// cut is set when the log began before text does.
+	cut bool
+	// unread is set when the log goes on past maxLogBytes: text is not its end.
+	unread bool
+}
+
+// readLogEnd reads a log through and holds its last maxResponseBytes. A log is as
+// long as its job was talkative, and says why the job failed at its end.
+func readLogEnd(r io.Reader) (logEnd, error) {
+	const chunk = 1 << 20
+	var end logEnd
+	var held bytes.Buffer
+	// One byte past the bound tells a log that ends on it from one that goes on.
+	r = io.LimitReader(r, maxLogBytes+1)
+	read := int64(0)
+	for {
+		n, err := io.CopyN(&held, r, chunk)
+		read += n
+		if over := held.Len() - int(maxResponseBytes); over > 0 {
+			held.Next(over)
+			end.cut = true
+		}
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return logEnd{}, err
+		}
+	}
+	if read > maxLogBytes {
+		end.unread = true
+		held.Truncate(held.Len() - 1)
+	}
+	end.text = held.String()
+	// What is left of the line the cut went through is no line of the log, unless
+	// it is all there is.
+	if _, whole, ok := strings.Cut(end.text, "\n"); end.cut && ok && whole != "" {
+		end.text = whole
+	}
+	return end, nil
+}
+
+// warnings says where shown, the lines out of the log's end, is not what was
+// asked for.
+func (e logEnd) warnings(shown string, lines int) []view.Error {
+	const whole = "the job's page on GitHub has the whole log"
+	switch {
+	case e.unread:
+		return []view.Error{{Code: "github.log.partial", Hint: whole,
+			Message: "the log is longer than the " + format.Bytes(maxLogBytes) + " read of one: these lines are from its middle, " +
+				"and its end was not read"}}
+	case e.cut && strings.Count(shown, "\n")+1 < lines:
+		return []view.Error{{Code: "github.log.partial", Hint: whole,
+			Message: "the last " + format.Bytes(maxResponseBytes) + " of the log, which is what is held of one, are fewer than the " +
+				format.CountOf(lines, "line") + " asked for"}}
+	}
+	return nil
 }
 
 func tail(text string, n int) string {
