@@ -29,6 +29,7 @@ var service = plugin.Service{
 	Reach:      plugin.EndpointAddress,
 	Default:    "127.0.0.1:6379",
 	Port:       6379,
+	PortHint:   "redis listens on 6379 by default, and a server bound to localhost only answers from its own host",
 	Switch:     plugin.TLSOnOff,
 	ClientCert: true,
 }
@@ -521,15 +522,11 @@ func classifyDial(err error, addr string, req plugin.Request) *view.Error {
 // redisWords is the SDK's refusal of a failed connection with what this plugin
 // knows about a Redis server said in place of the hint, where it knows more.
 func redisWords(verr *view.Error, err error, req plugin.Request) *view.Error {
-	sf := req.Surface()
 	var nameErr x509.HostnameError
 	switch {
 	case verr.Code == "redis.timeout":
 		return verr.WithHint("a server blocked on a long command, or a firewall that drops rather than refuses, " +
 			"looks exactly like this")
-	case verr.Code == "redis.conn.refused":
-		return verr.WithHint("is the server up, and is " + sf.SettingName("address") + " right? redis listens on " +
-			"6379 by default, and a server bound to localhost only answers from its own host")
 	// A certificate with no name at all has none to give tls-server-name, which
 	// is where the SDK's hint sends its reader.
 	case verr.Code == "redis.tls.name" && errors.As(err, &nameErr) && nameless(nameErr.Certificate):
