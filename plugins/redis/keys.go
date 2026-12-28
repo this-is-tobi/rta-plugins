@@ -33,6 +33,18 @@ const (
 	maxValueItems = 100
 )
 
+// maxScans is how many SCAN calls one walk makes before it stops waiting for
+// the cursor to come back to 0: twenty million keys, at scanBatch each.
+//
+// **Only the server says a walk is over.** One that hands out a cursor for
+// ever, as a proxy that loses track of whose it was does, had a listing ask it
+// for ever, and a pattern nothing matches never reaches the limit that would
+// have ended it. The bound is a number and not the size of the keyspace, which
+// is the word of the same server, and a command an ACL user may be refused.
+//
+// A variable for the tests alone.
+var maxScans = 100_000
+
 func patternField() plugin.Field {
 	return plugin.Field{Name: "pattern", Type: plugin.String, Positional: true, Default: "*",
 		Help: "glob to match key names against (user:* , *:session); * walks the whole keyspace"}
@@ -73,24 +85,43 @@ func revealKey(from plugin.ActionSource) []plugin.Action {
 	return []plugin.Action{{Key: "v", Label: "reveal", Target: "redis.key.get", Source: from, Confirm: true}}
 }
 
-// scanKeys walks SCAN until the cursor comes back to 0 or limit is reached,
-// and reports which of the two stopped it.
+// walkEnd is what ended a walk of the keyspace.
+type walkEnd int
+
+const (
+	walkedWhole   walkEnd = iota // the cursor came back to 0
+	walkedToLimit                // as many keys as were asked for, and there are more
+	walkedNoEnd                  // maxScans calls, and the cursor never came back
+)
+
+// unfinished is what a listing says of a walk that ended at maxScans. The keys
+// met are answered beside it: they are there, whatever else is.
+func unfinished() view.Error {
+	return view.Error{Code: "redis.scan.unfinished",
+		Message: fmt.Sprintf("stopped after %d SCAN calls, and the server had not said the keyspace was walked to its end; "+
+			"there may be more keys", maxScans),
+		Hint: "`redis-cli --scan` walks a keyspace larger than this; if it does not end either, the server, or a proxy " +
+			"in front of it, never returns the cursor to 0"}
+}
+
+// scanKeys walks SCAN until the cursor comes back to 0, limit is reached or
+// maxScans calls were made, and reports which of the three stopped it.
 //
 // A key SCAN returns again is skipped: what SCAN promises is that every key
 // present for the whole walk comes back at least once, and a repeat counted
 // as a key of its own inflated every count drawn from it and spent the limit
 // on keys already held. The keys are sorted whichever stopped the walk, so a
 // list cut short reads in the order a whole one does.
-func scanKeys(ctx context.Context, c *client, pattern string, limit int) (keys []string, truncated bool, verr *view.Error) {
+func scanKeys(ctx context.Context, c *client, pattern string, limit int) (keys []string, end walkEnd, verr *view.Error) {
 	cursor := "0"
 	seen := map[string]bool{}
-	for {
+	for range maxScans {
 		r, err := c.do(ctx, "SCAN", cursor, "MATCH", pattern, "COUNT", strconv.Itoa(scanBatch))
 		if err != nil {
-			return nil, false, classify(err, c.addr, c.req)
+			return nil, walkedWhole, classify(err, c.addr, c.req)
 		}
 		if len(r.items) != 2 {
-			return nil, false, view.Errorf("redis.scan.malformed", "%s answered SCAN with %s, want 2", c.reached, format.CountOf(len(r.items), "item"))
+			return nil, walkedWhole, view.Errorf("redis.scan.malformed", "%s answered SCAN with %s, want 2", c.reached, format.CountOf(len(r.items), "item"))
 		}
 		for _, k := range r.items[1].strings() {
 			if seen[k] {
@@ -98,7 +129,7 @@ func scanKeys(ctx context.Context, c *client, pattern string, limit int) (keys [
 			}
 			if len(keys) == limit {
 				sort.Strings(keys)
-				return keys, true, nil
+				return keys, walkedToLimit, nil
 			}
 			seen[k] = true
 			keys = append(keys, k)
@@ -106,14 +137,16 @@ func scanKeys(ctx context.Context, c *client, pattern string, limit int) (keys [
 		cursor = r.items[0].text()
 		if cursor == "0" {
 			sort.Strings(keys)
-			return keys, false, nil
+			return keys, walkedWhole, nil
 		}
 	}
+	sort.Strings(keys)
+	return keys, walkedNoEnd, nil
 }
 
 func keyListView(ctx context.Context, c *client, req plugin.Request) (view.View, error) {
 	limit := req.Int("limit")
-	keys, truncated, verr := scanKeys(ctx, c, req.String("pattern"), limit)
+	keys, end, verr := scanKeys(ctx, c, req.String("pattern"), limit)
 	if verr != nil {
 		return nil, verr
 	}
@@ -134,8 +167,14 @@ func keyListView(ctx context.Context, c *client, req plugin.Request) (view.View,
 		t.Add(view.Name(k), view.Plain(typ.text()), view.Plain(ttlText(ttl.num)))
 	}
 	t.Empty = "no keys match " + quotedName(req.String("pattern"))
-	if !truncated {
+	switch end {
+	case walkedWhole:
 		t.Total = len(t.Rows)
+		return t, nil
+	case walkedNoEnd:
+		t.More = true
+		t.Empty = "no key met matches " + quotedName(req.String("pattern"))
+		t.Warnings = append(t.Warnings, unfinished())
 		return t, nil
 	}
 	// A listing that quietly ended at the limit reads exactly like a keyspace
@@ -210,7 +249,7 @@ func keyTreeCapability() plugin.Capability {
 
 func keyTreeView(ctx context.Context, c *client, req plugin.Request) (view.View, error) {
 	limit := req.Int("limit")
-	keys, truncated, verr := scanKeys(ctx, c, req.String("pattern"), limit)
+	keys, end, verr := scanKeys(ctx, c, req.String("pattern"), limit)
 	if verr != nil {
 		return nil, verr
 	}
@@ -226,12 +265,16 @@ func keyTreeView(ctx context.Context, c *client, req plugin.Request) (view.View,
 	children := w.expand(root, 1)
 	detail := format.CountOf(root.keys, "key")
 	switch {
-	case truncated:
+	case end == walkedToLimit:
 		detail += fmt.Sprintf(" — stopped at %d; narrow the pattern or raise %s", limit, req.Surface().InputName("limit"))
 	case w.stopped != "":
 		detail += " — " + w.stopped
 	}
-	return view.Tree{Roots: []view.Node{{Label: req.String("pattern"), Detail: detail, Children: children}}}, nil
+	t := view.Tree{Roots: []view.Node{{Label: req.String("pattern"), Detail: detail, Children: children}}}
+	if end == walkedNoEnd {
+		t.Warnings = append(t.Warnings, unfinished())
+	}
+	return t, nil
 }
 
 func splitKey(key, sep string) []string {
