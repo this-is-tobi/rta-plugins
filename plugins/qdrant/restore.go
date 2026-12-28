@@ -89,6 +89,9 @@ func runRestore(ctx context.Context, req plugin.Request) (view.View, error) {
 		return nil, verr
 	}
 	collection := req.String("collection")
+	if verr := notAStep(collection); verr != nil {
+		return nil, verr.WithInput("collection")
+	}
 
 	path, err := plugin.AbsPath(strings.TrimSpace(req.String("file")))
 	if err != nil {

@@ -331,21 +331,21 @@ func TestTheScrollIsADeclaredRevealAndNoDescriptionSaysItMasks(t *testing.T) {
 }
 
 // A collection name is caller-supplied and Qdrant accepts a wide range of
-// them, so a raw concatenation is a path traversal: a name of "../cluster"
-// would reach a different endpoint entirely.
+// them, so a raw concatenation is a path traversal: a name of "docs/cluster"
+// would reach a different endpoint entirely, the shards of docs.
 func TestCollectionNamesCannotEscapeTheirPath(t *testing.T) {
 	f := newFakeQdrant(t, map[string]string{})
 	_, _ = runCollectionShow(context.Background(),
-		reqAt(t, f, "qdrant.collection.show", map[string]any{"collection": "../cluster"}))
+		reqAt(t, f, "qdrant.collection.show", map[string]any{"collection": "docs/cluster"}))
 
 	if len(f.bodies) == 0 {
 		t.Fatal("no request was made")
 	}
 	got := f.bodies[0].path
-	if strings.Contains(got, "/cluster") && !strings.Contains(got, "collections") {
+	if strings.Contains(got, "/cluster") {
 		t.Fatalf("a collection name escaped its path: %q", got)
 	}
-	if got != "/collections/..%2Fcluster" {
+	if got != "/collections/docs%2Fcluster" {
 		t.Errorf("path = %q, want the name escaped into one segment", got)
 	}
 }

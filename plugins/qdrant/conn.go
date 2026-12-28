@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -205,6 +206,22 @@ func slowCall(ctx context.Context, req plugin.Request, method, path string, body
 // other things.
 func newRequest(ctx context.Context, req plugin.Request, method, path string,
 	body io.Reader) (*http.Request, *view.Error) {
+	// Every request is made here, so the names no caller checked are too: those
+	// of a listing's collections, and that of a snapshot, the instance's own.
+	at, _, _ := strings.Cut(path, "?")
+	for escaped := range strings.SplitSeq(at, "/") {
+		if escaped == "" {
+			continue
+		}
+		// What does not unescape is no address, and is refused below.
+		name, _ := url.PathUnescape(escaped)
+		if verr := notAStep(name); verr != nil {
+			if name == req.String("collection") {
+				return nil, verr.WithInput("collection")
+			}
+			return nil, verr
+		}
+	}
 	target, verr := service.Target(req)
 	if verr != nil {
 		return nil, verr
@@ -446,9 +463,32 @@ func ofCollection(verr *view.Error) *view.Error {
 // pathFor escapes a collection name into a URL path. A name is caller-supplied
 // and Qdrant accepts a wide range of them, so a raw concatenation is a path
 // traversal waiting to happen: a name of "../cluster" would reach a different
-// endpoint entirely.
+// endpoint entirely. What escaping does not settle, a name with a step in it, is
+// refused where the request is made (notAStep).
 func pathFor(format string, name string) string {
 	return fmt.Sprintf(format, url.PathEscape(name))
+}
+
+// notAStep refuses a name an address reads as a step and not as a name.
+//
+// **Escaping does nothing for "." and "..".** A proxy in front of the instance
+// resolves them as it would a file's path, and the snapshot of the collection
+// ".." is then POST /snapshots, one of everything the instance holds. No escape
+// says otherwise either: %2E%2E is the same step.
+//
+// Nor is an escaped "/" sure to stay one: a proxy that reads it as a "/" before it
+// resolves the address finds the step inside a name too, and drops a "/" with no
+// name beside it, so that "docs/" is the collection docs, which a grant of the
+// folder docs/ does not cover. A "/" between two names is no step, and is sent as
+// part of the name.
+func notAStep(name string) *view.Error {
+	if !slices.ContainsFunc(strings.Split(name, "/"), func(part string) bool {
+		return part == "" || part == "." || part == ".."
+	}) {
+		return nil
+	}
+	return view.Errorf("qdrant.collection.invalid", "%q names another place in an address and no collection", name).
+		WithHint("a request for it could reach another part of the instance, so none is made")
 }
 
 // malformed is the answer when whatever is at that endpoint is not Qdrant. The
