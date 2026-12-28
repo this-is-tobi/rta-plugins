@@ -70,14 +70,21 @@ func runObjectList(ctx context.Context, req plugin.Request) (view.View, error) {
 		bucket := req.String("bucket")
 		limit := req.Int("limit")
 		t := view.Table{Columns: []view.Column{{Name: "Key", Kind: view.KindName}, {Name: "Size", Kind: view.KindBytes}, {Name: "Modified", Kind: view.KindTimestamp}}}
-		last := ""
+		last, after := "", req.String("after")
 		for obj := range listObjects(ctx, client, bucket, minio.ListObjectsOptions{
 			Prefix:     req.String("prefix"),
 			Recursive:  req.Bool("recursive"),
-			StartAfter: req.String("after"),
+			StartAfter: after,
+			// The one past the limit, below, and the folder a page ended at.
+			MaxKeys: min(limit+2, mostPageKeys),
 		}) {
 			if obj.Err != nil {
 				return nil, classify(obj.Err, req)
+			}
+			// Some servers answer the folder the last page ended at again, since what
+			// is under it sorts after its name.
+			if obj.Key == after {
+				continue
 			}
 			if len(t.Rows) == limit {
 				// One past the limit is what tells a full page from a page that

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -233,5 +234,39 @@ func TestTheRegionColumnIsOnlyThereWhenABucketReportsOne(t *testing.T) {
 	}
 	if some.Rows[1][1] != "eu-west-3" || some.Rows[0][1] != "" || len(some.Rows[0]) != 3 {
 		t.Errorf("rows = %v, want the region in its own column and blank only where unreported", some.Rows)
+	}
+}
+
+// S3 counts a folder among the keys of a page and answers the folders after all of them,
+// whatever their names. A page of the listing was cut from what came in that order, and
+// went on after the last key it had: a folder whose name sorts before that key was on no
+// page, and nothing said so.
+func TestEveryFolderIsOnOnePageOfAListing(t *testing.T) {
+	var keys []fakeKey
+	var want []string
+	for i := range 30 {
+		file, folder := fmt.Sprintf("%02d-file", i), fmt.Sprintf("%02d-folder/", i)
+		keys = append(keys, fakeKey{Key: file, Size: 1}, fakeKey{Key: folder + "a", Size: 1}, fakeKey{Key: folder + "b", Size: 1})
+		want = append(want, file, folder)
+	}
+	srv := newBucketFake(t, "test-bucket", keys)
+
+	for _, c := range []struct{ limit, shortPages int }{{1, 0}, {7, 0}, {59, 0}, {60, 0}, {200, 0}, {14, 10}, {200, 11}} {
+		srv.shortPages = c.shortPages
+		var got []string
+		after := ""
+		for range len(want) + 1 {
+			tbl := listTable(t, srv.Server, map[string]any{"limit": c.limit, "after": after})
+			for _, row := range tbl.Rows {
+				got = append(got, row[0])
+			}
+			if tbl.Page == nil {
+				break
+			}
+			after = tbl.Page.Next
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("limit %d of a server giving %d a page: the pages hold %d names, want each of the %d once and in order: %q", c.limit, c.shortPages, len(got), len(want), got)
+		}
 	}
 }
