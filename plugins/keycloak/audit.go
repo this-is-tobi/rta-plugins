@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"sort"
 	"strconv"
 	"strings"
@@ -232,6 +233,15 @@ var secondFactorSteps = map[string]bool{
 	"auth-recovery-authn-code-form":       true,
 }
 
+// loginsFromElsewhere are the steps that check nobody themselves: the cookie of
+// a session that is already open, and the two that send the browser to an
+// identity provider.
+var loginsFromElsewhere = map[string]bool{
+	"auth-cookie":                  true,
+	"identity-provider-redirector": true,
+	"organization":                 true,
+}
+
 func (s *session) auditSecondFactor(ctx context.Context, r *findings.Report, realm realmRep, max int) {
 	execs, verr := s.executions(ctx, realm.BrowserFlow, "")
 	if verr != nil {
@@ -302,44 +312,153 @@ func (s *session) auditSecondFactor(ctx context.Context, r *findings.Report, rea
 	}
 }
 
-// gradeBrowserFlow reads the executions the way the console draws them.
-// A second-factor step is enforced when it is REQUIRED and nothing above
-// it is CONDITIONAL; the default browser flow puts the OTP form under
-// "Browser - Conditional 2FA", a conditional sub-flow whose condition is
-// "the user configured one" — which offers a second factor and requires
-// nothing.
+// wayThrough is what getting past one element of a flow, or a whole one, says
+// about the login that did.
+type wayThrough struct {
+	// asked are the second-factor steps nobody gets past it without giving one
+	// of; empty when somebody can.
+	asked []string
+	// optional is a clause for each second factor it can ask for and lets
+	// somebody past without.
+	optional []string
+	// passedOver are the second-factor steps in it that Keycloak never runs.
+	passedOver []string
+	// elsewhere is set when all it does is take over a login that was checked
+	// somewhere else.
+	elsewhere bool
+}
+
+// gradeBrowserFlow says ok only of a flow no login gets past without a second
+// factor. The default one puts the OTP form under "Browser - Conditional 2FA",
+// a conditional sub-flow whose condition is "the user configured one" — which
+// offers a second factor and requires nothing. A login through an identity
+// provider never meets the steps of this flow, so the ok leaves it out.
 func gradeBrowserFlow(execs []executionRep) (string, string) {
-	var conditionalAt []bool // conditionalAt[level] — is the sub-flow at that level CONDITIONAL
-	var enforced, offered []string
-	for _, e := range execs {
-		if e.Level < len(conditionalAt) {
-			conditionalAt = conditionalAt[:e.Level]
-		}
-		if e.AuthenticationFlow {
-			conditionalAt = append(conditionalAt, e.Requirement == "CONDITIONAL")
-			continue
-		}
-		if !secondFactorSteps[e.ProviderID] || e.Requirement == "DISABLED" {
-			continue
-		}
-		underConditional := false
-		for _, c := range conditionalAt {
-			underConditional = underConditional || c
-		}
-		if e.Requirement == "REQUIRED" && !underConditional {
-			enforced = append(enforced, e.DisplayName)
-		} else {
-			offered = append(offered, e.DisplayName)
-		}
-	}
+	through := throughFlow(execs)
 	switch {
-	case len(enforced) > 0:
-		return findings.OK, "a second factor is required of every browser login: " + listedAll(enforced)
-	case len(offered) > 0:
-		return findings.Warn, "a second factor is offered, not required: " + listedAll(offered) +
-			" runs only for users who configured one (conditional sub-flow, Keycloak's default)"
+	case len(through.asked) > 0:
+		return findings.OK, "a second factor is required of every browser login: " + listedAll(through.asked) +
+			" — but for one through an identity provider, which is that provider's to check"
+	case len(through.optional) > 0:
+		return findings.Warn, "a second factor is offered, not required: " + strings.Join(through.optional, "; ")
+	case len(through.passedOver) > 0:
+		return findings.Fail, "no second-factor step runs in the browser flow — a password is the whole login: " +
+			listedAll(through.passedOver) + " is an alternative beside a required step, which Keycloak passes over"
 	}
 	return findings.Fail, "no second-factor step is enabled in the browser flow — a password is the whole login"
+}
+
+// throughFlow follows one flow the way Keycloak runs it: every REQUIRED element
+// has to be passed, a CONDITIONAL one only when its condition holds, and an
+// ALTERNATIVE one counts only in a flow with neither, where the first that
+// succeeds is enough. The executions come flat and in order, so what is inside
+// a sub-flow is what follows it at a deeper level.
+func throughFlow(execs []executionRep) wayThrough {
+	var out wayThrough
+	var alternatives []wayThrough
+	var names []string
+	decided, elsewhere := false, true
+	for len(execs) > 0 {
+		e, inside := execs[0], 1
+		for inside < len(execs) && execs[inside].Level > e.Level {
+			inside++
+		}
+		steps := execs[1:inside]
+		execs = execs[inside:]
+		// What is under a disabled sub-flow is as disabled as it is. A condition
+		// is marked REQUIRED and asks the user for nothing.
+		if e.Requirement == "DISABLED" || condition(e) {
+			continue
+		}
+		w := throughStep(e, steps)
+		elsewhere = elsewhere && w.elsewhere
+		switch e.Requirement {
+		case "ALTERNATIVE":
+			alternatives, names = append(alternatives, w), append(names, e.DisplayName)
+			continue
+		case "REQUIRED":
+			out.asked = append(out.asked, w.asked...)
+			out.passedOver = append(out.passedOver, w.passedOver...)
+		default:
+			// A step of a kind this does not know may be a condition, and then
+			// the alternatives beside it do run: under a condition nothing is
+			// said to be passed over.
+			w.asked, w.passedOver = append(w.asked, w.passedOver...), nil
+			out.optional = append(out.optional, w.unless(underCondition(steps))...)
+		}
+		decided = true
+		out.optional = append(out.optional, w.optional...)
+	}
+	if decided {
+		for _, w := range alternatives {
+			out.passedOver = append(append(out.passedOver, w.asked...), w.passedOver...)
+		}
+		out.elsewhere = elsewhere
+		return out
+	}
+	return throughAny(alternatives, names)
+}
+
+// throughAny is a flow of alternatives, which asks for a second factor only when
+// each of them does that can log somebody in. A cookie or a redirect to an
+// identity provider cannot: it takes over a login checked somewhere else.
+func throughAny(alternatives []wayThrough, names []string) wayThrough {
+	out := wayThrough{elsewhere: true}
+	var without []string
+	for i, w := range alternatives {
+		out.elsewhere = out.elsewhere && w.elsewhere
+		out.asked = append(out.asked, w.asked...)
+		out.optional = append(out.optional, w.optional...)
+		out.passedOver = append(out.passedOver, w.passedOver...)
+		if len(w.asked) == 0 && !w.elsewhere {
+			without = append(without, names[i])
+		}
+	}
+	if len(without) > 0 {
+		out.optional = append(out.unless("can be passed by, "+listedAll(without)+" logs in without it"), out.optional...)
+		out.asked = nil
+	}
+	return out
+}
+
+// throughStep is what one enabled element asks for. The conditional OTP form
+// decides for itself, by a role or a header its settings name, and the
+// executions do not carry those.
+func throughStep(e executionRep, inside []executionRep) wayThrough {
+	switch {
+	case e.AuthenticationFlow:
+		return throughFlow(inside)
+	case e.ProviderID == "auth-conditional-otp-form":
+		return wayThrough{optional: []string{listed(e.DisplayName) + " asks only whom its own settings name, which this does not read"}}
+	case secondFactorSteps[e.ProviderID]:
+		return wayThrough{asked: []string{e.DisplayName}}
+	}
+	return wayThrough{elsewhere: loginsFromElsewhere[e.ProviderID]}
+}
+
+// unless is the clause for the second factors in w that something lets a login
+// past, why being what.
+func (w wayThrough) unless(why string) []string {
+	if len(w.asked) == 0 {
+		return nil
+	}
+	return []string{listedAll(w.asked) + " " + why}
+}
+
+// condition reports whether e decides if its sub-flow runs, which every
+// condition Keycloak ships says in its id.
+func condition(e executionRep) bool {
+	return !e.AuthenticationFlow && strings.HasPrefix(e.ProviderID, "conditional-")
+}
+
+// underCondition says when the steps of a conditional sub-flow run.
+func underCondition(steps []executionRep) string {
+	for _, e := range steps {
+		if e.ProviderID == "conditional-user-configured" && e.Requirement != "DISABLED" {
+			return "runs only for users who configured one (conditional sub-flow, Keycloak's default)"
+		}
+	}
+	return "runs only when the condition of its sub-flow holds"
 }
 
 func gradeOTPSetup(actions []requiredActionRep) (string, string, findings.Reference) {
@@ -549,12 +668,14 @@ func auditClient(r *findings.Report, c clientRep) {
 	builtin := builtinClient(c.ClientID)
 
 	for _, u := range c.RedirectURIs {
+		// A scheme is the same in capitals.
+		lower := strings.ToLower(u)
 		switch {
 		case strings.HasPrefix(u, "/"):
-		case u == "*" || u == "http://*" || u == "https://*":
+		case u == "*" || lower == "http://*" || lower == "https://*":
 			r.Add(grpClients, check("redirect"), findings.Fail,
 				"redirect URI "+u+" — an authorization code can be sent anywhere", refRedirect)
-		case strings.HasPrefix(u, "http://") && !localhostURL(u):
+		case strings.HasPrefix(lower, "http://") && !localhostURL(u):
 			r.Add(grpClients, check("redirect"), findings.Fail,
 				"redirect URI "+listed(u)+" — the authorization code travels in the clear", refCleartext)
 		case strings.Contains(u, "*"):
@@ -595,11 +716,22 @@ func auditClient(r *findings.Report, c clientRep) {
 	}
 }
 
+// localhostURL reports whether a redirect to u stays on the machine that follows
+// it, by its host as a parser reads it: a name that only begins like a loopback
+// one, or that stands where the user does, is another machine's. What does not
+// parse, or names a user, is not vouched for.
 func localhostURL(u string) bool {
-	rest := strings.TrimPrefix(u, "http://")
-	host, _, _ := strings.Cut(rest, "/")
-	host, _, _ = strings.Cut(host, ":")
-	return host == "localhost" || host == "127.0.0.1" || host == "[::1]"
+	// Keycloak's wildcard is no URL where it stands for a port. Read as a digit it
+	// is one, and on the end of a host it makes another host, as it does there.
+	parsed, err := url.Parse(strings.ReplaceAll(u, "*", "0"))
+	if err != nil || parsed.User != nil {
+		return false
+	}
+	switch strings.ToLower(parsed.Hostname()) {
+	case "localhost", "127.0.0.1", "::1":
+		return true
+	}
+	return false
 }
 
 // auditServiceAccount grades what a client's service account may do. A
