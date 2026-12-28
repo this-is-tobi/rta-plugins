@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.26.2](https://github.com/this-is-tobi/rta-plugins/compare/plugins/pg/v0.26.1...plugins/pg/v0.26.2) (2026-12-28)
+
+
+### Code Refactoring
+
+* **pg:** the Service reads what a server says of a client certificate ([0552ca4](https://github.com/this-is-tobi/rta-plugins/commit/0552ca48d243367686f52f216d5780f177b185af))
+
+
+### Dependencies
+
+* **deps:** update github.com/jackc/pgx/v5 to v5.14.1 ([54ce57c](https://github.com/this-is-tobi/rta-plugins/commit/54ce57ca2a75f3c11a8f1ad564c8d63bb8241e8b))
+* every plugin builds against rta v0.88.0 ([c26d9d1](https://github.com/this-is-tobi/rta-plugins/commit/c26d9d19d14059049aaf781a1e5c5b6b7b976c29))
+* every plugin builds against rta v0.89.0 ([7a1a17c](https://github.com/this-is-tobi/rta-plugins/commit/7a1a17c15a2ba02d7220c7db9c4853fe6516eb63))
+
 ## [0.26.1](https://github.com/this-is-tobi/rta-plugins/compare/plugins/pg/v0.26.0...plugins/pg/v0.26.1) (2026-12-27)
 
 

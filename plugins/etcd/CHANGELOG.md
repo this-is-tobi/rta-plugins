@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.17.2](https://github.com/this-is-tobi/rta-plugins/compare/plugins/etcd/v0.17.1...plugins/etcd/v0.17.2) (2026-12-28)
+
+
+### Code Refactoring
+
+* **etcd:** the port that does not answer is the Service's to say ([6a88438](https://github.com/this-is-tobi/rta-plugins/commit/6a88438deedd14d527b1cfe52a5ec4df8458b588))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.88.0 ([c26d9d1](https://github.com/this-is-tobi/rta-plugins/commit/c26d9d19d14059049aaf781a1e5c5b6b7b976c29))
+* every plugin builds against rta v0.89.0 ([7a1a17c](https://github.com/this-is-tobi/rta-plugins/commit/7a1a17c15a2ba02d7220c7db9c4853fe6516eb63))
+
 ## [0.17.1](https://github.com/this-is-tobi/rta-plugins/compare/plugins/etcd/v0.17.0...plugins/etcd/v0.17.1) (2026-12-27)
 
 
