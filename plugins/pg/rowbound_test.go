@@ -189,7 +189,10 @@ func (f *fakeRows) Values() ([]any, error) {
 	}
 	return []any{f.n}, nil
 }
-func (f *fakeRows) RawValues() [][]byte  { return nil }
+func (f *fakeRows) RawValues() [][]byte {
+	vals, _ := f.Values()
+	return asText(vals)
+}
 func (f *fakeRows) Conn() *pgx.Conn      { return nil }
 func (f *fakeRows) TypeMap() *pgtype.Map { return nil }
 
