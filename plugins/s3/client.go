@@ -43,6 +43,7 @@ var service = plugin.Service{
 	Reach:           plugin.EndpointURL,
 	Switch:          plugin.TLSByScheme,
 	Default:         "http://127.0.0.1:9000",
+	PortHint:        "MinIO serves S3 on 9000 by default",
 	Redirects:       plugin.RedirectNever,
 	ResponseTimeout: time.Minute,
 }
@@ -377,31 +378,12 @@ func unreached(req plugin.Request, err error) *view.Error {
 		return view.Errorf("s3.conn.failed", "could not reach %s: %v", endpoint(req), reason).
 			WithHint(sf.SettingsHint("s3.overview"))
 	}
-	// A proxy that did not take the call is the proxy's to fix, not MinIO's.
-	if plugin.AtProxy(err) {
-		return verr
-	}
-	switch verr.Code {
-	case "s3.conn.refused":
-		// Through a forward the endpoint is the host's own, a local port that
-		// closed with the call, and the setting question asks about an address
-		// nobody typed: the forward is what to ask about.
-		if req.Tunnel() != plugin.TunnelNone {
-			return verr.WithHint("the forward the host opened for this call ended before the call reached it, or " +
-				"points at a port the server does not answer on: is the server up, and does the profile forward the " +
-				"port it serves S3 on? MinIO serves it on 9000 by default")
-		}
-		return verr.WithHint("is the server up, and is " + sf.SettingName("url") + " right? " +
-			"MinIO serves S3 on 9000 by default")
-	case "s3.tls.untrusted":
-		// Not beside a CA the operator named, which the SDK words for itself.
-		// The CA, and never TLS off: a server that got as far as presenting a
-		// certificate speaks only TLS on that port, as a MinIO given a certs
-		// directory does.
-		if req.String("ca-file") == "" {
-			return verr.WithHint(verr.Hint + "; for a local MinIO that is its public.crt, and an http:// url is " +
-				"no way round it, as the server refuses plain HTTP")
-		}
+	// Not beside a CA the operator named, which the SDK words for itself. The CA,
+	// and never TLS off: a server that got as far as presenting a certificate speaks
+	// only TLS on that port, as a MinIO given a certs directory does.
+	if verr.Code == "s3.tls.untrusted" && req.String("ca-file") == "" {
+		return verr.WithHint(verr.Hint + "; for a local MinIO that is its public.crt, and an http:// url is " +
+			"no way round it, as the server refuses plain HTTP")
 	}
 	return verr
 }
