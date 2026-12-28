@@ -258,8 +258,20 @@ jobs:
       uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
       with:
         go-version-file: plugins/pg/go.mod
-        cache: true
-        cache-dependency-path: plugins/*/go.sum
+        cache: false
+
+    # A cache of its own, made by warm-cache.yml: nothing `check` compiles is
+    # for these targets. It had setup-go's before, under a name the scan below
+    # used as well, and the scan, which is done first, saved what it had
+    # compiled and no build of any target.
+    - name: Restore the build cache
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |-
+          ~/go/pkg/mod
+          ~/.cache/go-build
+        key: go-cross-${{ hashFiles('plugins/*/go.mod', 'plugins/*/go.sum') }}
+        restore-keys: go-cross-
 
     # A target on each core. Two targets have no compiled package in common, so
     # unlike the modules of `check` above they do no work twice, and what one
@@ -307,12 +319,13 @@ jobs:
       with:
         persist-credentials: false
 
+    # No cache: what one would save is the few seconds of installing the
+    # scanner, and every pull request that changes a dependency saved its own.
     - name: Setup Go
       uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
       with:
         go-version-file: plugins/pg/go.mod
-        cache: true
-        cache-dependency-path: plugins/*/go.sum
+        cache: false
 
     # Exact, not a range: this is third-party code executed in the job.
     - name: Install govulncheck
