@@ -50,6 +50,33 @@ func TestARootCertificateSSLHomeFoundIsHeldToTheSameRulesAndNamesSSLHome(t *test
 	}
 }
 
+// A HOME that names no directory from the root is no home: `.postgresql` would then be
+// one of the working directory, and the CA in it that of whoever wrote the repository a
+// command is run in.
+func TestSSLHomeTakesNoFileOfTheWorkingDirectory(t *testing.T) {
+	work := t.TempDir()
+	dir := filepath.Join(work, ".postgresql")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "root.crt"), mustRead(t, testCA(t)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	pairIn(t, dir, "postgresql")
+	t.Chdir(work)
+	for _, home := range []string{".", "./", "work/.."} {
+		t.Setenv("HOME", home)
+		got := transportOf(reqFor(t, "pg.status", map[string]any{"tls": "verify-ca", "ssl-home": true}))
+		if got.rootCert != "" || got.clientCert != "" || got.clientKey != "" {
+			t.Errorf("with HOME=%s ssl-home took %q, %q and %q, want none", home, got.rootCert, got.clientCert, got.clientKey)
+		}
+	}
+	t.Setenv("HOME", work)
+	if got := transportOf(reqFor(t, "pg.status", map[string]any{"tls": "verify-ca", "ssl-home": true})); got.rootCert == "" || got.clientCert == "" {
+		t.Errorf("with HOME=%s ssl-home took %q and %q, want the files there", work, got.rootCert, got.clientCert)
+	}
+}
+
 // A certificate the server did not accept is named by its file where ssl-home found
 // it: cert-file, which names nothing, holds nothing to change.
 func TestARefusedClientCertificateIsNamedAsWhatNamedIt(t *testing.T) {
