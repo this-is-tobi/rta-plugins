@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
-	"time"
 
+	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -26,7 +26,7 @@ var (
 )
 
 // maxBytes bounds a result by size as well as by count, because a row bound
-// is not a size bound. One wide TEXT or BLOB column is what actually exhausts
+// is not a size bound. One wide TEXT column is what actually exhausts
 // memory here — fifty rows of it is not fifty rows of anything else.
 //
 // **One mebibyte, as plugins/pg's, and well under what the host receives.** Over
@@ -146,11 +146,6 @@ func cell(v any) string {
 		return string(x)
 	case string:
 		return x
-	case time.Time:
-		// With the fraction of a second a DATETIME(6) or a TIMESTAMP(6) holds,
-		// which the seconds alone cut off; none is written for a time that
-		// has none.
-		return x.Format("2006-01-02 15:04:05.999999")
 	case bool:
 		return strconv.FormatBool(x)
 	case int64:
@@ -162,16 +157,36 @@ func cell(v any) string {
 	}
 }
 
-// cellOf is cell for a result column whose type the server declared: a DATE
-// is written as the day. The driver hands one back as a time at midnight,
-// which came out as 2026-10-31 00:00:00 and read as a time of day the column
-// does not hold. Neither a DATE nor a DATETIME carries a zone, and rta values
-// both with none.
+// cellOf is cell for a result column whose type the server declared: bytes that
+// are no text are written in hexadecimal.
 func cellOf(v any, typeName string) string {
-	if t, ok := v.(time.Time); ok && strings.EqualFold(typeName, "DATE") {
-		return t.Format("2006-01-02")
+	if b, ok := v.([]byte); ok && holdsBytes[strings.ToUpper(typeName)] {
+		return bytesInHex(b)
 	}
 	return cell(v)
+}
+
+// holdsBytes are the types whose value is no text, by the driver's names for
+// them. It calls a column BLOB, BINARY or VARBINARY only when the server gave it
+// the binary charset: one of text that sorts by its bytes, as utf8mb4_bin does,
+// is a TEXT, a CHAR or a VARCHAR there.
+var holdsBytes = map[string]bool{
+	"TINYBLOB": true, "BLOB": true, "MEDIUMBLOB": true, "LONGBLOB": true,
+	"BINARY": true, "VARBINARY": true, "BIT": true, "GEOMETRY": true, "VECTOR": true,
+}
+
+// bytesShown is how much of such a value a cell writes out, as plugins/pg's: a
+// digest or a key whole, and of a file what tells which kind it is.
+const bytesShown = 64
+
+// bytesInHex writes bytes as the mysql client does and as a statement takes them
+// back, and says how many there are where it stops short of them. As they are, a
+// terminal acts on them, and an answer in JSON replaces the ones it cannot hold.
+func bytesInHex(b []byte) string {
+	if len(b) <= bytesShown {
+		return fmt.Sprintf("0x%X", b)
+	}
+	return fmt.Sprintf("0x%X… (%s)", b[:bytesShown], format.CountOf(len(b), "byte"))
 }
 
 // kindOf maps a column's declared database type onto the view kind that

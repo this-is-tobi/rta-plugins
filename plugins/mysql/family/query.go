@@ -143,7 +143,7 @@ func queryView(ctx context.Context, db *sql.DB, req plugin.Request) (view.View, 
 		return nil, view.Errorf(engine.NS+".query.toolarge",
 			"the query returned more than %s", format.Bytes(maxBytes)).
 			WithHint("select fewer columns, or fewer rows — a row bound is not a size bound, " +
-				"and one wide TEXT or BLOB column is usually what does this").WithInput("sql")
+				"and one wide TEXT column is usually what does this").WithInput("sql")
 	case err != nil:
 		return nil, statementFailure(err, req)
 	}
