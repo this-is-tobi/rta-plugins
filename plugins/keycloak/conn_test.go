@@ -246,9 +246,10 @@ func TestTheTokenRequestIsNeverRedirected(t *testing.T) {
 			t.Errorf("a %d: %v, want keycloak.redirect.refused", status, verr)
 			continue
 		}
-		// A 307 and a 308 keep the POST and point at the same address, so
-		// the address says nothing: what was redirected does.
-		if status >= http.StatusTemporaryRedirect && !strings.Contains(verr.Message, "redirected the token request") {
+		// It points at the address that was asked, so the address says nothing: what
+		// was redirected does, and why it is not sent on where a read is.
+		if !strings.Contains(verr.Message, "answered this POST with a redirect within its own address") ||
+			!strings.Contains(verr.Hint, "can be a credential") {
 			t.Errorf("a %d: %q does not say what was redirected", status, verr.Message)
 		}
 		if got := asked(); len(got) != 1 {
