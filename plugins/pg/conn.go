@@ -292,11 +292,6 @@ func classify(err error, req plugin.Request) *view.Error {
 		return verr
 	}
 	where := address(req)
-	// An alert about the client's certificate, as Go's TLS reports one the
-	// server sent: the server saw the certificate and did not take it.
-	if alert := tlsAlert(err.Error(), req.Reached(where), req); alert != nil {
-		return alert
-	}
 	// pgx's own words for a server that answered the request for TLS with a no,
 	// which it gives no type to. A PgError was read above, so nothing here is a
 	// sentence a server chose.
