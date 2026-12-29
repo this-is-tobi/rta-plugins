@@ -290,6 +290,9 @@ func (s *session) classifyStatus(resp *http.Response, body []byte) *view.Error {
 			WithHint("the token has expired, been revoked, or lacks the read_api scope; it is read from " + tokenSources(s.req)).
 			WithInput("token")
 	case http.StatusForbidden:
+		if s.token == "" {
+			return s.tokenRequired()
+		}
 		return view.Errorf("gitlab.denied", "the token may not read this: %s", detail).
 			WithHint("the token needs the read_api scope, and its user at least the Reporter role on the project " +
 				"for its merge requests and pipelines")

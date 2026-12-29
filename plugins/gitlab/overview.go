@@ -35,26 +35,28 @@ func overviewCapability() plugin.Capability {
 			"newest finished pipeline on the default branch failed, warn for an open incident or a line that could " +
 			"not be read. What waits on you changes no colour, and a line with nothing to say is left out.\n\n" +
 			"With `project`, a line named for its default branch, `ok` or since when it is red and at which " +
-			"pipeline (`at least` where none that passed is among the twenty read), and its open `incidents`, read " +
-			"from `incident-project` when they are filed there. With a token, across every project it sees: " +
-			"`reviews` waiting on you and how long ago the oldest was opened, `my MRs` in conflict, red or ready to " +
-			"merge, of the thirty last updated, and the issues `assigned` to you. One you approved, commented on or " +
-			"asked changes of waits on its author until they ask again. With neither there is nothing to read, and a " +
-			"tile says what would fill it in.\n\n" +
+			"pipeline (`at least` where none that passed is among the twenty read), its open `incidents`, read " +
+			"from `incident-project` when they are filed there, and `open`, how many merge requests and issues it " +
+			"has. With a token, across every project it sees: `reviews` waiting on you and how long ago the oldest " +
+			"was opened, `my MRs` in conflict, red or ready to merge, of the thirty last updated, and the issues " +
+			"`assigned` to you. One you approved, commented on or asked changes of waits on its author until they " +
+			"ask again. With neither there is nothing to read, and a tile says what would fill it in.\n\n" +
 			"`detail` is the page: those lines, the account and the instance's version, then the list behind each, " +
 			"`limit` rows of it and how many there are in all, the five most recently updated issues, and the " +
-			"project's facts. A red branch names the commit that broke it, a merge request of yours its pipeline, " +
+			"project's facts. The list behind `open` is the project's merge requests, whoever opened them, the last " +
+			"updated first. A red branch names the commit that broke it, a merge request of yours its pipeline, " +
 			"review and merge, and enter opens a row; R on a red pipeline runs its failed jobs again, once you have " +
 			"said so. A pipeline the token may not see reads as none.\n\n" +
-			"A refresh of the tile is five requests and the page nine. An instance older than GitLab 17.0 refuses " +
-			"the GraphQL query, which costs two more: it leaves out your own merge requests, and lists every one " +
-			"naming you as a reviewer.",
+			"A refresh of the tile is seven requests and the page nine; without a token, five and six. An instance " +
+			"older than GitLab 17.0 refuses the GraphQL query, which costs two more: it leaves out your own merge " +
+			"requests, and lists every one naming you as a reviewer.",
 		Agent: "Lines: `status` (fail: the default branch is red; warn: an open incident, a line that could not be " +
 			"read), a line named for `project`'s default branch (`ok`, or since when it is red), `reviews` waiting " +
 			"on the token's user, `my MRs` in conflict, red or ready to merge, `incidents` (in `incident-project` " +
-			"when set), `assigned`. None of the user's work is graded. `detail` adds the lists behind them, up to " +
-			"`limit` rows each: `branch`, `review` (every one naming the user as a reviewer where a note says so), " +
-			"`yours`, `incidents`, `assigned`, `issues` (recent), and `repository`, the project's facts.",
+			"when set), `assigned`, `open` (how many merge requests and issues `project` has). None of the user's " +
+			"work is graded. `detail` adds the lists behind them, up to `limit` rows each: `branch`, `review` (every " +
+			"one naming the user as a reviewer where a note says so), `yours`, `incidents`, `assigned`, `mrs` (open " +
+			"in `project`, anyone's), `issues` (recent), and `repository`, the project's facts.",
 		Run: runOverview,
 		Actions: []plugin.Action{
 			show("gitlab.pipeline.show", "branch", nil),
@@ -63,6 +65,7 @@ func overviewCapability() plugin.Capability {
 			show("gitlab.mr.show", "yours", map[string]string{"number": "!"}),
 			show("gitlab.issue.show", "incidents", map[string]string{"number": "#"}),
 			show("gitlab.issue.show", "assigned", map[string]string{"number": "#"}),
+			show("gitlab.mr.show", "mrs", map[string]string{"number": "!"}),
 			show("gitlab.issue.show", "issues", map[string]string{"number": "#"}),
 		},
 	},
@@ -75,11 +78,11 @@ func overviewCapability() plugin.Capability {
 
 // runOverview reads one request after another. A tile is read again at every
 // refresh for as long as a dashboard is open, so it asks for no more than it
-// shows, five requests: what is yours, the project, its pipelines, the incidents
-// and what is assigned to you. The page is four more: the instance's version, the
-// recent issues, and the counts of the project's open issues and merge requests.
-// Where the GraphQL API was of no use, the account and the reviews are a request
-// each on top (readYou).
+// shows, seven requests: what is yours, the project, its pipelines, the incidents,
+// what is assigned to you, and the project's open merge requests and issues. The
+// page is two more: the instance's version and the recent issues. Where the
+// GraphQL API was of no use, the account and the reviews are a request each on
+// top (readYou).
 func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 	return withSession(ctx, req, func(ctx context.Context, s *session) (view.View, error) {
 		var path string
@@ -155,6 +158,10 @@ func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 		if s.token != "" {
 			m.readAssigned(ctx)
 		}
+		var open view.Pair
+		if project != nil {
+			open = m.readOpen(ctx, path, *project)
+		}
 		if !req.Bool("detail") {
 			if s.token == "" {
 				return m.summary(view.Pair{Key: "account", Value: "anonymous, a token shows what waits on you",
@@ -168,7 +175,7 @@ func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 		var facts view.View
 		if project != nil {
 			m.readRecent(ctx, path)
-			facts = s.projectFacts(ctx, path, *project, pipelines, unread)
+			facts = projectFacts(*project, open, pipelines, unread)
 		}
 		if s.token == "" {
 			note := view.Errorf("gitlab.overview.anonymous",
@@ -215,26 +222,14 @@ func (s *session) account(ctx context.Context, login string) []view.Pair {
 }
 
 // projectFacts is the project at a glance: its path, visibility, default
-// branch, open issues and merge requests, newest pipeline and last activity.
-func (s *session) projectFacts(ctx context.Context, path string, p projectRep, pipelines []pipelineRep,
-	pverr *view.Error) view.KeyValue {
+// branch, what is open in it as readOpen counted it, newest pipeline and last
+// activity.
+func projectFacts(p projectRep, open view.Pair, pipelines []pipelineRep, pverr *view.Error) view.KeyValue {
 	rows := []view.Pair{
 		named("project", p.PathWithNamespace),
 		{Key: "visibility", Value: p.Visibility},
 		named("default branch", p.DefaultBranch),
-	}
-	// Both counted from the listings: open_issues_count is left out of the
-	// project for a caller who may not read its issues, anonymous on
-	// gitlab.com among them, and decodes as a confident zero.
-	issues, verr := s.count(ctx, path+"/issues", url.Values{"state": {"opened"}})
-	mrs, verr2 := s.count(ctx, path+"/merge_requests", url.Values{"state": {"opened"}})
-	switch {
-	case verr != nil:
-		rows = append(rows, view.Pair{Key: "open", Value: view.CouldNotRead(verr.Message)})
-	case verr2 != nil:
-		rows = append(rows, view.Pair{Key: "open", Value: view.CouldNotRead(verr2.Message)})
-	default:
-		rows = append(rows, view.Pair{Key: "open", Value: issues.of("issue") + ", " + mrs.of("merge request")})
+		open,
 	}
 	switch {
 	case pverr != nil:

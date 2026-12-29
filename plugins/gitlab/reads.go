@@ -30,6 +30,9 @@ type projectRep struct {
 	DefaultBranch     string    `json:"default_branch"`
 	OpenIssues        int       `json:"open_issues_count"`
 	LastActivityAt    time.Time `json:"last_activity_at"`
+	// MergeRequests is whether the caller may use the project's merge requests,
+	// and nil where GitLab does not say: it tells a caller without a token nothing.
+	MergeRequests *bool `json:"merge_requests_enabled"`
 }
 
 type issueRep struct {

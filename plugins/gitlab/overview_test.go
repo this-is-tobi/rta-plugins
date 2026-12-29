@@ -30,7 +30,10 @@ const (
 	assignedKey  = "/issues?scope=assigned_to_me&state=opened"
 	incidentsKey = "/projects/g%2Fp/issues?state=opened&issue_type=incident"
 	issuesKey    = "/projects/g%2Fp/issues?state=opened&issue_type=issue"
-	pipelinesKey = "/projects/g%2Fp/pipelines?ref=main"
+	openMRsKey   = "/projects/g%2Fp/merge_requests?state=opened"
+	// openIssuesKey is every open issue whatever its type, read for the count.
+	openIssuesKey = "/projects/g%2Fp/issues?state=opened"
+	pipelinesKey  = "/projects/g%2Fp/pipelines?ref=main"
 )
 
 // listingKey is a request's path below the REST base, /api/v4, and the
@@ -60,7 +63,8 @@ type reply struct {
 
 // morningGitLab is a GitLab holding g/p, whose default branch is main, on a
 // morning with a failed pipeline, one open incident, two merge requests
-// waiting on ann's review and one issue assigned to her. A request nobody
+// waiting on ann's review, one issue assigned to her and two merge requests
+// open in g/p. A request nobody
 // prepared fails the test, so every request a page makes is one a test
 // states, and so does one that is not a GET or carries a body; refused
 // answers the status it names, as GitLab answers a token without access to
@@ -89,8 +93,9 @@ func newMorningGitLab(t *testing.T) *morningGitLab {
 			pipelinesKey: {body: pipelinesBody(
 				glPipeline(42, "failed", "2026-12-18T08:00:00Z"),
 				glPipeline(41, "success", "2026-12-17T08:00:00Z"))},
-			"/projects/g%2Fp/issues?state=opened":         {body: `[]`, total: "4"},
-			"/projects/g%2Fp/merge_requests?state=opened": {body: `[]`, total: "2"},
+			openIssuesKey: {body: listBody(glIssue(4, "g/p", "a typo")), total: "4"},
+			openMRsKey: {body: listBody(glMR(7, "g/p", "fix\nthe  probe", false), by("cleo", glMR(5, "g/p", "tidy the docs", true))),
+				total: "2"},
 			graphqlKey: {body: youBody(2, []map[string]any{gqlMR(7, "g/p", "fix the probe", false), gqlMR(12, "x/y", "bump the chart", true)},
 				1, gqlOwn(20, "x/y", "retry the upload", "FAILED", "CI_MUST_PASS"))},
 			reviewKey: {body: listBody(glMR(7, "g/p", "fix the probe", false), glMR(12, "x/y", "bump the chart", true),
@@ -223,6 +228,11 @@ func youBody(reviews int, waiting []map[string]any, mine int, own ...map[string]
 	return string(b)
 }
 
+func by(username string, mr map[string]any) map[string]any {
+	mr["author"] = map[string]any{"username": username}
+	return mr
+}
+
 func confidential(issue map[string]any) map[string]any {
 	issue["confidential"] = true
 	return issue
@@ -315,7 +325,9 @@ func healthyMorning(t *testing.T) *morningGitLab {
 	g := newMorningGitLab(t)
 	g.routes[pipelinesKey] = reply{body: pipelinesBody(glPipeline(42, "success", "2026-12-18T08:00:00Z"))}
 	g.routes[graphqlKey] = reply{body: youBody(0, nil, 0)}
-	g.routes[assignedKey], g.routes[incidentsKey] = reply{body: `[]`, total: "0"}, reply{body: `[]`, total: "0"}
+	for _, key := range []string{assignedKey, incidentsKey, openMRsKey, openIssuesKey} {
+		g.routes[key] = reply{body: `[]`, total: "0"}
+	}
 	return g
 }
 
@@ -326,11 +338,12 @@ func statusOf(t *testing.T, p view.Sections) string {
 
 func TestTheOverviewIsTheMorningPage(t *testing.T) {
 	page := newMorningGitLab(t).page(nil)
-	if got, want := sectionIDs(page), []string{"summary", "branch", "review", "yours", "incidents", "assigned", "issues", "repository"}; !slices.Equal(got, want) {
+	if got, want := sectionIDs(page), []string{"summary", "branch", "review", "yours", "incidents", "assigned", "mrs", "issues", "repository"}; !slices.Equal(got, want) {
 		t.Fatalf("sections = %v, want %v", got, want)
 	}
 	titles := map[string]string{"summary": "Summary", "review": "Waiting on your review", "yours": "Your merge requests", "assigned": "Assigned to you",
-		"branch": "Failing on main", "incidents": "Open incidents", "issues": "Recent issues", "repository": "Project"}
+		"branch": "Failing on main", "incidents": "Open incidents", "mrs": "Open merge requests", "issues": "Recent issues",
+		"repository": "Project"}
 	for _, s := range page.Items {
 		if s.Title != titles[s.ID] {
 			t.Errorf("section %s is titled %q, want %q", s.ID, s.Title, titles[s.ID])
@@ -342,7 +355,7 @@ func TestTheOverviewIsTheMorningPage(t *testing.T) {
 	for _, p := range summary.Pairs {
 		keys = append(keys, p.Key)
 	}
-	if want := []string{"status", "main", "reviews", "my MRs", "incidents", "assigned", "account", "version"}; !slices.Equal(keys, want) {
+	if want := []string{"status", "main", "reviews", "my MRs", "incidents", "assigned", "open", "account", "version"}; !slices.Equal(keys, want) {
 		t.Errorf("summary = %v, want %v", keys, want)
 	}
 	if status := statusOf(t, page); status != "fail — main is red" {
@@ -355,7 +368,7 @@ func TestTheOverviewIsTheMorningPage(t *testing.T) {
 		t.Errorf("numbers = %v", summary.Numbers)
 	}
 	facts := factsOf(t, page, "repository")
-	if facts["open"] != "4 issues, 2 merge requests" || facts["default branch"] != "main" ||
+	if facts["open"] != "2 merge requests, 4 issues" || facts["default branch"] != "main" ||
 		!strings.HasPrefix(facts["latest pipeline"], "#42 failed, ") {
 		t.Errorf("project = %v", facts)
 	}
@@ -365,8 +378,8 @@ func TestTheOverviewIsTheMorningPage(t *testing.T) {
 }
 
 // Each list shows what it was asked: the failed pipeline, the incident, the
-// five latest issues, a merge request's draft said, a confidential issue's
-// title marked as one.
+// merge requests open in the project, the five latest issues, a merge request's
+// draft said, a confidential issue's title marked as one.
 func TestEachListHoldsWhatItsListingFound(t *testing.T) {
 	page := newMorningGitLab(t).page(nil)
 	for _, tc := range []struct {
@@ -381,6 +394,10 @@ func TestEachListHoldsWhatItsListingFound(t *testing.T) {
 		{"branch", "ID", []string{"42"}},
 		{"incidents", "#", []string{"9"}},
 		{"incidents", "Comments", []string{"4"}},
+		{"mrs", "!", []string{"7", "5"}},
+		{"mrs", "Title", []string{"fix the probe", "tidy the docs"}},
+		{"mrs", "Author", []string{"bob", "cleo"}},
+		{"mrs", "Draft", []string{"no", "yes"}},
 		{"issues", "Title", []string{"a typo", "a slow start"}},
 	} {
 		if got := cells(t, listOf(t, page, tc.section), tc.column); !slices.Equal(got, tc.want) {
@@ -394,13 +411,16 @@ func TestEachListHoldsWhatItsListingFound(t *testing.T) {
 }
 
 // Each listing once, newest first, as many rows as limit asks — five for the
-// recent issues — and a page of the branch's pipelines, to find the newest
-// that finished.
+// recent issues, one where only the count is read — and a page of the branch's
+// pipelines, to find the newest that finished: nine requests.
 func TestThePageAsksEachListingOnce(t *testing.T) {
 	g := newMorningGitLab(t)
 	g.page(map[string]any{"limit": 7})
 	asked := g.requested()
-	for _, key := range []string{graphqlKey, assignedKey, incidentsKey, issuesKey, pipelinesKey} {
+	if len(asked) != 9 {
+		t.Errorf("%d requests, want nine: %q", len(asked), asked)
+	}
+	for _, key := range []string{graphqlKey, assignedKey, incidentsKey, issuesKey, pipelinesKey, openMRsKey, openIssuesKey} {
 		if n := len(slices.DeleteFunc(slices.Clone(asked), func(k string) bool { return k != key })); n != 1 {
 			t.Errorf("%s asked %d times", key, n)
 		}
@@ -412,6 +432,7 @@ func TestThePageAsksEachListingOnce(t *testing.T) {
 		assignedKey:  {"updated_at", "desc", "7"},
 		incidentsKey: {"created_at", "desc", "7"},
 		issuesKey:    {"updated_at", "desc", "5"},
+		openMRsKey:   {"updated_at", "desc", "7"},
 	} {
 		q := g.query(key)
 		if got := [3]string{q.Get("order_by"), q.Get("sort"), q.Get("per_page")}; got != want {
@@ -420,6 +441,160 @@ func TestThePageAsksEachListingOnce(t *testing.T) {
 	}
 	if got := g.query(pipelinesKey).Get("per_page"); got != "20" {
 		t.Errorf("pipelines asked %s at a time, want 20", got)
+	}
+	if got := g.query(openIssuesKey).Get("per_page"); got != "1" {
+		t.Errorf("%s issues asked for their count, want one", got)
+	}
+}
+
+// Cut at the limit, the list says how many are open in all, and the lines count
+// all of them and not the rows.
+func TestTheOpenMergeRequestsAreCountedPastTheLimit(t *testing.T) {
+	g := newMorningGitLab(t)
+	g.routes[openMRsKey] = reply{body: listBody(glMR(7, "g/p", "fix the probe", false), glMR(5, "g/p", "tidy the docs", true)),
+		total: "40", next: true}
+	page := g.page(map[string]any{"limit": 2})
+	if mrs := listOf(t, page, "mrs"); len(mrs.Rows) != 2 || mrs.Total != 40 || len(mrs.Warnings) != 0 {
+		t.Errorf("%d rows of %d, warnings = %v: want 2 of 40 and none", len(mrs.Rows), mrs.Total, mrs.Warnings)
+	}
+	for _, section := range []string{"summary", "repository"} {
+		if open := factsOf(t, page, section)["open"]; open != "40 merge requests, 4 issues" {
+			t.Errorf("%s: open = %q", section, open)
+		}
+	}
+}
+
+// The list is what is open in the project, whoever opened it: ann's own are in
+// it, and in the list of hers.
+func TestYourOwnAreAmongTheOpenMergeRequests(t *testing.T) {
+	g := brokenMorning(t)
+	g.routes[openMRsKey] = reply{body: listBody(by("ann", glMR(41, "g/p", "retry the upload", false)), glMR(7, "g/p", "fix the probe", false),
+		by("ann", glMR(44, "g/p", "a newer linter", false))), total: "3"}
+	page := g.page(nil)
+	if got := cells(t, listOf(t, page, "mrs"), "!"); !slices.Equal(got, []string{"41", "7", "44"}) {
+		t.Errorf("mrs = %v, want every open one", got)
+	}
+	if got := cells(t, listOf(t, page, "yours"), "!"); !slices.Contains(got, "41") || !slices.Contains(got, "44") {
+		t.Errorf("yours = %v, want ann's two of g/p among them", got)
+	}
+}
+
+// With nothing open the page says so under the list and among the facts, and
+// has no line for it.
+func TestAProjectWithNothingOpenSaysSo(t *testing.T) {
+	page := healthyMorning(t).page(nil)
+	if mrs := listOf(t, page, "mrs"); len(mrs.Rows) != 0 || mrs.Empty != "no open merge requests" {
+		t.Errorf("mrs = %+v", mrs)
+	}
+	if open := factsOf(t, page, "repository")["open"]; open != "0 merge requests, 0 issues" {
+		t.Errorf("open = %q", open)
+	}
+	if line, said := factsOf(t, page, "summary")["open"]; said {
+		t.Errorf("the summary says open: %q of a project with nothing open", line)
+	}
+}
+
+// Refused, the merge requests cost the page their list and the count, which is
+// read from it, and nothing else; the issues refused cost the count alone.
+func TestOpenMergeRequestsThatCouldNotBeReadCostTheListAndTheCount(t *testing.T) {
+	g := newMorningGitLab(t)
+	g.refused[openMRsKey] = http.StatusForbidden
+	page := g.page(nil)
+	mrs := listOf(t, page, "mrs")
+	if len(mrs.Rows) != 0 || len(mrs.Warnings) != 1 || mrs.Warnings[0].Code != "gitlab.denied" || mrs.Warnings[0].Hint == "" {
+		t.Errorf("mrs = %+v: want no rows and the refusal with what to change", mrs)
+	}
+	if got := cells(t, listOf(t, page, "issues"), "#"); len(got) != 2 {
+		t.Errorf("issues = %v, want the recent issues all the same", got)
+	}
+
+	h := newMorningGitLab(t)
+	h.refused[openIssuesKey] = http.StatusForbidden
+	uncounted := h.page(nil)
+	if got := cells(t, listOf(t, uncounted, "mrs"), "!"); len(got) != 2 {
+		t.Errorf("mrs = %v, want the merge requests, which were read", got)
+	}
+	for name, page := range map[string]view.Sections{"merge requests": page, "issues": uncounted} {
+		for _, section := range []string{"summary", "repository"} {
+			if open := factsOf(t, page, section)["open"]; open != "could not be read — the token may not read this: 403 Forbidden" {
+				t.Errorf("%s refused: %s: open = %q, want the refusal", name, section, open)
+			}
+		}
+		if n, counted := sectionOf(t, page, "summary").View.(view.KeyValue).Numbers["open_issues"]; counted {
+			t.Errorf("%s refused: open_issues = %v", name, n)
+		}
+	}
+}
+
+// GitLab answers 403 to the merge requests of a project that has them switched
+// off, at every refresh, and nobody has anything to repair: they are not asked
+// for, and the project counts its issues.
+func TestAProjectWithoutMergeRequestsIsNotAskedForThem(t *testing.T) {
+	g := newMorningGitLab(t)
+	g.routes["/projects/g%2Fp"] = reply{body: `{"path_with_namespace":"g/p","default_branch":"main","merge_requests_enabled":false}`}
+	g.refused[openMRsKey] = http.StatusForbidden
+	page := g.page(nil)
+	if ids := sectionIDs(page); slices.Contains(ids, "mrs") || slices.Contains(g.requested(), openMRsKey) {
+		t.Errorf("sections = %v, requested %q", ids, g.requested())
+	}
+	if open := factsOf(t, page, "repository")["open"]; open != "4 issues" {
+		t.Errorf("open = %q", open)
+	}
+
+	g = newMorningGitLab(t)
+	g.routes["/projects/g%2Fp"] = reply{body: `{"path_with_namespace":"g/p","default_branch":"main","merge_requests_enabled":true}`}
+	if got := cells(t, listOf(t, g.page(nil), "mrs"), "!"); len(got) != 2 {
+		t.Errorf("mrs = %v of a project that has them", got)
+	}
+}
+
+// A public project can keep its merge requests, or its issues, to its members, and
+// answers 403 for them to a caller without a token. Its owner chose that, and nobody
+// has anything to repair: what was kept back is left out, and colours nothing.
+func TestWhatAPublicProjectKeepsToItsMembersIsNoFaultWithoutAToken(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		refused []string
+		open    string
+		listed  bool
+	}{
+		{"merge requests", []string{openMRsKey}, "4 issues", false},
+		{"issues", []string{openIssuesKey}, "2 merge requests", true},
+		{"both", []string{openMRsKey, openIssuesKey}, "", false},
+	} {
+		g := newMorningGitLab(t)
+		g.token = ""
+		for _, key := range tc.refused {
+			g.refused[key] = http.StatusForbidden
+		}
+		page := g.page(map[string]any{"token": ""})
+		if got := slices.Contains(sectionIDs(page), "mrs"); got != tc.listed {
+			t.Errorf("%s: the list is there = %v, want %v", tc.name, got, tc.listed)
+		}
+		for _, section := range []string{"summary", "repository"} {
+			if open := factsOf(t, page, section)["open"]; open != tc.open {
+				t.Errorf("%s: %s: open = %q, want %q", tc.name, section, open, tc.open)
+			}
+		}
+		if status := factsOf(t, page, "summary")["status"]; strings.Contains(status, "could not") {
+			t.Errorf("%s: status = %q for something nobody can repair", tc.name, status)
+		}
+	}
+}
+
+// A 403 to a caller without a token named a token that may not read it.
+func TestARefusalWithoutATokenAsksForOne(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"message":"403 Forbidden"}`))
+	}))
+	t.Cleanup(srv.Close)
+	for token, want := range map[string]string{"": "gitlab.token.required", fakeToken: "gitlab.denied"} {
+		_, err := run(t, "gitlab.mr.list", map[string]any{"url": srv.URL, "token": token, "project": "g/p"})
+		var verr *view.Error
+		if !errors.As(err, &verr) || verr.Code != want {
+			t.Errorf("token given = %v: err = %v, want %s", token != "", err, want)
+		}
 	}
 }
 
@@ -555,6 +730,7 @@ func TestEveryListOnThePageOpensItsRow(t *testing.T) {
 		show("gitlab.mr.show", "yours", map[string]string{"number": "!"}),
 		show("gitlab.issue.show", "incidents", map[string]string{"number": "#"}),
 		show("gitlab.issue.show", "assigned", map[string]string{"number": "#"}),
+		show("gitlab.mr.show", "mrs", map[string]string{"number": "!"}),
 		show("gitlab.issue.show", "issues", map[string]string{"number": "#"}),
 	}
 	c := overviewCapability()
@@ -563,7 +739,7 @@ func TestEveryListOnThePageOpensItsRow(t *testing.T) {
 	}
 	page := newMorningGitLab(t).page(nil)
 	projects := map[string][]string{"review": {"g/p", "x/y"}, "yours": {"x/y"}, "assigned": {"x/y"}, "branch": {"g/p"},
-		"incidents": {"g/p"}, "issues": {"g/p", "g/p"}}
+		"incidents": {"g/p"}, "mrs": {"g/p", "g/p"}, "issues": {"g/p", "g/p"}}
 	for _, a := range c.Actions {
 		tbl := listOf(t, page, a.Section)
 		if got := cells(t, tbl, "Project"); !slices.Equal(got, projects[a.Section]) {
@@ -599,13 +775,14 @@ func TestTheProjectColumnReadsTheReference(t *testing.T) {
 // past ten thousand.
 func TestTheProjectsCountsAreGitLabs(t *testing.T) {
 	for _, tc := range []struct{ issues, mrs, want string }{
-		{"1", "1", "1 issue, 1 merge request"},
-		{"0", "12", "0 issues, 12 merge requests"},
-		{"", "3", "more than 10000 issues, 3 merge requests"},
+		{"1", "1", "1 merge request, 1 issue"},
+		{"0", "12", "12 merge requests, 0 issues"},
+		{"", "3", "3 merge requests, more than 10000 issues"},
+		{"2", "", "more than 10000 merge requests, 2 issues"},
 	} {
 		g := newMorningGitLab(t)
-		g.routes["/projects/g%2Fp/issues?state=opened"] = reply{body: `[]`, total: tc.issues}
-		g.routes["/projects/g%2Fp/merge_requests?state=opened"] = reply{body: `[]`, total: tc.mrs}
+		g.routes[openIssuesKey] = reply{body: `[]`, total: tc.issues}
+		g.routes[openMRsKey] = reply{body: listBody(glMR(7, "g/p", "fix the probe", false)), total: tc.mrs, next: true}
 		if got := factsOf(t, g.page(nil), "repository")["open"]; got != tc.want {
 			t.Errorf("open = %q, want %q", got, tc.want)
 		}
@@ -711,7 +888,7 @@ func TestAListThatCouldNotBeReadKeepsItsPlace(t *testing.T) {
 	g.refused[graphqlKey] = http.StatusForbidden
 	g.refused[reviewKey] = http.StatusForbidden
 	page := g.page(nil)
-	if got := sectionIDs(page); !slices.Equal(got, []string{"summary", "branch", "review", "yours", "incidents", "assigned", "issues", "repository"}) {
+	if got := sectionIDs(page); !slices.Equal(got, []string{"summary", "branch", "review", "yours", "incidents", "assigned", "mrs", "issues", "repository"}) {
 		t.Fatalf("sections = %v", got)
 	}
 	review := listOf(t, page, "review")
@@ -731,13 +908,20 @@ func TestAListThatCouldNotBeReadKeepsItsPlace(t *testing.T) {
 
 // Without a token, GitLab cannot say who you are: the lists about you are left
 // out, and a note says a token shows them. Advisory, so the tile keeps its
-// colour over a page missing nothing it could have read.
+// colour over a page missing nothing it could have read. The merge requests
+// open in the project are about nobody, and are all there.
 func TestWithoutATokenTheListsAboutYouAreLeftOut(t *testing.T) {
 	g := newMorningGitLab(t)
 	g.token = ""
 	page := g.page(map[string]any{"token": ""})
-	if got := sectionIDs(page); !slices.Equal(got, []string{"summary", "branch", "incidents", "issues", "repository"}) {
+	if got := sectionIDs(page); !slices.Equal(got, []string{"summary", "branch", "incidents", "mrs", "issues", "repository"}) {
 		t.Errorf("sections = %v", got)
+	}
+	if got := cells(t, listOf(t, page, "mrs"), "!"); !slices.Equal(got, []string{"7", "5"}) {
+		t.Errorf("mrs = %v, want every open one", got)
+	}
+	if got := g.requested(); len(got) != 6 {
+		t.Errorf("%d requests without a token, want six: %q", len(got), got)
 	}
 	if len(page.Warnings) != 1 || !page.Warnings[0].Advisory || page.Warnings[0].Hint == "" {
 		t.Errorf("warnings = %+v, want one advisory note saying where a token goes", page.Warnings)
