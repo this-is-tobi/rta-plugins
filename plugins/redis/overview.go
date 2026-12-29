@@ -493,6 +493,23 @@ func clientsRow(in info) (string, []finding) {
 	return text, found
 }
 
+// unsavedSinceStart reports a server that has written no RDB since it started.
+// rdb_last_save_time cannot say so: Redis sets it to its own start, on a server
+// configured to save nothing as well, and "RDB ok 5d ago" was then the age of
+// the process, read as the age of a backup. A dump it loaded at its start is
+// older than that by an amount nothing in INFO says.
+//
+// The clocks are the server's own. One that does not send its time is answered
+// as before, since this machine's may be off by more than the second allowed
+// here for the two being read apart. rdb_last_bgsave_time_sec is -1 until a
+// save in the background has ended; one asked for with SAVE leaves it there,
+// and moves the time.
+func unsavedSinceStart(in info) bool {
+	now := in.int("server_time_usec") / 1e6
+	started := now - in.int("uptime_in_seconds")
+	return now > 0 && in.get("rdb_last_bgsave_time_sec") == "-1" && in.int("rdb_last_save_time") <= started+1
+}
+
 // persistenceRow is how old the last RDB save is and whether it, the last AOF
 // rewrite and the last AOF write succeeded. The writes an RDB does not cover are
 // said only when the save is failing: while it works they are the next save's.
@@ -511,9 +528,13 @@ func persistenceRow(in info, now time.Time) (string, []finding) {
 		found = append(found, finding{true, "the last AOF write failed"})
 	}
 	text += "RDB " + status
-	if saved := in.int("rdb_last_save_time"); saved > 0 {
+	saved := in.int("rdb_last_save_time")
+	switch {
+	case saved > 0 && unsavedSinceStart(in):
+		text += ", none saved since the start " + span(serverUptime(in)) + " ago"
+	case saved > 0:
 		text += " " + span(now.Sub(time.Unix(saved, 0)).Truncate(time.Second)) + " ago"
-	} else {
+	default:
 		text += ", never saved"
 	}
 	if status == "err" {
@@ -688,7 +709,10 @@ func usageShare(used, max int64) (float64, bool) {
 func persistenceTable(in info, now time.Time) view.Table {
 	lastSave := time.Unix(in.int("rdb_last_save_time"), 0)
 	age := ""
-	if in.int("rdb_last_save_time") > 0 {
+	switch {
+	case unsavedSinceStart(in):
+		age = "none since start"
+	case in.int("rdb_last_save_time") > 0:
 		age = span(now.Sub(lastSave).Truncate(time.Second)) + " ago"
 	}
 	rdbStatus := view.Plain(in.get("rdb_last_bgsave_status"))
@@ -758,7 +782,13 @@ func keyspaceTable(in info) view.Table {
 	for name := range ks {
 		names = append(names, name)
 	}
-	sort.Strings(names)
+	// By their number: as words, db15 comes before db3.
+	sort.Slice(names, func(i, j int) bool {
+		if len(names[i]) != len(names[j]) {
+			return len(names[i]) < len(names[j])
+		}
+		return names[i] < names[j]
+	})
 	for _, name := range names {
 		f := fieldsOf(ks[name])
 		ttl := ""
