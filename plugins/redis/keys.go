@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -259,10 +260,16 @@ func keyTreeView(ctx context.Context, c *client, req plugin.Request) (view.View,
 	}
 	root := &treeNode{}
 	for _, k := range keys {
-		root.insert(splitKey(k, sep), k)
+		parts := splitKey(k, sep)
+		if len(parts) == 0 {
+			// A key of separators alone has no segment to stand under: it was
+			// counted at the top and drawn nowhere.
+			parts = []string{k}
+		}
+		root.insert(parts, k)
 	}
 	w := &treeRender{maxDepth: req.Int("depth"), sep: sep, sf: req.Surface()}
-	children := w.expand(root, 1)
+	children := w.expand(root)
 	detail := format.CountOf(root.keys, "key")
 	switch {
 	case end == walkedToLimit:
@@ -332,7 +339,9 @@ type treeRender struct {
 	sf       plugin.Surface
 }
 
-func (w *treeRender) expand(n *treeNode, depth int) []view.Node {
+// above is the segments of the levels over n.
+func (w *treeRender) expand(n *treeNode, above ...string) []view.Node {
+	depth := len(above) + 1
 	segs := make([]segment, 0, len(n.children))
 	for s := range n.children {
 		segs = append(segs, s)
@@ -357,6 +366,11 @@ func (w *treeRender) expand(n *treeNode, depth int) []view.Node {
 		listed := plugin.ListedName(s.name)
 		if s.leaf {
 			leaf := view.Node{Label: listed, Ref: c.key}
+			if spelled := strings.Join(append(slices.Clone(above), s.name), w.sep); spelled != c.key {
+				// The way down to the leaf is not its key where a segment is
+				// empty: `trail:` reads trail, which is another key or none.
+				leaf.Detail = "the key is " + quotedName(c.key)
+			}
 			if c.keys > 1 {
 				// job:7 and job::7 are two keys and one leaf. Nothing on the
 				// screen says which of them a person means, so the leaf says it
@@ -370,7 +384,7 @@ func (w *treeRender) expand(n *treeNode, depth int) []view.Node {
 		if depth >= w.maxDepth {
 			node.Detail += " — not expanded, raise " + w.sf.InputName("depth")
 		} else {
-			node.Children = w.expand(c, depth+1)
+			node.Children = w.expand(c, append(slices.Clone(above), s.name)...)
 		}
 		out = append(out, node)
 	}

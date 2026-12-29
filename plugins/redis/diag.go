@@ -195,7 +195,15 @@ func memoryView(ctx context.Context, c *client, req plugin.Request) (view.View, 
 		return nil, classify(err, c.addr, c.req)
 	}
 	t := view.Table{Columns: []view.Column{{Name: "Stat"}, {Name: "Value"}}}
-	for _, p := range stats.pairs() {
+	for i, p := range stats.pairs() {
+		// A database's stat is a list of its own, whose text is empty: drawn as
+		// one value it said a database with keys in it holds nothing.
+		if inside := stats.items[2*i+1]; inside.kind == '*' {
+			for _, q := range inside.pairs() {
+				t.Rows = append(t.Rows, []string{p[0] + "." + q[0], memoryStatText(q[0], q[1])})
+			}
+			continue
+		}
 		t.Rows = append(t.Rows, []string{p[0], memoryStatText(p[0], p[1])})
 	}
 	t.Total = len(t.Rows)

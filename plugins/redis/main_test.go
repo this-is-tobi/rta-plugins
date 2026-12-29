@@ -821,7 +821,7 @@ func TestAKeyThatIsAlsoALevelIsDrawnAsBoth(t *testing.T) {
 	for _, k := range []string{"user:42", "user:42:sessions"} {
 		root.insert(splitKey(k, ":"), k)
 	}
-	nodes := (&treeRender{maxDepth: 4, sep: ":", sf: plugin.SurfaceCLI}).expand(root, 1)
+	nodes := (&treeRender{maxDepth: 4, sep: ":", sf: plugin.SurfaceCLI}).expand(root)
 	if len(nodes) != 1 || nodes[0].Label != "user:" {
 		t.Fatalf("the root holds %+v, want user:", nodes)
 	}
