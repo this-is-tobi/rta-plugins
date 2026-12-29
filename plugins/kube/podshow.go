@@ -39,7 +39,7 @@ func podShowCapability() plugin.Capability {
 			"kube.pod.list, and `why` is the reason in a sentence. For each container, init ones first: its image, its state, " +
 			"how and when its last run ended with the exit code, and what it requests and is limited to. Then the conditions " +
 			"that do not hold, the volumes by the name of the ConfigMap, Secret or claim they are of, and the last " +
-			strconv.Itoa(podEventsShown) + " events of this very pod and of no earlier one of its name.\n\nThe environment of a " +
+			strconv.Itoa(eventsShown) + " events of this very pod and of no earlier one of its name.\n\nThe environment of a " +
 			"container, its command and arguments, the annotations and what it printed as it ended are left out: they hold " +
 			"passwords often enough, and this read asks for no grant. An event can still quote a command, or what one a probe " +
 			"ran printed: a person is shown it whole, and an agent without either, and told so.\n\nWithout `namespace` it is the " +
@@ -96,6 +96,14 @@ type podContainer struct {
 		Requests map[string]string `json:"requests"`
 		Limits   map[string]string `json:"limits"`
 	} `json:"resources"`
+}
+
+// initKind is what an init container is: one that is always restarted runs beside the others.
+func (c podContainer) initKind() string {
+	if c.RestartPolicy == "Always" {
+		return "sidecar"
+	}
+	return "init"
 }
 
 // podVolume is a volume by its name, what kind it is and the object it is of. The rest of
@@ -300,11 +308,7 @@ func (p shownPod) containerTable(now time.Time) view.Table {
 			view.Plain(lastRun), view.Plain(resourceWords(c.Resources.Requests)), view.Plain(resourceWords(c.Resources.Limits)))
 	}
 	for _, c := range p.detail.Spec.InitContainers {
-		kind := "init"
-		if c.RestartPolicy == "Always" {
-			kind = "sidecar"
-		}
-		add(kind, c, p.Status.InitContainerStatuses)
+		add(c.initKind(), c, p.Status.InitContainerStatuses)
 	}
 	for _, c := range p.detail.Spec.Containers {
 		add("", c, p.Status.ContainerStatuses)
@@ -364,19 +368,26 @@ func (p shownPod) volumeTable() view.Table {
 	return t
 }
 
-// podEventsShown is how many events the page has, which a pod that has been failing for a
-// week repeats rather than adds to (event.go).
-const podEventsShown = 10
+// eventsShown is how many events the page of one object has, which a pod that has been failing
+// for a week repeats rather than adds to (event.go).
+const eventsShown = 10
 
-func podEventTable(sf plugin.Surface, events []eventItem) view.Table {
+// newestEvents is the last events of the page of one object, and ask is eventsFor's.
+func newestEvents(sf plugin.Surface, events []eventItem, withType bool, ask string) view.Table {
 	slices.SortStableFunc(events, func(a, b eventItem) int { return b.lastAt().Compare(a.lastAt()) })
-	shown, warnings := eventsFor(sf, events[:min(len(events), podEventsShown)], plugin.AskOperator("kube pod show"))
-	t := eventTable(shown, false, true)
-	// They are all of this pod, and the message is what the page is read for.
-	t.Columns[columnOf(t, "object")].Priority = 3
+	shown, warnings := eventsFor(sf, events[:min(len(events), eventsShown)], ask)
+	t := eventTable(shown, false, withType)
+	// The message is what the page is read for.
 	t.Columns[columnOf(t, "message")].Whole = true
 	t.Total = len(events)
 	t.Warnings = warnings
+	return t
+}
+
+func podEventTable(sf plugin.Surface, events []eventItem) view.Table {
+	t := newestEvents(sf, events, true, plugin.AskOperator("kube pod show"))
+	// They are all of this pod.
+	t.Columns[columnOf(t, "object")].Priority = 3
 	return withEmpty(t, "no events, which a cluster keeps for an hour unless it is told otherwise")
 }
 

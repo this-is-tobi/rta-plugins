@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"maps"
-	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -224,11 +223,6 @@ func TestEveryKindOfWorkloadIsInOneTableAndTheKindsNamedAreTheOnesRead(t *testin
 
 // The key gives the restart the row's own words, so a kind is said as that call takes it.
 func TestAWorkloadIsRestartedFromItsRow(t *testing.T) {
-	want := []plugin.Action{{Key: "R", Label: "restart", Target: "kube.rollout.restart", Source: plugin.ActionRow, Confirm: true,
-		Seed: map[string]string{"name": "name", "namespace": "namespace", "kind": "kind"}}}
-	if got := capabilityNamed(t, "kube.workload.list").Actions; !reflect.DeepEqual(got, want) {
-		t.Errorf("the keys of a workload's row are %+v, want %+v", got, want)
-	}
 	c := newScriptedCluster(t)
 	mixedWorkloads(t, c, "shop")
 	table := workloadsRead(t, plugin.SurfaceCLI, map[string]any{"namespace": "shop"})

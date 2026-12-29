@@ -59,6 +59,7 @@ type eventItem struct {
 		Kind      string `json:"kind"`
 		Name      string `json:"name"`
 		Namespace string `json:"namespace"`
+		UID       string `json:"uid"`
 	} `json:"involvedObject"`
 	Reason         string    `json:"reason"`
 	Message        string    `json:"message"`
