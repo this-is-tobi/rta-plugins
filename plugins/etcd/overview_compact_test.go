@@ -95,7 +95,7 @@ func TestAHealthyClusterIsOkFirstAndItsIdentityLast(t *testing.T) {
 func TestANospaceAlarmIsAFailureNamedForTheMemberThatRaisedIt(t *testing.T) {
 	st := statusOfJSON(t, statusLeader)
 	st.DbSize = st.DbSizeQuota
-	st.Errors = []string{"memberID:" + strconv.FormatUint(idLeader, 10) + " alarm:NOSPACE"}
+	st.Errors = []string{"memberID:" + strconv.FormatUint(idLeader, 10) + " alarm:NOSPACE "}
 	kv := compactOf(t, st, memberListThree, map[uint64]string{
 		idLeader: statusLeader, idFollower: statusFollower, idCutOff: statusFollower})
 
@@ -199,7 +199,7 @@ func TestTheWorstFactLeads(t *testing.T) {
 		t.Errorf("status = %q, want the first of two warnings", got)
 	}
 
-	st.Errors = []string{"memberID:" + strconv.FormatUint(idLeader, 10) + " alarm:NOSPACE"}
+	st.Errors = []string{"memberID:" + strconv.FormatUint(idLeader, 10) + " alarm:NOSPACE "}
 	kv = compactOf(t, st, memberListThree, map[uint64]string{idLeader: statusLeader, idFollower: statusFollower})
 	if got := pair(kv, "status"); !strings.HasPrefix(got, "fail — NOSPACE") {
 		t.Errorf("status = %q, want the failure over the warnings", got)

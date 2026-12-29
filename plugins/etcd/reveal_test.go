@@ -136,7 +136,7 @@ func TestALeafThatIsTwoKeysOffersNeither(t *testing.T) {
 	if !strings.Contains(b.Detail, "2 keys") {
 		t.Errorf("the leaf of two keys says %q", b.Detail)
 	}
-	if c := child(t, root.Children, "a/", "c"); c.Ref != "/a/c/" || c.Detail != "" {
+	if c := child(t, root.Children, "a/", "c"); c.Ref != "/a/c/" || c.Detail != `the key is "/a/c/"` {
 		t.Errorf("a key that ends in a slash is %q, %q", c.Ref, c.Detail)
 	}
 }

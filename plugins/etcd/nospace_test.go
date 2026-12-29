@@ -63,7 +63,7 @@ func TestAStorageReadFromSomeMembersSaysHowMany(t *testing.T) {
 // The alarm lists on every member's status, so it is one trouble and not one
 // for the alarm, one for the storage and one for each member.
 func TestANospaceAlarmIsOneTroubleWithTheStepsToClearIt(t *testing.T) {
-	alarm := "memberID:" + strconv.FormatUint(idFollower, 10) + " alarm:NOSPACE"
+	alarm := "memberID:" + strconv.FormatUint(idFollower, 10) + " alarm:NOSPACE "
 	st, rows, lead := sized(t, 2<<30, 3<<20)
 	st.Errors = []string{alarm}
 	for i := range rows {
@@ -87,7 +87,7 @@ func TestANospaceAlarmIsOneTroubleWithTheStepsToClearIt(t *testing.T) {
 
 // Read down the members table, one full member was a failure of all three.
 func TestAnAlarmIsOnTheRowOfTheMemberItIsAbout(t *testing.T) {
-	alarm := "memberID:" + strconv.FormatUint(idFollower, 10) + " alarm:NOSPACE"
+	alarm := "memberID:" + strconv.FormatUint(idFollower, 10) + " alarm:NOSPACE "
 	_, rows, lead := sized(t, 2<<30, 3<<20)
 	for i := range rows {
 		rows[i].st.Errors = []string{alarm}
@@ -136,7 +136,7 @@ func rowGrade(kv view.KeyValue, key string) view.Grade {
 // its order: the revision, compaction, defragmentation, then the alarm.
 func TestTheDetailNamesTheVendorsStepsInOrder(t *testing.T) {
 	full := healthyMember(1, "a", 1)
-	full.status.Errors = []string{"memberID:1 alarm:NOSPACE"}
+	full.status.Errors = []string{"memberID:1 alarm:NOSPACE "}
 	v, _ := overviewAt(t, startCluster(t, []*fakeMember{full}), map[string]any{"detail": true})
 	var body string
 	for _, s := range v.(view.Sections).Items {
