@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.9.7](https://github.com/this-is-tobi/rta-plugins/compare/plugins/gitlab/v0.9.6...plugins/gitlab/v0.9.7) (2026-12-29)
+
+
+### Bug Fixes
+
+* **gitlab:** the merge status of a closed merge request is empty ([5c5d77a](https://github.com/this-is-tobi/rta-plugins/commit/5c5d77adc398a63d953fcf9a242785762b5c7abd))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.91.0 ([9555fd6](https://github.com/this-is-tobi/rta-plugins/commit/9555fd64db2ba377d713afd527fef4accfb2b28c))
+
 ## [0.9.6](https://github.com/this-is-tobi/rta-plugins/compare/plugins/gitlab/v0.9.5...plugins/gitlab/v0.9.6) (2026-12-29)
 
 

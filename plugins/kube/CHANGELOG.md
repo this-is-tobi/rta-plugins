@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.21.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/kube/v0.20.3...plugins/kube/v0.21.0) (2026-12-29)
+
+
+### Features
+
+* **kube:** a list of every workload, and whether each runs as it is meant to ([a262950](https://github.com/this-is-tobi/rta-plugins/commit/a2629509268ca4afcecad1140903da47b068c1a8))
+* **kube:** one pod in detail, and what explains its fault ([d69781a](https://github.com/this-is-tobi/rta-plugins/commit/d69781a009e1e940aba8aeb355bc0c7c58e656f6))
+* **kube:** the log of a pod's container is read, behind a grant on its namespace ([8fe49c6](https://github.com/this-is-tobi/rta-plugins/commit/8fe49c6e2d4e73c596b1a3734a920151f1ada7c8))
+* **kube:** the rollout of a workload is restarted, behind a grant on its namespace ([5cca10a](https://github.com/this-is-tobi/rta-plugins/commit/5cca10a652dd64c9ee7ce16d38e4a42585009435))
+* **kube:** the services of a namespace, and whether anything answers behind each ([7be130f](https://github.com/this-is-tobi/rta-plugins/commit/7be130f6efef93c6dfe918ae67d811d911d9eaf8))
+* **kube:** which host and path leads to which service ([9719587](https://github.com/this-is-tobi/rta-plugins/commit/9719587d698c0f23176fceb14a3d8536190b99fe))
+
+
+### Bug Fixes
+
+* **cnpg:** a backup is asked of the cluster that was looked at ([82315ee](https://github.com/this-is-tobi/rta-plugins/commit/82315eefb3dd2ddc2962aed7a909ac4230e36530))
+* **kube:** an agent is not given a command an event quotes ([a4ec3f7](https://github.com/this-is-tobi/rta-plugins/commit/a4ec3f784e21a3fbe45a35c406837303a989951a))
+* **kube:** an identity is made, and revoked, on one cluster ([a05eb33](https://github.com/this-is-tobi/rta-plugins/commit/a05eb33aece4bbfeed2943e374a1e9d4465c745f))
+* **kube:** what failed on a pod is said in the kubelet's own words ([27cef0e](https://github.com/this-is-tobi/rta-plugins/commit/27cef0e5043881ffb6401be23664e9d6a380342a))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.91.0 ([9555fd6](https://github.com/this-is-tobi/rta-plugins/commit/9555fd64db2ba377d713afd527fef4accfb2b28c))
+
 ## [0.20.3](https://github.com/this-is-tobi/rta-plugins/compare/plugins/kube/v0.20.2...plugins/kube/v0.20.3) (2026-12-29)
 
 

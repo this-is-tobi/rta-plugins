@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.22.2](https://github.com/this-is-tobi/rta-plugins/compare/plugins/mysql/v0.22.1...plugins/mysql/v0.22.2) (2026-12-29)
+
+
+### Bug Fixes
+
+* **mysql:** a cell with nothing in it is empty ([27a30a3](https://github.com/this-is-tobi/rta-plugins/commit/27a30a3fee64118f0c0f0936c1cac61287d9a0b5))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.91.0 ([9555fd6](https://github.com/this-is-tobi/rta-plugins/commit/9555fd64db2ba377d713afd527fef4accfb2b28c))
+
 ## [0.22.1](https://github.com/this-is-tobi/rta-plugins/compare/plugins/mysql/v0.22.0...plugins/mysql/v0.22.1) (2026-12-29)
 
 

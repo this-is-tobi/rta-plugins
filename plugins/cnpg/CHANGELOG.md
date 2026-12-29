@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.22.4](https://github.com/this-is-tobi/rta-plugins/compare/plugins/cnpg/v0.22.3...plugins/cnpg/v0.22.4) (2026-12-29)
+
+
+### Bug Fixes
+
+* **cnpg:** a backup is asked of the cluster that was looked at ([82315ee](https://github.com/this-is-tobi/rta-plugins/commit/82315eefb3dd2ddc2962aed7a909ac4230e36530))
+* **cnpg:** a cell with nothing in it is empty ([caa7122](https://github.com/this-is-tobi/rta-plugins/commit/caa712221f1c377dcd5c5b3605c670a1e2624efd))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.91.0 ([9555fd6](https://github.com/this-is-tobi/rta-plugins/commit/9555fd64db2ba377d713afd527fef4accfb2b28c))
+
 ## [0.22.3](https://github.com/this-is-tobi/rta-plugins/compare/plugins/cnpg/v0.22.2...plugins/cnpg/v0.22.3) (2026-12-29)
 
 

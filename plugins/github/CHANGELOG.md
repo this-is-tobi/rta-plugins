@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.9.7](https://github.com/this-is-tobi/rta-plugins/compare/plugins/github/v0.9.6...plugins/github/v0.9.7) (2026-12-29)
+
+
+### Bug Fixes
+
+* **github:** the mergeable line of a closed pull request is empty ([4489fa2](https://github.com/this-is-tobi/rta-plugins/commit/4489fa244c7f38afa27a3f6de1c43f907b743a47))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.91.0 ([9555fd6](https://github.com/this-is-tobi/rta-plugins/commit/9555fd64db2ba377d713afd527fef4accfb2b28c))
+
 ## [0.9.6](https://github.com/this-is-tobi/rta-plugins/compare/plugins/github/v0.9.5...plugins/github/v0.9.6) (2026-12-29)
 
 

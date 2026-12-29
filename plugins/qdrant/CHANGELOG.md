@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.17.4](https://github.com/this-is-tobi/rta-plugins/compare/plugins/qdrant/v0.17.3...plugins/qdrant/v0.17.4) (2026-12-29)
+
+
+### Bug Fixes
+
+* **qdrant:** a cell with nothing in it is empty ([0dc84e7](https://github.com/this-is-tobi/rta-plugins/commit/0dc84e74c8f8863a544eddc01fcefa25c16c237a))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.91.0 ([9555fd6](https://github.com/this-is-tobi/rta-plugins/commit/9555fd64db2ba377d713afd527fef4accfb2b28c))
+
 ## [0.17.3](https://github.com/this-is-tobi/rta-plugins/compare/plugins/qdrant/v0.17.2...plugins/qdrant/v0.17.3) (2026-12-29)
 
 

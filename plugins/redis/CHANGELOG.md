@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.17.4](https://github.com/this-is-tobi/rta-plugins/compare/plugins/redis/v0.17.3...plugins/redis/v0.17.4) (2026-12-29)
+
+
+### Bug Fixes
+
+* **redis:** a cell with nothing in it is empty ([38c1132](https://github.com/this-is-tobi/rta-plugins/commit/38c11321a498ec36c16408b2eca511a99b527fb8))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.91.0 ([9555fd6](https://github.com/this-is-tobi/rta-plugins/commit/9555fd64db2ba377d713afd527fef4accfb2b28c))
+
 ## [0.17.3](https://github.com/this-is-tobi/rta-plugins/compare/plugins/redis/v0.17.2...plugins/redis/v0.17.3) (2026-12-29)
 
 
