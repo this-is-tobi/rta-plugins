@@ -209,8 +209,11 @@ func (c restartCall) idle(desired int) *view.Error {
 // how is the way the pods are replaced, in the words of the update strategy the workload has.
 func (c restartCall) how(desired int) string {
 	strategy := c.strategy()
-	if strategy.Type == "Recreate" {
+	switch strategy.Type {
+	case "Recreate":
 		return "every one of them stops before a new one starts (Recreate)"
+	case onDelete:
+		return "each once it is deleted (OnDelete)"
 	}
 	rolling, details := strategy.RollingUpdate, []string{"RollingUpdate"}
 	for _, bound := range []struct {
@@ -228,6 +231,9 @@ func (c restartCall) how(desired int) string {
 	if rolling.Partition > 0 {
 		details = append(details, fmt.Sprintf("partition %d", rolling.Partition))
 		pace = fmt.Sprintf("only the last %d of them, %s", desired-rolling.Partition, pace)
+		if rolling.Partition >= desired {
+			pace = "none of them"
+		}
 	}
 	return pace + " (" + strings.Join(details, ", ") + ")"
 }

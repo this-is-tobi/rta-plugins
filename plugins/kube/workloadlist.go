@@ -3,6 +3,7 @@ package main
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strconv"
@@ -55,8 +56,11 @@ func workloadListCapability() plugin.Capability {
 		// Asked in a line and not run at the press: every pod of the workload is
 		// replaced, and the row beside the one meant is another workload. A Job and a
 		// CronJob have no rollout, and are told so.
-		Actions: []plugin.Action{{Key: "R", Label: "restart", Target: "kube.rollout.restart", Source: plugin.ActionRow,
-			Seed: map[string]string{"name": "name", "namespace": "namespace", "kind": "kind"}, Confirm: true}},
+		Actions: []plugin.Action{
+			{Key: "enter", Label: "show", Target: "kube.workload.show", Source: plugin.ActionRow, Bare: true,
+				Seed: map[string]string{"name": "name", "namespace": "namespace", "kind": "kind"}},
+			{Key: "R", Label: "restart", Target: "kube.rollout.restart", Source: plugin.ActionRow,
+				Seed: map[string]string{"name": "name", "namespace": "namespace", "kind": "kind"}, Confirm: true}},
 		Run: runWorkloadList,
 	}, append(nsFields(),
 		plugin.Field{Name: "kind", Type: plugin.StringSlice, Options: workloadOptions(), Help: "only these kinds — every one when omitted"},
@@ -108,6 +112,7 @@ func shortOf(ready int) runState {
 type workloadKind struct {
 	option, name, resource string
 	read                   func(ctx context.Context, s selection, k workloadKind) ([]workload, *view.Error)
+	one                    func(raw []byte) (workload, error)
 }
 
 func (k workloadKind) plural() string { return k.name + "s" }
@@ -115,11 +120,11 @@ func (k workloadKind) plural() string { return k.name + "s" }
 // workloadKinds in the order the rows are in. A CronJob goes before the Jobs, most of
 // which are its own.
 var workloadKinds = []workloadKind{
-	{"deployment", "Deployment", "deployments.apps", readWorkloads(deploymentRow)},
-	{"statefulset", "StatefulSet", "statefulsets.apps", readWorkloads(statefulSetRow)},
-	{"daemonset", "DaemonSet", "daemonsets.apps", readWorkloads(daemonSetRow)},
-	{"cronjob", "CronJob", "cronjobs.batch", readWorkloads(cronJobRow)},
-	{"job", "Job", "jobs.batch", readWorkloads(jobRow)},
+	{"deployment", "Deployment", "deployments.apps", readWorkloads(deploymentRow), oneWorkload(deploymentRow)},
+	{"statefulset", "StatefulSet", "statefulsets.apps", readWorkloads(statefulSetRow), oneWorkload(statefulSetRow)},
+	{"daemonset", "DaemonSet", "daemonsets.apps", readWorkloads(daemonSetRow), oneWorkload(daemonSetRow)},
+	{"cronjob", "CronJob", "cronjobs.batch", readWorkloads(cronJobRow), oneWorkload(cronJobRow)},
+	{"job", "Job", "jobs.batch", readWorkloads(jobRow), oneWorkload(jobRow)},
 }
 
 func workloadOptions() []string {
@@ -142,6 +147,15 @@ func readWorkloads[T any](row func(T) workload) func(context.Context, selection,
 			rows[i].kind = k
 		}
 		return rows, nil
+	}
+}
+
+// oneWorkload is row of an object that was read by its name.
+func oneWorkload[T any](row func(T) workload) func([]byte) (workload, error) {
+	return func(raw []byte) (workload, error) {
+		var item T
+		err := json.Unmarshal(raw, &item)
+		return row(item), err
 	}
 }
 
@@ -337,6 +351,7 @@ type jobCondition struct {
 	Type               string    `json:"type"`
 	Status             string    `json:"status"`
 	Reason             string    `json:"reason"`
+	Message            string    `json:"message"`
 	LastTransitionTime time.Time `json:"lastTransitionTime"`
 }
 
@@ -612,6 +627,11 @@ func workloadTable(all []workload, withNS bool) view.Table {
 		return cmp.Or(strings.Compare(a.meta.Namespace, b.meta.Namespace), cmp.Compare(order(a.kind), order(b.kind)),
 			strings.Compare(a.meta.Name, b.meta.Name))
 	})
+	return workloadRows(all, withNS)
+}
+
+// workloadRows is workloadTable for rows that are in an order of their own.
+func workloadRows(all []workload, withNS bool) view.Table {
 	t := view.Table{Columns: []view.Column{
 		whereColumn(withNS),
 		{Name: "kind"},

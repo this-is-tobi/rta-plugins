@@ -1,11 +1,11 @@
 // Command rta-plugin-kube is the read-first fast path onto a Kubernetes
 // cluster: which contexts this machine has, which namespaces, pods, workloads,
-// services and ingresses a cluster holds, one pod in detail, what a container
-// of it printed, and one composed overview — plus a small set of deliberate mutations: switching the
-// current context, restarting a workload's rollout, and minting (and revoking)
-// a scoped ServiceAccount identity for an agent to use instead of the
-// operator's own ambient kubeconfig (kube.serviceaccount.*, in
-// serviceaccount.go).
+// services and ingresses a cluster holds, one pod or one workload in detail,
+// what a container of a pod printed, and one composed overview — plus a small
+// set of deliberate mutations: switching the current context, restarting a
+// workload's rollout, and minting (and revoking) a scoped ServiceAccount
+// identity for an agent to use instead of the operator's own ambient kubeconfig
+// (kube.serviceaccount.*, in serviceaccount.go).
 //
 // Build it and put it on your $PATH as `rta-plugin-kube`:
 //
@@ -318,6 +318,7 @@ func Plugin() plugin.Plugin {
 			Help: "only pods that are not serving — Failed, Pending, Unknown, stuck terminating, or Running without every container ready"})...),
 		podShowCapability(),
 		workloadListCapability(),
+		workloadShowCapability(),
 		serviceListCapability(),
 		ingressListCapability(),
 		cap(plugin.Capability{
@@ -565,8 +566,14 @@ func Plugin() plugin.Plugin {
 			Safety:     plugin.Read,
 			Idempotent: true,
 			Detailed:   true,
-			Refresh:    overviewRefresh,
-			Run:        runOverview,
+			// The kind is left to the default of the page the row opens: they are all Deployments.
+			Actions: []plugin.Action{
+				{Key: "enter", Label: "show", Target: "kube.workload.show", Source: plugin.ActionRow, Bare: true,
+					Seed: map[string]string{"name": "deployment", "namespace": "namespace"}, Section: "deployments"},
+				{Key: "enter", Label: "show", Target: "kube.workload.show", Source: plugin.ActionRow, Bare: true,
+					Seed: map[string]string{"name": "deployment", "namespace": "namespace"}, Section: "rollouts"}},
+			Refresh: overviewRefresh,
+			Run:     runOverview,
 		}, overviewNSFields()...),
 		podLogCapability(),
 		rolloutRestartCapability(),
