@@ -14,7 +14,7 @@ godebug x509sslcertoverrideplatform=0
 
 require (
 	github.com/go-sql-driver/mysql v1.11.0
-	github.com/this-is-tobi/rta v0.89.0
+	github.com/this-is-tobi/rta v0.90.0
 )
 
 require (
