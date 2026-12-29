@@ -828,6 +828,99 @@ func TestAMergeRequestsPageSaysHowItEnded(t *testing.T) {
 	}
 }
 
+// A merge request from a fork runs its pipeline in the fork's project. Asked of
+// the target, its jobs were an address with nothing at it, and the page named no
+// project that pipeline.show could be given.
+func TestAForksPipelineIsReadInTheForksProject(t *testing.T) {
+	const unreadable = "could not be read — the pipeline is in the fork's project, which this identity cannot read"
+	const jobs = `[{"name":"unit","stage":"test"}]`
+	for name, tc := range map[string]struct {
+		pipeline string
+		answers  map[string]string
+		status   int // of a path with no answer
+		asked    []string
+		project  string // "" for no line
+		failed   string
+	}{
+		"a fork": {`"project_id":2`,
+			map[string]string{"/projects/2": `{"path_with_namespace":"ann/p"}`, "/projects/2/pipelines/9/jobs": jobs},
+			http.StatusNotFound, []string{"/projects/2", "/projects/2/pipelines/9/jobs"}, "ann/p", "test/unit"},
+		"a private fork": {`"project_id":2`, nil,
+			http.StatusNotFound, []string{"/projects/2", "/projects/2/pipelines/9/jobs"}, "", unreadable},
+		"a fork whose CI is kept to its members": {`"project_id":2`,
+			map[string]string{"/projects/2": `{"path_with_namespace":"ann/p"}`},
+			http.StatusForbidden, []string{"/projects/2", "/projects/2/pipelines/9/jobs"}, "ann/p", unreadable},
+		"the target's own": {`"project_id":1`, map[string]string{"/projects/1/pipelines/9/jobs": jobs},
+			http.StatusNotFound, []string{"/projects/1/pipelines/9/jobs"}, "", "test/unit"},
+		"the target's own, refused": {`"project_id":1`, nil,
+			http.StatusForbidden, []string{"/projects/1/pipelines/9/jobs"}, "",
+			"could not be read — the token may not read this: no detail given"},
+		"no project said": {`"ref":"main"`, map[string]string{"/projects/g%2Fp/pipelines/9/jobs": jobs},
+			http.StatusNotFound, []string{"/projects/g%2Fp/pipelines/9/jobs"}, "", "test/unit"},
+	} {
+		var asked []string
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			path := r.URL.EscapedPath()
+			switch path {
+			case "/projects/g%2Fp/merge_requests/7":
+				_, _ = w.Write([]byte(`{"iid":7,"title":"t","state":"opened","project_id":1,` +
+					`"head_pipeline":{"id":9,"status":"failed",` + tc.pipeline + `}}`))
+				return
+			case "/projects/g%2Fp/merge_requests/7/approvals":
+				_, _ = w.Write([]byte(`{}`))
+				return
+			}
+			asked = append(asked, path)
+			body, ok := tc.answers[path]
+			if !ok {
+				w.WriteHeader(tc.status)
+				return
+			}
+			_, _ = w.Write([]byte(body))
+		}))
+		t.Cleanup(srv.Close)
+		v, err := run(t, "gitlab.mr.show", map[string]any{"url": srv.URL, "token": fakeToken, "project": "g/p", "number": 7})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(asked, tc.asked) {
+			t.Errorf("%s: asked %q, want %q", name, asked, tc.asked)
+		}
+		got := map[string]view.Pair{}
+		for _, p := range v.(view.KeyValue).Pairs {
+			got[p.Key] = p
+		}
+		if got["failed"].Value != tc.failed || got["pipeline project"].Value != tc.project {
+			t.Errorf("%s: failed %q in project %q, want %q in %q", name,
+				got["failed"].Value, got["pipeline project"].Value, tc.failed, tc.project)
+		}
+		if tc.project != "" && got["pipeline project"].Status != view.GradePlain {
+			t.Errorf("%s: the fork's path is graded by its words", name)
+		}
+	}
+}
+
+// What GitLab failed to answer is not a fork that cannot be read: the line says
+// what happened.
+func TestAForksJobsThatFailToComeSayWhy(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.EscapedPath() == "/projects/g%2Fp/merge_requests/7" {
+			_, _ = w.Write([]byte(`{"iid":7,"state":"opened","project_id":1,` +
+				`"head_pipeline":{"id":9,"status":"failed","project_id":2}}`))
+			return
+		}
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	t.Cleanup(srv.Close)
+	v, err := run(t, "gitlab.mr.show", map[string]any{"url": srv.URL, "token": fakeToken, "project": "g/p", "number": 7})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := lineOf(t, v.(view.KeyValue), "failed").Value; !strings.Contains(got, "returned 500") {
+		t.Errorf("failed = %q, want the failure as it came", got)
+	}
+}
+
 // A pipeline's page is opened to find what failed, and the log says why: L on a
 // job reads it, with the job's own id and the project it is in. log.get names its
 // project in a grant and so takes it from no checkout: a row without that column
