@@ -220,6 +220,15 @@ func (s *session) graphql(ctx context.Context, query string, variables map[strin
 	return nil
 }
 
+// sign puts the token on a request, in the one header GitLab takes every kind
+// of token in: the token of a login made in a browser, which is what its own
+// program holds, is refused as a PRIVATE-TOKEN.
+func (s *session) sign(r *http.Request) {
+	if s.token != "" {
+		r.Header.Set("Authorization", "Bearer "+s.token)
+	}
+}
+
 // send is one request to u, the query given, its JSON answer decoded into out.
 func (s *session) send(ctx context.Context, method, u string, query url.Values, out any) (http.Header, *view.Error) {
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
@@ -233,9 +242,7 @@ func (s *session) send(ctx context.Context, method, u string, query url.Values, 
 	}
 	httpReq.Header.Set("Accept", "application/json")
 	httpReq.Header.Set("User-Agent", "rta-plugin-gitlab/"+version)
-	if s.token != "" {
-		httpReq.Header.Set("PRIVATE-TOKEN", s.token)
-	}
+	s.sign(httpReq)
 	resp, err := s.http.Do(httpReq)
 	if err != nil {
 		return nil, s.refused(err)

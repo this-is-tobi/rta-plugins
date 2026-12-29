@@ -181,9 +181,7 @@ func (s *session) trace(ctx context.Context, path string) (logEnd, *view.Error) 
 		return logEnd{}, view.Errorf("gitlab.url.invalid", "%v", err).WithInput("url")
 	}
 	httpReq.Header.Set("User-Agent", "rta-plugin-gitlab/"+version)
-	if s.token != "" {
-		httpReq.Header.Set("PRIVATE-TOKEN", s.token)
-	}
+	s.sign(httpReq)
 	resp, err := s.http.Do(httpReq)
 	if err != nil {
 		return logEnd{}, s.refused(err)

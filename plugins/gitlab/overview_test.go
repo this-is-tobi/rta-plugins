@@ -111,8 +111,8 @@ func newMorningGitLab(t *testing.T) *morningGitLab {
 
 func (g *morningGitLab) serve() *httptest.Server {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if got := r.Header.Get("PRIVATE-TOKEN"); got != g.token {
-			g.t.Errorf("%s arrived with PRIVATE-TOKEN %q, want %q", r.URL.EscapedPath(), got, g.token)
+		if got := tokenOf(r); got != g.token {
+			g.t.Errorf("%s arrived with the token %q, want %q", r.URL.EscapedPath(), got, g.token)
 		}
 		if r.Method != http.MethodGet || r.ContentLength != 0 {
 			g.t.Errorf("%s %s with %d bytes: the page only reads, by GET, and sends nothing", r.Method,
