@@ -127,6 +127,11 @@ var listCases = []listCase{
 			c.listIn(t, "services", ns, clusterService(t, ns, ns))
 		},
 		failWith: failList("services")},
+	{id: "kube.ingress.list", reason: "ingress", run: runIngressList, resource: "ingresses.networking.k8s.io", calls: 1,
+		seed: func(t *testing.T, c *scriptedCluster, ns string) {
+			c.listIn(t, "ingresses.networking.k8s.io", ns, ingressFx(t, ns, ns, obj{"defaultBackend": backendFx(ns, 80)}))
+		},
+		failWith: failList("ingresses.networking.k8s.io")},
 	{id: "kube.event.list", reason: "message", run: runEventList, resource: "events", calls: 1,
 		seed: func(t *testing.T, c *scriptedCluster, ns string) {
 			c.listIn(t, "events", ns, eventFx(t, ns, ns+"-0"))

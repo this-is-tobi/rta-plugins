@@ -82,7 +82,7 @@ func TestEveryListOfNamespacesCompletesOnAPress(t *testing.T) {
 	}
 	slices.Sort(got)
 	want := []string{
-		"kube.cert.list", "kube.deployment.list", "kube.event.list", "kube.metrics.pod", "kube.namespace.list",
+		"kube.cert.list", "kube.deployment.list", "kube.event.list", "kube.ingress.list", "kube.metrics.pod", "kube.namespace.list",
 		"kube.overview", "kube.pod.list", "kube.pvc.list", "kube.pvc.usage", "kube.quota.list",
 		"kube.service.list", "kube.serviceaccount.list", "kube.workload.list",
 	}
