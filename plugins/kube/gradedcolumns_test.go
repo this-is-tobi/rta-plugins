@@ -28,6 +28,7 @@ func TestOnlyTheColumnsWithACapacityBehindThemAreGraded(t *testing.T) {
 		// has left to give
 		"kube.metrics.node/cpu %",
 		"kube.metrics.node/memory %",
+		"kube.node.show/used %",
 		// used against the quota's hard limit
 		"kube.quota.list/%",
 	}
@@ -39,6 +40,8 @@ func TestOnlyTheColumnsWithACapacityBehindThemAreGraded(t *testing.T) {
 	// somebody who knows which one they are looking at.
 	ungraded := []string{"cpu 10s", "cpu 5m", "memory 10s", "memory 5m",
 		"io 10s", "io 5m"}
+	// What the pods of a node ask for: one that is asked for whole is packed well.
+	requested := []string{"kube.node.show/requested %", "kube.node.show/pods/cpu %", "kube.node.show/pods/memory %"}
 
 	// Both spellings of the two capabilities that have one. --all-namespaces
 	// prepends a column, so it is the only place a header could come to
@@ -50,6 +53,8 @@ func TestOnlyTheColumnsWithACapacityBehindThemAreGraded(t *testing.T) {
 		"kube.metrics.pod":      podMetricColumns(false),
 		"kube.metrics.pod/all":  podMetricColumns(true),
 		"kube.metrics.node":     nodeMetricColumns(),
+		"kube.node.show":        (&nodePage{}).resourceTable().Columns,
+		"kube.node.show/pods":   (&nodePage{}).podTable().Columns,
 		"kube.quota.list":       quotaColumns(false),
 		"kube.quota.list/all":   quotaColumns(true),
 		"kube.metrics.pressure": pressureColumns(),
@@ -75,6 +80,11 @@ func TestOnlyTheColumnsWithACapacityBehindThemAreGraded(t *testing.T) {
 	for _, cols := range [][]view.Column{podMetricColumns(true), quotaColumns(true)} {
 		if cols[0].Name != "namespace" {
 			t.Errorf("--all-namespaces puts %q first, not the namespace", cols[0].Name)
+		}
+	}
+	for _, key := range requested {
+		if got := byName[key]; got != view.KindPercent {
+			t.Errorf("%s is %q, want percent: a request is no usage and has no bad end", key, got)
 		}
 	}
 	for _, name := range ungraded {
