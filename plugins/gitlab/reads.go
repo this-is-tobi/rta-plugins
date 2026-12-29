@@ -87,6 +87,10 @@ type pipelineRep struct {
 	Status    string    `json:"status"`
 	CreatedAt time.Time `json:"created_at"`
 	WebURL    string    `json:"web_url"`
+
+	// ProjectID is the project the pipeline ran in: for a merge request from a
+	// fork it can be the fork's.
+	ProjectID int64 `json:"project_id"`
 }
 
 type mrRep struct {
@@ -107,6 +111,8 @@ type mrRep struct {
 	WebURL              string       `json:"web_url"`
 	References          refsRep      `json:"references"`
 
+	// ProjectID is the project the merge request is in: its target.
+	ProjectID int64 `json:"project_id"`
 	// MergeUser is who merged it, or who set it to merge by itself. MergedBy is
 	// the older name, and all an older GitLab says.
 	MergeUser *userRep   `json:"merge_user"`
@@ -582,8 +588,9 @@ func mrShowCapability() plugin.Capability {
 		Examples: []plugin.Example{{Title: "merge request 42", Inputs: map[string]any{"number": 42}}},
 		Description: "State, author, branches, size, who approved and how many approvals are still needed, and the head " +
 			"pipeline's status with the jobs that failed named. An open one says GitLab's own merge status; a merged or " +
-			"closed one when and by whom.",
-		Agent: "One merge request of `project` by `number` (its !iid): state, merge status or how it ended, approvals, size and the head pipeline, failed jobs named.",
+			"closed one when and by whom. A pipeline that ran in a fork is read there, and the page names the fork's " +
+			"project.",
+		Agent: "One merge request of `project` by `number` (its !iid): state, merge status or how it ended, approvals, size and the head pipeline, failed jobs named. A `pipeline project` line is a fork's: the `project` to give gitlab.pipeline.show for that pipeline.",
 		Run:   runMRShow,
 	},
 		plugin.Field{Name: "number", Type: plugin.Int, Required: true, Positional: true, Min: 1, Help: "the merge request's number, its !iid"},
@@ -634,12 +641,32 @@ func runMRShow(ctx context.Context, req plugin.Request) (view.View, error) {
 		if p := m.HeadPipeline; p != nil {
 			rows = append(rows, view.Pair{Key: "pipeline", Value: p.Status + " (#" + strconv.FormatInt(p.ID, 10) + ")",
 				Status: view.Grade(pipelineCell(p.Status).Value)})
+			// Asked of the target, a pipeline that ran in a fork is not there.
+			in, forked := path, p.ProjectID != 0 && p.ProjectID != m.ProjectID
+			if p.ProjectID != 0 {
+				in = "projects/" + strconv.FormatInt(p.ProjectID, 10)
+			}
+			// The answer names that project by number, and pipeline.show and
+			// log.get take a path.
+			if forked {
+				var fork projectRep
+				if s.get(ctx, in, nil, &fork) == nil && fork.PathWithNamespace != "" {
+					rows = append(rows, named("pipeline project", fork.PathWithNamespace))
+				}
+			}
 			if p.Status == "failed" {
 				var jobs []jobRep
 				q := url.Values{"scope[]": {"failed"}, "per_page": {"100"}}
-				if verr := s.get(ctx, path+"/pipelines/"+strconv.FormatInt(p.ID, 10)+"/jobs", q, &jobs); verr != nil {
+				verr := s.get(ctx, in+"/pipelines/"+strconv.FormatInt(p.ID, 10)+"/jobs", q, &jobs)
+				switch {
+				// A private fork answers 404 or 403 to whoever is no member of
+				// it: an address with nothing at it says less than whose it is.
+				case verr != nil && forked && (verr.Code == "gitlab.notfound" || verr.Code == "gitlab.denied"):
+					rows = append(rows, view.Pair{Key: "failed",
+						Value: view.CouldNotRead("the pipeline is in the fork's project, which this identity cannot read")})
+				case verr != nil:
 					rows = append(rows, view.Pair{Key: "failed", Value: view.CouldNotRead(verr.Message)})
-				} else if len(jobs) > 0 {
+				case len(jobs) > 0:
 					names := make([]string, 0, len(jobs))
 					for _, j := range jobs {
 						names = append(names, j.Stage+"/"+j.Name)
