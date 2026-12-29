@@ -234,10 +234,7 @@ func (c restartCall) how(desired int) string {
 
 // progress is the call that shows how far the rollout is.
 func (c restartCall) progress() string {
-	if c.kind == "deployment" {
-		return callIn(c.selection, "kube.deployment.list") + " shows how many of its pods are up to date"
-	}
-	return callIn(c.selection, "kube.pod.list") + " shows how old each of its pods is"
+	return callIn(c.selection, "kube.workload.list") + " shows how many of its pods are updated"
 }
 
 // unread is the failure of reading the workload, for whoever can act on it.
@@ -246,13 +243,9 @@ func (c restartCall) unread(verr *view.Error) *view.Error {
 	case "kube.denied":
 		return verr.WithHint(deniedHint(c.selection, verr))
 	case "kube.notfound":
-		hint := callIn(c.selection, "kube.pod.list") + " lists the pods there are, each named after its workload"
-		if c.kind == "deployment" {
-			hint = callIn(c.selection, "kube.deployment.list") + " lists the ones there are, and " +
-				c.sf.InputName("kind") + " says it is a statefulset or a daemonset"
-		}
 		return view.Errorf("kube.rollout.notfound", "no %s named %q in namespace %q", c.kind, c.name, c.Namespace).
-			WithHint(hint).WithInput("name")
+			WithHint(callIn(c.selection, "kube.workload.list") + " lists the ones there are, each with the kind that " +
+				c.sf.InputName("kind") + " takes").WithInput("name")
 	}
 	return verr
 }

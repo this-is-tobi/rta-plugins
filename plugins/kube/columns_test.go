@@ -38,6 +38,7 @@ func TestAnObjectIsNamedByItsNameAndNotByWhereItIs(t *testing.T) {
 	wide := map[string]hints{
 		"kube.pod.list":            {title: "pod", spare: "node"},
 		"kube.deployment.list":     {title: "deployment", spare: "available"},
+		"kube.workload.list":       {title: "name", spare: "detail"},
 		"kube.event.list":          {title: "namespace", spare: "first seen, count"},
 		"kube.quota.list":          {title: "quota"},
 		"kube.pvc.list":            {title: "pvc", spare: "requested, storage class"},
@@ -57,7 +58,7 @@ func TestAnObjectIsNamedByItsNameAndNotByWhereItIs(t *testing.T) {
 			// call named it, and every row then says the same, so it goes first.
 			case "kube.serviceaccount.list":
 				want.spare = "Namespace"
-			case "kube.pod.list", "kube.deployment.list":
+			case "kube.pod.list", "kube.deployment.list", "kube.workload.list":
 				want.spare = "namespace, " + want.spare
 			case "kube.event.list":
 				want.title = "last seen"

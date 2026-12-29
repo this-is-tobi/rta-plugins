@@ -20,8 +20,8 @@ import (
 // The lists of objects take their namespace as a list, and read each namespace of
 // it with a call of its own, the way kube.overview does: a credential bound by a
 // Role in each namespace is refused a list across namespaces, and a fence is
-// meant to keep the read inside what the connection reaches. These tests hold the
-// eight of them to the same properties, with a kubectl that logs its calls.
+// meant to keep the read inside what the connection reaches. These tests hold
+// each of them to the same properties, with a kubectl that logs its calls.
 
 // listCase is one of the lists, and what it costs and reads per namespace.
 type listCase struct {
@@ -113,6 +113,15 @@ var listCases = []listCase{
 			c.listIn(t, "deployments", ns, depFx(t, ns, ns, 2, 2))
 		},
 		failWith: failList("deployments")},
+	{id: "kube.workload.list", reason: "name", run: runWorkloadList, resource: "deployments.apps", calls: 5,
+		seed: func(t *testing.T, c *scriptedCluster, ns string) {
+			c.listIn(t, "deployments.apps", ns, depFx(t, ns, ns, 2, 2))
+		},
+		failWith: func(t *testing.T, c *scriptedCluster, ns, stderr string) {
+			for _, k := range workloadKinds {
+				c.failInWith(t, k.resource, ns, stderr)
+			}
+		}},
 	{id: "kube.event.list", reason: "message", run: runEventList, resource: "events", calls: 1,
 		seed: func(t *testing.T, c *scriptedCluster, ns string) {
 			c.listIn(t, "events", ns, eventFx(t, ns, ns+"-0"))

@@ -642,6 +642,10 @@ func classify(ctx context.Context, err error, stderr string, args []string, sf p
 	// kube.notfound. It was read with the transport's failures, as a cluster
 	// that did not answer, which hid the hint and took the whole cluster for
 	// down.
+	case strings.Contains(low, "doesn't have a resource type"):
+		return view.Errorf(kindUnserved, "%s", msg).
+			WithHint("this cluster does not serve it, or the credential may not ask what is served; `kubectl api-resources` " +
+				"is the same question without this plugin in the way")
 	case strings.Contains(low, "not found"), strings.Contains(low, "server could not find"):
 		return view.Errorf("kube.notfound", "%s", msg)
 	case msg != "":
@@ -649,6 +653,10 @@ func classify(ctx context.Context, err error, stderr string, args []string, sf p
 	}
 	return view.Errorf("kube.failed", "kubectl %s failed: %v", strings.Join(args, " "), err)
 }
+
+// kindUnserved is the code of a read of a kind the cluster has no resource type for,
+// which a list of several kinds takes for an answer: there are none.
+const kindUnserved = "kube.kind.unserved"
 
 // transportWords are the ways kubectl words a request that never got an answer
 // from the API server and that the cases above do not already read. The first
@@ -832,6 +840,7 @@ type meta struct {
 	Namespace         string            `json:"namespace"`
 	CreationTimestamp time.Time         `json:"creationTimestamp"`
 	DeletionTimestamp *time.Time        `json:"deletionTimestamp,omitempty"`
+	Generation        int64             `json:"generation,omitempty"`
 	Finalizers        []string          `json:"finalizers,omitempty"`
 	Labels            map[string]string `json:"labels,omitempty"`
 }

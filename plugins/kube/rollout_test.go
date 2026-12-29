@@ -81,12 +81,12 @@ func TestARestartIsAskedForAndSaysWhereToWatchIt(t *testing.T) {
 		pods, how, see string
 	}{
 		{"deployment", webServing, "2/3 ready", "a few at a time (RollingUpdate, maxUnavailable 25%, maxSurge 1)",
-			"`rta kube deployment list --namespace shop --context homelab` shows how many of its pods are up to date"},
+			"`rta kube workload list --namespace shop --context homelab` shows how many of its pods are updated"},
 		{"statefulset", dbServing, "3/3 ready", "one at a time, from the last (RollingUpdate)",
-			"`rta kube pod list --namespace shop --context homelab` shows how old each of its pods is"},
+			"`rta kube workload list --namespace shop --context homelab` shows"},
 		{"daemonset", `{"spec":{"updateStrategy":{"type":"RollingUpdate","rollingUpdate":{"maxUnavailable":1,"maxSurge":0}}},` +
 			`"status":{"desiredNumberScheduled":5,"numberReady":4}}`, "4/5 ready", "a few at a time (RollingUpdate, maxUnavailable 1, maxSurge 0)",
-			"`rta kube pod list --namespace shop --context homelab` shows"},
+			"`rta kube workload list --namespace shop --context homelab` shows"},
 	} {
 		k := newVerbKubectl(t).says(t, "get", tc.found).says(t, "rollout", "restarted\n")
 		v, err := restart(t, plugin.SurfaceCLI, false, with(webDeployment, "kind", tc.kind, "context", "homelab"))
@@ -247,10 +247,10 @@ func TestARestartThatFailsSaysWhoCanActOnIt(t *testing.T) {
 		{name: "a deployment that is not there", kind: "deployment", k: func() verbKubectl {
 			return newVerbKubectl(t).fails(t, "get", `Error from server (NotFound): deployments.apps "web" not found`)
 		}, code: "kube.rollout.notfound", input: "name", message: `no deployment named "web" in namespace "shop"`,
-			hint: `kube_deployment_list {"namespace":["shop"]}` + "` lists the ones there are, and the \"kind\" argument says it is a statefulset or a daemonset"},
+			hint: `kube_workload_list {"namespace":["shop"]}` + "` lists the ones there are, each with the kind that the \"kind\" argument takes"},
 		{name: "a daemonset that is not there", kind: "daemonset", k: func() verbKubectl {
 			return newVerbKubectl(t).fails(t, "get", `Error from server (NotFound): daemonsets.apps "web" not found`)
-		}, code: "kube.rollout.notfound", input: "name", message: `no daemonset named "web" in namespace "shop"`, hint: "kube_pod_list"},
+		}, code: "kube.rollout.notfound", input: "name", message: `no daemonset named "web" in namespace "shop"`, hint: "kube_workload_list"},
 	} {
 		tc.k()
 		_, err := restart(t, plugin.SurfaceMCP, false, with(webDeployment, "kind", tc.kind))
@@ -285,7 +285,7 @@ func TestARestartWithNoAnswerIsLookedAtBeforeItIsMadeAgain(t *testing.T) {
 		if err == nil {
 			t.Fatalf("%s: it was restarted", name)
 		}
-		if verr := asViewError(t, err); !strings.Contains(verr.Hint, "it may have been taken: look before asking again — `kube_deployment_list {\"namespace\":[\"shop\"]}`") {
+		if verr := asViewError(t, err); !strings.Contains(verr.Hint, "it may have been taken: look before asking again — `kube_workload_list {\"namespace\":[\"shop\"]}`") {
 			t.Errorf("%s: %s: %s\n  %s", name, verr.Code, verr.Message, verr.Hint)
 		}
 	}
