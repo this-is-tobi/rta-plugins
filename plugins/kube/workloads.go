@@ -602,27 +602,16 @@ func desired(d deploymentItem) int {
 	return *d.Spec.Replicas
 }
 
-func runDeploymentList(ctx context.Context, req plugin.Request) (view.View, error) {
-	l, verr := listingOf(req)
-	if verr != nil {
-		return nil, verr
-	}
-	deps, unread, verr := readListing(ctx, l, fetchDeployments)
-	if verr != nil {
-		return nil, verr
-	}
-	t := withEmpty(deploymentTable(deps, l.wide()), "no deployments in "+l.scopeWords())
-	return withUnread(t, unread, 1), nil
-}
-
-func deploymentTable(deps []deploymentItem, several bool) view.Table {
+// deploymentTable is the Deployments kube.overview names, each with the numbers its
+// controller reports.
+func deploymentTable(deps []deploymentItem) view.Table {
 	// Up to date is never given up. A rollout of three stuck on an image that does
 	// not start keeps the pods it was to replace, so ready says 3/3 and available
 	// 3, and only this column says that the new ones never came. Of a single
 	// replica it says nothing: the one new pod counts whether it starts or not, and
 	// it is kube.overview, which reads the conditions, that names such a rollout.
 	t := view.Table{Columns: []view.Column{
-		whereColumn(several),
+		whereColumn(true),
 		{Name: "deployment", Role: view.RoleTitle},
 		{Name: "ready"},
 		{Name: "up to date", Kind: view.KindNumber},

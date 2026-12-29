@@ -317,25 +317,6 @@ func Plugin() plugin.Plugin {
 		}, append(nsFields(), plugin.Field{Name: "unhealthy", Type: plugin.Bool,
 			Help: "only pods that are not serving — Failed, Pending, Unknown, stuck terminating, or Running without every container ready"})...),
 		podShowCapability(),
-		cap(plugin.Capability{
-			ID:       "kube.deployment.list",
-			Title:    "Deployments",
-			Summary:  "Deployments in one namespace or several, with how many replicas are actually ready",
-			Keywords: []string{"rollout", "workloads", "apps", "scale"},
-			Examples: []plugin.Example{
-				{Title: "one namespace's deployments", Inputs: map[string]any{"namespace": []string{"production"}}},
-			},
-			Description: "Ready against desired, which is the number that says whether a " +
-				"rollout finished. " + namespaceWords,
-			Safety:     plugin.Read,
-			Idempotent: true,
-			Scope:      "namespace",
-			// Asked in a line and not run at the press: every pod of the workload is
-			// replaced, and the row beside the one meant is another workload.
-			Actions: []plugin.Action{{Key: "R", Label: "restart", Target: "kube.rollout.restart", Source: plugin.ActionRow,
-				Seed: map[string]string{"name": "deployment", "namespace": "namespace"}, Confirm: true}},
-			Run: runDeploymentList,
-		}, nsFields()...),
 		workloadListCapability(),
 		serviceListCapability(),
 		ingressListCapability(),

@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -336,32 +335,6 @@ func TestAWorkloadIsCompletedByItsKind(t *testing.T) {
 		values := map[string]any{"namespace": "shop", "kind": kind}
 		if got := name.LiveCandidates(t.Context(), saReq(plugin.SurfaceCLI, false, values)); !slices.Equal(got, []string{want}) {
 			t.Errorf("the kind %q offers %q, want %q", kind, got, want)
-		}
-	}
-}
-
-// A deployment is restarted from its row once the line that asks has been answered, in the
-// namespace of the row, which is on it however the deployments were listed.
-func TestADeploymentIsRestartedFromItsRow(t *testing.T) {
-	want := []plugin.Action{{Key: "R", Label: "restart", Target: "kube.rollout.restart", Source: plugin.ActionRow, Confirm: true,
-		Seed: map[string]string{"name": "deployment", "namespace": "namespace"}}}
-	if got := capabilityNamed(t, "kube.deployment.list").Actions; !reflect.DeepEqual(got, want) {
-		t.Fatalf("kube.deployment.list actions = %+v, want %+v", got, want)
-	}
-	c := newScriptedCluster(t)
-	c.list(t, "deployments", depFx(t, "shop", "web", 2, 2))
-	for _, values := range []map[string]any{{"namespace": []string{"shop"}}, nil, {"all-namespaces": true}} {
-		v, err := runDeploymentList(context.Background(), saReq(plugin.SurfaceTUI, false, values))
-		if err != nil {
-			t.Fatal(err)
-		}
-		table := v.(view.Table)
-		row := map[string]string{}
-		for i, col := range table.Columns {
-			row[col.Name] = table.Rows[0][i]
-		}
-		if row["deployment"] != "web" || row["namespace"] != "shop" || row["ready"] != "2/2" {
-			t.Errorf("%v: the row is %v, want the deployment and its namespace", values, row)
 		}
 	}
 }

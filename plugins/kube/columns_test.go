@@ -37,7 +37,6 @@ func hintsOf(t view.Table) hints {
 func TestAnObjectIsNamedByItsNameAndNotByWhereItIs(t *testing.T) {
 	wide := map[string]hints{
 		"kube.pod.list":            {title: "pod", spare: "node"},
-		"kube.deployment.list":     {title: "deployment", spare: "available"},
 		"kube.workload.list":       {title: "name", spare: "detail"},
 		"kube.service.list":        {title: "service", spare: "address, external, type"},
 		"kube.ingress.list":        {title: "ingress", spare: "address, class, tls"},
@@ -60,7 +59,7 @@ func TestAnObjectIsNamedByItsNameAndNotByWhereItIs(t *testing.T) {
 			// call named it, and every row then says the same, so it goes first.
 			case "kube.serviceaccount.list":
 				want.spare = "Namespace"
-			case "kube.pod.list", "kube.deployment.list", "kube.workload.list":
+			case "kube.pod.list", "kube.workload.list":
 				want.spare = "namespace, " + want.spare
 			case "kube.event.list":
 				want.title = "last seen"
@@ -104,7 +103,7 @@ func TestAStuckRolloutIsNeverGivenUp(t *testing.T) {
 	stuck := deploymentItem{Metadata: meta{Name: "checkout", Namespace: "production"}}
 	stuck.Spec.Replicas = &wanted
 	stuck.Status.ReadyReplicas, stuck.Status.AvailableReplicas, stuck.Status.UpdatedReplicas = 3, 3, 1
-	table := deploymentTable([]deploymentItem{stuck}, true)
+	table := deploymentTable([]deploymentItem{stuck})
 
 	kept := map[string]string{}
 	for i, c := range table.Columns {

@@ -53,7 +53,6 @@ func TestAnEmptyListingSaysWhatItLookedAtAndFound(t *testing.T) {
 		{"pods", runPodList, map[string]any{"namespace": "demo"}, []string{"no pods", "namespace demo"}},
 		{"pods everywhere", runPodList, map[string]any{"all-namespaces": true}, []string{"no pods", "any namespace"}},
 		{"pods in the context's namespace", runPodList, map[string]any{}, []string{"no pods", "the current namespace"}},
-		{"deployments", runDeploymentList, map[string]any{"namespace": "demo"}, []string{"no deployments", "namespace demo"}},
 		{"warning events", runEventList, map[string]any{"namespace": "demo"}, []string{"no warning events", "namespace demo", "--normal"}},
 		{"events of every type", runEventList, map[string]any{"namespace": "demo", "normal": true}, []string{"no events", "namespace demo"}},
 		{"volume claims", runPVCList, map[string]any{"namespace": "demo"}, []string{"no persistent volume claims", "namespace demo"}},

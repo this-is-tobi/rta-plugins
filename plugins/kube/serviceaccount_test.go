@@ -203,7 +203,7 @@ func TestProvisionDryRunNeverTouchesTheCluster(t *testing.T) {
 	k := newVerbKubectl(t)
 	v, err := runServiceAccountProvision(context.Background(), saReq(plugin.SurfaceCLI, true, map[string]any{
 		"name": "agent-a", "namespace": "team-prod",
-		"grant": []string{"kube.pod.list", "kube.deployment.list"},
+		"grant": []string{"kube.pod.list", "kube.workload.list"},
 		"ttl":   "15m",
 	}))
 	if err != nil {
