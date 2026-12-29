@@ -53,14 +53,14 @@
 //
 // # Reading several namespaces
 //
-// cnpg.list, cnpg.backup.list and cnpg.storage take a list of namespaces and a
-// list of clusters, and read each namespace with a call of its own (see
-// namespaces.go). That is how a tile on a connection fenced to several of them
-// names those:
+// cnpg.overview, cnpg.list, cnpg.backup.list and cnpg.storage take a list of
+// namespaces and a list of clusters, and read each namespace with a call of its
+// own (see namespaces.go). That is how a tile on a connection fenced to several of
+// them names those:
 //
 //	dashboard:
 //	  tiles:
-//	    - id: cnpg.list
+//	    - id: cnpg.overview
 //	      profile: staging
 //	      with: {namespace: [shop-web, shop-billing]}
 package main
@@ -158,7 +158,7 @@ func namespacesField() plugin.Field {
 		Live: true, Suggest: suggestNamespaces}
 }
 
-// listsBelongInTheCall is the sentence the three reads that take lists carry for
+// listsBelongInTheCall is the sentence the reads that take lists carry for
 // whoever would write one in the configuration.
 //
 // `namespace` and `cluster` are one config key for every capability that
@@ -363,17 +363,10 @@ func Plugin() plugin.Plugin {
 					namespacesField(),
 					allNamespacesField(),
 				},
-				// enter on a row opens the page the row is the summary of. A backup is asked for
-				// where the Backup column says there is none or that the last is old, and asks
-				// first: each one is a full copy.
-				Actions: []plugin.Action{
-					{Key: "enter", Label: "show", Target: "cnpg.status", Source: plugin.ActionRow,
-						Bare: true, Seed: map[string]string{"cluster": "Cluster", "namespace": "Namespace"}},
-					{Key: "B", Label: "back up", Target: "cnpg.backup.request", Source: plugin.ActionRow,
-						Confirm: true, Seed: map[string]string{"cluster": "Cluster", "namespace": "Namespace"}},
-				},
-				Run: runList,
+				Actions: listKeys(""),
+				Run:     runList,
 			}),
+			overviewCapability(),
 			cap(plugin.Capability{
 				ID: "cnpg.status", Title: "Postgres cluster", Summary: "One cluster in depth: instances, replication, backups, storage",
 				Keywords: []string{"primary", "replicas", "failover", "switchover", "lag", "wal"},
@@ -433,10 +426,21 @@ func Plugin() plugin.Plugin {
 	}
 }
 
-func runList(ctx context.Context, req plugin.Request) (view.View, error) {
+// clusterReading is the clusters a call is about, read once for cnpg.list, which draws
+// them, and for cnpg.overview, which counts them: a cluster the one holds and the other
+// does not would be a fleet that is fine on one page and not on the next.
+type clusterReading struct {
+	reading[clusterList]
+	// asked is the scope as the call gave it, and names the clusters it keeps, none
+	// meaning every one.
+	asked selection
+	names []string
+}
+
+func readClusters(ctx context.Context, req plugin.Request) (clusterReading, *view.Error) {
 	s, names, verr := listingOf(req)
 	if verr != nil {
-		return nil, verr
+		return clusterReading{}, verr
 	}
 	// One name is asked of the API server and not filtered here, as storage does
 	// for a volume's label: the cluster a call is not about is not read to be
@@ -461,8 +465,48 @@ func runList(ctx context.Context, req plugin.Request) (view.View, error) {
 		return fetch[clusterList](ctx, scope, clusterCRD, "", extra...)
 	}))
 	if verr != nil {
-		return nil, verr
+		return clusterReading{}, verr
 	}
+	if len(names) > 1 {
+		for i := range r.outcomes {
+			items := &r.outcomes[i].got.Items
+			*items = slices.DeleteFunc(*items, func(c cluster) bool { return !slices.Contains(names, c.Metadata.Name) })
+		}
+	}
+	readWindows(ctx, r.outcomes)
+	return clusterReading{reading: r, asked: s, names: names}, nil
+}
+
+// clusters is every cluster the call is about, in the order they were read.
+func (r clusterReading) clusters() []cluster {
+	var out []cluster
+	for _, o := range r.outcomes {
+		if o.err == nil {
+			out = append(out, o.got.Items...)
+		}
+	}
+	return out
+}
+
+// missing is the clusters the call names and that are nowhere it looked.
+//
+// Only for a list: one name that is not there is the sentence of an empty answer
+// (emptyClusters). And only for what was read: a name not found in the namespaces that
+// answered may be in one that did not.
+func (r clusterReading) missing() []string {
+	if len(r.names) < 2 || !r.answered() {
+		return nil
+	}
+	found := map[string]bool{}
+	for _, c := range r.clusters() {
+		found[c.Metadata.Name] = true
+	}
+	return slices.DeleteFunc(slices.Clone(r.names), func(name string) bool { return found[name] })
+}
+
+// listTable is a table of clusters with no row yet, for listRow to fill. unread is
+// the namespaces it will have a row for because they could not be read.
+func listTable(unread []outcome[clusterList]) view.Table {
 	// What a narrow tile keeps is decided by the order of these columns and by
 	// Priority (the host's glance rules, glance.go in rta): the one the row is read
 	// by always stays, the plain ones go from the last to the first, and the one
@@ -475,58 +519,66 @@ func runList(ctx context.Context, req plugin.Request) (view.View, error) {
 	// The namespace is a column in every read, where the plugin's other listings
 	// have it only over several (leading): it is half of what a row is, and the page
 	// a row opens is asked for by the two cells.
-	t := view.Table{Columns: []view.Column{
+	return view.Table{Columns: []view.Column{
 		{Name: "Namespace"},
-		problemCol("Cluster", r.unread),
+		problemCol("Cluster", unread),
 		{Name: "Status", Kind: view.KindStatus},
 		{Name: "Backup"},
 		{Name: "Ready"},
 		{Name: "Primary", Priority: 1},
 		{Name: "Phase", Priority: 2},
 	}}
+}
+
+// listRow is the row of c under the columns of listTable.
+func listRow(c cluster) []view.Cell {
+	// The grade goes with the words: a cluster being set up does not lead with one.
+	verdict := c.verdict(func(f finding) string { return f.what })
+	return []view.Cell{view.Plain(c.Metadata.Namespace), view.Plain(c.Metadata.Name), view.Status(verdict.Value, verdict.Status),
+		view.Plain(c.backupCell()), view.Plain(c.ready()), view.Plain(c.Status.CurrentPrimary),
+		view.Plain(shortPhase(c.Status.Phase))}
+}
+
+// listKeys is the keys on a row of listTable, in the section given or on the whole
+// page: enter opens the page the row is the summary of. A backup is asked for where the
+// Backup column says there is none or that the last is old, and asks first: each one is a
+// full copy.
+func listKeys(section string) []plugin.Action {
+	of := map[string]string{"cluster": "Cluster", "namespace": "Namespace"}
+	return []plugin.Action{
+		{Key: "enter", Label: "show", Target: "cnpg.status", Source: plugin.ActionRow, Bare: true, Seed: of, Section: section},
+		{Key: "B", Label: "back up", Target: "cnpg.backup.request", Source: plugin.ActionRow, Confirm: true, Seed: of, Section: section},
+	}
+}
+
+func runList(ctx context.Context, req plugin.Request) (view.View, error) {
+	r, verr := readClusters(ctx, req)
+	if verr != nil {
+		return nil, verr
+	}
+	t := listTable(r.unread)
 	// A namespace that could not be read, and a named cluster found nowhere,
 	// are rows of their own where they would have been: the phase is the prose
 	// column, and the warning under the table carries the same words to a tile
 	// too narrow to keep it.
-	found := map[string]bool{}
-	clusters := 0
-	kept := func(c cluster) bool { return len(names) < 2 || slices.Contains(names, c.Metadata.Name) }
-	readWindows(ctx, r.outcomes, kept)
 	for _, o := range r.outcomes {
 		if o.err != nil {
 			t.Rows = append(t.Rows, []string{o.scope.namespace, "", "fail — not read", "", "", "", o.reason()})
 			continue
 		}
 		for _, c := range o.got.Items {
-			if !kept(c) {
-				continue
-			}
-			found[c.Metadata.Name] = true
-			clusters++
-			// The grade goes with the words: a cluster being set up does not lead
-			// with one.
-			verdict := c.verdict(func(f finding) string { return f.what })
-			t.Add(view.Plain(c.Metadata.Namespace), view.Plain(c.Metadata.Name), view.Status(verdict.Value, verdict.Status),
-				view.Plain(c.backupCell()), view.Plain(c.ready()), view.Plain(c.Status.CurrentPrimary),
-				view.Plain(shortPhase(c.Status.Phase)))
+			t.Add(listRow(c)...)
 		}
 	}
-	// Only for a list: one name that is not there is the empty sentence below, as
-	// it always was. And only for what was read: a name not found in the
-	// namespaces that answered may be in one that did not.
-	if len(names) > 1 && r.answered() {
-		for _, name := range names {
-			if !found[name] {
-				t.Rows = append(t.Rows, []string{r.read.nowhere(), name, "warn — not found", "", "", "", "not found in " + r.read.where()})
-			}
-		}
+	for _, name := range r.missing() {
+		t.Rows = append(t.Rows, []string{r.read.nowhere(), name, "warn — not found", "", "", "", "not found in " + r.read.where()})
 	}
 	// The clusters there are, and not the rows that say what could not be read or
 	// was not found: those are not clusters, and a total that counted them would
 	// be a count of clusters that is wrong by exactly the failures.
-	t.Total = clusters
+	t.Total = len(r.clusters())
 	if len(t.Rows) == 0 {
-		t.Empty = emptyClusters(names, r.read)
+		t.Empty = emptyClusters(r.names, r.read)
 	}
 	t.Warnings = r.warnings()
 	return t, nil
@@ -919,11 +971,23 @@ func backupLine(c cluster, p pointers) string {
 // mechanisms the operator runs itself and says nothing of the plugin's backups
 // (recordIsRead).
 func (c cluster) backupCell() string {
+	if c.archivingFailing() {
+		return "failing"
+	}
+	if word := c.backupWord(); word != "" {
+		return word
+	}
+	success, _ := c.lastSuccess()
+	return age(success.at) + " ago"
+}
+
+// backupWord is what there is to say of the backups themselves in place of the age of the
+// last good one, and "" where that age is the answer. The archiving is not in it, which
+// cnpg.overview says on a line of its own.
+func (c cluster) backupWord() string {
 	success, ever := c.lastSuccess()
 	lastFail, failedOnce := c.lastFailure()
 	switch {
-	case c.archivingFailing():
-		return "failing"
 	case !ever && !c.backupConfigured():
 		return "none"
 	case !c.recordIsRead():
@@ -935,7 +999,7 @@ func (c cluster) backupCell() string {
 	case failedOnce && lastFail.After(success.at):
 		return "failing"
 	}
-	return age(success.at) + " ago"
+	return ""
 }
 
 // groundTruthPointer is the clause that sends somebody to the Backup objects,

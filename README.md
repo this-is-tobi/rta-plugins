@@ -15,7 +15,7 @@ The first-party plugins for [rta](https://github.com/this-is-tobi/rta), and the 
 | [`vault`](./plugins/vault/) | HashiCorp Vault | 20 |
 | [`openstack`](./plugins/openstack/) | OpenStack: servers, networks, security groups, floating addresses, volumes and quota usage of one project, with servers powered and volumes snapshotted behind a grant — stdlib HTTP against the catalog Keystone returns, with an application credential | 10 |
 | [`kube`](./plugins/kube/) | Kubernetes, through the `kubectl` you already have | 24 |
-| [`cnpg`](./plugins/cnpg/) | CloudNativePG: clusters, their health, replication, backups and volumes, and asking for a backup now | 6 |
+| [`cnpg`](./plugins/cnpg/) | CloudNativePG: clusters at a glance, their health, replication, backups and volumes, and asking for a backup now | 7 |
 | [`docker`](./plugins/docker/) | Containers, their logs, images and volumes over the local daemon socket | 10 |
 | [`gitlab`](./plugins/gitlab/) | GitLab: projects, issues, merge requests with their approvals and pipelines, CI pipelines and their jobs, retried or cancelled behind a grant, job logs behind a grant, and releases — stdlib HTTP against the REST API, acting as the token it is given | 13 |
 | [`keycloak`](./plugins/keycloak/) | Keycloak: users, clients, roles, flows, sessions and events, and a realm graded against named controls — stdlib HTTP against the Admin REST API, acting as a service account, never an administrator | 12 |

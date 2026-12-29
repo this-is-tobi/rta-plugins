@@ -18,14 +18,14 @@ import (
 	"github.com/this-is-tobi/rta/pkg/plugin"
 )
 
-// The namespaces and the clusters of cnpg.list, cnpg.backup.list and cnpg.storage
-// are lists, completed on a press of the key a name at a time. The host calls the
+// The namespaces and the clusters of cnpg.overview, cnpg.list, cnpg.backup.list and
+// cnpg.storage are lists, completed on a press of the key a name at a time. The host calls the
 // Suggest the way press does: what the call resolves to, with the name being typed
 // under the field's own name as a string, and holds the answer to the connection's
 // fence. The capabilities that act on one cluster keep their single names and
 // complete them as before.
 
-var listings = []string{"cnpg.list", "cnpg.backup.list", "cnpg.storage"}
+var listings = []string{"cnpg.overview", "cnpg.list", "cnpg.backup.list", "cnpg.storage"}
 
 // clustersIn is the clusters of one namespace as `kubectl get clusters -o json`
 // prints them.

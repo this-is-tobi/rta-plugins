@@ -73,12 +73,12 @@ func readWindow(ctx context.Context, s selection, c *cluster) (unread string) {
 //
 // One call for each scope the clusters were read in, whatever the number of clusters
 // and of stores, and none for a scope where no cluster names one: a fleet on the
-// in-tree mechanism pays nothing for this. kept is which clusters the listing shows, so
-// that one it filters out asks for nothing.
-func readWindows(ctx context.Context, outs []outcome[clusterList], kept func(cluster) bool) {
+// in-tree mechanism pays nothing for this. outs holds the clusters the listing shows and
+// no other, so that one it filters out asks for nothing.
+func readWindows(ctx context.Context, outs []outcome[clusterList]) {
 	var scopes []selection
 	for _, o := range outs {
-		if o.err == nil && slices.ContainsFunc(o.got.Items, func(c cluster) bool { return kept(c) && c.objectStoreName() != "" }) {
+		if o.err == nil && slices.ContainsFunc(o.got.Items, func(c cluster) bool { return c.objectStoreName() != "" }) {
 			scopes = append(scopes, o.scope)
 		}
 	}

@@ -258,7 +258,7 @@ func TestANamespaceListIsSortedOnceEachAndBlanksAreDropped(t *testing.T) {
 func TestAListOfNamespacesBesideEveryNamespaceIsRefusedAsAmbiguous(t *testing.T) {
 	stub := servesPerNamespace(t, nil, nil, "")
 	for name, run := range map[string]func(context.Context, plugin.Request) (view.View, error){
-		"cnpg.list": runList, "cnpg.backup.list": runBackupList, "cnpg.storage": runStorage,
+		"cnpg.overview": runOverview, "cnpg.list": runList, "cnpg.backup.list": runBackupList, "cnpg.storage": runStorage,
 	} {
 		_, err := run(context.Background(), req(map[string]any{"namespace": []string{"a", "b"}, "all-namespaces": true}))
 		if got := asViewError(t, err).Code; got != "cnpg.namespace.ambiguous" {
@@ -554,7 +554,7 @@ func TestMoreThanThirtyNamespacesOrClustersIsRefusedAndNothingIsAsked(t *testing
 		{"cluster", "clusters", "cnpg.clusters.toomany"},
 	} {
 		for name, run := range map[string]func(context.Context, plugin.Request) (view.View, error){
-			"cnpg.list": runList, "cnpg.backup.list": runBackupList, "cnpg.storage": runStorage,
+			"cnpg.overview": runOverview, "cnpg.list": runList, "cnpg.backup.list": runBackupList, "cnpg.storage": runStorage,
 		} {
 			for _, sf := range []plugin.Surface{plugin.SurfaceCLI, plugin.SurfaceMCP} {
 				_, err := run(context.Background(), req(map[string]any{tc.input: namespacesNamed(reached)}).WithSurface(sf))
@@ -615,7 +615,7 @@ func TestANameThatWouldBeReadAsAFlagInAListIsRefusedBeforeAnythingIsAsked(t *tes
 
 func TestTheHostHoldsEveryElementOfTheListsToTheFence(t *testing.T) {
 	fence := plugin.Fence{"namespace": {"alpha", "beta", "gamma"}, "cluster": {"app-db", "cache"}}
-	for _, id := range []string{"cnpg.list", "cnpg.backup.list", "cnpg.storage"} {
+	for _, id := range []string{"cnpg.overview", "cnpg.list", "cnpg.backup.list", "cnpg.storage"} {
 		c := capabilityOf(t, id)
 		check := func(caller map[string]any) *plugin.FenceBreach {
 			return plugin.CheckFence(c, plugin.Inputs{Fence: fence, Caller: caller})
@@ -638,7 +638,7 @@ func TestTheHostHoldsEveryElementOfTheListsToTheFence(t *testing.T) {
 // The declarations.
 
 func TestTheReadsTakeListsAndTheCapabilitiesOnOneClusterKeepTheirSingleValues(t *testing.T) {
-	for _, id := range []string{"cnpg.list", "cnpg.backup.list", "cnpg.storage"} {
+	for _, id := range []string{"cnpg.overview", "cnpg.list", "cnpg.backup.list", "cnpg.storage"} {
 		c := capabilityOf(t, id)
 		for input, short := range map[string]string{"cluster": "c", "namespace": "n"} {
 			f, ok := inputOf(c, input)
@@ -680,7 +680,7 @@ func TestTheReadsTakeListsAndTheCapabilitiesOnOneClusterKeepTheirSingleValues(t 
 }
 
 func TestTheDescriptionsSayTheSelectorsAreListsAndWhatNamingNoneReads(t *testing.T) {
-	for _, id := range []string{"cnpg.list", "cnpg.backup.list", "cnpg.storage"} {
+	for _, id := range []string{"cnpg.overview", "cnpg.list", "cnpg.backup.list", "cnpg.storage"} {
 		c := capabilityOf(t, id)
 		for _, text := range []string{c.Description, c.Agent} {
 			for _, want := range []string{"30", "one call"} {
