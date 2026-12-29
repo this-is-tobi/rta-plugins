@@ -91,8 +91,8 @@ github.com/stretchr/testify v1.7.2 h1:4jaiDzPyXQvSd7D0EjG45355tLlV3VOECpq10pLC+8
 github.com/stretchr/testify v1.7.2/go.mod h1:R6va5+xMeoiuVRoj+gSkQ7d3FALtqAAGI1FQKckRals=
 github.com/this-is-tobi/rta v0.90.0 h1:cZn7IePhtQ/OASAhTmpqM/SFHOKmOoDcuMrfgpR3z/8=
 github.com/this-is-tobi/rta v0.90.0/go.mod h1:1oIkRYXSJDJ1Xy1A/UkRbHhSFbZbuowKXxsfe+pgnwA=
-github.com/this-is-tobi/rta-plugins/plugins/mysql v0.22.0 h1:H3+TIuIvOGULF///bwIzZa78j86UGiv9qrJqk859D8c=
-github.com/this-is-tobi/rta-plugins/plugins/mysql v0.22.0/go.mod h1:mWh2Y+zQpSYeitmzOHbQRs/8OX4rsT2Up0zr9KaN/Ac=
+github.com/this-is-tobi/rta-plugins/plugins/mysql v0.22.1 h1:lcaMPYAc4MWwTBPcCadVEXZxDxHYdzJ01m17LqdTgjk=
+github.com/this-is-tobi/rta-plugins/plugins/mysql v0.22.1/go.mod h1:n48eeuAh+WWyn1gFDINBLLt/KR+337IQZrxmoTDRgOs=
 github.com/xo/terminfo v1.0.0 h1:2ZpYzqWzyyytjk3TP6aJVDhkMAkc99/1xKQdA3TDTBY=
 github.com/xo/terminfo v1.0.0/go.mod h1:RbqR21r5mrJuqunuUZ/Dhy/avygyECGrLceyNeo4LiM=
 golang.org/x/net v0.65.0 h1:NiZK95UyWpPSIeZVsl5H2z+a8qIkbdgqW0FklA2Bpmw=
