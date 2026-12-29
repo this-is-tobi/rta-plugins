@@ -12,7 +12,7 @@ godebug x509sslcertoverrideplatform=0
 
 require (
 	github.com/hashicorp/vault/api v1.23.0
-	github.com/this-is-tobi/rta v0.91.0
+	github.com/this-is-tobi/rta v0.92.0
 )
 
 require (
