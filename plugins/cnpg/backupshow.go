@@ -497,7 +497,14 @@ func (p *showPage) objectStore(ctx context.Context, s selection, c cluster, ref 
 
 // readObjectStore reads the ObjectStore named ref in the namespace of the
 // cluster that names it.
+//
+// **The name is held to what the caller's own are (nameRe).** It is free text in
+// the Cluster's spec, so whoever may edit a Cluster chooses it, and it reaches
+// kubectl as a word by itself, where one with a leading dash is an option.
 func readObjectStore(ctx context.Context, s selection, c cluster, ref string) (objectStore, *view.Error) {
+	if verr := checkName("ObjectStore", ref); verr != nil {
+		return objectStore{}, verr
+	}
 	s.namespace, s.allNamespace = c.Metadata.Namespace, false
 	return fetch[objectStore](ctx, s, objectStoreCRD, ref)
 }

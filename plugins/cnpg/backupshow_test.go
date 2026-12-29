@@ -656,3 +656,34 @@ func TestTheStatusOfAPluginClusterAlsoNamesTheShow(t *testing.T) {
 		}
 	}
 }
+
+// The ObjectStore's name is free text in the Cluster's spec, and one kubectl would read
+// as a flag is not handed to it: not by the page, which says so, and not by a backup
+// asked of the plugin, which is refused.
+func TestAnObjectStoreNamedAsAFlagIsNotAskedOfKubectl(t *testing.T) {
+	const flag = "--server=https://elsewhere.example.org"
+	calls := routedKubectl(t, answers{
+		clusterCRD: {body: pluginCluster(func(c map[string]any) {
+			c["spec"].(map[string]any)["plugins"].([]any)[0].(map[string]any)["parameters"].(map[string]any)["barmanObjectName"] = flag
+		})},
+		objectStoreCRD:     {body: anObjectStore()},
+		backupCRD:          {body: map[string]any{"items": []any{}}},
+		scheduledBackupCRD: {body: map[string]any{"items": []any{}}},
+	})
+	v, err := showOf(t, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if page := flatten(v); !strings.Contains(page, "is not a usable ObjectStore name") {
+		t.Errorf("the page does not say why the store was not read:\n%s", page)
+	}
+	err = requestAs(t, plugin.SurfaceCLI, true, map[string]any{"cluster": "app-db", "namespace": "prod", "method": "plugin"})
+	if verr := asViewError(t, err); verr.Code != "cnpg.name.invalid" {
+		t.Errorf("the request answered %v, want the name refused", verr)
+	}
+	for _, call := range calls() {
+		if strings.Contains(call, flag) {
+			t.Errorf("kubectl was asked %q", call)
+		}
+	}
+}
