@@ -167,7 +167,7 @@ const agentNamespaceWords = "`namespace` is an array of at most 30, each read wi
 	"reads the context's own namespace. Under a profile that fences `namespace` a call must " +
 	"name its namespaces, and `all-namespaces` is refused."
 
-// filterNamespaceWords is what the two reads that show rows of every namespace
+// filterNamespaceWords is what the reads that show rows of every namespace
 // say of their namespace input, which keeps rows and reads nothing for each
 // namespace: none named shows every namespace, or the ones a fence allows, since
 // the host fills this input from a fence (it is no grant's scope).

@@ -129,6 +129,7 @@ func TestTheOtherListsSayWhichColumnNamesARow(t *testing.T) {
 		// The mark of the current context is blank on every other row.
 		"kube.context.list": {contexts.(view.Table), hints{title: "context", spare: "server, cluster"}},
 		"kube.node.list":    {nodeTable(nil), hints{title: "node", spare: "max pods, version"}},
+		"kube.node.show":    {(&nodePage{}).resourceTable(), hints{title: "resource", spare: "capacity"}},
 		"kube.pvc.usage":    {view.Table{Columns: pvcUsageColumns()}, hints{title: "claim"}},
 	} {
 		if got := hintsOf(tc.table); got != tc.want {

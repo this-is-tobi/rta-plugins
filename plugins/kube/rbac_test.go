@@ -42,7 +42,7 @@ func TestProvisionableRulesNeverUseAWildcard(t *testing.T) {
 // entry that crept back in.
 func TestUngrantableCapabilitiesStayUngrantable(t *testing.T) {
 	for _, id := range []string{"kube.cert.list", "kube.overview", "kube.namespace.list",
-		"kube.metrics.node", "kube.node.list",
+		"kube.metrics.node", "kube.node.list", "kube.node.show",
 		// These two for a sharper reason than being cluster-scoped: nodes/proxy
 		// is indivisible and carries exec on every pod on the node.
 		"kube.metrics.pressure", "kube.pvc.usage"} {

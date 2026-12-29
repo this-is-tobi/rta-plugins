@@ -39,7 +39,7 @@ type policyRule struct {
 // Excluded, and why — both found by checking each capability's underlying
 // Kubernetes resource before adding it here, not by copying a candidate list:
 //
-//   - kube.namespace.list, kube.node.list and kube.metrics.node read
+//   - kube.namespace.list, kube.node.list, kube.node.show and kube.metrics.node read
 //     cluster-scoped resources (Namespace; Node; the nodes.metrics.k8s.io
 //     resource). A Role — namespaced by definition — cannot grant access to a
 //     cluster-scoped resource; only a ClusterRole can, and this mechanism

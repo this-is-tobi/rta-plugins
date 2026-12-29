@@ -50,6 +50,23 @@ type filterCase struct {
 	cluster func(t *testing.T) *scriptedCluster
 	// reads is the kubectl calls one read of the cluster costs.
 	reads int
+	// placed is whether what it reads is in namespaces, all of which it asks for.
+	placed bool
+}
+
+// nodePods is the pods of kube.node.show, which name their namespace.
+func nodePods(ctx context.Context, req plugin.Request) (view.View, error) {
+	values := map[string]any{"name": "n1", "namespace": req.StringSlice("namespace")}
+	v, err := runNodeShow(ctx, plugin.NewRequest(values, false, false).WithSurface(req.Surface()))
+	if err != nil {
+		return nil, err
+	}
+	for _, s := range v.(view.Sections).Items {
+		if s.ID == "pods" {
+			return s.View, nil
+		}
+	}
+	return (&nodePage{}).podTable(), nil
 }
 
 var filterCases = []filterCase{
@@ -58,6 +75,16 @@ var filterCases = []filterCase{
 		c := aHomelab(t)
 		c.kubeletVolumes(t, "n1", "crowdsec", "keycloak-system", "prometheus-stack", "vault-system", "payments")
 		c.kubeletVolumes(t, "n2", "gitea", "mattermost", "rustfs", "kube-system", "payments")
+		return c
+	}},
+	{id: "kube.node.show", run: nodePods, reads: 4, placed: true, cluster: func(t *testing.T) *scriptedCluster {
+		c := aHomelab(t)
+		c.aNode(t, obj{}, obj{})
+		var pods []string
+		for _, ns := range everyNamespace {
+			pods = append(pods, nodePodFx(t, ns, "web", "100m", "1Gi"))
+		}
+		c.list(t, "pods", pods...)
 		return c
 	}},
 }
@@ -98,12 +125,12 @@ func shown(table view.Table) []string {
 	return out
 }
 
-// The two declare the namespace as a list that keeps rows, with the short and the
+// They declare the namespace as a list that keeps rows, with the short and the
 // config key of every other namespace input so that a fence on the key binds it,
 // no Scope because nothing here is a record a grant is narrowed to (so the host
 // fills a call that names none from the fence), no switch to widen it and no cap,
 // since nothing is read for each name.
-func TestTheTwoReadsThatShowEveryNamespaceTakeTheNamespaceAsAListAFenceFills(t *testing.T) {
+func TestTheReadsThatShowEveryNamespaceTakeTheNamespaceAsAListAFenceFills(t *testing.T) {
 	for _, fc := range filterCases {
 		t.Run(fc.id, func(t *testing.T) {
 			c := fc.capability(t)
@@ -135,7 +162,7 @@ func TestTheTwoReadsThatShowEveryNamespaceTakeTheNamespaceAsAListAFenceFills(t *
 
 // A profile that fences the namespace holds each name to it, so that neither read
 // can be asked for a namespace outside what the connection reaches.
-func TestAFenceRefusesANamespaceOutsideItOnTheTwoReads(t *testing.T) {
+func TestAFenceRefusesANamespaceOutsideItOnTheFilteredReads(t *testing.T) {
 	fence := plugin.Fence{"namespace": toAny([]string{"crowdsec", "gitea", "rustfs"})}
 	for _, fc := range filterCases {
 		t.Run(fc.id, func(t *testing.T) {
@@ -191,7 +218,7 @@ func TestOnlyTheNamedNamespacesAreShownAndNothingOfTheOthersIsReturned(t *testin
 					got, fc.reads, strings.Join(c.calls(t), "\n"))
 			}
 			for _, line := range c.calls(t) {
-				if strings.Contains(line, "--namespace=") || strings.Contains(line, "--all-namespaces") {
+				if strings.Contains(line, "--namespace=gitea") || strings.Contains(line, "--namespace=rustfs") || !fc.placed && strings.Contains(line, "--all-namespaces") {
 					t.Errorf("%q: a namespace was passed to kubectl for a read that keeps rows", line)
 				}
 			}
@@ -200,7 +227,7 @@ func TestOnlyTheNamedNamespacesAreShownAndNothingOfTheOthersIsReturned(t *testin
 }
 
 // Naming none, with nothing to fence it, is the read it always was.
-func TestNamingNoNamespaceOnTheTwoReadsShowsEveryNamespace(t *testing.T) {
+func TestNamingNoNamespaceOnTheFilteredReadsShowsEveryNamespace(t *testing.T) {
 	for _, fc := range filterCases {
 		t.Run(fc.id, func(t *testing.T) {
 			fc.cluster(t)
@@ -243,7 +270,7 @@ func TestACallThatNamesNoNamespaceUnderAFenceShowsOnlyTheFence(t *testing.T) {
 // The config key is the default of the lists of objects, and these two read it now:
 // an operator who set one namespace there sees that namespace on both, and a caller
 // that gives the input empty sees everything again, which only a fence can forbid.
-func TestTheConfiguredNamespaceNarrowsTheTwoReadsAndAnEmptyOneLiftsIt(t *testing.T) {
+func TestTheConfiguredNamespaceNarrowsTheFilteredReadsAndAnEmptyOneLiftsIt(t *testing.T) {
 	for _, fc := range filterCases {
 		t.Run(fc.id, func(t *testing.T) {
 			c := fc.capability(t)
@@ -264,7 +291,7 @@ func TestTheConfiguredNamespaceNarrowsTheTwoReadsAndAnEmptyOneLiftsIt(t *testing
 
 // More names than the lists of objects read is no trouble for a read that keeps
 // rows, and a fence of dozens must not make the call that names none refuse.
-func TestTheTwoReadsHaveNoCapOnTheNamespacesTheyKeep(t *testing.T) {
+func TestTheFilteredReadsHaveNoCapOnTheNamespacesTheyKeep(t *testing.T) {
 	names := append(manyNamespaces(40), "gitea")
 	for _, fc := range filterCases {
 		t.Run(fc.id, func(t *testing.T) {

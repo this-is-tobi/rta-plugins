@@ -1,6 +1,6 @@
 // Command rta-plugin-kube is the read-first fast path onto a Kubernetes
 // cluster: which contexts this machine has, which namespaces, pods, workloads,
-// services and ingresses a cluster holds, one pod or one workload in detail,
+// services and ingresses a cluster holds, one pod, workload or node in detail,
 // what a container of a pod printed, and one composed overview — plus a small
 // set of deliberate mutations: switching the current context, restarting a
 // workload's rollout, and minting (and revoking) a scoped ServiceAccount
@@ -161,15 +161,15 @@ func nsFields() []plugin.Field {
 	}
 }
 
-// filterFields is the namespace input of the two reads that show rows of every
+// filterFields is the namespace input of the reads that show rows of every
 // namespace and cannot ask the cluster for fewer: kube.namespace.list prints the
-// namespaces themselves, and kube.pvc.usage the claim of every volume a kubelet
-// reports. `namespace` keeps the rows of those named and reads nothing for each of
+// namespaces themselves, kube.pvc.usage the claim of every volume a kubelet
+// reports, and kube.node.show the pods of a node, whatever has them there. `namespace` keeps the rows of those named and reads nothing for each of
 // them, so it has no switch to widen and no cap, and it is no Scope: nothing here
 // is a record a grant is narrowed to, so a profile that fences the namespace
 // fills a call that names none with everything the fence allows, and holds a name
 // outside it to the fence. Without the input a fence had nothing to hold them
-// to, and these two printed every namespace of the cluster to a connection
+// to, and the first two printed every namespace of the cluster to a connection
 // fenced to a few. It completes the cluster's namespaces as nsFields' does.
 func filterFields() []plugin.Field {
 	return []plugin.Field{
@@ -274,8 +274,11 @@ func Plugin() plugin.Plugin {
 				"worth catching before it evicts anything.",
 			Safety:     plugin.Read,
 			Idempotent: true,
-			Run:        runNodeList,
+			Actions: []plugin.Action{{Key: "enter", Label: "show", Target: "kube.node.show", Source: plugin.ActionRow, Bare: true,
+				Seed: map[string]string{"name": "node"}}},
+			Run: runNodeList,
 		}),
+		nodeShowCapability(),
 		cap(plugin.Capability{
 			ID:       "kube.pod.list",
 			Title:    "Pods",
@@ -568,6 +571,8 @@ func Plugin() plugin.Plugin {
 			Detailed:   true,
 			// The kind is left to the default of the page the row opens: they are all Deployments.
 			Actions: []plugin.Action{
+				{Key: "enter", Label: "show", Target: "kube.node.show", Source: plugin.ActionRow, Bare: true,
+					Seed: map[string]string{"name": "node"}, Section: "nodes"},
 				{Key: "enter", Label: "show", Target: "kube.workload.show", Source: plugin.ActionRow, Bare: true,
 					Seed: map[string]string{"name": "deployment", "namespace": "namespace"}, Section: "deployments"},
 				{Key: "enter", Label: "show", Target: "kube.workload.show", Source: plugin.ActionRow, Bare: true,

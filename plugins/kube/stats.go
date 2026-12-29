@@ -242,8 +242,7 @@ func nodesForStats(ctx context.Context, s selection, only string) ([]nodeItem, *
 			return []nodeItem{n}, nil
 		}
 	}
-	return nil, view.Errorf("kube.node.unknown", "%s has no node called %q", s.where(), only).
-		WithHint(s.sf.CapabilityName("kube.node.list") + " shows the nodes this cluster has").WithInput("node")
+	return nil, noSuchNode(s, only, "node")
 }
 
 // pressureOf picks the series to report, and the choice is a correctness one.
