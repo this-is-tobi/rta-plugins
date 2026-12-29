@@ -71,8 +71,8 @@ type pvc struct {
 
 func (p pvc) requested() string { return p.Spec.Resources.Requests["storage"] }
 func (p pvc) actual() string    { return p.Status.Capacity["storage"] }
-func (p pvc) instance() string  { return orDash(p.Metadata.Labels[pvcInstanceLabel]) }
-func (p pvc) owner() string     { return orDash(p.Metadata.Labels[pvcSelector]) }
+func (p pvc) instance() string  { return p.Metadata.Labels[pvcInstanceLabel] }
+func (p pvc) owner() string     { return p.Metadata.Labels[pvcSelector] }
 
 // holds says what this volume is for, in words rather than in the label's
 // own shouting.
@@ -83,7 +83,7 @@ func (p pvc) holds() string {
 	case pvcRoleWriteAhead:
 		return "WAL"
 	}
-	return "—"
+	return ""
 }
 
 // bound reports whether this claim has a volume behind it. Everything else is
@@ -225,7 +225,7 @@ func runStorage(ctx context.Context, req plugin.Request) (view.View, error) {
 		cells := []view.Cell{
 			view.Plain(p.Metadata.Name), view.Plain(p.instance()), view.Plain(p.holds()), view.Plain(string(p.status())),
 			sizeCell(p.requested()), sizeCell(p.actual()),
-			view.Plain(orDash(p.Spec.StorageClassName)), view.Plain(orDash(p.Status.Phase)),
+			view.Plain(p.Spec.StorageClassName), view.Plain(p.Status.Phase),
 		}
 		if showCluster {
 			cells = append([]view.Cell{view.Plain(p.owner())}, cells...)
@@ -274,13 +274,13 @@ func storageProblems(s selection, items []pvc, unread []outcome[pvcList]) view.T
 		problemCol("Volume", unread), view.Column{Name: "Status", Kind: view.KindStatus}, view.Column{Name: "Detail"},
 	)}
 	for _, o := range unread {
-		t.Rows = append(t.Rows, lead(s, o.scope.namespace, "—", "fail", o.reason()))
+		t.Rows = append(t.Rows, lead(s, o.scope.namespace, "", "fail", o.reason()))
 	}
 	for _, p := range pvcsFor(items) {
 		switch {
 		case !p.bound():
 			t.Rows = append(t.Rows, lead(s, p.Metadata.Namespace, p.Metadata.Name, "fail",
-				"phase "+orDash(p.Status.Phase)+" — nothing is behind this claim, so the "+
+				"phase "+firstNonEmpty(p.Status.Phase, "not recorded")+" — nothing is behind this claim, so the "+
 					"instance it belongs to cannot start"))
 		case p.short():
 			t.Rows = append(t.Rows, lead(s, p.Metadata.Namespace, p.Metadata.Name, "warn",

@@ -15,12 +15,12 @@ func sizeBytes(q string) (uint64, bool) {
 }
 
 // sizeCell is a quantity as a table's cell: written and valued in bytes, the
-// quantity as Kubernetes wrote it when it does not parse, and a dash for none.
+// quantity as Kubernetes wrote it when it does not parse.
 func sizeCell(q string) view.Cell {
 	if b, ok := sizeBytes(q); ok {
 		return view.Bytes(b)
 	}
-	return view.Plain(orDash(q))
+	return view.Plain(q)
 }
 
 // sizeText is sizeCell's text, for a sentence.

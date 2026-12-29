@@ -185,7 +185,7 @@ func TestThePhaseIsOneWordWhenHealthyAndTheOperatorsOwnWordsOtherwise(t *testing
 	bare.Metadata.Name = "bare-db"
 	bare.Status.Phase = ""
 	tbl := clusterTable(t, healthy(), waiting, bare)
-	for i, want := range []string{"healthy", "Waiting for the instances to become active", "—"} {
+	for i, want := range []string{"healthy", "Waiting for the instances to become active", ""} {
 		if got := cellOf(t, tbl, i, "Phase"); got != want {
 			t.Errorf("row %d Phase = %q, want %q", i, got, want)
 		}

@@ -231,8 +231,8 @@ func (s selection) leading(cols ...view.Column) []view.Column {
 
 // problemCol is the column that names the row's own object in a table of clusters or
 // of problems: a cluster, a backup or a volume. It names the row, unless the table has
-// a row for a namespace that could not be read: that one has no object, and holds a
-// dash there. The namespace then names them all, as the column they lead with, since
+// a row for a namespace that could not be read: that one has no object, and holds
+// nothing there. The namespace then names them all, as the column they lead with, since
 // "— fail" over a reason does not say what failed.
 func problemCol[T any](name string, unread []outcome[T]) view.Column {
 	if len(unread) > 0 {
@@ -490,7 +490,7 @@ func runList(ctx context.Context, req plugin.Request) (view.View, error) {
 	clusters := 0
 	for _, o := range r.outcomes {
 		if o.err != nil {
-			t.Rows = append(t.Rows, []string{o.scope.namespace, "—", "fail — not read", "—", "—", "—", o.reason()})
+			t.Rows = append(t.Rows, []string{o.scope.namespace, "", "fail — not read", "", "", "", o.reason()})
 			continue
 		}
 		for _, c := range o.got.Items {
@@ -503,7 +503,7 @@ func runList(ctx context.Context, req plugin.Request) (view.View, error) {
 			// with one.
 			verdict := c.verdict(func(f finding) string { return f.what })
 			t.Add(view.Plain(c.Metadata.Namespace), view.Plain(c.Metadata.Name), view.Status(verdict.Value, verdict.Status),
-				view.Plain(c.backupCell()), view.Plain(c.ready()), view.Plain(orDash(c.Status.CurrentPrimary)),
+				view.Plain(c.backupCell()), view.Plain(c.ready()), view.Plain(c.Status.CurrentPrimary),
 				view.Plain(shortPhase(c.Status.Phase)))
 		}
 	}
@@ -513,7 +513,7 @@ func runList(ctx context.Context, req plugin.Request) (view.View, error) {
 	if len(names) > 1 && r.answered() {
 		for _, name := range names {
 			if !found[name] {
-				t.Rows = append(t.Rows, []string{r.read.nowhere(), name, "warn — not found", "—", "—", "—", "not found in " + r.read.where()})
+				t.Rows = append(t.Rows, []string{r.read.nowhere(), name, "warn — not found", "", "", "", "not found in " + r.read.where()})
 			}
 		}
 	}
@@ -645,7 +645,7 @@ func (c cluster) numbers() map[string]float64 {
 func statusView(c cluster, p pointers) view.View {
 	overview := []view.Pair{
 		{Key: "Cluster", Value: c.Metadata.Namespace + "/" + c.Metadata.Name},
-		{Key: "Phase", Value: orDash(c.Status.Phase)},
+		{Key: "Phase", Value: c.Status.Phase},
 	}
 	numbers := c.numbers()
 	if c.Status.PhaseReason != "" {
@@ -664,7 +664,7 @@ func statusView(c cluster, p pointers) view.View {
 				firstNonEmpty(info.Image, c.Status.Image, c.Spec.ImageName)})
 	} else {
 		overview = append(overview, view.Pair{
-			Key: "Image", Value: orDash(firstNonEmpty(c.Status.Image, c.Spec.ImageName))})
+			Key: "Image", Value: firstNonEmpty(c.Status.Image, c.Spec.ImageName)})
 	}
 	overview = append(overview,
 		view.Pair{Key: "Storage", Value: c.storageLine()},
@@ -813,7 +813,7 @@ func shortPhase(phase string) string {
 	if phase == healthyPhase {
 		return "healthy"
 	}
-	return orDash(oneLine(phase))
+	return oneLine(phase)
 }
 
 // problemTable is the findings as rows, and is empty on a healthy cluster.

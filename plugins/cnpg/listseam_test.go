@@ -220,7 +220,7 @@ func TestTheTotalOfTheClusterListCountsClustersAndNotTheRowsThatSayWhatWasNotRea
 		t.Fatal(err)
 	}
 	tbl := v.(view.Table)
-	if got, want := clusterNames(tbl), []string{"alpha/app-db", "beta/—", "alpha/ghost"}; !slices.Equal(got, want) {
+	if got, want := clusterNames(tbl), []string{"alpha/app-db", "beta/", "alpha/ghost"}; !slices.Equal(got, want) {
 		t.Fatalf("rows = %v, want the cluster, the namespace not read and the name not found", got)
 	}
 	if tbl.Total != 1 {
@@ -383,7 +383,7 @@ esac
 	}
 	tbl := got.v.(view.Table)
 	rows := clusterNames(tbl)
-	want := []string{"ns-00/app-db", "ns-01/app-db", "ns-02/app-db", "ns-03/—", "ns-04/—", "ns-05/—"}
+	want := []string{"ns-00/app-db", "ns-01/app-db", "ns-02/app-db", "ns-03/", "ns-04/", "ns-05/"}
 	if !slices.Equal(rows, want) {
 		t.Errorf("rows = %v, want the three that answered and the three that did not, by name", rows)
 	}
@@ -411,7 +411,7 @@ func TestACallCancelledBeforeItStartsAsksNothingAndNamesEveryNamespace(t *testin
 		t.Errorf("%d rows, total %d, want a row for each of the %d namespaces and no cluster", len(tbl.Rows), tbl.Total, len(named))
 	}
 	for i, row := range tbl.Rows {
-		if row[0] != named[i] || row[1] != "—" || row[2] != "fail — not read" {
+		if row[0] != named[i] || row[1] != "" || row[2] != "fail — not read" {
 			t.Errorf("row %d = %v, want the namespace %s as a failed row", i, row, named[i])
 		}
 	}
@@ -449,7 +449,7 @@ esac
 		t.Fatalf("the cluster failing after two namespaces answered made the page an error: %v", err)
 	}
 	tbl := v.(view.Table)
-	if got, want := clusterNames(tbl), []string{"a-0/app-db", "a-1/app-db", "z-0/—", "z-1/—", "z-2/—", "z-3/—"}; !slices.Equal(got, want) {
+	if got, want := clusterNames(tbl), []string{"a-0/app-db", "a-1/app-db", "z-0/", "z-1/", "z-2/", "z-3/"}; !slices.Equal(got, want) {
 		t.Errorf("rows = %v, want the two that answered and the four that did not", got)
 	}
 	for _, row := range tbl.Rows[2:] {
