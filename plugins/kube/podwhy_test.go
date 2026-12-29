@@ -52,10 +52,19 @@ func TestAPodThatIsDownSaysWhy(t *testing.T) {
 		"an image that cannot be pulled": {podAged(t, "a", 5*day,
 			waitingFor("Pending", "ImagePullBackOff", `Back-off pulling image "registry.example.com/cart:1.4"`)),
 			`Back-off pulling image "registry.example.com/cart:1.4"`},
-		"evicted":              {podAged(t, "a", 5*day, evicted(time.Hour)), "The node was low on resource: memory."},
-		"ended with an error":  {podAged(t, "a", 5*day, exited(2, time.Hour)), "exit 2"},
-		"stuck on a finalizer": {stuck("example.com/cleanup"), "waits on the finalizer example.com/cleanup"},
-		"stuck on its node":    {stuck(), "its node has not said it stopped"},
+		// What a runtime could not run is the command line whole, where it was written as one.
+		"a command that is not there": {podAged(t, "a", 5*day, waitingFor("Pending", "RunContainerError",
+			`failed to create containerd task: OCI runtime create failed: runc create failed: unable to start container process: exec: "app -phunter2": executable file not found in $PATH: unknown`)),
+			"the container could not be started: its command is not in its image"},
+		"a hook that failed": {podAged(t, "a", 5*day, waitingFor("Running", "PostStartHookError", `command 'login -phunter2' exited with 1: hunter2`)), ""},
+		// The kubelet names the hook's command first, and the runtime after it the program alone.
+		"a hook that is not there": {podAged(t, "a", 5*day, waitingFor("Running", "PostStartHookError",
+			`Exec lifecycle hook ([warmup --password=hunter2]) for Container "app" in Pod "a" failed - error: failed to exec in container: exec: "warmup": executable file not found in $PATH`)), ""},
+		"a wait in words that are not known": {podAged(t, "a", 5*day, waitingFor("Pending", "SomethingNew", `it said hunter2`)), ""},
+		"evicted":                            {podAged(t, "a", 5*day, evicted(time.Hour)), "The node was low on resource: memory."},
+		"ended with an error":                {podAged(t, "a", 5*day, exited(2, time.Hour)), "exit 2"},
+		"stuck on a finalizer":               {stuck("example.com/cleanup"), "waits on the finalizer example.com/cleanup"},
+		"stuck on its node":                  {stuck(), "its node has not said it stopped"},
 		"running and not ready": {podAged(t, "a", 5*day, obj{"phase": "Running", "conditions": []obj{{"type": "Ready",
 			"status": "False", "message": "containers with unready status: [app]"}}}), "containers with unready status: [app]"},
 	} {
@@ -67,7 +76,8 @@ func TestAPodThatIsDownSaysWhy(t *testing.T) {
 
 // What a program printed before it died is its own output, a password it was
 // started with as likely as a stack trace, and is on no page: not in a table, not
-// in a sentence, not in what a program reads.
+// in a sentence, not in what a program reads. Nor is the command it was to be run with,
+// or that of a hook, which a wait quotes.
 func TestWhatAProgramPrintedBeforeItDiedIsOnNoPage(t *testing.T) {
 	output := "MARKER-" + strings.ToUpper("output-of-the-program")
 	c := aHealthyCluster(t)
@@ -76,6 +86,8 @@ func TestWhatAProgramPrintedBeforeItDiedIsOnNoPage(t *testing.T) {
 	c.list(t, "pods",
 		podAged(t, "crash", 5*day, crashLooping(1, "Error", output, time.Hour)),
 		podAged(t, "young", time.Minute, crashLooping(1, "Error", output, time.Minute)),
+		podAged(t, "unstarted", 5*day, waitingFor("Pending", "RunContainerError", `unable to start container process: exec: "app `+output+`": not found`)),
+		podAged(t, "hooked", 5*day, waitingFor("Pending", "PostStartHookError", "command 'x' exited with 1: "+output)),
 		podAged(t, "ended", 5*day, ended))
 	for _, values := range []map[string]any{{}, {"detail": true}} {
 		v, err := overviewOf(t, values)

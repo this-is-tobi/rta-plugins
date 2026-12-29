@@ -143,63 +143,7 @@ func oneLine(s string) string {
 	}, s)), " ")
 }
 
-// kubeletSays are the starts of what the kubelet writes itself of a probe that failed:
-// one over the network, whose answer it read, and not a command, whose output it copies
-// (https://github.com/kubernetes/kubernetes/tree/master/pkg/probe).
-var kubeletSays = []string{
-	"HTTP probe failed with", `Get "`, "dial tcp", "service unhealthy (responded with", "timeout: health rpc did not complete",
-	"error: failed to connect service at", "error: this server does not implement the grpc health protocol",
-}
-
-// withoutOutput is an event's message without what a container's program printed, nor
-// the command it was run with, either of which can hold a password.
-//
-// The kubelet puts them there in four places: a probe that runs a command says what
-// the command wrote, or which one ran out of time; one that could not be run has the
-// runtime's error, with what was printed until then; one that was sent to another host
-// has the body it was answered with; and a lifecycle hook says what its command wrote.
-// That a probe over the network failed is the kubelet's own sentence and stays, and so
-// does the code of a runtime's error. A container that could not be started is the fifth:
-// the runtime quotes the program it did not find, and that is the whole command line of a
-// container whose command was written as one string.
-func withoutOutput(e eventItem) string {
-	msg := oneLine(e.Message)
-	switch e.Reason {
-	case "Unhealthy":
-		if probe, said, failed := strings.Cut(msg, " probe failed: "); failed {
-			const late = "command timed out"
-			switch {
-			case strings.HasPrefix(said, late):
-				return probe + " probe failed: " + late
-			case slices.ContainsFunc(kubeletSays, func(lead string) bool { return strings.HasPrefix(said, lead) }):
-				return msg
-			}
-			return probe + " probe failed"
-		}
-		if probe, _, errored := strings.Cut(msg, " probe errored"); errored {
-			said, why, _ := strings.Cut(msg[len(probe):], ": ")
-			if code, _, coded := strings.Cut(why, " desc = "); coded && strings.HasPrefix(code, "rpc error: code = ") {
-				return probe + said + ": " + code
-			}
-			return probe + said
-		}
-	case "ProbeWarning":
-		probe, _, _ := strings.Cut(msg, " probe warning: ")
-		return probe + " probe warning"
-	case "FailedPostStartHook", "FailedPreStopHook":
-		return "the hook's command failed"
-	case "Failed":
-		for _, lead := range []string{`exec: "`, "executable file `"} {
-			if before, _, quoted := strings.Cut(msg, lead); quoted {
-				return before + "the container's command could not be run"
-			}
-		}
-	}
-	return msg
-}
-
-// withheld is events without what a container's program printed in them (withoutOutput),
-// and how many had any. For an agent: this list asks for no grant, and a password in it
+// withheld is events as withoutOutput words them, and how many it took something from. For an agent: this list asks for no grant, and a password in it
 // would be read with nobody's leave. A person has the terminal it was printed on, or
 // can have, and what a probe printed is most of what there is to read of its failure.
 func withheld(events []eventItem) ([]eventItem, int) {
@@ -222,7 +166,7 @@ func fetchEvents(ctx context.Context, s selection) ([]eventItem, *view.Error) {
 }
 
 // eventsFor is events as sf may have them, and the warning that goes with it: an agent is
-// not given what a container's program printed in one (withheld), and ask is whom to ask for it.
+// given them as withheld leaves them, and ask is whom to ask for the rest.
 func eventsFor(sf plugin.Surface, events []eventItem, ask string) ([]eventItem, []view.Error) {
 	if sf != plugin.SurfaceMCP {
 		return events, nil
@@ -233,7 +177,7 @@ func eventsFor(sf plugin.Surface, events []eventItem, ask string) ([]eventItem, 
 	}
 	return events, []view.Error{{
 		Code:    "kube.events.output",
-		Message: format.CountOf(left, "event") + " shown without a container's command or what it printed, which can hold a password",
+		Message: format.CountOf(left, "event") + " shown in part: what a container was given or printed, the options of a mount and the query of an address can hold a password",
 		Hint:    ask + ", which shows it to them",
 	}}
 }
