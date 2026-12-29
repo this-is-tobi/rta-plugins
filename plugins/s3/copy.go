@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 
 	"github.com/minio/minio-go/v7"
 
@@ -70,6 +71,42 @@ func refuseIfTaken(ctx context.Context, client *minio.Client, verb, bucket, key 
 	return nil
 }
 
+// refuseOntoItself stops a copy or a move whose destination is its source,
+// before anything is asked of the server. refuseIfTaken stopped it too, with the
+// hint that frees a taken destination: the command that removes the object, which
+// here is the only one there is.
+func refuseOntoItself(verb, done string, req plugin.Request) *view.Error {
+	bucket, key := destination(req)
+	if bucket != req.String("bucket") || key != req.String("key") {
+		return nil
+	}
+	return view.Errorf("s3."+verb+".same", "%s is what is %s and where it would go", address(bucket, key), done).
+		WithHint(req.Surface().InputName("dest-key") + " takes another name").WithInput("dest-key")
+}
+
+// unlessTaken ends a preview, which asks the server nothing and so cannot know
+// whether refuseIfTaken will stop the call it is a preview of.
+const unlessTaken = ", unless that key is taken"
+
+// notCopied classifies the refusal of a copy, which names two buckets: the answer
+// that one of them does not exist need not say which, and was read as the
+// source's. The destination is asked for, on the way out.
+func notCopied(ctx context.Context, client *minio.Client, err error, req plugin.Request) *view.Error {
+	source := req.String("bucket")
+	dest, _ := destination(req)
+	var answer minio.ErrorResponse
+	if errors.As(err, &answer) && answer.Code == minio.NoSuchBucket && dest != source {
+		if exists, berr := client.BucketExists(ctx, dest); berr == nil {
+			answer.BucketName = source
+			if !exists {
+				answer.BucketName = dest
+			}
+			err = answer
+		}
+	}
+	return classify(err, req)
+}
+
 // destination resolves dest-bucket/dest-key, defaulting the bucket to the
 // source's own — the common case (renaming or copying within one bucket)
 // should not require repeating it.
@@ -116,11 +153,15 @@ func runObjectCopy(ctx context.Context, req plugin.Request) (view.View, error) {
 	run := func(ctx context.Context, client *minio.Client) (view.View, error) {
 		srcBucket, srcKey := req.String("bucket"), req.String("key")
 		dstBucket, dstKey := destination(req)
+		if verr := refuseOntoItself("copy", "copied", req); verr != nil {
+			return nil, verr
+		}
 		if req.DryRun {
-			return view.Text{Body: "would copy " + address(srcBucket, srcKey) + " to " + address(dstBucket, dstKey)}, nil
+			return view.Text{Body: "would copy " + address(srcBucket, srcKey) + " to " + address(dstBucket, dstKey) +
+				unlessTaken}, nil
 		}
 		// After the dry-run branch on purpose: a dry run must send nothing at
-		// all, so it predicts the copy without predicting this refusal.
+		// all, so it says that this refusal is possible and not whether it comes.
 		if verr := refuseIfTaken(ctx, client, "copy", dstBucket, dstKey, req); verr != nil {
 			return nil, verr
 		}
@@ -128,7 +169,7 @@ func runObjectCopy(ctx context.Context, req plugin.Request) (view.View, error) {
 			minio.CopyDestOptions{Bucket: dstBucket, Object: dstKey},
 			minio.CopySrcOptions{Bucket: srcBucket, Object: srcKey})
 		if err != nil {
-			return nil, classify(err, req)
+			return nil, notCopied(ctx, client, err, req)
 		}
 		return view.Text{Body: "copied " + address(srcBucket, srcKey) + " to " + address(dstBucket, dstKey)}, nil
 	}
@@ -167,8 +208,12 @@ func runObjectRename(ctx context.Context, req plugin.Request) (view.View, error)
 	run := func(ctx context.Context, client *minio.Client) (view.View, error) {
 		srcBucket, srcKey := req.String("bucket"), req.String("key")
 		dstBucket, dstKey := destination(req)
+		if verr := refuseOntoItself("rename", "moved", req); verr != nil {
+			return nil, verr
+		}
 		if req.DryRun {
-			return view.Text{Body: "would move " + address(srcBucket, srcKey) + " to " + address(dstBucket, dstKey)}, nil
+			return view.Text{Body: "would move " + address(srcBucket, srcKey) + " to " + address(dstBucket, dstKey) +
+				unlessTaken}, nil
 		}
 		if verr := refuseIfTaken(ctx, client, "rename", dstBucket, dstKey, req); verr != nil {
 			return nil, verr
@@ -177,7 +222,7 @@ func runObjectRename(ctx context.Context, req plugin.Request) (view.View, error)
 			minio.CopyDestOptions{Bucket: dstBucket, Object: dstKey},
 			minio.CopySrcOptions{Bucket: srcBucket, Object: srcKey})
 		if err != nil {
-			return nil, classify(err, req)
+			return nil, notCopied(ctx, client, err, req)
 		}
 		// Not classified: the code that matters here is not "why did the
 		// remove fail" but "the object now exists in two places" — a state
