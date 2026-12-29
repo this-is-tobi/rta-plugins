@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os/exec"
 	"path/filepath"
 	"regexp"
@@ -161,14 +162,15 @@ func selectionFor(req plugin.Request, named []string) (selection, *view.Error) {
 	// *and* all-namespaces together, satisfy the scope check on the first, and
 	// have the request answered from every namespace in the cluster.
 	//
-	// Latent rather than live today, only because no *namespace-scoped* kube
-	// capability sets NeedsGrant or is Destructive, so grant.Required() is
-	// false for every capability that carries these two fields and the check
-	// never runs. (kube.context.set and kube.serviceaccount.revoke do set
-	// them. The first takes no namespace. The second does, and reads it
-	// through here, but declares it Local — its grant is scoped on the name
-	// alone, so no MCP caller may choose which namespace the delete reaches —
-	// and declares no all-namespaces for one to be sent beside.) A profile
+	// Latent rather than live today, only because no kube capability that
+	// carries *these two fields* sets NeedsGrant or is Destructive, so
+	// grant.Required() is false for every one of them and the check never
+	// runs. (kube.context.set, kube.log.get and kube.serviceaccount.revoke do
+	// set them. The first takes no namespace. The second is scoped on it and
+	// declares no all-namespaces for one to be sent beside. The third
+	// declares none either, and its namespace, which it reads through here,
+	// is Local — its grant is scoped on the name alone, so no MCP caller may
+	// choose which namespace the delete reaches.) A profile
 	// makes Required() true for everything, and so would adding NeedsGrant to
 	// any of these later.
 	// Closing it at the point where the two fields are read means the bypass
@@ -308,9 +310,19 @@ func run(ctx context.Context, sf plugin.Surface, args ...string) ([]byte, *view.
 // this package assembled and immediately hands to a subprocess it also
 // waits on has none of that risk.
 func runStdin(ctx context.Context, sf plugin.Surface, stdin []byte, args ...string) ([]byte, *view.Error) {
+	var out bytes.Buffer
+	if verr := runInto(ctx, sf, stdin, &out, args...); verr != nil {
+		return nil, verr
+	}
+	return out.Bytes(), nil
+}
+
+// runInto is runStdin with stdout written to out as it comes, for the answer that has
+// to be held to a bound while it is read: runStdin holds the whole of one.
+func runInto(ctx context.Context, sf plugin.Surface, stdin []byte, out io.Writer, args ...string) *view.Error {
 	g := gateOf(ctx)
 	if verr := g.enter(ctx); verr != nil {
-		return nil, verr
+		return verr
 	}
 	defer g.leave()
 	ctx, cancel := context.WithTimeout(ctx, timeout)
@@ -320,18 +332,19 @@ func runStdin(ctx context.Context, sf plugin.Surface, stdin []byte, args ...stri
 	if args[0] != "config" {
 		if verr := plugin.KubectlProxyRefusal(ctx, "kube.proxy.invalid", kubectlBin, contextOf(args)); verr != nil {
 			g.note(verr)
-			return nil, verr
+			return verr
 		}
 	}
 	cmd := exec.CommandContext(ctx, kubectlBin, args...)
+	cmd.Stdout = out
 	var errBuf strings.Builder
 	cmd.Stderr = &errBuf
 	if stdin != nil {
 		cmd.Stdin = bytes.NewReader(stdin)
 	}
-	out, err := cmd.Output()
+	err := cmd.Run()
 	if err == nil {
-		return out, nil
+		return nil
 	}
 	verr := classify(ctx, err, errBuf.String(), args, sf)
 	if verr.Code == "kube.unreachable" && triedLocalhost(errBuf.String(), args) {
@@ -343,7 +356,7 @@ func runStdin(ctx context.Context, sf plugin.Surface, stdin []byte, args ...stri
 		}
 	}
 	g.note(verr)
-	return nil, verr
+	return verr
 }
 
 // triedLocalhost is whether kubectl may have had no cluster to ask. With no context named by

@@ -142,10 +142,7 @@ func runContextGet(ctx context.Context, req plugin.Request) (view.View, error) {
 	}
 	cluster, user, ns, ok := cfg.find(name)
 	if !ok {
-		sf := req.Surface()
-		return nil, view.Errorf("kube.context.unknown", "no context named %q", name).
-			WithHint(contextHint(sf, askFixContext, sf.CapabilityName("kube.context.list")+" shows the contexts this machine has")).
-			WithInput(s.contextInput())
+		return nil, unknownContext(s, name)
 	}
 	if ns == "" {
 		ns = "default"
@@ -162,6 +159,14 @@ func runContextGet(ctx context.Context, req plugin.Request) (view.View, error) {
 		{Key: "user", Value: user},
 	}
 	return view.KeyValue{Pairs: pairs}, nil
+}
+
+// unknownContext is the refusal of a call whose context, given or current, the kubeconfig
+// does not hold.
+func unknownContext(s selection, name string) *view.Error {
+	return view.Errorf("kube.context.unknown", "no context named %q", name).
+		WithHint(contextHint(s.sf, askFixContext, s.sf.CapabilityName("kube.context.list")+" shows the contexts this machine has")).
+		WithInput(s.contextInput())
 }
 
 // runContextSet is the one mutation in this plugin.

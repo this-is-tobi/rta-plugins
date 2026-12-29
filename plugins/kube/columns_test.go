@@ -53,10 +53,12 @@ func TestAnObjectIsNamedByItsNameAndNotByWhereItIs(t *testing.T) {
 				t.Errorf("several namespaces: got %+v, want %+v", got, want)
 			}
 			switch lc.id {
-			// The accounts are the one list that names its namespace even when the
-			// call named it, and every row then says the same.
+			// The lists whose rows a key acts on name the namespace even when the
+			// call named it, and every row then says the same, so it goes first.
 			case "kube.serviceaccount.list":
 				want.spare = "Namespace"
+			case "kube.pod.list":
+				want.spare = "namespace, " + want.spare
 			case "kube.event.list":
 				want.title = "last seen"
 			}

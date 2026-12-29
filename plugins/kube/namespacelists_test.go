@@ -340,8 +340,10 @@ func TestEachNamespaceOfAListIsReadWithACallOfItsOwnAndMergedIntoOneTable(t *tes
 	}
 }
 
-// A list of one is the read it always was: the same table, without the column
-// that says which namespace, from one call, whichever way the one name is written.
+// A list of one is the read it always was: the same table, from one call, whichever
+// way the one name is written. It is without the column that says which namespace,
+// unless a key on its rows acts in the one that column names, and has nowhere else
+// to read it.
 func TestAListOfOneNamespaceIsExactlyTheSingleReadItWas(t *testing.T) {
 	for _, lc := range listCases {
 		t.Run(lc.id, func(t *testing.T) {
@@ -363,8 +365,10 @@ func TestAListOfOneNamespaceIsExactlyTheSingleReadItWas(t *testing.T) {
 						t.Errorf("%s: %q is not the read of the one namespace", name, line)
 					}
 				}
-				if lc.id != "kube.serviceaccount.list" && namespaceColumn(table.Columns) >= 0 {
-					t.Errorf("%s: the table names a namespace per row for one namespace: %v", name, table.Columns)
+				acted := len(capabilityNamed(t, lc.id).Actions) > 0
+				if named := namespaceColumn(table.Columns) >= 0; named != acted {
+					t.Errorf("%s: the table of one namespace names it on its rows: %v, and a key acts on them: %v: %v",
+						name, named, acted, table.Columns)
 				}
 				if first.Columns == nil {
 					first, firstCalls = table, calls

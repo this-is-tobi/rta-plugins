@@ -1,10 +1,10 @@
 // Command rta-plugin-kube is the read-first fast path onto a Kubernetes
 // cluster: which contexts this machine has, which namespaces, pods and
-// deployments a cluster holds, and one composed overview — plus a small set
-// of deliberate mutations: switching the current context, and minting (and
-// revoking) a scoped ServiceAccount identity for an agent to use instead of
-// the operator's own ambient kubeconfig (kube.serviceaccount.*, in
-// serviceaccount.go).
+// deployments a cluster holds, what a pod's container printed, and one
+// composed overview — plus a small set of deliberate mutations: switching the
+// current context, and minting (and revoking) a scoped ServiceAccount identity
+// for an agent to use instead of the operator's own ambient kubeconfig
+// (kube.serviceaccount.*, in serviceaccount.go).
 //
 // Build it and put it on your $PATH as `rta-plugin-kube`:
 //
@@ -18,12 +18,21 @@
 //
 // # What it deliberately does not do
 //
-// No describe, logs, exec, scale or delete on arbitrary resources — those are
-// `kubectl`'s job, and this is a fast path for the common 80% — the same line
-// `git` holds against growing a `git.commit`. A plugin that reaches for "just
-// one more mutation" ends up as a worse copy of the CLI it was meant to save
-// you from. kube.serviceaccount.provision/.revoke are not that: they are not
-// a wrapped kubectl verb on a caller-chosen resource, they are a single
+// No exec, scale, delete, edit or apply. Each of them either hands its caller
+// the cluster's own authority over a resource it chose — a shell in a pod is
+// that pod's ServiceAccount and every Secret mounted in it, and an apply is
+// whatever the manifest says — or takes something away that no second call puts
+// back. A grant could name the object and still could not say what is done to
+// it. kubectl is there for a person who means one of those, and a plugin that
+// reaches for "just one more mutation" ends up as a worse copy of it.
+//
+// What is here is one debugging session, read to its end: which pods are not
+// serving, one pod in detail, and what a container of it said before it stopped
+// (kube.log.get, behind a grant that names the namespace, since a log holds
+// whatever the program printed).
+//
+// kube.serviceaccount.provision/.revoke are on this side of the line too: they
+// are not a wrapped kubectl verb on a caller-chosen resource, they are a single
 // purpose-built workflow (ServiceAccount + Role + RoleBinding + token,
 // composed and torn down together) that no one kubectl command offers, built
 // specifically so an agent never needs the operator's own credential at all.
@@ -293,7 +302,10 @@ func Plugin() plugin.Plugin {
 			Safety:     plugin.Read,
 			Idempotent: true,
 			Scope:      "namespace",
-			Run:        runPodList,
+			// Read at once, being a read, as github.run.show's key on a job is.
+			Actions: []plugin.Action{{Key: "L", Label: "log", Target: "kube.log.get", Source: plugin.ActionRow, Bare: true,
+				Seed: map[string]string{"pod": "pod", "namespace": "namespace"}}},
+			Run: runPodList,
 		}, append(nsFields(), plugin.Field{Name: "unhealthy", Type: plugin.Bool,
 			Help: "only pods that are not serving — Failed, Pending, Unknown, stuck terminating, or Running without every container ready"})...),
 		cap(plugin.Capability{
@@ -559,6 +571,7 @@ func Plugin() plugin.Plugin {
 			Refresh:    overviewRefresh,
 			Run:        runOverview,
 		}, overviewNSFields()...),
+		podLogCapability(),
 		{
 			// Not through cap(): every other capability takes a
 			// `--context` saying which cluster to read, and this one's
