@@ -91,7 +91,7 @@ func TestAnOverviewOfAClusterShowsEveryPeerAndWhichReplicasServe(t *testing.T) {
 	}
 	// The others: a role from the leader this peer names, and blank numbers,
 	// which are theirs to report.
-	if r := peers[1]; r[0] != "dbwp-oth-qd2" || r[2] != "follower" || r[4] != "-" || r[5] != "-" {
+	if r := peers[1]; r[0] != "dbwp-oth-qd2" || r[2] != "follower" || r[4] != "" || r[5] != "" {
 		t.Errorf("another peer = %v", r)
 	}
 
@@ -139,7 +139,7 @@ func TestAFollowerDescribesItselfAndNamesTheLeader(t *testing.T) {
 	if len(rows) != 2 || rows[0][0] != "dbwp-oth-qd2 (this peer)" || rows[0][2] != "follower" || rows[0][5] != "6" {
 		t.Errorf("this peer = %v", rows)
 	}
-	if rows[1][0] != "dbwp-oth-qd1" || rows[1][2] != "leader" || rows[1][5] != "-" {
+	if rows[1][0] != "dbwp-oth-qd1" || rows[1][2] != "leader" || rows[1][5] != "" {
 		t.Errorf("the leader = %v", rows[1])
 	}
 

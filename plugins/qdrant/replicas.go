@@ -214,7 +214,7 @@ func shardsTable(cc collectionCluster, name func(uint64) string, down func(uint6
 		{Name: "Points", Kind: view.KindNumber},
 	}}
 	for _, r := range cc.replicas(down) {
-		peer, points := name(r.peer), "-"
+		peer, points := name(r.peer), ""
 		if r.local {
 			peer += " (this peer)"
 			points = countText(r.points)
@@ -251,11 +251,7 @@ func transfersTable(cc collectionCluster, name func(uint64) string) view.Table {
 		{Name: "Sync"},
 	}}
 	for _, tr := range cc.ShardTransfers {
-		method := tr.Method
-		if method == "" {
-			method = "-"
-		}
-		t.Rows = append(t.Rows, []string{strconv.Itoa(tr.ShardID), name(tr.From), name(tr.To), method, strconv.FormatBool(tr.Sync)})
+		t.Rows = append(t.Rows, []string{strconv.Itoa(tr.ShardID), name(tr.From), name(tr.To), tr.Method, strconv.FormatBool(tr.Sync)})
 	}
 	t.Total = len(t.Rows)
 	return t

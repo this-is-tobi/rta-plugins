@@ -695,7 +695,7 @@ func collectionTable(ctx context.Context, req plugin.Request) (view.Table, *view
 // whether or not this credential could read the cluster's own state, because
 // the per-collection endpoint answers a token scoped to collections where
 // /cluster does not, and a collection that turns out to be unsharded in a
-// mode nobody could name reads "-" rather than inventing a replica count. It is
+// mode nobody could name leaves it empty rather than inventing a replica count. It is
 // a request for every collection on top of the one that gives its status, so a
 // caller that does not show the column (the overview's compact form) does not
 // ask for it.
@@ -797,7 +797,7 @@ func collectionTableIn(ctx context.Context, req plugin.Request, cs clusterState,
 					})
 				}
 			}
-			read = append(read, collectionRow{view.Name(name), []string{"-", "-", "-", status}, r.replica, ""})
+			read = append(read, collectionRow{view.Name(name), []string{"", "", "", status}, r.replica, ""})
 			continue
 		}
 		why := r.info.optimizerError()
@@ -853,7 +853,7 @@ type collectionRead struct {
 // wanted, and then for the collection. Each result is its own: nothing here
 // writes anywhere another read could see.
 func readCollection(ctx context.Context, req plugin.Request, cs clusterState, name string, replicas bool) collectionRead {
-	r := collectionRead{replica: "-"}
+	var r collectionRead
 	if replicas && cs.mode != modeStandalone {
 		var cc collectionCluster
 		if verr := get(ctx, req, pathFor("/collections/%s/cluster", name), &cc); verr == nil && (cs.mode == modeDistributed || cc.distributed()) {

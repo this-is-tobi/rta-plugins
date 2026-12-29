@@ -386,7 +386,7 @@ func TestSeveralCollectionsOfAClusterAreReadWithTheirReplicas(t *testing.T) {
 	for _, row := range table.Rows {
 		cells[row[0]] = row[len(row)-1]
 	}
-	if !strings.HasPrefix(cells["docs3"], "fail — 7 of 9 replicas active") || !strings.HasPrefix(cells["docs4"], "ok") || cells["ghost"] != "-" {
+	if !strings.HasPrefix(cells["docs3"], "fail — 7 of 9 replicas active") || !strings.HasPrefix(cells["docs4"], "ok") || cells["ghost"] != "" {
 		t.Errorf("replicas = %v, want docs3 failing, docs4 ok and ghost without one", cells)
 	}
 	for _, path := range requestPaths(f) {

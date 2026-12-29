@@ -91,7 +91,7 @@ func TestACollectionOfAClusterShowsWhereEveryReplicaIs(t *testing.T) {
 	// Points are this peer's alone: a remote replica's count is not known here.
 	for _, r := range shards {
 		isLocal := strings.HasSuffix(r[1], "(this peer)")
-		if isLocal == (r[3] == "-") {
+		if isLocal == (r[3] == "") {
 			t.Errorf("points for %v: only the replica on this peer has a count", r)
 		}
 	}
