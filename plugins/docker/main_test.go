@@ -37,12 +37,13 @@ func TestMain(m *testing.M) {
 // Destructive capability, so the dry-run rule is the only thing standing
 // between "preview" and an unconfirmed removal.
 //
-// conformanceInputs aims the five container capabilities at sdktest.Nowhere,
+// conformanceInputs aims the six container capabilities at sdktest.Nowhere,
 // with a container that does not exist, so the operator's own daemon is never
-// asked and a dry run that connects is seen doing it. Each of these does, on
+// asked and a dry run that connects is seen doing it. The log's says what would
+// be read and asks nothing. Each of the others does, on
 // purpose: stop, restart and rm find the container before they say what they
 // would do to it, and inspect and env are classified write for what they
-// disclose, so their dry run is the read. Each is waived from
+// disclose, so their dry run is the read. Each of those is waived from
 // RuleDryRunOffline for that, and still held to RuleDryRun's data directory.
 func TestConformance(t *testing.T) {
 	sdktest.Check(t, Plugin(), sdktest.WithInputs(aimedNowhere(t)), sdktest.WithSource("."),
@@ -77,5 +78,6 @@ func conformanceInputs(dir string) map[string]map[string]any {
 		"docker.container.rm":      container,
 		"docker.container.inspect": container,
 		"docker.container.env":     container,
+		"docker.container.log":     container,
 	}
 }

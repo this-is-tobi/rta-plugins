@@ -11,6 +11,7 @@ Runs `docker`, looked up on $PATH: `rta doctor` says whether it is found.
 | docker.container.env     | write       | The environment variables one container was started with                    |
 | docker.container.inspect | write       | Everything the daemon knows about one container                             |
 | docker.container.list    | read        | Containers, with state, health, ports and age                               |
+| docker.container.log     | write       | The last lines one container printed                                        |
 | docker.container.restart | write       | Restart a container                                                         |
 | docker.container.rm      | destructive | Remove a container                                                          |
 | docker.container.stop    | write       | Stop a running container                                                    |
@@ -21,11 +22,12 @@ Runs `docker`, looked up on $PATH: `rta doctor` says whether it is found.
 
 Under `plugins: docker@<digest>:` in rta's configuration, or in a profile's `set:`. An installed plugin's section is pinned to the artifact it is for, and `rta doctor` prints the exact line. The caller always wins, so a configured value is a default, never a lock. A profile can state a lock where it matters: its `only:` list fences an input to the values that connection reaches, and a call outside it is refused.
 
-| Key     | Read By                                                                                                                                                                         | Help                                                                                          |
-|---------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------------|
-| all     | docker.container.list                                                                                                                                                           | include stopped containers                                                                    |
-| context | docker.container.env, docker.container.inspect, docker.container.list, docker.container.restart, docker.container.rm, docker.container.stop, docker.image.list, docker.overview | docker context to use — the current one when omitted, or \`default\` where a sandbox hides it |
-| host    | docker.container.env, docker.container.inspect, docker.container.list, docker.container.restart, docker.container.rm, docker.container.stop, docker.image.list, docker.overview | daemon address, e.g. unix:///var/run/docker.sock — the CLI's own default when omitted         |
+| Key                 | Read By                                                                                                                                                                                               | Help                                                                                          |
+|---------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------------|
+| all                 | docker.container.list                                                                                                                                                                                 | include stopped containers                                                                    |
+| container.log.lines | docker.container.log                                                                                                                                                                                  | how many lines from the end                                                                   |
+| context             | docker.container.env, docker.container.inspect, docker.container.list, docker.container.log, docker.container.restart, docker.container.rm, docker.container.stop, docker.image.list, docker.overview | docker context to use — the current one when omitted, or \`default\` where a sandbox hides it |
+| host                | docker.container.env, docker.container.inspect, docker.container.list, docker.container.log, docker.container.restart, docker.container.rm, docker.container.stop, docker.image.list, docker.overview | daemon address, e.g. unix:///var/run/docker.sock — the CLI's own default when omitted         |
 
 ## docker.container.env
 
@@ -75,6 +77,7 @@ Image, command, state, restart policy, mounts, networks and environment. **Write
 | input:context        | string, group network, local (never offered to MCP callers), from config plugins.docker.context — docker context to use — the current one when omitted, or \`default\` where a sandbox hides it               |
 | set a key            | rta config set plugins.docker.host \<value>                                                                                                                                                                   |
 | action:v             | reveal → docker.container.env, from this record, once a line saying what it does is confirmed                                                                                                                 |
+| action:L             | log → docker.container.log, from this record, without a form                                                                                                                                                  |
 | dashboard            | never a tile — a tile runs on a timer with no confirmation, and this mutates                                                                                                                                  |
 
 ## docker.container.list
@@ -98,9 +101,38 @@ Running containers by default; `all` includes the stopped ones, which is usually
 | action:R      | restart → docker.container.restart, from the row, once a line saying what it does is confirmed, container read from "name"                                                                                    |
 | action:X      | stop → docker.container.stop, from the row, once a line saying what it does is confirmed, container read from "name"                                                                                          |
 | action:i      | inspect → docker.container.inspect, from the row, container read from "name"                                                                                                                                  |
+| action:L      | log → docker.container.log, from the row, without a form, container read from "name"                                                                                                                          |
 | action:x      | remove → docker.container.rm, from the row, without a form, once a page showing the call is confirmed, container read from "name"                                                                             |
 | toggle:A      | stopped too — flips --all and runs again                                                                                                                                                                      |
 | dashboard     | not on the automatic dashboard — it declines to run unasked; \`rta dashboard add docker.container.list\`, or + on it in the TUI, puts it there, re-run every 30s                                              |
+
+## docker.container.log
+
+The end of what one container printed: its last `lines` lines, and no line older than `since` when that is given. Docker keeps one log for all the runs of a container, so what it said before it was last restarted is in it too. The log is read once and never followed, and the last 4.0 MiB is held of one.
+
+**stdout and stderr are one log here**, in the order docker received them: which of the two a line was written to is not kept, and the answer says so. A container with a terminal has only the one. An empty log says why it may be, and a container whose log docker does not keep, its logging driver being `none` or one docker cannot read back, is an error that names the driver.
+
+**Behind a grant naming the container, for what it discloses**: a log holds whatever the program printed.
+
+| Field                | Value                                                                                                                                                                                                         |
+|----------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| id                   | docker.container.log                                                                                                                                                                                          |
+| summary              | The last lines one container printed                                                                                                                                                                          |
+| safety               | write                                                                                                                                                                                                         |
+| idempotent           | true                                                                                                                                                                                                          |
+| cli                  | rta docker container log \<container> \[--since \<duration>\] \[--lines \<int>\] \[--host \<string>\] \[--context \<string>\]                                                                                 |
+| mcp-tool             | docker_container_log                                                                                                                                                                                          |
+| grant required (mcp) | yes — a person must run \`rta grant allow docker.container.log\`, optionally naming one container                                                                                                             |
+| profiles             | --profile \<name> runs this against a configured connection; over MCP that always needs \`rta grant allow docker --profile \<name>\`; \`only:\` in a profile's entry fences an input to the values it reaches |
+| example              | rta docker container log web   # the end of a container's log                                                                                                                                                 |
+| example              | rta docker container log web --since 15m --lines 1000   # the last quarter of an hour                                                                                                                         |
+| input:container      | string, required, completes — the container whose log to read                                                                                                                                                 |
+| input:since          | duration, a value of at least 1s — only what was printed in the last while, such as 10m or 2h                                                                                                                 |
+| input:lines          | int, default 100, a value from 1 to 5000, from config plugins.docker.container.log.lines — how many lines from the end                                                                                        |
+| input:host           | string, group network, local (never offered to MCP callers), from config plugins.docker.host — daemon address, e.g. unix:///var/run/docker.sock — the CLI's own default when omitted                          |
+| input:context        | string, group network, local (never offered to MCP callers), from config plugins.docker.context — docker context to use — the current one when omitted, or \`default\` where a sandbox hides it               |
+| set a key            | rta config set plugins.docker.container.log.lines 100                                                                                                                                                         |
+| dashboard            | never a tile — a tile runs on a timer with no confirmation, and this mutates                                                                                                                                  |
 
 ## docker.container.restart
 
@@ -205,6 +237,7 @@ The first row, `status`, is the verdict: ok, or warn or fail with the worst fact
 | action:R (containers) | restart → docker.container.restart, from a row of section containers, once a line saying what it does is confirmed, container read from "name"                                                                |
 | action:X (containers) | stop → docker.container.stop, from a row of section containers, once a line saying what it does is confirmed, container read from "name"                                                                      |
 | action:i (containers) | inspect → docker.container.inspect, from a row of section containers, container read from "name"                                                                                                              |
+| action:L (containers) | log → docker.container.log, from a row of section containers, without a form, container read from "name"                                                                                                      |
 | action:x (containers) | remove → docker.container.rm, from a row of section containers, without a form, once a page showing the call is confirmed, container read from "name"                                                         |
 | dashboard             | not on the automatic dashboard — it declines to run unasked; \`rta dashboard add docker.overview\`, or + on it in the TUI, puts it there, re-run every 2m                                                     |
 | input:detail          | bool, default false — full detailed view                                                                                                                                                                      |
