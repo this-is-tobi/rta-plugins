@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.4.7](https://github.com/this-is-tobi/rta-plugins/compare/plugins/archive/v0.4.6...plugins/archive/v0.4.7) (2026-12-29)
+
+
+### Bug Fixes
+
+* **archive:** credentials named as what to pack are left out, and a seal's cost is bounded ([8c89445](https://github.com/this-is-tobi/rta-plugins/commit/8c89445e48bd756e340c67ae775bd8f91976e61a))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.90.0 ([98fbcbd](https://github.com/this-is-tobi/rta-plugins/commit/98fbcbd70b631fc61bb9ae2dd11c99261091eabb))
+
 ## [0.4.6](https://github.com/this-is-tobi/rta-plugins/compare/plugins/archive/v0.4.5...plugins/archive/v0.4.6) (2026-12-28)
 
 

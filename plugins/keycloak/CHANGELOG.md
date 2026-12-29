@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.17.8](https://github.com/this-is-tobi/rta-plugins/compare/plugins/keycloak/v0.17.7...plugins/keycloak/v0.17.8) (2026-12-29)
+
+
+### Bug Fixes
+
+* **keycloak:** a flow or a realm named as a step in an address is refused ([bc18609](https://github.com/this-is-tobi/rta-plugins/commit/bc1860950800ce31eb5aba9f1c41c4b06edc4842))
+* **keycloak:** a second factor is required only where no browser login gets past it ([589137d](https://github.com/this-is-tobi/rta-plugins/commit/589137dddf0c2d2ac5d9417bb48414e62c306f14))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.90.0 ([98fbcbd](https://github.com/this-is-tobi/rta-plugins/commit/98fbcbd70b631fc61bb9ae2dd11c99261091eabb))
+
 ## [0.17.7](https://github.com/this-is-tobi/rta-plugins/compare/plugins/keycloak/v0.17.6...plugins/keycloak/v0.17.7) (2026-12-28)
 
 

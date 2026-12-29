@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.9.6](https://github.com/this-is-tobi/rta-plugins/compare/plugins/gitlab/v0.9.5...plugins/gitlab/v0.9.6) (2026-12-29)
+
+
+### Bug Fixes
+
+* **gitlab:** a group named as a step and a project named as a folder are refused ([0fcb6c2](https://github.com/this-is-tobi/rta-plugins/commit/0fcb6c203fe44ab71211a500ca47554c9ac6d258))
+* **gitlab:** the last lines of a job's log are its last, however long it is ([d719584](https://github.com/this-is-tobi/rta-plugins/commit/d719584e161379d05eab5e4e03db132b046e4ee1))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.90.0 ([98fbcbd](https://github.com/this-is-tobi/rta-plugins/commit/98fbcbd70b631fc61bb9ae2dd11c99261091eabb))
+
 ## [0.9.5](https://github.com/this-is-tobi/rta-plugins/compare/plugins/gitlab/v0.9.4...plugins/gitlab/v0.9.5) (2026-12-28)
 
 

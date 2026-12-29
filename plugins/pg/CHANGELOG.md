@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.26.3](https://github.com/this-is-tobi/rta-plugins/compare/plugins/pg/v0.26.2...plugins/pg/v0.26.3) (2026-12-29)
+
+
+### Bug Fixes
+
+* **pg:** a row reads as psql writes it, whatever its columns hold ([7e3e8d3](https://github.com/this-is-tobi/rta-plugins/commit/7e3e8d37313a97dd3a3e9095c0d232e5ce9c46a9))
+* **pg:** ssl-home takes no file of the working directory ([fb5fe6e](https://github.com/this-is-tobi/rta-plugins/commit/fb5fe6e438ec1a208560cc12e5ffd491d10ef8fe))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.90.0 ([98fbcbd](https://github.com/this-is-tobi/rta-plugins/commit/98fbcbd70b631fc61bb9ae2dd11c99261091eabb))
+
 ## [0.26.2](https://github.com/this-is-tobi/rta-plugins/compare/plugins/pg/v0.26.1...plugins/pg/v0.26.2) (2026-12-28)
 
 

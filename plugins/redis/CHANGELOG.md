@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.17.3](https://github.com/this-is-tobi/rta-plugins/compare/plugins/redis/v0.17.2...plugins/redis/v0.17.3) (2026-12-29)
+
+
+### Bug Fixes
+
+* **redis:** a key listing ends though the server never ends the walk ([47501f0](https://github.com/this-is-tobi/rta-plugins/commit/47501f0d28f70a3c44573da7c239e200069574a4))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.90.0 ([98fbcbd](https://github.com/this-is-tobi/rta-plugins/commit/98fbcbd70b631fc61bb9ae2dd11c99261091eabb))
+
 ## [0.17.2](https://github.com/this-is-tobi/rta-plugins/compare/plugins/redis/v0.17.1...plugins/redis/v0.17.2) (2026-12-28)
 
 
