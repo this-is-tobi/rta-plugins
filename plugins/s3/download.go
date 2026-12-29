@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -143,7 +144,7 @@ func runBucketDownload(ctx context.Context, req plugin.Request) (view.View, erro
 		// **List and check every key before writing anything.** Doing it in
 		// one pass would mean discovering a hostile key with half a bucket
 		// already on disk, and then having to decide whether to keep it.
-		objects, verr := listForDownload(ctx, client, req)
+		objects, left, verr := listForDownload(ctx, client, req)
 		if verr != nil {
 			return nil, verr
 		}
@@ -152,8 +153,12 @@ func runBucketDownload(ctx context.Context, req plugin.Request) (view.View, erro
 			return nil, verr
 		}
 		if req.DryRun {
-			return view.Text{Body: fmt.Sprintf("would copy %s (%s) from %s into %s",
-				format.CountOf(len(plan), "object"), format.Bytes(totalSize(objects)), req.String("bucket"), root)}, nil
+			body := fmt.Sprintf("would copy %s (%s) from %s into %s",
+				format.CountOf(len(plan), "object"), format.Bytes(totalSize(objects)), req.String("bucket"), root)
+			if left != "" {
+				body += ", and leave out " + left
+			}
+			return view.Text{Body: body}, nil
 		}
 
 		// Created rather than reused, so a backup is never half of one run
@@ -191,7 +196,7 @@ func runBucketDownload(ctx context.Context, req plugin.Request) (view.View, erro
 			return nil, verr
 		}
 
-		return view.KeyValue{Pairs: []view.Pair{
+		pairs := []view.Pair{
 			{Key: "wrote", Value: root},
 			{Key: "objects", Value: fmt.Sprintf("%d", len(plan))},
 			{Key: "size", Value: format.Bytes(written)},
@@ -199,21 +204,27 @@ func runBucketDownload(ctx context.Context, req plugin.Request) (view.View, erro
 			{Key: "from", Value: address(req.String("bucket"), req.String("prefix"))},
 			{Key: "at rest", Value: "unencrypted, directory 0700 and files 0600 — " +
 				"`rta kv` or `age` if it is going anywhere"},
-		}}, nil
+		}
+		if left != "" {
+			pairs = slices.Insert(pairs, 2, view.Pair{Key: "left out", Value: left, Status: view.GradeWarn})
+		}
+		return view.KeyValue{Pairs: pairs}, nil
 	})
 }
 
-// listForDownload reads the whole listing, bounded.
+// listForDownload reads the whole listing, bounded, and says which objects of it no
+// file can be made for.
 func listForDownload(ctx context.Context, client *minio.Client,
-	req plugin.Request) ([]minio.ObjectInfo, *view.Error) {
+	req plugin.Request) (out []minio.ObjectInfo, left string, verr *view.Error) {
 	limit := req.Int("limit")
-	var out []minio.ObjectInfo
+	var named []string
+	nameless := 0
 	for obj := range listObjects(ctx, client, req.String("bucket"), minio.ListObjectsOptions{
 		Prefix:    req.String("prefix"),
 		Recursive: true,
 	}) {
 		if obj.Err != nil {
-			return nil, classify(obj.Err, req)
+			return nil, "", classify(obj.Err, req)
 		}
 		// A key ending in "/" is a folder marker — what the AWS console
 		// creates when somebody makes a "folder" — and not an object. Skipped
@@ -223,12 +234,18 @@ func listForDownload(ctx context.Context, client *minio.Client,
 		// is not what decides that. This is the one thing here that is
 		// dropped rather than refused, because it is a naming convention
 		// rather than a key that could not be stored — every S3 client reads
-		// it the same way.
+		// it the same way. One that holds data is said: a copy without it is
+		// not the whole of the bucket.
 		if strings.HasSuffix(obj.Key, "/") {
+			if !isMarker(obj) {
+				if nameless++; len(named) < unsafeShown {
+					named = append(named, quoted(obj.Key))
+				}
+			}
 			continue
 		}
 		if len(out) == limit {
-			return nil, view.Errorf("s3.download.toomany",
+			return nil, "", view.Errorf("s3.download.toomany",
 				"%s holds more than %s", req.String("bucket"), format.CountOf(limit, "object")).
 				WithHint("raise " + req.Surface().InputName("limit") + ", or narrow it with " +
 					req.Surface().InputName("prefix") + " — refused rather than " +
@@ -238,9 +255,13 @@ func listForDownload(ctx context.Context, client *minio.Client,
 		out = append(out, obj)
 	}
 	if verr := ctxErr(ctx, req); verr != nil {
-		return nil, verr
+		return nil, "", verr
 	}
-	return out, nil
+	if nameless > 0 {
+		left = fmt.Sprintf("%s with data under a key that ends in /, which no file can have for a name: %s",
+			format.CountOf(nameless, "object"), refusedList(named, nameless))
+	}
+	return out, left, nil
 }
 
 // target is one object and the local file it will become.

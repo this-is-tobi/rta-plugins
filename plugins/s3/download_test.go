@@ -40,8 +40,12 @@ func downloadServer(t *testing.T, keys []string) *httptest.Server {
 		if r.URL.Query().Has("list-type") || r.URL.Path == "/test-bucket/" {
 			res := result{Name: "test-bucket"}
 			for _, k := range keys {
+				size := int64(len("body:" + k))
+				if strings.HasPrefix(k, "empty") {
+					size = 0
+				}
 				res.Contents = append(res.Contents, object{
-					Key: k, Size: int64(len("body:" + k)), ETag: `"e"`,
+					Key: k, Size: size, ETag: `"e"`,
 					LastModified: "2026-08-01T10:00:00.000Z",
 				})
 			}
@@ -308,6 +312,47 @@ func TestFolderMarkersAreNotWrittenAsFiles(t *testing.T) {
 		t.Errorf("the object under the marker was lost: %v", err)
 	} else if string(body) != "body:nested/a.txt" {
 		t.Errorf("nested/a.txt holds %q", body)
+	}
+}
+
+// One that holds data is somebody's object, which a copy of the bucket does not have: the
+// copy says so, and which, before and after. The marker of a folder is nothing to miss.
+func TestADownloadSaysWhichObjectsItLeavesOut(t *testing.T) {
+	const left = `1 object with data under a key that ends in /, which no file can have for a name: "held/"`
+	for _, tc := range []struct {
+		keys []string
+		want string
+	}{
+		{[]string{"empty/", "held/", "a.txt"}, left},
+		{[]string{"empty/", "a.txt"}, ""},
+	} {
+		srv := downloadServer(t, tc.keys)
+		req := downloadReq(t, srv, map[string]any{"out": filepath.Join(t.TempDir(), "backup")})
+		req.DryRun = true
+		v, err := runBucketDownload(context.Background(), req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, got, _ := strings.Cut(v.(view.Text).Body, ", and leave out ")
+		if got != tc.want {
+			t.Errorf("%v: the preview leaves out %q, want %q", tc.keys, got, tc.want)
+		}
+		req.DryRun = false
+		if v, err = runBucketDownload(context.Background(), req); err != nil {
+			t.Fatal(err)
+		}
+		got = ""
+		for _, p := range v.(view.KeyValue).Pairs {
+			if p.Key == "left out" {
+				got = p.Value
+			}
+			if p.Key == "objects" && p.Value != "1" {
+				t.Errorf("%v: %s objects written, want 1", tc.keys, p.Value)
+			}
+		}
+		if got != tc.want {
+			t.Errorf("%v: the receipt leaves out %q, want %q", tc.keys, got, tc.want)
+		}
 	}
 }
 
