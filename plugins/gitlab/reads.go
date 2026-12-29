@@ -642,7 +642,7 @@ func mergeStatus(m mrRep) view.Pair {
 	line := view.Pair{Key: "merge status", Status: view.GradePlain}
 	switch {
 	case m.State != "opened":
-		line.Value = "—"
+		line.Value = ""
 	case m.HasConflicts, m.DetailedMergeStatus == "conflict":
 		line.Value, line.Status = "conflicts with "+m.TargetBranch, view.GradeWarn
 	case m.DetailedMergeStatus != "":
