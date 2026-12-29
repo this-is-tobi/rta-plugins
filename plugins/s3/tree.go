@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -97,7 +98,7 @@ func runObjectTree(ctx context.Context, req plugin.Request) (view.View, error) {
 
 		root := &treeNode{}
 		read := 0
-		truncated := false
+		truncated, rooted := false, false
 		for obj := range listObjects(ctx, client, bucket, minio.ListObjectsOptions{
 			Prefix:    prefix,
 			Recursive: true,
@@ -119,19 +120,21 @@ func runObjectTree(ctx context.Context, req plugin.Request) (view.View, error) {
 			// the bucket and then drawing four empty levels down to their
 			// prefix would be answering a question they did not ask.
 			rel := strings.TrimPrefix(obj.Key, prefix)
-			if rel == "" {
-				continue
-			}
-			if strings.HasSuffix(rel, "/") {
-				// A zero-byte directory marker, not an object anybody stored.
+			parts := splitKey(rel)
+			if isMarker(obj) {
 				// The folder still has to appear — a marker with nothing under
 				// it is the only trace an empty prefix leaves — but counting it
 				// as an object would make every console-created folder inflate
 				// the totals by one.
-				root.ensure(splitKey(strings.TrimSuffix(rel, "/")))
+				root.ensure(parts)
 				continue
 			}
-			root.insert(splitKey(rel), obj.Key, obj.Size)
+			rooted = rooted || prefix != "" && !strings.HasSuffix(prefix, "/") && strings.HasPrefix(rel, "/")
+			if len(parts) == 0 {
+				// The prefix itself, or slashes alone: no segment to stand under.
+				parts = []string{obj.Key}
+			}
+			root.insert(parts, obj.Key, obj.Size)
 		}
 		if verr := ctxErr(ctx, req); verr != nil {
 			return nil, verr
@@ -141,8 +144,11 @@ func runObjectTree(ctx context.Context, req plugin.Request) (view.View, error) {
 		if prefix != "" {
 			label += "/" + strings.TrimSuffix(prefix, "/")
 		}
-		w := &treeRender{maxDepth: req.Int("depth"), sf: req.Surface()}
-		children := w.expand(root, 1)
+		w := &treeRender{maxDepth: req.Int("depth"), sf: req.Surface(), above: prefix}
+		if rooted {
+			w.above += "/"
+		}
+		children := w.expand(root)
 
 		detail := format.CountOf(root.objects, "object") + ", " + format.Bytes(root.bytes)
 		switch {
@@ -156,6 +162,13 @@ func runObjectTree(ctx context.Context, req plugin.Request) (view.View, error) {
 			Label: plugin.ListedName(label), Detail: detail, Children: children,
 		}}}, nil
 	})
+}
+
+// isMarker is whether an object is what a console writes to make a folder: a key that
+// ends in a slash and holds nothing. One that holds data is somebody's object, whatever
+// its name.
+func isMarker(obj minio.ObjectInfo) bool {
+	return obj.Size == 0 && strings.HasSuffix(obj.Key, "/")
 }
 
 // splitKey turns a key into its path segments, dropping empty ones so that a
@@ -239,9 +252,14 @@ type treeRender struct {
 	// sf is the surface the request came through, so a node that stopped
 	// names the input that gets the rest the way its reader gives one.
 	sf plugin.Surface
+	// above is what the key of an object at the top has before its name: the
+	// prefix asked for, and the slash after one that was given without.
+	above string
 }
 
-func (w *treeRender) expand(n *treeNode, depth int) []view.Node {
+// expand draws what is under n, and levels is the segments that lead to it.
+func (w *treeRender) expand(n *treeNode, levels ...string) []view.Node {
+	depth := len(levels) + 1
 	segs := make([]segment, 0, len(n.children))
 	for s := range n.children {
 		segs = append(segs, s)
@@ -267,6 +285,12 @@ func (w *treeRender) expand(n *treeNode, depth int) []view.Node {
 		c := n.children[s]
 		if s.leaf {
 			leaf := view.Node{Label: plugin.ListedName(s.name), Detail: format.Bytes(c.bytes), Ref: c.key}
+			place := w.above + strings.Join(append(slices.Clone(levels), s.name), "/")
+			if place != c.key && !strings.Contains(s.name, "/") {
+				// a//b reads a/b, which is another key or none. A name with a
+				// slash in it is a key drawn whole.
+				leaf.Detail += " — the key is " + quoted(c.key)
+			}
 			if c.objects > 1 {
 				// logs/app.txt and logs//app.txt are two objects and one leaf,
 				// since the tree draws no level that has no name. Nothing on the
@@ -290,7 +314,7 @@ func (w *treeRender) expand(n *treeNode, depth int) []view.Node {
 			// gets them the rest.
 			node.Detail += " — not expanded, raise " + w.sf.InputName("depth")
 		} else {
-			node.Children = w.expand(c, depth+1)
+			node.Children = w.expand(c, append(slices.Clone(levels), s.name)...)
 		}
 		out = append(out, node)
 	}

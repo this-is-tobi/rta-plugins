@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/minio/minio-go/v7"
@@ -33,9 +32,9 @@ type held struct {
 
 func (h *held) add(obj minio.ObjectInfo) {
 	h.last = obj.Key
-	// A zero-byte directory marker is not an object anybody stored (see
+	// A folder made in a console is not an object anybody stored (see
 	// runObjectTree).
-	if strings.HasSuffix(obj.Key, "/") {
+	if isMarker(obj) {
 		return
 	}
 	h.objects++
@@ -58,7 +57,7 @@ func (h held) sizeLine() view.Pair {
 // newestLine is when the last object was written, and what the reader should know of
 // it where it is the last of the keys read and not of the bucket.
 func (h held) newestLine(ofPart string) view.Pair {
-	when := format.Ago(h.newest) + " (" + h.newest.Format("2006-01-02 15:04") + ")"
+	when := format.Ago(h.newest) + " (" + h.newest.UTC().Format("2006-01-02 15:04 UTC") + ")"
 	if h.partial {
 		when += " — " + ofPart
 	}

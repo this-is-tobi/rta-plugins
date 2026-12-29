@@ -114,7 +114,7 @@ func (h held) staleLine(line view.Pair, after time.Duration) view.Pair {
 	}
 	line.Value = h.silence()
 	if h.objects > 0 {
-		line.Value += " (" + h.newest.Format("2006-01-02 15:04") + ")"
+		line.Value += " (" + h.newest.UTC().Format("2006-01-02 15:04 UTC") + ")"
 	}
 	line.Status = view.GradeWarn
 	return line
