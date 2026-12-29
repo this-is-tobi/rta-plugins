@@ -7,29 +7,29 @@
 #
 # Regenerate with `rta plugin manifest` rather than editing.
 name: kube
-version: 0.21.0
+version: 0.22.0
 summary: "Read-first Kubernetes: contexts, namespaces, pods and their logs, workloads and their restart, services"
 homepage: https://github.com/this-is-tobi/rta-plugins/tree/main/plugins/kube
 platforms:
 - os: darwin
   arch: amd64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fkube%2Fv0.21.0/rta-plugin-kube_0.21.0_darwin_amd64.tar.gz
-  sha256: 1f8119024468cff746c40d8b449432048a3a914c28ed450c7c686301b4399f91
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fkube%2Fv0.22.0/rta-plugin-kube_0.22.0_darwin_amd64.tar.gz
+  sha256: 2453f6ecb09abfc40ba2c332fd33ad2a7d824614dd1506c9d912ee5afd8f3770
   bin: rta-plugin-kube
 - os: darwin
   arch: arm64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fkube%2Fv0.21.0/rta-plugin-kube_0.21.0_darwin_arm64.tar.gz
-  sha256: aaf80c912bdd2b22c635fbb9c61ffa651e19476ef75886a5bf1b462805fc0acd
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fkube%2Fv0.22.0/rta-plugin-kube_0.22.0_darwin_arm64.tar.gz
+  sha256: 38904ca85414c747eaef4bb2ce98f3efdbef74369d9daa01a245db1ff03c8628
   bin: rta-plugin-kube
 - os: linux
   arch: amd64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fkube%2Fv0.21.0/rta-plugin-kube_0.21.0_linux_amd64.tar.gz
-  sha256: 9177f52bd41334d89253a15aa7a4e3c3c45315bf6d77ad27b6568b457dda72ce
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fkube%2Fv0.22.0/rta-plugin-kube_0.22.0_linux_amd64.tar.gz
+  sha256: 7fe31651475d32a13bd17229261fa7c082cc0d3f5e12b79198f2a872925341f8
   bin: rta-plugin-kube
 - os: linux
   arch: arm64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fkube%2Fv0.21.0/rta-plugin-kube_0.21.0_linux_arm64.tar.gz
-  sha256: efd389738b7a1616b0731e9f3efef6385f34833bae78798276744fc1d29368a8
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fkube%2Fv0.22.0/rta-plugin-kube_0.22.0_linux_arm64.tar.gz
+  sha256: d643427f9e31f498483e6f0833280e8392aa1d50c214b405f76a19c00c4dbd48
   bin: rta-plugin-kube
 capabilities:
 - id: kube.context.list
@@ -50,9 +50,6 @@ capabilities:
   safety: read
 - id: kube.pod.show
   summary: "One pod in detail: why it is not serving, its containers, conditions, volumes and last events"
-  safety: read
-- id: kube.deployment.list
-  summary: Deployments in one namespace or several, with how many replicas are actually ready
   safety: read
 - id: kube.workload.list
   summary: Deployments, StatefulSets, DaemonSets, Jobs and CronJobs, and whether each runs as it is meant to
