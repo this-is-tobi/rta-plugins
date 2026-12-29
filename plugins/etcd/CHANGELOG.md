@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.17.5](https://github.com/this-is-tobi/rta-plugins/compare/plugins/etcd/v0.17.4...plugins/etcd/v0.17.5) (2026-12-29)
+
+
+### Bug Fixes
+
+* **etcd:** read the alarm a server raises, and say a leaf's key ([0fe0f32](https://github.com/this-is-tobi/rta-plugins/commit/0fe0f32bcfa2c23ebedc5a75af6e7a51efe92553))
+* **mysql:** give a view no rows, and a large double its exponent ([a205817](https://github.com/this-is-tobi/rta-plugins/commit/a205817c3e44d1929c4b617f5b7834fa3650bbee))
+
 ## [0.17.4](https://github.com/this-is-tobi/rta-plugins/compare/plugins/etcd/v0.17.3...plugins/etcd/v0.17.4) (2026-12-29)
 
 

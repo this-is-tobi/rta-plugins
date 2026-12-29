@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.20.10](https://github.com/this-is-tobi/rta-plugins/compare/plugins/s3/v0.20.9...plugins/s3/v0.20.10) (2026-12-29)
+
+
+### Bug Fixes
+
+* **s3:** count every object, and say its key and storage class ([d365ff1](https://github.com/this-is-tobi/rta-plugins/commit/d365ff100337b374c2354c3c1629cd43e932671c))
+* **s3:** say which objects a download leaves out ([fd5b9a4](https://github.com/this-is-tobi/rta-plugins/commit/fd5b9a4080105320e1bcbc27768b1dd7571e9e24))
+
 ## [0.20.9](https://github.com/this-is-tobi/rta-plugins/compare/plugins/s3/v0.20.8...plugins/s3/v0.20.9) (2026-12-29)
 
 
