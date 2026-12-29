@@ -261,6 +261,11 @@ func detailedOverview(ctx context.Context, conn querier, req plugin.Request) (vi
 	sessions, err := overviewActivity(ctx, conn, req)
 	putAs(activitySection, "activity", sessions, err)
 
+	if o.sessions.prepared.there() {
+		prepared, err := preparedTable(ctx, conn, req)
+		put("prepared transactions", prepared, err)
+	}
+
 	if !answered {
 		return nil, view.Errorf("pg.overview.unavailable", "no section could be produced")
 	}

@@ -66,7 +66,12 @@ type sessionRow struct {
 	seesAll                               bool
 	oldest, idle                          xactRow
 	longestWait                           any
+	prepared                              preparedRow
 }
+
+// preparedRow is the oldest prepared transaction: its name, its database and for how
+// many seconds it has been prepared. The zero value is none, as the server answers it.
+type preparedRow struct{ gid, database, seconds any }
 
 // xactRow is a session with a transaction open: its pid, for how many seconds, its
 // state, and whether it holds back vacuum. The zero value is no such session, which
@@ -78,6 +83,7 @@ func sessionsAnswer(s sessionRow) answer {
 		s.total, s.active, s.idleInTx, s.waiting, s.max, s.seesAll,
 		s.oldest.pid, s.oldest.seconds, s.oldest.state, s.oldest.holds,
 		s.idle.pid, s.idle.seconds, s.idle.state, s.idle.holds, s.longestWait,
+		s.prepared.gid, s.prepared.database, s.prepared.seconds,
 	}}}
 }
 

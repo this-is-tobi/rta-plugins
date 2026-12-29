@@ -1046,28 +1046,32 @@ func Plugin() plugin.Plugin {
 				Description: "The compact form is what a dashboard tile shows, ordered for five seconds: `status` (ok, or " +
 					"warn or fail and the worst fact, or partial where the role is not shown enough to say ok), " +
 					"`sessions` (of max_connections, with how many are active, idle in a transaction and waiting " +
-					"on a lock), `oldest xact` (its age and what it is doing), `replication` (the role and how " +
+					"on a lock), `oldest xact` (its age and what it is doing, or the name and database of a " +
+					"prepared one, which has no session), `replication` (the role and how " +
 					"far behind the standbys are), `archiver` (the last WAL archived, or that archiving is " +
 					"failing), `wraparound` (how much of the way to the point where the server refuses new " +
 					"transaction ids, and new multixacts, is gone, and in which database), `up since` and " +
 					"`database`. A row that could not be read says so and the status names it.\n\n" +
 					"A session idle in a transaction for ten minutes, one that has waited a minute for a lock (an " +
-					"advisory lock apart) and a transaction open for eight hours each warn, with the process id; " +
+					"advisory lock apart) and a transaction open for eight hours each warn, with the process id, and so " +
+					"does one prepared for eight hours, with what ends it; " +
 					"a shorter report or dump, a standby's walsender and autovacuum do not. What PostgreSQL hides " +
 					"from an ordinary role is said and not graded: the sessions need pg_read_all_stats.\n\n" +
 					"The full page (`detail`) opens with the same rows and adds the server banner, the whole of " +
 					"`pg.replication.status`, the archiver's counters, the ids behind `wraparound` with what to " +
 					"do where a vacuum is late, the cache hit ratio, the largest tables, and the ten sessions " +
 					"with the longest transactions in any database: what each is waiting on and which process " +
-					"blocks it, never the text of a statement. A section that could not be read is a line that " +
+					"blocks it, never the text of a statement; and the ten oldest prepared transactions, where " +
+					"there are any. A section that could not be read is a line that " +
 					"says why. With a `schema`, or the one a profile fences with `only: schema:`, only its tables " +
 					"are listed.",
 				Agent: "A status row first: ok, warn or fail with the worst fact, or partial where nothing read is " +
 					"wrong and some is hidden from this role. Then sessions of max_connections (active, " +
-					"idle in transaction, waiting on a lock and how long) and the oldest open transaction, with " +
-					"the pid of one left idle or open too long; both need pg_read_all_stats. Then replication " +
-					"(role, standbys, lag; PostgreSQL 14 or newer), the last WAL archived or that archiving " +
-					"fails, how near transaction ID wraparound is, up since, database count and size. `detail` " +
+					"idle in transaction, waiting on a lock and how long) and the oldest transaction, with the " +
+					"pid of one left idle or open too long (both need pg_read_all_stats) or a " +
+					"prepared one's name. Then replication " +
+					"(role, standbys, lag; PostgreSQL 14+), the last WAL archived or that archiving " +
+					"fails, how near wraparound is, up since, database count and size. `detail` " +
 					"adds the server banner, the replication page, the cache hit ratio, the largest tables " +
 					"(`schema` narrows them) and the longest transactions with the pid that blocks each and when it " +
 					"connected, never query text or values.",
