@@ -255,7 +255,7 @@ func TestNoListingAsksForTheOwner(t *testing.T) {
 			suggestKeys("prefix")(ctx, reqFor(t, "s3.object.list", ep, map[string]any{"bucket": "backups"}))
 		},
 		"download": func(t *testing.T) {
-			if _, verr := listForDownload(ctx, client, reqFor(t, "s3.bucket.download", ep, map[string]any{"bucket": "backups"})); verr != nil {
+			if _, _, verr := listForDownload(ctx, client, reqFor(t, "s3.bucket.download", ep, map[string]any{"bucket": "backups"})); verr != nil {
 				t.Fatal(verr)
 			}
 		},
