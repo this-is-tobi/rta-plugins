@@ -70,6 +70,7 @@ type sessionFacts struct {
 	oldest                                openXact
 	idle                                  openXact
 	longestWait                           *int64
+	prepared                              preparedXact
 }
 
 // openXact is one session with a transaction open, and how many seconds it has been
@@ -154,6 +155,9 @@ func sessionsSQL(versionNum int) string {
 	), oldest as (
 		select pid, state, holds, extract(epoch from now() - xact_start)::bigint as seconds
 		from s where xact_start is not null order by xact_start limit 1
+	), prepared as (
+		select gid, database, extract(epoch from now() - prepared)::bigint as seconds
+		from pg_prepared_xacts order by prepared, gid limit 1
 	), idle as (
 		select pid, state, holds, extract(epoch from now() - state_change)::bigint as seconds
 		from s where state like 'idle in transaction%' and application_name is distinct from 'pg_dump'
@@ -167,7 +171,8 @@ func sessionsSQL(versionNum int) string {
 	       pg_has_role(current_user, 'pg_read_all_stats', 'USAGE'),
 	       (select pid from oldest), (select seconds from oldest), (select state from oldest), (select holds from oldest),
 	       (select pid from idle), (select seconds from idle), (select state from idle), (select holds from idle),
-	       ` + longest + `
+	       ` + longest + `,
+	       (select gid from prepared), (select database from prepared), (select seconds from prepared)
 	from s`
 }
 
@@ -175,7 +180,8 @@ func readSessions(ctx context.Context, conn querier, versionNum int) (sessionFac
 	var s sessionFacts
 	err := conn.QueryRow(ctx, sessionsSQL(versionNum)).Scan(&s.total, &s.active, &s.idleInTx, &s.waiting, &s.max, &s.seesAll,
 		&s.oldest.pid, &s.oldest.seconds, &s.oldest.state, &s.oldest.holdsVacuum,
-		&s.idle.pid, &s.idle.seconds, &s.idle.state, &s.idle.holdsVacuum, &s.longestWait)
+		&s.idle.pid, &s.idle.seconds, &s.idle.state, &s.idle.holdsVacuum, &s.longestWait,
+		&s.prepared.gid, &s.prepared.database, &s.prepared.seconds)
 	return s, err
 }
 
@@ -243,6 +249,9 @@ func (s sessionFacts) note(found *view.Verdict) {
 	if s.openTooLong() {
 		found.Warn(s.oldest.name() + " has had a transaction open for " + format.Duration(s.oldest.age()) + s.oldest.harm())
 	}
+	if s.prepared.tooLong() {
+		found.Warn(s.prepared.warning())
+	}
 }
 
 // text is the sessions of the server. What is wrong leads it, since a tile has room for
@@ -284,7 +293,34 @@ func (s sessionFacts) grade() view.Grade {
 	return ""
 }
 
+// oldestText is the oldest transaction of the server, a session's or a prepared one,
+// and beside it the other kind's where that one has been open too long as well.
 func (s sessionFacts) oldestText() string {
+	switch {
+	case !s.prepared.there():
+		return s.oldestSessionText()
+	case !s.seesAll:
+		return s.prepared.text() + "; sessions " + noStatsRole
+	case s.oldest.seconds == nil:
+		return s.prepared.text()
+	case s.prepared.age() <= s.oldest.age():
+		if s.prepared.tooLong() {
+			return s.oldestSessionText() + "; " + s.prepared.text()
+		}
+		return s.oldestSessionText()
+	case s.idleTooLong():
+		return s.idleText() + "; the oldest is " + s.prepared.text()
+	case s.openTooLong():
+		return s.prepared.text() + "; " + s.oldestSessionText()
+	}
+	return s.prepared.text()
+}
+
+func (s sessionFacts) idleText() string {
+	return "idle " + format.Duration(s.idle.age()) + " in a transaction (" + s.idle.name() + ")"
+}
+
+func (s sessionFacts) oldestSessionText() string {
 	if !s.seesAll {
 		return noStatsRole
 	}
@@ -301,21 +337,25 @@ func (s sessionFacts) oldestText() string {
 	if !s.idleTooLong() {
 		return oldest
 	}
-	idle := "idle " + format.Duration(s.idle.age()) + " in a transaction (" + s.idle.name() + ")"
 	if s.idle.is(s.oldest) {
-		return idle + ", open for " + format.Duration(s.oldest.age())
+		return s.idleText() + ", open for " + format.Duration(s.oldest.age())
 	}
-	return idle + "; the oldest is " + oldest
+	return s.idleText() + "; the oldest is " + oldest
 }
 
 func (s sessionFacts) oldestGrade() view.Grade {
-	if s.idleTooLong() || s.openTooLong() {
+	if s.idleTooLong() || s.openTooLong() || s.prepared.tooLong() {
 		return gradeWarn
+	}
+	if s.prepared.there() {
+		// The row holds a name a client chose, which no word in it may grade.
+		return view.GradePlain
 	}
 	return ""
 }
 
-// pairs is the two rows of the glance, and their figures.
+// pairs is the two rows of the glance, and their figures, and what ends a prepared
+// transaction left too long: unlike a session's, no process id does.
 func (s sessionFacts) pairs(numbers map[string]float64) []view.Pair {
 	sessions := view.Pair{Key: "sessions", Value: s.text(), Status: s.grade()}
 	oldest := view.Pair{Key: "oldest xact", Value: s.oldestText(), Status: s.oldestGrade()}
@@ -325,7 +365,10 @@ func (s sessionFacts) pairs(numbers map[string]float64) []view.Pair {
 		numbers["connections"] = float64(s.total)
 		numbers["max_connections"] = float64(s.max)
 		numbers["lock_waits"] = float64(s.waiting)
-		numbers["oldest_xact_seconds"] = s.oldest.age().Seconds()
+		numbers["oldest_xact_seconds"] = max(s.oldest.age(), s.prepared.age()).Seconds()
+	}
+	if s.prepared.tooLong() {
+		return []view.Pair{sessions, oldest, {Key: "to end it", Value: s.prepared.toEnd(), Status: view.GradePlain}}
 	}
 	return []view.Pair{sessions, oldest}
 }
