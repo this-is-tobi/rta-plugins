@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -263,22 +264,32 @@ func kvTreeView(ctx context.Context, c *clientv3.Client, req plugin.Request) (vi
 // assertable without a cluster.
 func keyTree(kvs []*mvccpb.KeyValue, prefix string, limit, depth int, sf plugin.Surface) view.Tree {
 	root := &treeNode{}
-	truncated := false
+	truncated, rooted := false, false
 	for i, kv := range kvs {
 		if i == limit {
 			truncated = true
 			break
 		}
 		rel := strings.TrimPrefix(string(kv.Key), prefix)
-		root.insert(splitKey(rel), string(kv.Key))
+		rooted = rooted || strings.HasPrefix(rel, "/") && !strings.HasSuffix(prefix, "/")
+		parts := splitKey(rel)
+		if len(parts) == 0 {
+			// The prefix itself, or slashes alone: no segment to stand under, so
+			// it was in the count at the top and drawn nowhere.
+			parts = []string{string(kv.Key)}
+		}
+		root.insert(parts, string(kv.Key))
 	}
 
 	label := "/"
 	if prefix != "" {
 		label = plugin.ListedName(prefix)
 	}
-	w := &treeRender{maxDepth: depth, sf: sf}
-	children := w.expand(root, 1)
+	w := &treeRender{maxDepth: depth, sf: sf, above: prefix}
+	if rooted {
+		w.above += "/"
+	}
+	children := w.expand(root)
 
 	detail := format.CountOf(root.keys, "key")
 	switch {
@@ -348,9 +359,15 @@ type treeRender struct {
 	nodes    int
 	stopped  string
 	sf       plugin.Surface
+	// above is what a key drawn at the top has before its first segment: the
+	// prefix asked for, and a slash where the keys there start with one. That is
+	// how the keys of one keyspace are written, so it is not said of each.
+	above string
 }
 
-func (w *treeRender) expand(n *treeNode, depth int) []view.Node {
+// levels is the segments over n.
+func (w *treeRender) expand(n *treeNode, levels ...string) []view.Node {
+	depth := len(levels) + 1
 	segs := make([]segment, 0, len(n.children))
 	for s := range n.children {
 		segs = append(segs, s)
@@ -376,6 +393,13 @@ func (w *treeRender) expand(n *treeNode, depth int) []view.Node {
 		listed := plugin.ListedName(s.name)
 		if s.leaf {
 			leaf := view.Node{Label: listed, Ref: c.key}
+			place := w.above + strings.Join(append(slices.Clone(levels), s.name), "/")
+			if place != c.key && !strings.Contains(s.name, "/") {
+				// The way down to the leaf is not its key where a slash was
+				// dropped: /a//b read as /a/b, which is another key or none. A
+				// name with a slash in it is a key drawn whole (keyTree).
+				leaf.Detail = "the key is " + quoted(c.key)
+			}
 			if c.keys > 1 {
 				// /a/b and /a//b are two keys and one leaf. Nothing on the
 				// screen says which of them a person means, so the leaf says it
@@ -393,7 +417,7 @@ func (w *treeRender) expand(n *treeNode, depth int) []view.Node {
 			// them the rest.
 			node.Detail += " — not expanded, raise " + w.sf.InputName("depth")
 		} else {
-			node.Children = w.expand(c, depth+1)
+			node.Children = w.expand(c, append(slices.Clone(levels), s.name)...)
 		}
 		out = append(out, node)
 	}

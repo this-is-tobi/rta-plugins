@@ -2,11 +2,14 @@ package main
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
+	"go.etcd.io/etcd/api/v3/mvccpb"
 	clientv3 "go.etcd.io/etcd/client/v3"
 
+	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
@@ -18,16 +21,11 @@ import (
 // treeFrom builds the tree the capability would render for a set of keys.
 func treeFrom(t *testing.T, depth int, keys ...string) view.Node {
 	t.Helper()
-	root := &treeNode{}
+	kvs := make([]*mvccpb.KeyValue, 0, len(keys))
 	for _, k := range keys {
-		root.insert(splitKey(k), k)
+		kvs = append(kvs, &mvccpb.KeyValue{Key: []byte(k)})
 	}
-	w := &treeRender{maxDepth: depth}
-	return view.Node{
-		Label:    "/",
-		Detail:   fmt.Sprintf("%d keys", root.keys),
-		Children: w.expand(root, 1),
-	}
+	return keyTree(kvs, "", len(kvs), depth, plugin.SurfaceCLI).Roots[0]
 }
 
 func child(t *testing.T, nodes []view.Node, path ...string) view.Node {
@@ -238,5 +236,45 @@ func TestTheRangeFormMatchesWhatWasAsked(t *testing.T) {
 	}
 	if string(op.KeyBytes()) != "/registry/" {
 		t.Errorf("key = %q, want the prefix asked for", op.KeyBytes())
+	}
+}
+
+// An empty segment is not drawn, so a leaf's place in the tree is not always
+// its key: trail/ was the leaf trail, which is another key or none, and a key
+// of slashes alone, or the prefix itself, was in the count and drawn nowhere.
+// The slash a whole keyspace starts with is no such difference, and is not said.
+func TestALeafSaysTheKeyItsPlaceDoesNotSpell(t *testing.T) {
+	for name, tc := range map[string]struct {
+		prefix string
+		keys   []string
+		want   []string
+	}{
+		"every key from a slash":  {"", []string{"/a/b", "/c"}, []string{"b", "c"}},
+		"no key from a slash":     {"", []string{"a/b", "c"}, []string{"b", "c"}},
+		"both in one keyspace":    {"", []string{"/a/b", "c"}, []string{"b", `c | the key is "c"`}},
+		"a doubled and a last":    {"", []string{"/a//b", "/c/"}, []string{`b | the key is "/a//b"`, `c | the key is "/c/"`}},
+		"slashes alone":           {"", []string{"/", "//", "/a"}, []string{"/", "//", "a"}},
+		"under a prefix":          {"/a/", []string{"/a/", "/a//b", "/a/c"}, []string{"/a/", `b | the key is "/a//b"`, "c"}},
+		"under a prefix unclosed": {"/a", []string{"/a/b", "/ab"}, []string{`b | 2 keys that differ only in their slashes`}},
+		"a prefix inside a name":  {"/a", []string{"/a/c", "/ab"}, []string{`b | the key is "/ab"`, "c"}},
+	} {
+		kvs := make([]*mvccpb.KeyValue, 0, len(tc.keys))
+		for _, k := range tc.keys {
+			kvs = append(kvs, &mvccpb.KeyValue{Key: []byte(k)})
+		}
+		var got []string
+		var walk func(nodes []view.Node)
+		walk = func(nodes []view.Node) {
+			for _, n := range nodes {
+				if len(n.Children) == 0 {
+					got = append(got, strings.TrimSuffix(n.Label+" | "+n.Detail, " | "))
+				}
+				walk(n.Children)
+			}
+		}
+		walk(keyTree(kvs, tc.prefix, 100, 9, plugin.SurfaceCLI).Roots[0].Children)
+		if !slices.Equal(got, tc.want) {
+			t.Errorf("%s: the leaves are %q, want %q", name, got, tc.want)
+		}
 	}
 }

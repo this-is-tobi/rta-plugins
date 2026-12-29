@@ -141,3 +141,25 @@ func TestTheLeasesLeftOutNameTheLimitAsTheirSurfaceGivesIt(t *testing.T) {
 		t.Errorf("hint = %q, want the limit named as an argument", got.Hint)
 	}
 }
+
+// The text is a protobuf message's own, and etcd's fixtures here had it without
+// the space a server ends it with.
+func TestAnAlarmIsReadAsAServerWritesIt(t *testing.T) {
+	for _, text := range []string{
+		"memberID:7 alarm:NOSPACE ", "memberID:7 alarm:NOSPACE", "memberID:7  alarm:NOSPACE",
+	} {
+		st := &clientv3.StatusResponse{Errors: []string{text}}
+		if !nospace(st) {
+			t.Errorf("%q is not the alarm that stops every write", text)
+		}
+		if got, _ := alarmsRow(st, func(uint64) string { return "node" }); got != "NOSPACE on node" {
+			t.Errorf("%q is shown as %q", text, got)
+		}
+		if rest := withoutAlarms(st.Errors); len(rest) != 0 {
+			t.Errorf("%q is left among the member's own errors", rest)
+		}
+	}
+	if st := (&clientv3.StatusResponse{Errors: []string{"memberID:7 alarm:NOSPACE and more"}}); nospace(st) {
+		t.Error("another error is read as an alarm")
+	}
+}

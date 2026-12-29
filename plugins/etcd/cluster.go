@@ -195,8 +195,12 @@ func plainOr(found []finding) view.Grade {
 
 // alarmPattern is how the status of a member spells an alarm in its errors:
 // the member that raised it as a decimal id, which no tool of etcd's prints a
-// member id as, and the alarm's name.
-var alarmPattern = regexp.MustCompile(`^memberID:(\d+) alarm:(\w+)$`)
+// member id as, and the alarm's name. It is a protobuf message printed as text,
+// with a space after its last field too: matched without one, no alarm of a real
+// server was ever read, and a cluster refusing every write showed this text in
+// place of what it means and what to do. How much space there is between two
+// fields is promised by nobody.
+var alarmPattern = regexp.MustCompile(`^memberID:(\d+)\s+alarm:(\w+)\s*$`)
 
 // noLeaderError is what a member with no leader reports among its errors, which
 // the leader row already says.
