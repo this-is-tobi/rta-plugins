@@ -245,7 +245,7 @@ func TestReplicationShowsEveryOddNameQuotedAndEveryOrdinaryOneAsItIs(t *testing.
 		hosts, _ := tableOf(v, "replicas")
 		shownAs(t, "an odd replica host", hosts.Rows[0][1], oddShown)
 		shownAs(t, "an ordinary replica host", hosts.Rows[1][1], ordinaryName)
-		shownAs(t, "a replica that gave no host", hosts.Rows[2][1], "-")
+		shownAs(t, "a replica that gave no host", hosts.Rows[2][1], "")
 		shownAs(t, "the binary log", pairsOf(v, "server")["binary log"], `"bin\u001blog.000007:157"`)
 	})
 
@@ -278,5 +278,5 @@ func TestAHostListedWithNoPortIsQuotedWhenOddAndAsItIsWhenOrdinary(t *testing.T)
 	shownAs(t, "an odd host", hostPort(oddName, ""), oddShown)
 	shownAs(t, "an ordinary host", hostPort(ordinaryName, ""), ordinaryName)
 	shownAs(t, "an address with a port", hostPort("2001:db8::1", "3306"), "[2001:db8::1]:3306")
-	shownAs(t, "no host", hostPort("", "3306"), "-")
+	shownAs(t, "no host", hostPort("", "3306"), "")
 }

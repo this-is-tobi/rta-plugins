@@ -61,17 +61,17 @@ func TestACaughtUpReplicaIsOkAndShowsWhereItIs(t *testing.T) {
 		if s[2] != "yes" || s[3] != "yes" || s[4] != "0s" || s[8] != "ok" {
 			t.Errorf("%s: sources row = %v, want both threads running, 0s behind, ok", name, s)
 		}
-		if s[5] == "-" || s[5] != s[6] {
+		if s[5] == "" || s[5] != s[6] {
 			t.Errorf("%s: read %q and applied %q, want the same position when caught up", name, s[5], s[6])
 		}
 		if s[7] != "0 B" {
 			t.Errorf("%s: backlog = %q, want 0 B", name, s[7])
 		}
 		// Received and applied are both read, and a caught-up replica has nothing
-		// between them. An applied position that fails to be read shows as a dash
-		// and as everything pending, which is how a column read under the wrong
+		// between them. An applied position that fails to be read is empty
+		// and leaves everything pending, which is how a column read under the wrong
 		// spelling would look.
-		if g, ok := tables("gtid"); ok && (len(g) != 1 || g[0][3] == "-" || g[0][4] != "0") {
+		if g, ok := tables("gtid"); ok && (len(g) != 1 || g[0][3] == "" || g[0][4] != "0") {
 			t.Errorf("%s: transactions = %v, want received and applied read and nothing pending", name, g)
 		}
 	}
@@ -85,14 +85,14 @@ func TestABlockedApplierShowsItsBacklogAndPendingTransactions(t *testing.T) {
 	for _, name := range fixtureNames(t, "backlog") {
 		_, tables, _ := summaryRow(t, name, "root")
 		sources, _ := tables("sources")
-		if len(sources) != 1 || sources[0][7] == "0 B" || sources[0][7] == "-" {
+		if len(sources) != 1 || sources[0][7] == "0 B" || sources[0][7] == "" {
 			t.Errorf("%s: backlog = %v, want bytes between read and applied", name, sources)
 		}
 		if sources[0][5] == sources[0][6] {
 			t.Errorf("%s: read and applied are both %q on a replica that is behind", name, sources[0][5])
 		}
 		gtid, ok := tables("gtid")
-		if !ok || len(gtid) != 1 || gtid[0][4] == "0" || gtid[0][4] == "-" {
+		if !ok || len(gtid) != 1 || gtid[0][4] == "0" || gtid[0][4] == "" {
 			t.Errorf("%s: pending transactions = %v, want a count of what was received and not applied", name, gtid)
 		}
 	}

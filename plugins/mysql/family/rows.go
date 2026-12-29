@@ -210,14 +210,14 @@ func kindOf(ct *sql.ColumnType) view.ColumnKind {
 // writes one and valued as the count. A size column nobody can read at a
 // glance is a column that gets piped into another tool instead of being looked
 // at, and the count beside it is what that tool wanted. A NULL or a negative
-// count is "-", with no value.
+// count is an empty cell.
 func bytesCell(v any) view.Cell {
 	switch x := v.(type) {
 	case nil:
-		return view.Plain("-")
+		return view.Cell{}
 	case int64:
 		if x < 0 {
-			return view.Plain("-")
+			return view.Cell{}
 		}
 		return view.Bytes(x)
 	case uint64:
@@ -230,12 +230,12 @@ func bytesCell(v any) view.Cell {
 	case []byte:
 		n, err := strconv.ParseInt(string(x), 10, 64)
 		if err != nil || n < 0 {
-			return view.Plain("-")
+			return view.Cell{}
 		}
 		return view.Bytes(n)
 	case float64:
 		if x < 0 {
-			return view.Plain("-")
+			return view.Cell{}
 		}
 		return view.Bytes(uint64(x))
 	default:

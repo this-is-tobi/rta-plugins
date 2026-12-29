@@ -69,7 +69,6 @@ func assessChannel(row map[string]string) channelRow {
 		source:  hostPort(row["source_host"], row["source_port"]),
 		io:      io,
 		sql:     sqlThread,
-		behind:  view.Plain("-"),
 		read:    position(row["source_log_file"], row["read_source_log_pos"]),
 		applied: position(row["relay_source_log_file"], row["exec_source_log_pos"]),
 		gtid:    engine.gtidOf(row),
@@ -167,7 +166,7 @@ func atoi(s string) (int64, bool) {
 
 func hostPort(host, port string) string {
 	if host == "" {
-		return "-"
+		return ""
 	}
 	if port == "" {
 		return listed(host)
@@ -177,7 +176,7 @@ func hostPort(host, port string) string {
 
 func position(file, pos string) string {
 	if file == "" {
-		return "-"
+		return ""
 	}
 	return listed(file + ":" + pos)
 }
@@ -224,13 +223,13 @@ var logSequence = regexp.MustCompile(`\.(\d+)$`)
 func backlog(row map[string]string) view.Cell {
 	readFile, execFile := row["source_log_file"], row["relay_source_log_file"]
 	if readFile == "" || execFile == "" {
-		return view.Plain("-")
+		return view.Cell{}
 	}
 	if readFile == execFile {
 		read, ok1 := atoi(row["read_source_log_pos"])
 		exec, ok2 := atoi(row["exec_source_log_pos"])
 		if !ok1 || !ok2 || read < exec {
-			return view.Plain("-")
+			return view.Cell{}
 		}
 		return view.Bytes(read - exec)
 	}
@@ -238,12 +237,12 @@ func backlog(row map[string]string) view.Cell {
 	// the files between are the source's, which this connection does not see.
 	a, b := logSequence.FindStringSubmatch(readFile), logSequence.FindStringSubmatch(execFile)
 	if a == nil || b == nil {
-		return view.Plain("-")
+		return view.Cell{}
 	}
 	x, _ := strconv.Atoi(a[1])
 	y, _ := strconv.Atoi(b[1])
 	if x <= y {
-		return view.Plain("-")
+		return view.Cell{}
 	}
 	return view.Plain("across " + format.CountOf(x-y+1, "binary log file"))
 }

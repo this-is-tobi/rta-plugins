@@ -90,6 +90,9 @@ type groupMember struct {
 	queued               int64
 }
 
+// named is the member as a sentence calls it: one that gave no host has no address.
+func (m groupMember) named() string { return firstSet(m.address, "a member with no address") }
+
 func groupFrom(single bool, rows, queues []map[string]string) clusterPart {
 	waiting := map[string]string{}
 	for _, q := range queues {
@@ -102,7 +105,6 @@ func groupFrom(single bool, rows, queues []map[string]string) clusterPart {
 			state:   strings.ToUpper(r["member_state"]),
 			role:    strings.ToLower(r["member_role"]),
 			local:   r["this_server"] == "1",
-			queue:   "-",
 		}
 		if n, ok := atoi(waiting[r["member_id"]]); ok {
 			m.queue, m.queued = strconv.FormatInt(n, 10), n
@@ -123,9 +125,9 @@ func groupTable(members []groupMember) view.Table {
 	for _, m := range members {
 		address := m.address
 		if m.local {
-			address += " (this server)"
+			address = strings.TrimSpace(address + " (this server)")
 		}
-		t.Rows = append(t.Rows, []string{address, strings.ToLower(m.state), dash(m.role), m.queue})
+		t.Rows = append(t.Rows, []string{address, strings.ToLower(m.state), m.role, m.queue})
 	}
 	t.Total = len(t.Rows)
 	return t
@@ -189,11 +191,11 @@ func groupGrade(members []groupMember, local *groupMember, reachable int) (statu
 		if m.local || m.state == "ONLINE" || m.state == "UNREACHABLE" {
 			continue
 		}
-		warns = append(warns, m.address+" is "+m.state)
+		warns = append(warns, m.named()+" is "+m.state)
 	}
 	for _, m := range members {
 		if m.queued >= groupQueueWarn {
-			warns = append(warns, m.address+" has "+format.CountOf(int(m.queued), "transaction")+
+			warns = append(warns, m.named()+" has "+format.CountOf(int(m.queued), "transaction")+
 				" waiting to be applied — it is falling behind the group")
 		}
 	}

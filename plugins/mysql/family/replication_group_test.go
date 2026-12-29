@@ -157,6 +157,21 @@ func TestHowTheGroupIsGraded(t *testing.T) {
 	}
 }
 
+// A member that gave no host has an empty cell in the table, and is still a member in the
+// sentence that says what is wrong with it.
+func TestAMemberWithNoAddressIsStillNamedInTheSentence(t *testing.T) {
+	nameless := members("ONLINE", "RECOVERING", "ONLINE")
+	nameless[0]["member_host"], nameless[1]["member_host"] = "", ""
+	part := groupFrom(true, nameless, nil)
+	if want := "a member with no address is RECOVERING"; !strings.Contains(part.facet.detail, want) {
+		t.Errorf("detail = %q, want it to say %q", part.facet.detail, want)
+	}
+	rows := part.section.View.(view.Table).Rows
+	if rows[0][0] != "(this server)" || rows[1][0] != "" {
+		t.Errorf("members = %q and %q, want only the mark of this server and an empty cell", rows[0][0], rows[1][0])
+	}
+}
+
 func TestAMultiPrimaryGroupSaysSo(t *testing.T) {
 	part := groupFrom(false, members("ONLINE", "ONLINE", "ONLINE"), nil)
 	if part.facet.role != "group replication member (multi-primary, 3 members)" {
