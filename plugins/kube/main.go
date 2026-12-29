@@ -63,9 +63,9 @@
 //	    - id: kube.overview
 //
 // kube.overview and every list of objects (pods, workloads, deployments, services,
-// events, quotas, claims, certificates, pod usage, provisioned ServiceAccounts) take a
-// list of namespaces, each read with a call of its own, which is how a tile on a
-// connection fenced to several of them names those:
+// ingresses, events, quotas, claims, certificates, pod usage, provisioned
+// ServiceAccounts) take a list of namespaces, each read with a call of its own, which
+// is how a tile on a connection fenced to several of them names those:
 //
 //	dashboard:
 //	  tiles:
@@ -334,6 +334,7 @@ func Plugin() plugin.Plugin {
 		}, nsFields()...),
 		workloadListCapability(),
 		serviceListCapability(),
+		ingressListCapability(),
 		cap(plugin.Capability{
 			ID:       "kube.event.list",
 			Title:    "Events",
