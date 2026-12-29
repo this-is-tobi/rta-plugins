@@ -148,7 +148,7 @@ func (b backupObject) status() view.Grade {
 func (b backupObject) took() view.Cell {
 	start, ok := parseWhen(b.Status.StartedAt)
 	if !ok {
-		return view.Plain("—")
+		return view.Cell{}
 	}
 	if stop, ended := parseWhen(b.Status.StoppedAt); ended {
 		return view.Duration(span(stop.Sub(start)), stop.Sub(start))
@@ -168,7 +168,7 @@ func (b backupObject) where() string {
 		if m := b.resolvedMethod(); m == "volumeSnapshot" {
 			return "a volume snapshot in this cluster"
 		}
-		return "—"
+		return ""
 	}
 	if s := strings.TrimSpace(b.Status.ServerName); s != "" {
 		return path + " (server " + s + ")"
@@ -339,7 +339,7 @@ func runBackupList(ctx context.Context, req plugin.Request) (view.View, error) {
 	for _, b := range rows {
 		t.Add(view.Plain(b.Metadata.Namespace),
 			view.Plain(b.Metadata.Name), view.Plain(b.Spec.Cluster.Name), view.Plain(string(b.status())),
-			view.Plain(orDash(b.Status.Phase)), view.Plain(orDash(b.resolvedMethod())), b.took(),
+			view.Plain(b.Status.Phase), view.Plain(b.resolvedMethod()), b.took(),
 			ageCell(b.Metadata.CreationTimestamp), view.Plain(b.where()),
 		)
 	}
@@ -428,7 +428,7 @@ func backupErrors(s selection, rows []backupObject, unread []outcome[backupList]
 		problemCol("Backup", unread), view.Column{Name: "Status", Kind: view.KindStatus}, view.Column{Name: "Error"},
 	)}
 	for _, o := range unread {
-		t.Rows = append(t.Rows, lead(s, o.scope.namespace, "—", "fail", o.reason()))
+		t.Rows = append(t.Rows, lead(s, o.scope.namespace, "", "fail", o.reason()))
 	}
 	for _, b := range rows {
 		if msg := strings.TrimSpace(b.Status.Error); msg != "" {
@@ -740,8 +740,11 @@ func pluginDestination(ctx context.Context, s selection, c cluster) (string, *vi
 	o, verr := readObjectStore(ctx, s, c, ref)
 	switch {
 	case verr == nil:
-		return orDash(plainURL(o.Spec.Configuration.DestinationPath)) + " (ObjectStore " + ref +
-			", server " + c.archiveServerName() + ")", nil
+		store := "ObjectStore " + ref + ", server " + c.archiveServerName()
+		if path := plainURL(o.Spec.Configuration.DestinationPath); path != "" {
+			return path + " (" + store + ")", nil
+		}
+		return store, nil
 	case verr.Code == "cnpg.resource.missing":
 		return "", view.Errorf("cnpg.backup.objectstore.missing",
 			"the cluster names the ObjectStore %s, and there is none by that name in namespace %s",
@@ -1030,5 +1033,5 @@ func whereOf(c cluster, method string) string {
 		}
 		return line
 	}
-	return "—"
+	return ""
 }

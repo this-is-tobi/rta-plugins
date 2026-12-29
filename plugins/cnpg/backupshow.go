@@ -209,9 +209,9 @@ func (sb scheduledBackup) status() view.Grade {
 // method names how the scheduled backup is taken, with the plugin it asks when
 // that is how.
 func (sb scheduledBackup) method() string {
-	m := orDash(sb.Spec.Method)
+	m := sb.Spec.Method
 	if n := strings.TrimSpace(sb.Spec.PluginConfiguration.Name); n != "" {
-		m += " (" + n + ")"
+		m = strings.TrimSpace(m + " (" + n + ")")
 	}
 	return m
 }
@@ -245,7 +245,7 @@ func plainURL(raw string) string {
 func stamp(raw string) string {
 	t, ok := parseWhen(raw)
 	if !ok {
-		return "—"
+		return ""
 	}
 	return stampAt(t)
 }
@@ -259,7 +259,7 @@ func stampAt(t time.Time) string {
 func stampCell(raw string) view.Cell {
 	t, ok := parseWhen(raw)
 	if !ok {
-		return view.Plain("—")
+		return view.Cell{}
 	}
 	return view.Time(stampAt(t), t)
 }
@@ -424,7 +424,7 @@ func (p *showPage) arrangement(c cluster) {
 
 	if b := c.Spec.Backup; b != nil && b.BarmanObjectStore != nil {
 		pairs = append(pairs,
-			view.Pair{Key: "Destination", Value: orDash(plainURL(b.BarmanObjectStore.DestinationPath))},
+			view.Pair{Key: "Destination", Value: plainURL(b.BarmanObjectStore.DestinationPath)},
 			view.Pair{Key: "Server name", Value: serverNameLine(c)},
 		)
 	}
@@ -479,7 +479,7 @@ func (p *showPage) objectStore(ctx context.Context, s selection, c cluster, ref 
 	cfg := o.Spec.Configuration
 	pairs := []view.Pair{
 		{Key: "Object store", Value: o.Metadata.Namespace + "/" + o.Metadata.Name},
-		{Key: "Destination", Value: orDash(plainURL(cfg.DestinationPath))},
+		{Key: "Destination", Value: plainURL(cfg.DestinationPath)},
 	}
 	if u := plainURL(cfg.EndpointURL); u != "" {
 		pairs = append(pairs, view.Pair{Key: "Endpoint", Value: u})
@@ -547,7 +547,7 @@ func (p *showPage) recovery(c cluster, s selection, store *objectStore) {
 				" lists the Backup objects, which say whether one was ever asked for.")
 			return
 		}
-		success := view.Plain("—")
+		var success view.Cell
 		if ever {
 			success = view.Time(stampAt(last.at), last.at)
 		}
@@ -589,7 +589,7 @@ func (p *showPage) latest(ctx context.Context, beside selection, c cluster, s se
 	b := mine[i]
 	pairs := []view.Pair{
 		{Key: "Backup", Value: b.Metadata.Name},
-		{Key: "Method", Value: orDash(b.resolvedMethod())},
+		{Key: "Method", Value: b.resolvedMethod()},
 		{Key: "Finished", Value: stamp(b.Status.StoppedAt)},
 	}
 	r := b.walRange()
@@ -628,7 +628,7 @@ func (p *showPage) schedules(ctx context.Context, s selection, c cluster) {
 		{Name: "Last ran", Kind: view.KindTimestamp}, {Name: "Next runs", Kind: view.KindTimestamp}, {Name: "Error"},
 	}}
 	for _, sb := range mine {
-		last, next := view.Plain("never"), view.Plain("—")
+		last, next := view.Plain("never"), view.Cell{}
 		if at, ok := parseWhen(sb.Status.LastScheduleTime); ok {
 			last = view.Time(age(at)+" ago", at)
 		}
@@ -638,8 +638,8 @@ func (p *showPage) schedules(ctx context.Context, s selection, c cluster) {
 		case ok:
 			next = view.Time("in "+until(at), at)
 		}
-		t.Add(view.Plain(sb.Metadata.Name), view.Plain(string(sb.status())), view.Plain(orDash(sb.Spec.Schedule)),
-			view.Plain(sb.method()), last, next, view.Plain(orDash(firstLine(sb.Status.Error))))
+		t.Add(view.Plain(sb.Metadata.Name), view.Plain(string(sb.status())), view.Plain(sb.Spec.Schedule),
+			view.Plain(sb.method()), last, next, view.Plain(firstLine(sb.Status.Error)))
 	}
 	t.Total = len(t.Rows)
 	p.add(id, title, t)
@@ -665,7 +665,7 @@ func (p *showPage) conditions(c cluster) {
 			case cond.Status == "False":
 				status = view.GradeFail
 			}
-			t.Rows = append(t.Rows, []string{cond.Type, string(status), orDash(cond.Reason), orDash(firstLine(cond.Message))})
+			t.Rows = append(t.Rows, []string{cond.Type, string(status), cond.Reason, firstLine(cond.Message)})
 		}
 	}
 	if len(t.Rows) == 0 {

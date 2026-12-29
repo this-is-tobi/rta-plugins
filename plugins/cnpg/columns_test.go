@@ -79,9 +79,9 @@ func TestAVolumeIsNamedByItsNameAndNotByWhereItIs(t *testing.T) {
 	}
 }
 
-// The row of a namespace that could not be read holds a dash where the others
+// The row of a namespace that could not be read holds nothing where the others
 // have their backup or their volume. A table with such a row is named by the
-// namespace, which every row of it has: headed by the dash, the one row that
+// namespace, which every row of it has: headed by an empty cell, the one row that
 // says a namespace is missing would not say which.
 func TestANamespaceThatCouldNotBeReadStillNamesItsRow(t *testing.T) {
 	servesPerNamespace(t, nil, map[string]string{"beta": forbiddenBackups("beta")}, "")

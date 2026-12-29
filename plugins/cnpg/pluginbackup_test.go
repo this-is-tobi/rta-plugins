@@ -378,6 +378,21 @@ func TestAPluginThatDeclaresItCannotBackUpIsRefusedBeforeAnythingIsSent(t *testi
 	}
 }
 
+// An ObjectStore that names no destination is still where the backup goes, and the receipt
+// names it without a path it does not have.
+func TestAnObjectStoreWithNoDestinationIsNamedByItself(t *testing.T) {
+	store := anObjectStore()
+	delete(store["spec"].(map[string]any)["configuration"].(map[string]any), "destinationPath")
+	routedKubectlWithStdin(t, answers{
+		clusterCRD:     {body: pluginCluster(pluginStatusOf(barmanCloudPlugin, "RPC_TYPE_BACKUP"))},
+		objectStoreCRD: {body: store},
+		"create":       {body: aCreatedBackup()},
+	})
+	if text, want := receiptOf(t, true, nil), "where: ObjectStore s3-store, server app-db-old\n"; !strings.Contains(text, want) {
+		t.Errorf("the receipt does not say %q:\n%s", want, text)
+	}
+}
+
 // The ObjectStore the cluster names has to be there, or the plugin has nowhere
 // to archive to and the Backup is admitted and fails. What cannot be told is not
 // refused: an identity that may not read ObjectStores is not an ObjectStore that

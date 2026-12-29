@@ -412,7 +412,7 @@ func (c cluster) settingUp() bool {
 func (c cluster) notHealthy() []string {
 	var out []string
 	for _, i := range c.instances() {
-		if i.state != "healthy" && i.state != "—" {
+		if i.state != "healthy" && i.state != "" {
 			out = append(out, i.name+" "+i.state)
 		}
 	}
@@ -518,8 +518,8 @@ func (c cluster) instances() []instanceRow {
 		out = append(out, instanceRow{
 			name:     name,
 			role:     role(name, c.Status.CurrentPrimary, st.IsPrimary),
-			state:    orDash(byName[name]),
-			ip:       orDash(st.IP),
+			state:    byName[name],
+			ip:       st.IP,
 			timeline: st.TimelineID,
 		})
 	}
@@ -748,7 +748,7 @@ func (c cluster) replicationLine() string {
 func (c cluster) storageLine() string {
 	s := c.Spec.Storage.Size
 	if s == "" {
-		return "—"
+		return ""
 	}
 	if w := c.Spec.WalStorage.Size; w != "" {
 		s += " + " + w + " WAL"
@@ -791,11 +791,4 @@ func oneLine(s string) string {
 		}
 		return -1
 	}, s)), " ")
-}
-
-func orDash(s string) string {
-	if strings.TrimSpace(s) == "" {
-		return "—"
-	}
-	return s
 }

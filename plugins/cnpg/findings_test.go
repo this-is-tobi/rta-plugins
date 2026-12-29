@@ -91,7 +91,7 @@ func TestTheOperatorsSentencesAreOneLineOfPlainText(t *testing.T) {
 
 // enter on a row opens the cluster of the row, in its namespace: the two cells it is
 // asked for by are columns of every read, one namespace or several, and hold the
-// names themselves. A row with no cluster holds a dash there, which a key reads as no
+// names themselves. A row with no cluster is empty there, which a key reads as no
 // value and stops at.
 func TestARowOfTheListOpensItsCluster(t *testing.T) {
 	list := capabilityOf(t, "cnpg.list")
@@ -119,7 +119,7 @@ func TestARowOfTheListOpensItsCluster(t *testing.T) {
 			}
 		}
 		if len(tbl.Rows) > 1 {
-			if got := cellOf(t, tbl, 1, a.Seed["cluster"]); got != "—" {
+			if got := cellOf(t, tbl, 1, a.Seed["cluster"]); got != "" {
 				t.Errorf("the namespace that was not read names the cluster %q", got)
 			}
 		}

@@ -304,9 +304,9 @@ func (s selection) where() string {
 }
 
 // nowhere is the namespace cell of a cluster that was not found where s read. A key on the
-// row asks for the cluster by that cell, and a dash is no namespace: the call then reads the
+// row asks for the cluster by that cell, and an empty one is no namespace: the call then reads the
 // context's own, where a cluster of that name is another one. So it is the namespace read,
-// or, of several, words that no namespace is called. A dash is left where it is true: every
+// or, of several, words that no namespace is called. It is empty where that is true: every
 // namespace was read, or the context's own.
 func (s selection) nowhere() string {
 	switch {
@@ -315,7 +315,7 @@ func (s selection) nowhere() string {
 	case s.namespace != "":
 		return s.namespace
 	}
-	return "—"
+	return ""
 }
 
 // sf is the surface the call came through: a failure names the call to make
@@ -796,7 +796,7 @@ func createJSON(ctx context.Context, s selection, doc []byte, out any, extra ...
 // instant".
 func age(t time.Time) string {
 	if t.IsZero() {
-		return "—"
+		return ""
 	}
 	return span(time.Since(t))
 }
@@ -806,7 +806,7 @@ func age(t time.Time) string {
 // listing would never value the same backup alike.
 func ageCell(t time.Time) view.Cell {
 	if t.IsZero() {
-		return view.Plain("—")
+		return view.Cell{}
 	}
 	return view.Duration(age(t), time.Since(t).Round(time.Second))
 }
@@ -815,7 +815,7 @@ func ageCell(t time.Time) view.Cell {
 // with the same buckets, so the two directions read alike.
 func until(t time.Time) string {
 	if t.IsZero() {
-		return "—"
+		return ""
 	}
 	return span(time.Until(t))
 }
