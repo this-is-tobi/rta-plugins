@@ -67,7 +67,7 @@ func replicationTable(in info) view.Table {
 	}
 	downstream := downstreamRows(in)
 	if role == "primary" && len(downstream) == 0 {
-		t.Add(view.PlainRow("primary", "no replicas", "-", in.get("master_repl_offset"), "-", "-", "-")...)
+		t.Add(view.PlainRow("primary", "no replicas", "", in.get("master_repl_offset"), "", "", "")...)
 	}
 	for _, row := range downstream {
 		if role == "replica" {
@@ -81,7 +81,7 @@ func replicationTable(in info) view.Table {
 
 func upstreamRow(in info) []view.Cell {
 	return view.PlainRow("replica", stdnet.JoinHostPort(in.get("master_host"), in.get("master_port")),
-		upstreamLink(in), in.get("slave_repl_offset"), "-", upstreamContact(in), "-")
+		upstreamLink(in), in.get("slave_repl_offset"), "", upstreamContact(in), "")
 }
 
 // upstreamLink grades the link a replica holds to its primary.
@@ -116,7 +116,7 @@ func upstreamLink(in info) string {
 
 func upstreamContact(in info) string {
 	if in.get("master_link_status") != "up" {
-		return "-"
+		return ""
 	}
 	return agoText(in.int("master_last_io_seconds_ago"))
 }
@@ -130,7 +130,7 @@ func downstreamRows(in info) [][]view.Cell {
 	for i, n := 0, int(in.int("connected_slaves")); i < n; i++ {
 		f := fieldsOf(in.get("slave" + strconv.Itoa(i)))
 		offset, haveOffset := parseInt(f["offset"])
-		behind, resync := view.Plain("-"), "-"
+		behind, resync := view.Cell{}, ""
 		if haveOffset && f["state"] == "online" {
 			behind = view.Bytes(max(0, in.int("master_repl_offset")-offset))
 			resync = backlog.resync(offset)
@@ -190,10 +190,10 @@ func backlogOf(in info) backlog {
 // The window is [first, first+held]: the primary accepts a PSYNC for offset+1
 // when that byte is in the backlog, or is the very next one to arrive. A
 // backlog that is not active — no replica has ever connected — holds
-// nothing to judge against, and says "-" rather than guess.
+// nothing to judge against, and says nothing rather than guess.
 func (b backlog) resync(replicaOffset int64) string {
 	if !b.active {
-		return "-"
+		return ""
 	}
 	if next := replicaOffset + 1; next >= b.first && next <= b.end {
 		return resyncPartial
@@ -209,14 +209,14 @@ func parseInt(s string) (int64, bool) {
 func contactText(lag string) string {
 	n, ok := parseInt(lag)
 	if !ok {
-		return "-"
+		return ""
 	}
 	return agoText(n)
 }
 
 func agoText(seconds int64) string {
 	if seconds < 0 {
-		return "-"
+		return ""
 	}
 	return span(secondsOf(seconds)) + " ago"
 }

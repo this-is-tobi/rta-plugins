@@ -89,7 +89,7 @@ func TestAPrimaryShowsEachReplicaAndHowFarBehindItIs(t *testing.T) {
 	}
 	// A replica in its full sync is being rebuilt: no resync to judge, no
 	// distance to a stream it does not follow yet, amber rather than red.
-	if got := rows[2]; got[2] != "pending — full sync (wait_bgsave)" || got[4] != "-" || got[6] != "-" {
+	if got := rows[2]; got[2] != "pending — full sync (wait_bgsave)" || got[4] != "" || got[6] != "" {
 		t.Errorf("a replica in its full sync = %v", got)
 	}
 }
@@ -160,11 +160,11 @@ func TestAReplicaNamesItsLinkAndNeverClaimsToKnowHowFarBehindItIs(t *testing.T) 
 		name, raw, link, contact string
 	}{
 		{"up", infoReplicaUp, "ok", "4s ago"},
-		{"down since the primary stopped", infoReplicaLinkDown, "down — for 4s", "-"},
-		{"in its full sync", infoReplicaFullSync, "pending — full sync", "-"},
+		{"down since the primary stopped", infoReplicaLinkDown, "down — for 4s", ""},
+		{"in its full sync", infoReplicaFullSync, "pending — full sync", ""},
 	} {
 		row := replicationTable(parseInfo(tc.raw)).Rows[0]
-		if row[0] != "replica" || row[2] != tc.link || row[5] != tc.contact || row[4] != "-" {
+		if row[0] != "replica" || row[2] != tc.link || row[5] != tc.contact || row[4] != "" {
 			t.Errorf("%s: %v", tc.name, row)
 		}
 	}

@@ -44,10 +44,10 @@ func TestAClusterShowsEachNodesOffsetAndHowFarEachReplicaIsBehind(t *testing.T) 
 	}
 	// A replica that kept up, and a primary, which has no primary to be
 	// behind.
-	if r := rows["4f69015b"]; r[3] != "ok" || r[6] == "-" {
+	if r := rows["4f69015b"]; r[3] != "ok" || r[6] == "" {
 		t.Errorf("a replica that kept up = %v", r)
 	}
-	if r := rows["1dad7543"]; r[5] != "12837" || r[6] != "-" {
+	if r := rows["1dad7543"]; r[5] != "12837" || r[6] != "" {
 		t.Errorf("a primary = %v", r)
 	}
 	for _, s := range v.(view.Sections).Items {
@@ -83,7 +83,7 @@ func TestAClusterWithoutShardsStillShowsItsNodesAndSaysWhy(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", tc.name, err)
 		}
-		if r := nodeRows(t, v)["a3de9faa"]; r[5] != "-" || r[6] != "-" || r[3] != "fail" {
+		if r := nodeRows(t, v)["a3de9faa"]; r[5] != "" || r[6] != "" || r[3] != "fail" {
 			t.Errorf("%s: row = %v", tc.name, r)
 		}
 		note := sectionOf(t, v.(view.Sections), "offsets").(view.Text).Body
