@@ -165,12 +165,12 @@ func selectionFor(req plugin.Request, named []string) (selection, *view.Error) {
 	// Latent rather than live today, only because no kube capability that
 	// carries *these two fields* sets NeedsGrant or is Destructive, so
 	// grant.Required() is false for every one of them and the check never
-	// runs. (kube.context.set, kube.log.get and kube.serviceaccount.revoke do
-	// set them. The first takes no namespace. The second is scoped on it and
-	// declares no all-namespaces for one to be sent beside. The third
-	// declares none either, and its namespace, which it reads through here,
-	// is Local — its grant is scoped on the name alone, so no MCP caller may
-	// choose which namespace the delete reaches.) A profile
+	// runs. (kube.context.set, kube.log.get, kube.rollout.restart and
+	// kube.serviceaccount.revoke do set them. The first takes no namespace.
+	// The next two are scoped on it and declare no all-namespaces for one to
+	// be sent beside. The last declares none either, and its namespace, which
+	// it reads through here, is Local — its grant is scoped on the name alone,
+	// so no MCP caller may choose which namespace the delete reaches.) A profile
 	// makes Required() true for everything, and so would adding NeedsGrant to
 	// any of these later.
 	// Closing it at the point where the two fields are read means the bypass

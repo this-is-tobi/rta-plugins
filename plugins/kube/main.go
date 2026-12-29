@@ -2,9 +2,10 @@
 // cluster: which contexts this machine has, which namespaces, pods and
 // deployments a cluster holds, what a pod's container printed, and one
 // composed overview — plus a small set of deliberate mutations: switching the
-// current context, and minting (and revoking) a scoped ServiceAccount identity
-// for an agent to use instead of the operator's own ambient kubeconfig
-// (kube.serviceaccount.*, in serviceaccount.go).
+// current context, restarting a workload's rollout, and minting (and revoking)
+// a scoped ServiceAccount identity for an agent to use instead of the
+// operator's own ambient kubeconfig (kube.serviceaccount.*, in
+// serviceaccount.go).
 //
 // Build it and put it on your $PATH as `rta-plugin-kube`:
 //
@@ -26,10 +27,14 @@
 // it. kubectl is there for a person who means one of those, and a plugin that
 // reaches for "just one more mutation" ends up as a worse copy of it.
 //
-// What is here is one debugging session, read to its end: which pods are not
-// serving, one pod in detail, and what a container of it said before it stopped
-// (kube.log.get, behind a grant that names the namespace, since a log holds
-// whatever the program printed).
+// What is here is one debugging session, from its question to its usual end:
+// which pods are not serving, one pod in detail, what a container of it said
+// before it stopped (kube.log.get), and the restart (kube.rollout.restart). The
+// last two are behind a grant that names the namespace, the first because a log
+// holds whatever the program printed. The restart is the one kubectl verb here
+// that changes a workload, because it chooses nothing: the pods that come are
+// the ones that went, from the template the workload has, at the pace its own
+// strategy sets.
 //
 // kube.serviceaccount.provision/.revoke are on this side of the line too: they
 // are not a wrapped kubectl verb on a caller-chosen resource, they are a single
@@ -321,7 +326,11 @@ func Plugin() plugin.Plugin {
 			Safety:     plugin.Read,
 			Idempotent: true,
 			Scope:      "namespace",
-			Run:        runDeploymentList,
+			// Asked in a line and not run at the press: every pod of the workload is
+			// replaced, and the row beside the one meant is another workload.
+			Actions: []plugin.Action{{Key: "R", Label: "restart", Target: "kube.rollout.restart", Source: plugin.ActionRow,
+				Seed: map[string]string{"name": "deployment", "namespace": "namespace"}, Confirm: true}},
+			Run: runDeploymentList,
 		}, nsFields()...),
 		cap(plugin.Capability{
 			ID:       "kube.event.list",
@@ -572,6 +581,7 @@ func Plugin() plugin.Plugin {
 			Run:        runOverview,
 		}, overviewNSFields()...),
 		podLogCapability(),
+		rolloutRestartCapability(),
 		{
 			// Not through cap(): every other capability takes a
 			// `--context` saying which cluster to read, and this one's
@@ -613,7 +623,7 @@ func Plugin() plugin.Plugin {
 	capabilities = append(capabilities, serviceAccountCapabilities()...)
 	return plugin.Plugin{
 		Name:    "kube",
-		Summary: "Read-first Kubernetes: contexts, namespaces, pods, deployments",
+		Summary: "Read-first Kubernetes: contexts, namespaces, pods and their logs, deployments and their restart",
 		Version: version,
 		Renamed: map[string]string{"serviceaccount.ttl": "serviceaccount.provision.ttl"},
 		// Everything this plugin does is a kubectl call, and kubectl cannot

@@ -54,7 +54,7 @@ func TestTheCellsCarryWhatTheirTextWasMadeFrom(t *testing.T) {
 		{Metadata: meta{Name: "web", CreationTimestamp: time.Now().Add(-3 * time.Hour)}},
 		{Metadata: meta{Name: "job"}},
 	}, false)
-	if len(deployments.Values) != 2 || deployments.Values[0] == nil || deployments.Values[0][4] == "" || deployments.Values[1] != nil {
+	if len(deployments.Values) != 2 || deployments.Values[0] == nil || deployments.Values[0][5] == "" || deployments.Values[1] != nil {
 		t.Errorf("the deployments are valued %q, want an age for the first and nothing for the one with no creation time", deployments.Values)
 	}
 }

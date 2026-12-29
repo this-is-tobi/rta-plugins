@@ -1,6 +1,6 @@
 # kube
 
-Read-first Kubernetes: contexts, namespaces, pods, deployments
+Read-first Kubernetes: contexts, namespaces, pods and their logs, deployments and their restart
 
 Asks for `kubeconfig` — granted, or not, with `rta plugin access add kube`.
 
@@ -8,44 +8,46 @@ Runs `kubectl`, looked up on $PATH: `rta doctor` says whether it is found.
 
 ## Capabilities
 
-| Capability                    | Safety      | Summary                                                                            |
-|-------------------------------|-------------|------------------------------------------------------------------------------------|
-| kube.cert.list                | read        | Every TLS certificate this cluster stores as a Secret, and its expiry              |
-| kube.context.get              | read        | The current context in full: cluster, user and default namespace                   |
-| kube.context.list             | read        | Every context in this machine's kubeconfig, and which one is current               |
-| kube.context.set              | write       | Switch this machine's current kubeconfig context                                   |
-| kube.deployment.list          | read        | Deployments in one namespace or several, with how many replicas are actually ready |
-| kube.event.list               | read        | What the cluster is complaining about, oldest-running problems still visible       |
-| kube.log.get                  | write       | The last lines of one container's log, or of its run before the last restart       |
-| kube.metrics.node             | read        | Node CPU/memory usage against what the node can actually allocate                  |
-| kube.metrics.pod              | read        | Pod CPU/memory usage against each pod's own limit, worst pressure first            |
-| kube.metrics.pressure         | read        | Kernel pressure stall per node: is anything waiting, and is it getting worse       |
-| kube.namespace.list           | read        | Namespaces in the cluster, with their status and age                               |
-| kube.node.list                | read        | Nodes, with readiness, cordon state and the pressures a kubelet reports            |
-| kube.overview                 | read        | One cluster at a glance: its verdict, and what is not healthy                      |
-| kube.pod.list                 | read        | Pods in one namespace or several, with readiness, restarts and age                 |
-| kube.pvc.list                 | read        | PersistentVolumeClaims: capacity, requested size, storage class and phase          |
-| kube.pvc.usage                | read        | How full each PersistentVolumeClaim actually is, worst first                       |
-| kube.quota.list               | read        | ResourceQuota pressure per namespace: used against hard, as a percentage           |
-| kube.serviceaccount.list      | read        | ServiceAccounts this plugin has provisioned, and whether they look expired         |
-| kube.serviceaccount.provision | write       | Mint a scoped ServiceAccount, Role and token for an agent to use                   |
-| kube.serviceaccount.revoke    | destructive | Delete a provisioned ServiceAccount, Role and RoleBinding                          |
+| Capability                    | Safety      | Summary                                                                                |
+|-------------------------------|-------------|----------------------------------------------------------------------------------------|
+| kube.cert.list                | read        | Every TLS certificate this cluster stores as a Secret, and its expiry                  |
+| kube.context.get              | read        | The current context in full: cluster, user and default namespace                       |
+| kube.context.list             | read        | Every context in this machine's kubeconfig, and which one is current                   |
+| kube.context.set              | write       | Switch this machine's current kubeconfig context                                       |
+| kube.deployment.list          | read        | Deployments in one namespace or several, with how many replicas are actually ready     |
+| kube.event.list               | read        | What the cluster is complaining about, oldest-running problems still visible           |
+| kube.log.get                  | write       | The last lines of one container's log, or of its run before the last restart           |
+| kube.metrics.node             | read        | Node CPU/memory usage against what the node can actually allocate                      |
+| kube.metrics.pod              | read        | Pod CPU/memory usage against each pod's own limit, worst pressure first                |
+| kube.metrics.pressure         | read        | Kernel pressure stall per node: is anything waiting, and is it getting worse           |
+| kube.namespace.list           | read        | Namespaces in the cluster, with their status and age                                   |
+| kube.node.list                | read        | Nodes, with readiness, cordon state and the pressures a kubelet reports                |
+| kube.overview                 | read        | One cluster at a glance: its verdict, and what is not healthy                          |
+| kube.pod.list                 | read        | Pods in one namespace or several, with readiness, restarts and age                     |
+| kube.pvc.list                 | read        | PersistentVolumeClaims: capacity, requested size, storage class and phase              |
+| kube.pvc.usage                | read        | How full each PersistentVolumeClaim actually is, worst first                           |
+| kube.quota.list               | read        | ResourceQuota pressure per namespace: used against hard, as a percentage               |
+| kube.rollout.restart          | write       | Replace the pods of one Deployment, StatefulSet or DaemonSet by its own rolling update |
+| kube.serviceaccount.list      | read        | ServiceAccounts this plugin has provisioned, and whether they look expired             |
+| kube.serviceaccount.provision | write       | Mint a scoped ServiceAccount, Role and token for an agent to use                       |
+| kube.serviceaccount.revoke    | destructive | Delete a provisioned ServiceAccount, Role and RoleBinding                              |
 
 ## Configuration
 
 Under `plugins: kube@<digest>:` in rta's configuration, or in a profile's `set:`. An installed plugin's section is pinned to the artifact it is for, and `rta doctor` prints the exact line. The caller always wins, so a configured value is a default, never a lock. A profile can state a lock where it matters: its `only:` list fences an input to the values that connection reaches, and a call outside it is refused.
 
-| Key                          | Read By                                                                                                                                                                                                                                                                                                                                                   | Help                                                                           |
-|------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|--------------------------------------------------------------------------------|
-| context                      | kube.cert.list, kube.context.get, kube.deployment.list, kube.event.list, kube.log.get, kube.metrics.node, kube.metrics.pod, kube.metrics.pressure, kube.namespace.list, kube.node.list, kube.overview, kube.pod.list, kube.pvc.list, kube.pvc.usage, kube.quota.list, kube.serviceaccount.list, kube.serviceaccount.provision, kube.serviceaccount.revoke | kubeconfig context to use — the current one when omitted                       |
-| log.get.lines                | kube.log.get                                                                                                                                                                                                                                                                                                                                              | how many lines from the end                                                    |
-| namespace                    | kube.cert.list, kube.deployment.list, kube.event.list, kube.metrics.pod, kube.pod.list, kube.pvc.list, kube.quota.list, kube.serviceaccount.list                                                                                                                                                                                                          | namespaces to read, one call each, at most 30 — the context's own when omitted |
-| namespace                    | kube.log.get                                                                                                                                                                                                                                                                                                                                              | namespace the pod is in                                                        |
-| namespace                    | kube.namespace.list, kube.pvc.usage                                                                                                                                                                                                                                                                                                                       | only the rows of these namespaces — every namespace when omitted               |
-| namespace                    | kube.overview                                                                                                                                                                                                                                                                                                                                             | namespaces to read, one call each, at most 30 — every namespace when omitted   |
-| namespace                    | kube.serviceaccount.provision                                                                                                                                                                                                                                                                                                                             | namespace to provision the identity in                                         |
-| namespace                    | kube.serviceaccount.revoke                                                                                                                                                                                                                                                                                                                                | namespace it was provisioned in                                                |
-| serviceaccount.provision.ttl | kube.serviceaccount.provision                                                                                                                                                                                                                                                                                                                             | how long the minted token should last, such as 15m, 1h30m or 2d                |
+| Key                          | Read By                                                                                                                                                                                                                                                                                                                                                                         | Help                                                                           |
+|------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|--------------------------------------------------------------------------------|
+| context                      | kube.cert.list, kube.context.get, kube.deployment.list, kube.event.list, kube.log.get, kube.metrics.node, kube.metrics.pod, kube.metrics.pressure, kube.namespace.list, kube.node.list, kube.overview, kube.pod.list, kube.pvc.list, kube.pvc.usage, kube.quota.list, kube.rollout.restart, kube.serviceaccount.list, kube.serviceaccount.provision, kube.serviceaccount.revoke | kubeconfig context to use — the current one when omitted                       |
+| log.get.lines                | kube.log.get                                                                                                                                                                                                                                                                                                                                                                    | how many lines from the end                                                    |
+| namespace                    | kube.cert.list, kube.deployment.list, kube.event.list, kube.metrics.pod, kube.pod.list, kube.pvc.list, kube.quota.list, kube.serviceaccount.list                                                                                                                                                                                                                                | namespaces to read, one call each, at most 30 — the context's own when omitted |
+| namespace                    | kube.log.get                                                                                                                                                                                                                                                                                                                                                                    | namespace the pod is in                                                        |
+| namespace                    | kube.namespace.list, kube.pvc.usage                                                                                                                                                                                                                                                                                                                                             | only the rows of these namespaces — every namespace when omitted               |
+| namespace                    | kube.overview                                                                                                                                                                                                                                                                                                                                                                   | namespaces to read, one call each, at most 30 — every namespace when omitted   |
+| namespace                    | kube.rollout.restart                                                                                                                                                                                                                                                                                                                                                            | namespace the workload is in                                                   |
+| namespace                    | kube.serviceaccount.provision                                                                                                                                                                                                                                                                                                                                                   | namespace to provision the identity in                                         |
+| namespace                    | kube.serviceaccount.revoke                                                                                                                                                                                                                                                                                                                                                      | namespace it was provisioned in                                                |
+| serviceaccount.provision.ttl | kube.serviceaccount.provision                                                                                                                                                                                                                                                                                                                                                   | how long the minted token should last, such as 15m, 1h30m or 2d                |
 
 ## kube.cert.list
 
@@ -138,6 +140,7 @@ Ready against desired, which is the number that says whether a rollout finished.
 | input:all-namespaces | bool, widens --namespace (refused while a profile fences it) — every namespace instead of the ones named                                                                                                          |
 | input:context        | string, group network, completes, local (never offered to MCP callers), from config plugins.kube.context — kubeconfig context to use — the current one when omitted                                               |
 | set a key            | rta config set plugins.kube.namespace \<value>                                                                                                                                                                    |
+| action:R             | restart → kube.rollout.restart, from the row, once a line saying what it does is confirmed, name read from "deployment", namespace read from "namespace"                                                          |
 | dashboard            | not on the automatic dashboard — it declines to run unasked; \`rta dashboard add kube.deployment.list\`, or + on it in the TUI, puts it there, re-run every 30s                                                   |
 
 ## kube.event.list
@@ -406,6 +409,34 @@ One row per resource a quota tracks, not one row per quota object — cpu, memor
 | input:context        | string, group network, completes, local (never offered to MCP callers), from config plugins.kube.context — kubeconfig context to use — the current one when omitted                                               |
 | set a key            | rta config set plugins.kube.namespace \<value>                                                                                                                                                                    |
 | dashboard            | not on the automatic dashboard — it declines to run unasked; \`rta dashboard add kube.quota.list\`, or + on it in the TUI, puts it there, re-run every 30s                                                        |
+
+## kube.rollout.restart
+
+What `kubectl rollout restart` does: the workload is marked, and its controller replaces the pods as its own update strategy says to, from the template it already has. Nothing else about it changes, its image included. A Deployment whose strategy is Recreate stops every pod before a new one starts, and the dry run says so.
+
+It answers when the rollout begins and does not wait for its end: the receipt names the call that shows how far it is. Refused where no pod would be replaced: a Deployment that is paused, a workload that updates a pod only once it is deleted (OnDelete), a StatefulSet whose partition covers every replica. A workload of 0 replicas is left as it is, and the answer says so.
+
+An agent needs a grant naming the namespace: one workload's name often stands in a staging and a production namespace of the same cluster.
+
+| Field                | Value                                                                                                                                                                                                       |
+|----------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| id                   | kube.rollout.restart                                                                                                                                                                                        |
+| summary              | Replace the pods of one Deployment, StatefulSet or DaemonSet by its own rolling update                                                                                                                      |
+| safety               | write                                                                                                                                                                                                       |
+| idempotent           | false                                                                                                                                                                                                       |
+| cli                  | rta kube rollout restart \<name> \[--namespace \<string>\] \[--kind \<string>\] \[--context \<string>\]                                                                                                     |
+| mcp-tool             | kube_rollout_restart                                                                                                                                                                                        |
+| grant required (mcp) | yes — a person must run \`rta grant allow kube.rollout.restart\`, optionally naming one namespace                                                                                                           |
+| profiles             | --profile \<name> runs this against a configured connection; over MCP that always needs \`rta grant allow kube --profile \<name>\`; \`only:\` in a profile's entry fences an input to the values it reaches |
+| example              | rta kube rollout restart web --namespace production   # replace the pods of a deployment                                                                                                                    |
+| example              | rta kube rollout restart queue --namespace production --kind statefulset   # replace those of a statefulset                                                                                                 |
+| input:name           | string, required, completes — the workload whose pods to replace                                                                                                                                            |
+| input:namespace      | string, required, completes, from config plugins.kube.namespace, the scope — a call names it, and a profile's \`set:\` never fills it — namespace the workload is in                                        |
+| input:kind           | string, default deployment, one of: deployment\|statefulset\|daemonset — what the workload is                                                                                                               |
+| input:context        | string, group network, completes, local (never offered to MCP callers), from config plugins.kube.context — kubeconfig context to use — the current one when omitted                                         |
+| set a key            | rta config set plugins.kube.namespace \<value>                                                                                                                                                              |
+| dashboard            | never a tile — a tile runs on a timer with no confirmation, and this mutates                                                                                                                                |
+| flash                | answers with a confirmation the launching view shows on its footer                                                                                                                                          |
 
 ## kube.serviceaccount.list
 
