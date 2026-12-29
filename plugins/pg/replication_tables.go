@@ -54,8 +54,8 @@ func standbysTable(f replicationFacts) view.Table {
 			state = *s.state
 		}
 		t.Add(
-			view.Plain(s.name), view.Plain(orDash(s.client)), view.Plain(state), view.Plain(syncText(s)), view.Plain(orDash(s.slot)),
-			view.Plain(orDash(s.sent)), view.Plain(orDash(s.write)), view.Plain(orDash(s.flush)), view.Plain(orDash(s.replay)),
+			view.Plain(s.name), view.Plain(orEmpty(s.client)), view.Plain(state), view.Plain(syncText(s)), view.Plain(orEmpty(s.slot)),
+			view.Plain(orEmpty(s.sent)), view.Plain(orEmpty(s.write)), view.Plain(orEmpty(s.flush)), view.Plain(orEmpty(s.replay)),
 			bytesCell(s.behind),
 			lagCell(s.writeLag), lagCell(s.flushLag), lagCell(s.replLag),
 			gradeStandby(s).cell(),
@@ -85,9 +85,9 @@ func slotsTable(f replicationFacts) view.Table {
 			active = "yes"
 		}
 		t.Add(
-			view.Plain(s.name), view.Plain(s.kind), nameOrDash(s.database), view.Plain(active), view.Plain(orDash(s.holder)),
-			view.Plain(orDash(s.restart)), bytesCell(s.retained), untilLost(s),
-			view.Plain(orDash(s.status)), gradeSlot(s).cell(),
+			view.Plain(s.name), view.Plain(s.kind), nameOrEmpty(s.database), view.Plain(active), view.Plain(orEmpty(s.holder)),
+			view.Plain(orEmpty(s.restart)), bytesCell(s.retained), untilLost(s),
+			view.Plain(orEmpty(s.status)), gradeSlot(s).cell(),
 		)
 	}
 	t.Total = len(t.Rows)
@@ -100,7 +100,7 @@ func slotsTable(f replicationFacts) view.Table {
 // which says nothing, so it is left off them.
 func syncText(s standbyRow) string {
 	if s.syncKind == nil {
-		return "-"
+		return ""
 	}
 	if s.priority == nil || *s.priority == 0 {
 		return *s.syncKind
@@ -113,7 +113,7 @@ func untilLost(s slotRow) view.Cell {
 	case s.safeLeft != nil:
 		return view.Bytes(*s.safeLeft)
 	case s.status == nil || *s.status == "lost":
-		return view.Plain("-")
+		return view.Cell{}
 	}
 	return view.Plain("unlimited")
 }

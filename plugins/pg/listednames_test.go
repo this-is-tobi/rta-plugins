@@ -265,14 +265,14 @@ func TestTheActivityListShowsAnOddRoleWrittenOutAndAnEmptyApplicationAsEmpty(t *
 }
 
 // A logical slot's database is whatever its creator called it, drawn as a list
-// draws a name and valued as the name; a physical slot has none, which is a
-// dash and no name a program could read.
+// draws a name and valued as the name; a physical slot has none, and its
+// cell is empty.
 func TestASlotsDatabaseIsWrittenOutAndValuedAsItsName(t *testing.T) {
 	logical := extendedSlot()
 	logical.kind, logical.database = "logical", oddName
 	tbl := slotsTable(primaryFacts(nil, []slotRow{logical, extendedSlot()}))
 	db := slices.IndexFunc(tbl.Columns, func(c view.Column) bool { return c.Name == "Database" })
-	if got := []string{tbl.Rows[0][db], tbl.Rows[1][db]}; !slices.Equal(got, []string{oddShown, "-"}) {
+	if got := []string{tbl.Rows[0][db], tbl.Rows[1][db]}; !slices.Equal(got, []string{oddShown, ""}) {
 		t.Errorf("databases drawn as %q, want %s and -", got, oddShown)
 	}
 	if got, want := nameValues(t, tbl, "Database"), []string{oddName, ""}; !slices.Equal(got, want) {
@@ -429,7 +429,7 @@ func TestASlotsDatabaseIsWrittenOut(t *testing.T) {
 	for _, row := range table.Rows {
 		got = append(got, row[2])
 	}
-	if want := []string{oddShown, plainName, "-"}; !reflect.DeepEqual(got, want) {
+	if want := []string{oddShown, plainName, ""}; !reflect.DeepEqual(got, want) {
 		t.Errorf("databases = %q, want %q", got, want)
 	}
 }

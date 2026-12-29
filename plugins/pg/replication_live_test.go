@@ -46,7 +46,7 @@ func TestReplicationReadsARealServer(t *testing.T) {
 			t.Errorf("primary position = %q in %q", got["WAL position"], got["WAL file"])
 		}
 	case "standby":
-		if got["received"] != "-" && !lsn.MatchString(got["received"]) {
+		if got["received"] != "" && !lsn.MatchString(got["received"]) {
 			t.Errorf("standby received = %q", got["received"])
 		}
 	default:

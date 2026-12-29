@@ -81,12 +81,12 @@ func hiddenWarning(f replicationFacts, req plugin.Request) *view.Error {
 	return view.Errorf("pg.replication.hidden", "%q may not see %s", user, strings.Join(what, " or ")).
 		WithHint("PostgreSQL shows a standby's state and positions only to a role in pg_monitor or " +
 			"pg_read_all_stats — `GRANT pg_monitor TO " + sqlName(user) + "`, or name a role that has it with " +
-			sf.SettingName("user") + ". Until then those cells read hidden or -, never zero")
+			sf.SettingName("user") + ". Until then those cells read hidden or are empty, never zero")
 }
 
-func orDash(s *string) string {
-	if s == nil || *s == "" {
-		return "-"
+func orEmpty(s *string) string {
+	if s == nil {
+		return ""
 	}
 	return *s
 }
@@ -94,34 +94,34 @@ func orDash(s *string) string {
 // nameOrDash is orDash for a name the server returned, in a column of names
 // (names.go): a logical slot's database is whatever its creator called it, so
 // it is drawn as a list draws a name and valued as the name itself. A physical
-// slot has no database, which is a dash and no name a program could read.
-func nameOrDash(name string) view.Cell {
+// slot has no database, which is an empty cell and no name.
+func nameOrEmpty(name string) view.Cell {
 	if name == "" {
-		return view.Plain("-")
+		return view.Cell{}
 	}
 	return view.Name(name)
 }
 
-func bytesOrDash(n *int64) string {
+func bytesOrEmpty(n *int64) string {
 	if n == nil {
-		return "-"
+		return ""
 	}
 	return format.Bytes(*n)
 }
 
-// bytesCell is bytesOrDash as a table's cell, valued in bytes, and lagCell a
-// lag's, valued in seconds: the dash a measurement nobody took reads as has
-// no value, which is what keeps it from reading as zero to a program.
+// bytesCell is bytesOrEmpty as a table's cell, valued in bytes, and lagCell a
+// lag's, valued in seconds: a measurement nobody took is an empty cell, which
+// is what keeps it from reading as zero to a program.
 func bytesCell(n *int64) view.Cell {
 	if n == nil {
-		return view.Plain("-")
+		return view.Cell{}
 	}
 	return view.Bytes(*n)
 }
 
 func lagCell(l *float64) view.Cell {
 	if l == nil {
-		return view.Plain("-")
+		return view.Cell{}
 	}
 	return view.Duration(lagText(*l), time.Duration(*l*float64(time.Second)))
 }
@@ -141,7 +141,7 @@ func sinceText(t time.Time) string {
 // and is never cut: two hex halves with no padding, so 17 characters at the
 // longest.
 //
-// A position the server did not give is not written as a dash or a zero: a
+// A position the server did not give is not written as a zero: a
 // standby that never streamed has no receive position and says only what it
 // replayed, which is the whole of its progress while it recovers from an
 // archive, and a server that gave none at all has no line.
@@ -208,8 +208,8 @@ func standbyPairs(f replicationFacts, add func(key, value string)) {
 	}
 	add("timeline", tl)
 	add("upstream", upstreamText(r))
-	add("received", orDash(s.receiveLSN))
-	add("replayed", orDash(s.replayLSN))
+	add("received", orEmpty(s.receiveLSN))
+	add("replayed", orEmpty(s.replayLSN))
 	if s.gap != nil {
 		add("received but not replayed", format.Bytes(*s.gap))
 	}
@@ -219,7 +219,7 @@ func standbyPairs(f replicationFacts, add func(key, value string)) {
 			line += " (as of " + format.Ago(*r.endTime) + ")"
 		}
 		add("upstream position", line)
-		add("behind upstream", bytesOrDash(r.behindEnd))
+		add("behind upstream", bytesOrEmpty(r.behindEnd))
 	}
 	if s.replayedAt != nil {
 		add("last replayed commit", sinceText(*s.replayedAt))
