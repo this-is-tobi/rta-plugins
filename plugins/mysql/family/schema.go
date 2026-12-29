@@ -3,7 +3,6 @@ package family
 import (
 	"context"
 	"database/sql"
-	"strconv"
 	"strings"
 
 	"github.com/this-is-tobi/rta/pkg/format"
@@ -122,9 +121,11 @@ func tableTable(ctx context.Context, db *sql.DB, req plugin.Request) (view.View,
 	if verr != nil {
 		return nil, verr
 	}
+	// The rows and the size stay NULL where the server has none to give, and are
+	// drawn as nothing: a view was listed with 0 rows, whatever it reads.
 	rows, err := db.QueryContext(ctx, `
-		SELECT TABLE_NAME, TABLE_TYPE, COALESCE(ENGINE,''), COALESCE(TABLE_ROWS,0),
-		       COALESCE(DATA_LENGTH,0) + COALESCE(INDEX_LENGTH,0)
+		SELECT TABLE_NAME, TABLE_TYPE, COALESCE(ENGINE,''), TABLE_ROWS,
+		       DATA_LENGTH + COALESCE(INDEX_LENGTH,0)
 		  FROM INFORMATION_SCHEMA.TABLES
 		 WHERE TABLE_SCHEMA = ?
 		 ORDER BY 5 DESC
@@ -143,8 +144,7 @@ func tableTable(ctx context.Context, db *sql.DB, req plugin.Request) (view.View,
 	}}
 	for rows.Next() {
 		var name, typ, engine string
-		var estRows int64
-		var size any
+		var estRows, size any
 		if err := rows.Scan(&name, &typ, &engine, &estRows, &size); err != nil {
 			return nil, classify(err, req)
 		}
@@ -155,7 +155,7 @@ func tableTable(ctx context.Context, db *sql.DB, req plugin.Request) (view.View,
 		} else {
 			typ = strings.ToLower(typ)
 		}
-		t.Add(nameCell(name), view.Plain(typ), view.Plain(engine), view.Plain(strconv.FormatInt(estRows, 10)), bytesCell(size))
+		t.Add(nameCell(name), view.Plain(typ), view.Plain(engine), view.Plain(cell(estRows)), bytesCell(size))
 	}
 	if err := rows.Err(); err != nil {
 		return nil, classify(err, req)

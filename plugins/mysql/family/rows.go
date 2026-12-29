@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 
@@ -151,6 +152,12 @@ func cell(v any) string {
 	case int64:
 		return strconv.FormatInt(x, 10)
 	case float64:
+		// With an exponent where the server's own client writes one. In digits
+		// alone 1e300 filled a cell with 301 of them, and 1.2345678901234568e17
+		// came out as 123456789012345680, whose last ones the value does not hold.
+		if size := math.Abs(x); size >= 1e15 || size < 1e-15 && size > 0 {
+			return strconv.FormatFloat(x, 'e', -1, 64)
+		}
 		return strconv.FormatFloat(x, 'f', -1, 64)
 	default:
 		return fmt.Sprint(x)
