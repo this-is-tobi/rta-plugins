@@ -182,7 +182,7 @@ func Plugin() plugin.Plugin {
 					"lengthen and not shorten. A daemon that does not answer is the verdict, with why " +
 					"and what to check; a machine without the docker command has none to give one on, and " +
 					"that is an error. With `detail`: the images (a count and the leftovers of a " +
-					"rebuild, from an `image ls` the compact answer does not run), every container not " +
+					"rebuild, from `image ls`, which the compact answer does not run), every container not " +
 					"running or not healthy, the one-shots included, the disk usage by kind, and the " +
 					"largest images.",
 				Agent: "`status` is the verdict (ok, or warn or fail with the worst facts), then the containers " +
