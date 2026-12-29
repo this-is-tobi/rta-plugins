@@ -171,7 +171,7 @@ Each merge request's number, title, state, author, branches and whether it is a 
 
 ## gitlab.mr.show
 
-State, author, branches, size, GitLab's own merge status, who approved and how many approvals are still needed, and the head pipeline's status with the jobs that failed named.
+State, author, branches, size, who approved and how many approvals are still needed, and the head pipeline's status with the jobs that failed named. An open one says GitLab's own merge status; a merged or closed one when and by whom.
 
 | Field                 | Value                                                                                                                                                                                                                                                                                                                                                                      |
 |-----------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|

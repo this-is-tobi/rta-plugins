@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"net/url"
 	"slices"
@@ -105,6 +106,14 @@ type mrRep struct {
 	UpdatedAt           time.Time    `json:"updated_at"`
 	WebURL              string       `json:"web_url"`
 	References          refsRep      `json:"references"`
+
+	// MergeUser is who merged it, or who set it to merge by itself. MergedBy is
+	// the older name, and all an older GitLab says.
+	MergeUser *userRep   `json:"merge_user"`
+	MergedBy  *userRep   `json:"merged_by"`
+	MergedAt  *time.Time `json:"merged_at"`
+	ClosedBy  *userRep   `json:"closed_by"`
+	ClosedAt  *time.Time `json:"closed_at"`
 }
 
 type jobRep struct {
@@ -571,9 +580,10 @@ func mrShowCapability() plugin.Capability {
 		Summary:  "One merge request: whether it can merge, its approvals, its size, and how its pipeline went",
 		Keywords: []string{"review", "approve"},
 		Examples: []plugin.Example{{Title: "merge request 42", Inputs: map[string]any{"number": 42}}},
-		Description: "State, author, branches, size, GitLab's own merge status, who approved and how many " +
-			"approvals are still needed, and the head pipeline's status with the jobs that failed named.",
-		Agent: "One merge request of `project` by `number` (its !iid): state, merge status, approvals, size and the head pipeline, failed jobs named.",
+		Description: "State, author, branches, size, who approved and how many approvals are still needed, and the head " +
+			"pipeline's status with the jobs that failed named. An open one says GitLab's own merge status; a merged or " +
+			"closed one when and by whom.",
+		Agent: "One merge request of `project` by `number` (its !iid): state, merge status or how it ended, approvals, size and the head pipeline, failed jobs named.",
 		Run:   runMRShow,
 	},
 		plugin.Field{Name: "number", Type: plugin.Int, Required: true, Positional: true, Min: 1, Help: "the merge request's number, its !iid"},
@@ -600,10 +610,20 @@ func runMRShow(ctx context.Context, req plugin.Request) (view.View, error) {
 			{Key: "state", Value: state},
 			named("author", m.Author.Username),
 			named("branches", m.SourceBranch+" → "+m.TargetBranch),
-			mergeStatus(m),
-			{Key: "changes", Value: firstOf(m.ChangesCount, "0") + " files, " + format.CountOf(m.UserNotesCount, "comment")},
-			{Key: "created", Value: m.CreatedAt.UTC().Format(time.RFC3339)},
-			{Key: "updated", Value: m.UpdatedAt.UTC().Format(time.RFC3339)},
+		}
+		// Only what is still open can be merged: of any other the line is empty.
+		if m.State == "opened" {
+			rows = append(rows, mergeStatus(m))
+		}
+		rows = append(rows,
+			view.Pair{Key: "changes", Value: firstOf(m.ChangesCount, "0") + " files, " + format.CountOf(m.UserNotesCount, "comment")},
+			view.Pair{Key: "created", Value: m.CreatedAt.UTC().Format(time.RFC3339)},
+			view.Pair{Key: "updated", Value: m.UpdatedAt.UTC().Format(time.RFC3339)})
+		switch {
+		case m.State == "merged" && m.MergedAt != nil:
+			rows = append(rows, endedLine("merged", *m.MergedAt, cmp.Or(m.MergeUser, m.MergedBy)))
+		case m.State == "closed" && m.ClosedAt != nil:
+			rows = append(rows, endedLine("closed", *m.ClosedAt, m.ClosedBy))
 		}
 		var approvals approvalsRep
 		if verr := s.get(ctx, path+"/merge_requests/"+strconv.Itoa(req.Int("number"))+"/approvals", nil, &approvals); verr != nil {
@@ -635,14 +655,22 @@ func runMRShow(ctx context.Context, req plugin.Request) (view.View, error) {
 	})
 }
 
+// endedLine is when a merge request stopped being open and, where GitLab names
+// them, by whom.
+func endedLine(key string, at time.Time, by *userRep) view.Pair {
+	line := at.UTC().Format(time.RFC3339)
+	if by != nil && by.Username != "" {
+		line += " by " + by.Username
+	}
+	return named(key, line)
+}
+
 // mergeStatus is what GitLab says stands between the merge request and its
 // target. Only a conflict is graded: the others are a step the merge request has
 // yet to take, and the lines beside this one have the pipeline and the approvals.
 func mergeStatus(m mrRep) view.Pair {
 	line := view.Pair{Key: "merge status", Status: view.GradePlain}
 	switch {
-	case m.State != "opened":
-		line.Value = ""
 	case m.HasConflicts, m.DetailedMergeStatus == "conflict":
 		line.Value, line.Status = "conflicts with "+m.TargetBranch, view.GradeWarn
 	case m.DetailedMergeStatus != "":
