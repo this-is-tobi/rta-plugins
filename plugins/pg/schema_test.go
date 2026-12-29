@@ -25,7 +25,7 @@ func fixture() []schemaTable {
 			{name: "note", typ: "text"},
 		},
 		keys:    []string{"PRIMARY KEY (id)", "UNIQUE (email)"},
-		indexes: []string{"CREATE INDEX users_note_idx ON public.users USING btree (note)"},
+		indexes: []schemaIndex{{def: "CREATE INDEX users_note_idx ON public.users USING btree (note)"}},
 		foreign: []string{"FOREIGN KEY (id) REFERENCES public.accounts(id)"},
 	}}
 }
@@ -101,10 +101,12 @@ func TestTheHeaderCountsWhatWasLeftOut(t *testing.T) {
 	body := render(t, fixture(), dropped{
 		defaults: 3, checks: 1, indexes: 2, views: 4,
 		matviews: 1, routines: 12, triggers: 1, truncated: true,
+		excludes: 1, foreign: 2,
 	})
 	for _, want := range []string{
 		"3 default expressions", "1 check constraint", "2 expression or partial indexes",
 		"4 views", "1 materialized view", "12 routines", "1 trigger",
+		"1 exclusion constraint", "2 foreign tables",
 		"further tables beyond --limit",
 	} {
 		if !strings.Contains(body, want) {

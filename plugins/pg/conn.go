@@ -776,12 +776,26 @@ func decodedCell(v any, oid uint32) string {
 // timestamp, 2026-10-31T00:00:00Z for a date. They are written as psql writes
 // them, which rta values with no zone. Each keeps the fraction of a second the
 // database holds, which RFC 3339 without one cut off.
+//
+// An offset is written in hours and minutes, and before standard time a zone's
+// had seconds as well: Paris was 9 minutes and 21 seconds ahead until 1911. Cut
+// to the minute, the cell named another instant, so one of those is in UTC.
+//
+// A year before the first is written as psql does. Go counts from a year 0,
+// which is 1 BC, so 44 BC read -0043.
 func timeCell(t time.Time, oid uint32) string {
+	layout := time.RFC3339Nano
 	switch oid {
 	case pgtype.TimestampOID:
-		return t.Format("2006-01-02 15:04:05.999999")
+		layout = "2006-01-02 15:04:05.999999"
 	case pgtype.DateOID:
-		return t.Format("2006-01-02")
+		layout = "2006-01-02"
 	}
-	return t.Format(time.RFC3339Nano)
+	if _, offset := t.Zone(); offset%60 != 0 {
+		t = t.UTC()
+	}
+	if t.Year() > 0 {
+		return t.Format(layout)
+	}
+	return fmt.Sprintf("%04d", 1-t.Year()) + t.Format(strings.TrimPrefix(layout, "2006")) + " BC"
 }

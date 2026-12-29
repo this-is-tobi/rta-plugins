@@ -338,7 +338,7 @@ func TestTheSchemasARefusalListsAreWrittenOut(t *testing.T) {
 	if verr == nil || verr.Code != "pg.schema.missing" {
 		t.Fatalf("got %v, want pg.schema.missing", verr)
 	}
-	if want := "this database has: public, " + oddShown + ", my schema é"; verr.Hint != want {
+	if want := "the schemas this role may use there: public, " + oddShown + ", my schema é"; verr.Hint != want {
 		t.Errorf("hint = %q, want %q", verr.Hint, want)
 	}
 	bare(t, "the refusal", verr.Message+verr.Hint)
@@ -489,7 +489,7 @@ func TestTheSchemaADescriptionIsTooBigToReturnIsNamedWrittenOut(t *testing.T) {
 			{match: "format_type(a.atttypid", rows: columns},
 			{match: "pg_get_constraintdef"},
 			{match: "pg_get_indexdef"},
-			{match: "from pg_proc p", rows: [][]any{{int64(0), int64(0), int64(0), int64(0)}}},
+			{match: "from pg_proc p", rows: [][]any{{int64(0), int64(0), int64(0), int64(0), int64(0)}}},
 		}
 		_, verr := schemaDDL(context.Background(), q,
 			reqFor(t, "pg.schema", map[string]any{"schema": schema}))

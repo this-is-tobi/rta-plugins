@@ -75,7 +75,7 @@ func TestADescriptionIsSaidToBeSQL(t *testing.T) {
 		{match: "format_type(a.atttypid", rows: [][]any{{"orders", "id", "bigint", true, false}}},
 		{match: "pg_get_constraintdef"},
 		{match: "pg_get_indexdef"},
-		{match: "from pg_proc p", rows: [][]any{{int64(0), int64(0), int64(0), int64(0)}}},
+		{match: "from pg_proc p", rows: [][]any{{int64(0), int64(0), int64(0), int64(0), int64(0)}}},
 	}
 	v, err := schemaDDL(context.Background(), q, reqFor(t, "pg.schema", map[string]any{"schema": "public"}))
 	if err != nil {

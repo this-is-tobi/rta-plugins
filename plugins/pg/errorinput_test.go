@@ -222,7 +222,7 @@ func TestARefusalOfOneInputNamesIt(t *testing.T) {
 		{match: "format_type(a.atttypid", rows: columns},
 		{match: "pg_get_constraintdef"},
 		{match: "pg_get_indexdef"},
-		{match: "from pg_proc p", rows: [][]any{{int64(0), int64(0), int64(0), int64(0)}}},
+		{match: "from pg_proc p", rows: [][]any{{int64(0), int64(0), int64(0), int64(0), int64(0)}}},
 	}
 	snapshot := "pg_dump: error: could not obtain lock on relation\n" +
 		"pg_dump: detail: Error message from server: ERROR:  pg_export_snapshot is not supported\n"
