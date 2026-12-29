@@ -52,8 +52,15 @@ func TestHowFarBehindDecidesTheGradeBeyondAnyDelay(t *testing.T) {
 func TestNoLagFigureIsAWarningNotACaughtUpReplica(t *testing.T) {
 	base := fixtureNames(t, "replica")[0]
 	c := assessChannel(replicaRow(t, base, map[string]string{"seconds_behind_source": ""}))
-	if !strings.HasPrefix(c.status, "warn") || c.behind.Text != "-" || c.behind.Value != "" {
+	if !strings.HasPrefix(c.status, "warn") || c.behind.Text != "" || c.behind.Value != "" {
 		t.Errorf("status = %q, behind = %q, want a warning and no figure", c.status, c.behind.Text)
+	}
+}
+
+func TestAReplicaWithNoSourceHostSaysSoInItsRole(t *testing.T) {
+	c := assessChannel(replicaRow(t, fixtureNames(t, "replica")[0], map[string]string{"source_host": ""}))
+	if got, want := replicaFacet([]channelRow{c}).role, "replica of a source with no host"; got != want || c.source != "" {
+		t.Errorf("role = %q with the source %q, want %q and an empty cell", got, c.source, want)
 	}
 }
 
@@ -117,8 +124,8 @@ func TestBacklogIsBytesWithinOneFileAndFilesAcrossThem(t *testing.T) {
 			"read_source_log_pos": "500", "exec_source_log_pos": "500"}, "0 B"},
 		{"across files", map[string]string{"source_log_file": "bin.000009", "relay_source_log_file": "bin.000007",
 			"read_source_log_pos": "10", "exec_source_log_pos": "9000"}, "across 3 binary log files"},
-		{"a name with no sequence", map[string]string{"source_log_file": "a", "relay_source_log_file": "b"}, "-"},
-		{"not reported", map[string]string{}, "-"},
+		{"a name with no sequence", map[string]string{"source_log_file": "a", "relay_source_log_file": "b"}, ""},
+		{"not reported", map[string]string{}, ""},
 	} {
 		if got := backlog(tc.row).Text; got != tc.want {
 			t.Errorf("%s: backlog = %q, want %q", tc.name, got, tc.want)

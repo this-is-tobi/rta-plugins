@@ -322,8 +322,8 @@ func TestSizesRenderAsBytesWhateverTypeTheyArriveAs(t *testing.T) {
 			t.Errorf("bytesCell(%T) = %q valued %q, want 1.0 MiB valued 1048576", v, got.Text, got.Value)
 		}
 	}
-	if got := bytesCell(nil); got.Text != "-" || got.Value != "" {
-		t.Errorf("bytesCell(nil) = %q valued %q, want - with no value", got.Text, got.Value)
+	if got := bytesCell(nil); got.Text != "" || got.Value != "" {
+		t.Errorf("bytesCell(nil) = %q valued %q, want it empty", got.Text, got.Value)
 	}
 }
 

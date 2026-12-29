@@ -37,7 +37,7 @@ func sourcesTable(channels []channelRow) view.Table {
 
 // gtidTable is shown only for a replica that follows its source by
 // transaction identifiers; one that follows by file and position has nothing
-// to put in it, and a table of dashes reads like a failure to read.
+// to put in it, and an empty table reads like a failure to read.
 func gtidTable(channels []channelRow) (view.Table, bool) {
 	t := view.Table{Columns: []view.Column{
 		{Name: "Channel"}, {Name: "Mode", Priority: 1}, {Name: "Received"}, {Name: "Applied"}, {Name: "Pending"},
@@ -47,7 +47,7 @@ func gtidTable(channels []channelRow) (view.Table, bool) {
 		if g.mode == "" && g.received == "" && g.applied == "" {
 			continue
 		}
-		t.Rows = append(t.Rows, []string{c.name, dash(g.mode), dash(clip(g.received)), dash(clip(g.applied)), dash(g.pending)})
+		t.Rows = append(t.Rows, []string{c.name, g.mode, clip(g.received), clip(g.applied), g.pending})
 	}
 	t.Total = len(t.Rows)
 	return t, len(t.Rows) > 0
@@ -55,7 +55,7 @@ func gtidTable(channels []channelRow) (view.Table, bool) {
 
 // hostsTable is the replicas attached to this server. Each is known by its host
 // where every one reports it: a server is told what to report (report_host) and
-// reports nothing by default, and a replica headed by a dash is not told from the
+// reports nothing by default, and a replica headed by an empty cell is not told from the
 // next one. The server id then heads them all, which each of them has.
 func hostsTable(hosts []map[string]string) view.Table {
 	withID, hosted := false, true
@@ -72,9 +72,9 @@ func hostsTable(hosts []map[string]string) view.Table {
 		t.Columns = append(t.Columns, view.Column{Name: "UUID", Role: view.RoleID})
 	}
 	for _, h := range hosts {
-		row := []string{dash(h["server_id"]), dash(listed(h["host"])), dash(h["port"])}
+		row := []string{h["server_id"], listed(h["host"]), h["port"]}
 		if withID {
-			row = append(row, dash(h["replica_uuid"]))
+			row = append(row, h["replica_uuid"])
 		}
 		t.Rows = append(t.Rows, row)
 	}
@@ -115,13 +115,6 @@ func binlogText(st state) string {
 		return listed(st.binlog["file"] + ":" + st.binlog["position"])
 	}
 	return "on"
-}
-
-func dash(s string) string {
-	if s == "" {
-		return "-"
-	}
-	return s
 }
 
 // setWidth bounds a transaction set in a cell. A source that has run for

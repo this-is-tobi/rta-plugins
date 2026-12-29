@@ -235,7 +235,7 @@ func replicaFacet(channels []channelRow) facet {
 				brief += ", " + c.delay + " delay"
 			}
 		}
-		return facet{role: "replica of " + c.source, status: c.status, detail: detail, brief: brief}
+		return facet{role: "replica of " + firstSet(c.source, "a source with no host"), status: c.status, detail: detail, brief: brief}
 	}
 	f := facet{role: "replica of " + format.CountOf(len(channels), "source"), status: "ok"}
 	var bad []string
