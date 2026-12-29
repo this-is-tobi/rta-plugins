@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.17.4](https://github.com/this-is-tobi/rta-plugins/compare/plugins/etcd/v0.17.3...plugins/etcd/v0.17.4) (2026-12-29)
+
+
+### Bug Fixes
+
+* **etcd:** a cell with nothing in it is empty ([8628673](https://github.com/this-is-tobi/rta-plugins/commit/8628673bde95160b48942ebf5a8e844977f1fdd0))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.91.0 ([9555fd6](https://github.com/this-is-tobi/rta-plugins/commit/9555fd64db2ba377d713afd527fef4accfb2b28c))
+
 ## [0.17.3](https://github.com/this-is-tobi/rta-plugins/compare/plugins/etcd/v0.17.2...plugins/etcd/v0.17.3) (2026-12-29)
 
 

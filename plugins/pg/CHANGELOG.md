@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.26.4](https://github.com/this-is-tobi/rta-plugins/compare/plugins/pg/v0.26.3...plugins/pg/v0.26.4) (2026-12-29)
+
+
+### Bug Fixes
+
+* **pg:** a cell with nothing in it is empty ([09b7650](https://github.com/this-is-tobi/rta-plugins/commit/09b7650facecab9daeefd52c1ea7c6f871240ec0))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.91.0 ([9555fd6](https://github.com/this-is-tobi/rta-plugins/commit/9555fd64db2ba377d713afd527fef4accfb2b28c))
+
 ## [0.26.3](https://github.com/this-is-tobi/rta-plugins/compare/plugins/pg/v0.26.2...plugins/pg/v0.26.3) (2026-12-29)
 
 
