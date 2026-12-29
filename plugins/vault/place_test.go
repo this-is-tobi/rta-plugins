@@ -140,7 +140,7 @@ func TestAnOddNameIsAskedForInItsPlace(t *testing.T) {
 			"vault.kv.list":         {"GET /v1/sys/internal/ui/mounts/secret", "GET /v1/secret/metadata/" + want + "?list=true"},
 			"vault.kv.history":      {"GET /v1/secret/metadata/" + want},
 			"vault.kv.get":          {"GET /v1/secret/data/" + want},
-			"vault.kv.set":          {"PUT /v1/secret/data/" + want},
+			"vault.kv.set":          {"GET /v1/sys/internal/ui/mounts/secret", "PUT /v1/secret/data/" + want},
 			"vault.policy.get":      {"GET /v1/sys/policies/acl/" + want},
 			"vault.transit.encrypt": {"PUT /v1/transit/encrypt/" + want},
 		} {
@@ -210,7 +210,7 @@ func TestADrawingIsLookedForInItsPlace(t *testing.T) {
 	for _, line := range asked() {
 		_, address, _ := strings.Cut(line, " ")
 		if !strings.HasPrefix(address, "/v1/secret/data/") && !strings.HasPrefix(address, "/v1/secret/metadata/") &&
-			!strings.HasPrefix(address, "/v1/sys/policies/acl/") {
+			!strings.HasPrefix(address, "/v1/sys/policies/acl/") && address != "/v1/sys/internal/ui/mounts/secret" {
 			t.Errorf("the look asked for %s", address)
 		}
 	}

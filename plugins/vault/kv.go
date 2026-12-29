@@ -132,19 +132,57 @@ func pathDrawing(ctx context.Context, client *vaultapi.Client, req plugin.Reques
 // be told its mount is gone for it. Asked once per call, by whoever starts the
 // listing, so a walk of two hundred folders pays one request for it.
 func kvListRoot(ctx context.Context, client *vaultapi.Client, mount string) string {
-	secret, err := client.Logical().ReadWithContext(ctx, "sys/internal/ui/mounts/"+mount)
-	if err == nil && secret != nil {
-		if options, present := secret.Data["options"]; present {
-			version := ""
-			if m, ok := options.(map[string]interface{}); ok {
-				version, _ = m["version"].(string)
-			}
-			if version == "" || version == "1" {
-				return mount
-			}
-		}
+	if isV1(ctx, client, mount) {
+		return mount
 	}
 	return mount + "/metadata"
+}
+
+// isV1 is what the mount answers to that question, and false for one that does not.
+func isV1(ctx context.Context, client *vaultapi.Client, mount string) bool {
+	secret, err := client.Logical().ReadWithContext(ctx, "sys/internal/ui/mounts/"+mount)
+	if err != nil || secret == nil {
+		return false
+	}
+	options, present := secret.Data["options"]
+	if !present {
+		return false
+	}
+	version := ""
+	if m, ok := options.(map[string]interface{}); ok {
+		version, _ = m["version"].(string)
+	}
+	return version == "" || version == "1"
+}
+
+// withoutVersions refuses a call that speaks KV v2 on a mount of v1, by the same question
+// as the listings.
+//
+// **A v1 mount takes any path.** A new version of <path> was written there as a secret of
+// its own at data/<path>, and the answer, which names no version, was read as nothing at
+// that path: a refusal of a write that was made, to where nobody looks for it. So a write
+// asks first, as the vault CLI does, and every other call once it has found nothing.
+func withoutVersions(ctx context.Context, client *vaultapi.Client, req plugin.Request) *view.Error {
+	mount := req.String("mount")
+	if !isV1(ctx, client, mount) {
+		return nil
+	}
+	return view.Errorf("vault.kv.mount.v1", "%s on %s is a KV v1 mount, which keeps no versions of a secret",
+		plugin.ListedName(mount), reached(req)).
+		WithHint(req.Surface().CapabilityName("vault.kv.list") + " lists what it holds; only a v2 mount is read and " +
+			"written here, and the vault command's own `vault kv` does both on either").
+		WithInput("mount")
+}
+
+// notThere is the answer to a path where a call that speaks KV v2 found nothing: the
+// mount's, where it has no versions at all, or the path's.
+func notThere(ctx context.Context, client *vaultapi.Client, req plugin.Request, id string, verr *view.Error) error {
+	if verr.Code == "vault.notfound" {
+		if v1 := withoutVersions(ctx, client, req); v1 != nil {
+			return v1
+		}
+	}
+	return pathDrawing(ctx, client, req, id).Answer(naming(verr, "path", "vault.notfound"), req)
 }
 
 // vault.kv.list is Read for the line builtin/kv's kv.list and kv.get already
@@ -307,6 +345,9 @@ func runKVGet(ctx context.Context, req plugin.Request) (view.View, error) {
 			if v := req.Int("version"); v > 0 {
 				verr := classify(err, req)
 				if verr.Code == "vault.notfound" {
+					if v1 := withoutVersions(ctx, client, req); v1 != nil {
+						return nil, v1
+					}
 					return nil, view.Errorf("vault.notfound", "no version %d at that path on %s, or nothing at the path at all",
 						v, reached(req)).
 						WithHint(nextCall(req, "vault.kv.history", inMount(req, req.String("path"))...) +
@@ -314,16 +355,28 @@ func runKVGet(ctx context.Context, req plugin.Request) (view.View, error) {
 				}
 				return nil, verr
 			}
-			return nil, pathDrawing(ctx, client, req, "vault.kv.get").
-				Answer(naming(classify(err, req), "path", "vault.notfound"), req)
+			return nil, notThere(ctx, client, req, "vault.kv.get", classify(err, req))
 		}
 		if secret.Data == nil {
 			return view.KeyValue{Pairs: []view.Pair{
-				{Key: "status", Value: "deleted — the metadata survives but this version's data does not"},
+				{Key: "status", Value: withoutData(secret.VersionMetadata, req.Surface())},
 			}}, nil
 		}
 		return view.KeyValue{Pairs: storedFields(secret.Data)}, nil
 	})
+}
+
+// withoutData is why a version was answered without its data, which Vault does alike for
+// one that is deleted and one that is destroyed.
+func withoutData(v *vaultapi.KVVersionMetadata, sf plugin.Surface) string {
+	switch {
+	case v != nil && v.Destroyed:
+		return fmt.Sprintf("version %d was destroyed — nothing brings its data back", v.Version)
+	case v == nil || v.DeletionTime.IsZero():
+		return "no data came with this version"
+	}
+	return fmt.Sprintf("version %d was deleted %s — its data is kept, and %s brings it back",
+		v.Version, versionTime(v.DeletionTime), sf.CapabilityName("vault.kv.undelete"))
 }
 
 // storedFields is the lines of what a secret holds, in the order of its fields'
@@ -425,6 +478,9 @@ func runKVSet(ctx context.Context, req plugin.Request) (view.View, error) {
 		if req.DryRun {
 			return view.Text{Body: fmt.Sprintf("would set %s with %s — a new version, "+
 				"the current one kept", listedPath(req.String("mount"), req.String("path")), format.CountOf(len(data), "field"))}, nil
+		}
+		if verr := withoutVersions(ctx, client, req); verr != nil {
+			return nil, verr
 		}
 		secret, err := client.KVv2(req.String("mount")).Put(ctx, req.String("path"), data)
 		if err != nil {

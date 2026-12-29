@@ -308,13 +308,25 @@ func TestAURLThatHoldsACredentialIsNotUsedNorRepeated(t *testing.T) {
 	}
 }
 
+// unasked is a Vault that does not say what its mounts are, which a write of a secret asks
+// before it is sent, and answers every other call with handle.
+func unasked(handle http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/v1/sys/internal/ui/mounts/") {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		handle(w, r)
+	}
+}
+
 // A load balancer whose own address the nodes give as theirs answers a standby's
 // redirect with that address, and the call is sent there again: the same token,
 // the same namespace, and a write still the write it was.
 func TestARedirectBackToTheSameAddressIsFollowed(t *testing.T) {
 	var got []string
 	var at string
-	balancer := serve(t, nil, func(w http.ResponseWriter, r *http.Request) {
+	balancer := serve(t, nil, unasked(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
 		got = append(got, strings.Join([]string{r.Method, r.URL.Path, r.Header.Get("X-Vault-Token"),
 			r.Header.Get("X-Vault-Namespace"), strings.TrimSpace(string(body))}, " "))
@@ -323,7 +335,7 @@ func TestARedirectBackToTheSameAddressIsFollowed(t *testing.T) {
 			return
 		}
 		answering(`{"data":{"version":3,"created_time":"2024-01-01T00:00:00Z"}}`)(w, r)
-	})
+	}))
 	at = balancer.URL
 	_, verr := reach(t, "vault.kv.set", directly(map[string]any{"url": at, "token": aToken, "namespace": "team",
 		"path": "app/db", "data": []string{"user=app"}}))
@@ -385,14 +397,14 @@ func TestARedirectAwayFromTheAddressNamesTheActiveNode(t *testing.T) {
 func TestAWriteIsNeverSentOnAsARead(t *testing.T) {
 	var asked []string
 	var at string
-	proxy := serve(t, nil, func(w http.ResponseWriter, r *http.Request) {
+	proxy := serve(t, nil, unasked(func(w http.ResponseWriter, r *http.Request) {
 		asked = append(asked, r.Method)
 		if len(asked) == 1 {
 			http.Redirect(w, r, at+r.URL.RequestURI(), http.StatusFound)
 			return
 		}
 		answering(`{"data":{"version":3}}`)(w, r)
-	})
+	}))
 	at = proxy.URL
 	_, verr := reach(t, "vault.kv.set", directly(map[string]any{"url": at, "token": aToken, "path": "app/db", "data": []string{"user=app"}}))
 	if code(verr) != "vault.redirect.refused" || len(asked) != 1 {
@@ -617,11 +629,11 @@ func TestAWriteIsSentOnce(t *testing.T) {
 		"hung up on":   func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) },
 	} {
 		var writes atomic.Int32
-		vault := serve(t, nil, func(w http.ResponseWriter, r *http.Request) {
+		vault := serve(t, nil, unasked(func(w http.ResponseWriter, r *http.Request) {
 			_, _ = io.Copy(io.Discard, r.Body)
 			writes.Add(1)
 			fail(w, r)
-		})
+		}))
 		_, verr := reach(t, "vault.kv.set", directly(map[string]any{"url": vault.URL, "token": aToken, "path": "app/db", "data": []string{"user=app"}}))
 		if verr == nil || writes.Load() != 1 {
 			t.Errorf("%s: %s after %d writes, want a refusal after one", name, told(verr), writes.Load())
