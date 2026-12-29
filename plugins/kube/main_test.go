@@ -39,6 +39,9 @@ func conformanceInputs(string) map[string]map[string]any {
 	return map[string]map[string]any{
 		"kube.context.set": {"name": "rta-conformance-does-not-exist"},
 		"kube.log.get":     {"pod": "rta-conformance-does-not-exist", "namespace": "rta-conformance-does-not-exist"},
+		"kube.rollout.restart": {
+			"name": "rta-conformance-does-not-exist", "namespace": "rta-conformance-does-not-exist", "kind": "deployment",
+		},
 		"kube.serviceaccount.provision": {
 			"name": "rta-conformance-does-not-exist", "namespace": "rta-conformance-does-not-exist",
 			"grant": []string{"kube.pod.list"}, "ttl": "15m",

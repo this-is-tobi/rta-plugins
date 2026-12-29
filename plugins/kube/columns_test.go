@@ -57,7 +57,7 @@ func TestAnObjectIsNamedByItsNameAndNotByWhereItIs(t *testing.T) {
 			// call named it, and every row then says the same, so it goes first.
 			case "kube.serviceaccount.list":
 				want.spare = "Namespace"
-			case "kube.pod.list":
+			case "kube.pod.list", "kube.deployment.list":
 				want.spare = "namespace, " + want.spare
 			case "kube.event.list":
 				want.title = "last seen"

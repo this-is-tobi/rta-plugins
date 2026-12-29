@@ -64,6 +64,11 @@ type policyRule struct {
 //     blast radius and not merely on being cluster-scoped. This exclusion is
 //     not a gap to close later; closing it would mean Kubernetes had split the
 //     permission, and it has not.
+//   - kube.rollout.restart is a patch of the workload, and RBAC has no verb for
+//     the one annotation it writes: whoever may patch a Deployment may change its
+//     image, its command and its ServiceAccount. A Role minted under the name of a
+//     restart would be a grant to run anything as anything in the namespace, so
+//     that permission is given by the bare word below that says what it is.
 //   - kube.overview is a composite view over several of the above, not a
 //     single resource to name a rule for, and kube.context.* reads/writes the
 //     local kubeconfig file — no cluster permission applies to either.

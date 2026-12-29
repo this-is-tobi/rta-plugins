@@ -598,35 +598,26 @@ func runDeploymentList(ctx context.Context, req plugin.Request) (view.View, erro
 	return withUnread(t, unread, 1), nil
 }
 
-func deploymentTable(deps []deploymentItem, withNS bool) view.Table {
-	cols := []view.Column{}
-	if withNS {
-		cols = append(cols, view.Column{Name: "namespace"})
-	}
+func deploymentTable(deps []deploymentItem, several bool) view.Table {
 	// Up to date is never given up. A rollout of three stuck on an image that does
 	// not start keeps the pods it was to replace, so ready says 3/3 and available
 	// 3, and only this column says that the new ones never came. Of a single
 	// replica it says nothing: the one new pod counts whether it starts or not, and
 	// it is kube.overview, which reads the conditions, that names such a rollout.
-	cols = append(cols,
-		view.Column{Name: "deployment", Role: view.RoleTitle},
-		view.Column{Name: "ready"},
-		view.Column{Name: "up to date", Kind: view.KindNumber},
-		view.Column{Name: "available", Kind: view.KindNumber, Priority: 1},
-		view.Column{Name: "age", Kind: view.KindDuration},
-	)
-	t := view.Table{Columns: cols}
+	t := view.Table{Columns: []view.Column{
+		whereColumn(several),
+		{Name: "deployment", Role: view.RoleTitle},
+		{Name: "ready"},
+		{Name: "up to date", Kind: view.KindNumber},
+		{Name: "available", Kind: view.KindNumber, Priority: 1},
+		{Name: "age", Kind: view.KindDuration},
+	}}
 	for _, d := range deps {
-		var row []view.Cell
-		if withNS {
-			row = append(row, view.Plain(d.Metadata.Namespace))
-		}
-		t.Add(append(row,
-			view.Plain(d.Metadata.Name),
+		t.Add(view.Plain(d.Metadata.Namespace), view.Plain(d.Metadata.Name),
 			view.Plain(fmt.Sprintf("%d/%d", d.Status.ReadyReplicas, desired(d))),
 			view.Plain(fmt.Sprintf("%d", d.Status.UpdatedReplicas)),
 			view.Plain(fmt.Sprintf("%d", d.Status.AvailableReplicas)),
-			ageCell(d.Metadata.CreationTimestamp))...)
+			ageCell(d.Metadata.CreationTimestamp))
 	}
 	t.Total = len(t.Rows)
 	return t
