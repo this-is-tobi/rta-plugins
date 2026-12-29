@@ -121,10 +121,11 @@ func runObjectList(ctx context.Context, req plugin.Request) (view.View, error) {
 				break
 			}
 			last = obj.Key
-			if strings.HasSuffix(obj.Key, "/") && obj.Size == 0 {
-				// A common-prefix "directory" marker under a non-recursive
-				// listing, not a real object — shown as a folder, not a
-				// zero-byte file nobody wrote.
+			if isMarker(obj) && obj.LastModified.IsZero() {
+				// A common prefix of a non-recursive listing, not a real
+				// object — shown as a folder, not a zero-byte file nobody
+				// wrote. The marker of a folder is one somebody wrote, and has
+				// the date.
 				t.Add(view.Name(obj.Key), view.Plain(""), view.Plain(""))
 				continue
 			}
@@ -191,10 +192,11 @@ func runObjectShow(ctx context.Context, req plugin.Request) (view.View, error) {
 			{Key: "size", Value: format.Bytes(info.Size)},
 			{Key: "content-type", Value: info.ContentType},
 			{Key: "etag", Value: info.ETag},
-			{Key: "modified", Value: info.LastModified.Format("2006-01-02 15:04:05")},
+			{Key: "modified", Value: info.LastModified.UTC().Format("2006-01-02 15:04:05 UTC")},
 		}
-		if info.StorageClass != "" {
-			pairs = append(pairs, view.Pair{Key: "storage-class", Value: info.StorageClass})
+		// Off the header: minio-go fills StorageClass from a listing alone.
+		if class := info.Metadata.Get("X-Amz-Storage-Class"); class != "" {
+			pairs = append(pairs, view.Pair{Key: "storage-class", Value: class})
 		}
 		return view.KeyValue{Pairs: pairs}, nil
 	}

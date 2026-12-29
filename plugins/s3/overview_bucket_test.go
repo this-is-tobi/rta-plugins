@@ -201,7 +201,7 @@ func TestNoTimeRowSaysAgoTwice(t *testing.T) {
 		}
 	}
 	created := regexp.MustCompile(`^created = \d{4}-\d{2}-\d{2} \([^()]+ ago\)$`)
-	newest := regexp.MustCompile(`^newest = [^()]+ ago \(\d{4}-\d{2}-\d{2} \d{2}:\d{2}\)$`)
+	newest := regexp.MustCompile(`^newest = [^()]+ ago \(\d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC\)$`)
 	var sawCreated, sawNewest bool
 	for _, row := range rows {
 		if strings.Contains(row, "ago ago") {

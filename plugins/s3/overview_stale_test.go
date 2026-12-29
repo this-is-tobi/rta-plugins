@@ -54,6 +54,9 @@ func TestABucketNotWrittenForLongerThanAskedIsAWarning(t *testing.T) {
 			if got := pairOf(tile, tc.line); !strings.HasPrefix(got.Value, tc.opens) || got.Status != tc.grade {
 				t.Errorf("the tile's %s = %+v, want it to open %q and be graded %q", tc.line, got, tc.opens, tc.grade)
 			}
+			if got := pairOf(tile, tc.line).Value; tc.line == "newest" && !strings.HasSuffix(got, " UTC)") {
+				t.Errorf("%q does not say the zone of its date", got)
+			}
 			assertFitsATile(t, tile)
 
 			page := detailWith(t, f, map[string]any{"stale-after": "36h"})

@@ -347,7 +347,7 @@ func TestAnObjectThatIsAlsoAPrefixIsDrawnAsBoth(t *testing.T) {
 	root.insert(splitKey("logs/app.txt"), "logs/app.txt", 2000)
 	root.ensure(splitKey("cache"))
 	root.insert(splitKey("cache"), "cache", 10)
-	nodes := (&treeRender{maxDepth: 4, sf: plugin.SurfaceCLI}).expand(root, 1)
+	nodes := (&treeRender{maxDepth: 4, sf: plugin.SurfaceCLI}).expand(root)
 	var labels []string
 	for _, n := range nodes {
 		labels = append(labels, n.Label)
