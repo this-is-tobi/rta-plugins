@@ -268,13 +268,13 @@ func vectorSummary(raw json.RawMessage) string {
 	var floats []float64
 	if err := json.Unmarshal(raw, &floats); err != nil {
 		// A named-vector collection returns a map here rather than an array.
-		var named map[string][]float64
+		var named map[string]json.RawMessage
 		if err := json.Unmarshal(raw, &named); err != nil {
-			return "unreadable"
+			return vectorShape(raw)
 		}
 		parts := make([]string, 0, len(named))
 		for name, v := range named {
-			parts = append(parts, fmt.Sprintf("%s:%dd", plugin.ListedName(name), len(v)))
+			parts = append(parts, plugin.ListedName(name)+":"+vectorShape(v))
 		}
 		sort.Strings(parts)
 		return strings.Join(parts, " ")
@@ -284,6 +284,27 @@ func vectorSummary(raw json.RawMessage) string {
 		head = append(head, strconv.FormatFloat(f, 'g', 4, 64))
 	}
 	return fmt.Sprintf("%dd [%s…]", len(floats), strings.Join(head, ", "))
+}
+
+// vectorShape is the size of a vector of any kind and nothing of what it holds: the
+// dimensions of a dense one, how many of how many a multivector has, and the entries of
+// a sparse one, whose indices stand for words of the text.
+func vectorShape(raw json.RawMessage) string {
+	var dense []float64
+	if json.Unmarshal(raw, &dense) == nil {
+		return fmt.Sprintf("%dd", len(dense))
+	}
+	var multi [][]float64
+	if json.Unmarshal(raw, &multi) == nil {
+		return fmt.Sprintf("%d×%dd", len(multi), len(multi[0]))
+	}
+	var sparse struct {
+		Indices []uint32 `json:"indices"`
+	}
+	if json.Unmarshal(raw, &sparse) == nil && sparse.Indices != nil {
+		return fmt.Sprintf("sparse(%d)", len(sparse.Indices))
+	}
+	return "unreadable"
 }
 
 // pointID is an offset as Qdrant's ExtendedPointId takes it: an unsigned

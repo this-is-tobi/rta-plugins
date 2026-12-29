@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"sort"
 	"strconv"
@@ -37,10 +38,11 @@ type collectionInfo struct {
 			// a map of named ones. Decoded as `any` and sorted out below,
 			// because a struct that only fits one shape silently reports
 			// nothing for the other.
-			Vectors           any   `json:"vectors"`
-			ShardNumber       int64 `json:"shard_number"`
-			ReplicationFactor int64 `json:"replication_factor"`
-			OnDiskPayload     bool  `json:"on_disk_payload"`
+			Vectors           any            `json:"vectors"`
+			SparseVectors     map[string]any `json:"sparse_vectors"`
+			ShardNumber       int64          `json:"shard_number"`
+			ReplicationFactor int64          `json:"replication_factor"`
+			OnDiskPayload     bool           `json:"on_disk_payload"`
 		} `json:"params"`
 	} `json:"config"`
 }
@@ -971,7 +973,11 @@ func runCollectionShow(ctx context.Context, req plugin.Request) (view.View, erro
 		{Key: "replication factor", Value: strconv.FormatInt(info.Config.Params.ReplicationFactor, 10)},
 		{Key: "payload on disk", Value: strconv.FormatBool(info.Config.Params.OnDiskPayload)},
 	}
-	pairs = append(pairs, describeVectors(info.Config.Params.Vectors)...)
+	vectors := append(describeVectors(info.Config.Params.Vectors), describeSparse(info.Config.Params.SparseVectors)...)
+	if len(vectors) == 0 {
+		vectors = []view.Pair{{Key: "vectors", Value: "none"}}
+	}
+	pairs = append(pairs, vectors...)
 	if why := info.optimizerError(); why != "" {
 		pairs = append(pairs, view.Pair{Key: "optimizer error", Value: why, Status: view.GradePlain})
 	}
@@ -1044,6 +1050,21 @@ func describeVectors(v any) []view.Pair {
 	}
 }
 
+// describeSparse is the rows of the sparse vectors, which Qdrant reports in a map of
+// their own beside the others: they have no size and no distance to say.
+func describeSparse(shape map[string]any) []view.Pair {
+	out := make([]view.Pair, 0, len(shape))
+	for _, name := range slices.Sorted(maps.Keys(shape)) {
+		text := "sparse"
+		cfg, _ := shape[name].(map[string]any)
+		if modifier, ok := cfg["modifier"].(string); ok && modifier != "none" {
+			text += ", " + modifier + " modifier"
+		}
+		out = append(out, view.Pair{Key: "vector " + plugin.ListedName(name), Value: text})
+	}
+	return out
+}
+
 func vectorText(_ string, cfg map[string]any) string {
 	if cfg == nil {
 		return "not reported"
@@ -1056,6 +1077,12 @@ func vectorText(_ string, cfg map[string]any) string {
 		distance = d
 	}
 	text := fmt.Sprintf("%s dimensions, %s distance", size, distance)
+	if datatype, ok := cfg["datatype"].(string); ok {
+		text += ", " + datatype
+	}
+	if multi, ok := cfg["multivector_config"].(map[string]any); ok {
+		text += fmt.Sprintf(", multivector (%v)", multi["comparator"])
+	}
 	if onDisk, ok := cfg["on_disk"].(bool); ok && onDisk {
 		text += ", on disk"
 	}

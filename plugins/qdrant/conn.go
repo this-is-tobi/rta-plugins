@@ -340,8 +340,7 @@ func classifyStatus(code int, body []byte, req plugin.Request) *view.Error {
 			// environment to set and no key to pass, since the bridge drops a
 			// Local input given.
 			WithHint("the API key is read from $" + plugin.LocalEnvVar("qdrant.overview", "api-key") + " or " +
-				req.Surface().SettingName("api-key") +
-				" — an instance started without an API key refuses one that is sent, too")
+				req.Surface().SettingName("api-key"))
 	case http.StatusForbidden:
 		// A 401 is a key or token the instance does not know, and the hint above
 		// is for it. A 403 is one it knows and will not let do this: a read-only

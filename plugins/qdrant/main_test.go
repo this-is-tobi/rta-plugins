@@ -751,8 +751,8 @@ func TestARejectedKeyNamesWhereItIsReadFromForEverySurface(t *testing.T) {
 		surface plugin.Surface
 		want    string
 	}{
-		{plugin.SurfaceCLI, "the API key is read from $RTA_QDRANT_API_KEY or --api-key —"},
-		{plugin.SurfaceMCP, "the API key is read from $RTA_QDRANT_API_KEY or the operator's `api-key` setting —"},
+		{plugin.SurfaceCLI, "the API key is read from $RTA_QDRANT_API_KEY or --api-key"},
+		{plugin.SurfaceMCP, "the API key is read from $RTA_QDRANT_API_KEY or the operator's `api-key` setting"},
 	} {
 		r := req(t, "qdrant.overview", map[string]any{"url": "http://qdrant.internal:6333"}).WithSurface(tc.surface)
 		got := classifyStatus(http.StatusUnauthorized, []byte(`Invalid API key or JWT`), r)
