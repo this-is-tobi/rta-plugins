@@ -101,8 +101,8 @@ func TestAStandbyTheRoleCannotSeeIsNeverShownAsZero(t *testing.T) {
 				t.Errorf("Health = %q, want unknown", cell)
 			}
 		default:
-			if cell != "-" {
-				t.Errorf("%s = %q, want - for a column this role is not shown", col, cell)
+			if cell != "" {
+				t.Errorf("%s = %q, want it empty for a column this role is not shown", col, cell)
 			}
 		}
 	}

@@ -23,7 +23,7 @@ func TestTheReplicationTablesCarryTheirValues(t *testing.T) {
 	if got := valueAt(t, drifting, 0, "Behind"); got == "" {
 		t.Errorf("Behind of a standby measured behind has no value: %v", drifting.Values)
 	}
-	// Hidden is not zero to a program either: the dash has no value.
+	// Hidden is not zero to a program either: the cell is empty and has no value.
 	hidden := standbysTable(primaryFacts([]standbyRow{hiddenStandby()}, nil))
 	if got := valueAt(t, hidden, 0, "Behind"); got != "" {
 		t.Errorf("Behind of a hidden standby = %q, want no value", got)

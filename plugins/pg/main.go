@@ -978,7 +978,7 @@ func Plugin() plugin.Plugin {
 					"Positions and states only, never a stored value, which is why it is in the read " +
 					"tier. A role without `pg_monitor` sees a standby's row and nothing in it — state, " +
 					"positions and lags are NULL to it — and is told that, naming the role that would " +
-					"show them, rather than shown blanks that read as zero. A lag that reads `-` was not " +
+					"show them, rather than shown blanks that read as zero. A lag with no figure was not " +
 					"measured: PostgreSQL clears one once a standby has been caught up and idle for a " +
 					"while. Reads PostgreSQL 14 and newer. Through a profile it needs nothing the " +
 					"other pg capabilities do not: the connection reaches one server, so it sees a " +
