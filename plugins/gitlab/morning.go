@@ -99,6 +99,9 @@ type list struct {
 	query url.Values
 	cols  []view.Column
 	empty string
+	// membersOnly leaves the list out, with no line, where it is refused to a
+	// caller for want of a token.
+	membersOnly bool
 }
 
 // readList reads one list and keeps its section. It answers the rows, and how
@@ -108,6 +111,9 @@ type list struct {
 func readList[T any](ctx context.Context, m *morning, l list, row func(T) []view.Cell, notes ...view.Error) ([]T, tally, bool) {
 	var items []T
 	h, verr := m.s.do(ctx, http.MethodGet, l.path, l.query, &items)
+	if verr != nil && l.membersOnly && keptToMembers(verr) {
+		return nil, tally{}, false
+	}
 	if verr != nil {
 		m.unread(l.line, verr)
 		m.lists = append(m.lists, unreadSection(l.id, l.title, l.cols, verr))
@@ -286,6 +292,66 @@ func (m *morning) readIncidents(ctx context.Context, path string) {
 		line.Value += ", " + opened + " — " + title
 	}
 	m.say(line)
+}
+
+// keptToMembers reports whether a read was refused for want of a token: of a
+// public project, what its owner keeps to its members.
+func keptToMembers(verr *view.Error) bool { return verr.Code == "gitlab.token.required" }
+
+// readOpen is the project's open merge requests, the last updated first, and the
+// line of how much is open in it. The merge requests are everybody's, yours too:
+// the list answers what is open here, and its rows are the ones the line counts.
+// It answers the line as the project's facts have it, which say none where the
+// summary leaves the line out.
+//
+// The issues are counted from their listing too: open_issues_count is left out of
+// the project for a caller who may not read its issues, anonymous on gitlab.com
+// among them, and decodes as a confident zero. A project with its merge requests
+// switched off answers 403 to their listing, which would be a warning at every
+// refresh over nothing anybody can repair, so it is not asked for them. Nor can
+// a caller without a token repair what the project keeps to its members, which is
+// left out: a line with nothing in it is no line of a page.
+func (m *morning) readOpen(ctx context.Context, path string, p projectRep) view.Pair {
+	line := view.Pair{Key: "open"}
+	var open []string
+	var mrs tally
+	if p.MergeRequests == nil || *p.MergeRequests {
+		said, read := len(m.lines), false
+		_, mrs, read = readList(ctx, m, list{id: "mrs", title: "Open merge requests", line: line.Key,
+			path: path + "/merge_requests",
+			query: url.Values{"state": {"opened"}, "order_by": {"updated_at"}, "sort": {"desc"},
+				"per_page": {strconv.Itoa(m.rows)}},
+			cols: []view.Column{projectCol(), numberCol("!"), titleCol(), {Name: "Author", Priority: 3},
+				{Name: "Draft", Priority: 2}, {Name: "Updated", Kind: view.KindTimestamp, Priority: 1}},
+			empty: "no open merge requests", membersOnly: true}, openMRRow)
+		switch {
+		case read:
+			m.count("open_mrs", mrs)
+			open = append(open, mrs.of("merge request"))
+		case len(m.lines) > said:
+			// The line readList left in its place, which says why.
+			return m.lines[len(m.lines)-1]
+		}
+	}
+	issues, verr := m.s.count(ctx, path+"/issues", url.Values{"state": {"opened"}})
+	switch {
+	case verr == nil:
+		m.count("open_issues", issues)
+		open = append(open, issues.of("issue"))
+	case !keptToMembers(verr):
+		m.unread(line.Key, verr)
+		return m.lines[len(m.lines)-1]
+	}
+	line.Value = strings.Join(open, ", ")
+	if none := (tally{}); mrs != none || issues != none {
+		m.say(line)
+	}
+	return line
+}
+
+func openMRRow(mr mrRep) []view.Cell {
+	return []view.Cell{view.Plain(projectOfReference(mr.References.Full)), view.Count(mr.IID),
+		view.Plain(oneLine(mr.Title)), view.Plain(mr.Author.Username), view.Plain(yesNo(mr.Draft)), view.Ago(mr.UpdatedAt)}
 }
 
 // readRecent is the project's most recently updated open issues, the incidents

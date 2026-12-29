@@ -96,11 +96,13 @@ func TestTheTileAnswersWhatToDoFirst(t *testing.T) {
 		"reviews: 2, oldest 3d",
 		"my MRs: 1 conflict, 1 red, 1 ready [plain]",
 		"incidents: 1 open, 2d — Failover is stuck [warn]",
-		"assigned: 1 issue")
+		"assigned: 1 issue",
+		"open: 2 merge requests, 4 issues")
 	if got := lineOf(t, kv, "assigned"); got.Figure != "assigned" {
 		t.Errorf("assigned names the figure %q", got.Figure)
 	}
-	want := map[string]float64{"reviews": 2, "my_open": 3, "my_conflicts": 1, "my_red": 1, "my_ready": 1, "incidents": 1, "assigned": 1}
+	want := map[string]float64{"reviews": 2, "my_open": 3, "my_conflicts": 1, "my_red": 1, "my_ready": 1, "incidents": 1, "assigned": 1,
+		"open_mrs": 2, "open_issues": 4}
 	for name, n := range want {
 		if kv.Numbers[name] != n {
 			t.Errorf("%s = %v, want %v", name, kv.Numbers[name], n)
@@ -118,7 +120,7 @@ func TestTheTileAnswersWhatToDoFirst(t *testing.T) {
 func TestAQuietMorningIsShortAndGreen(t *testing.T) {
 	kv := healthyMorning(t).tile(nil)
 	wantLines(t, "a quiet morning", kv, "status: ok [ok]", "main: ok [ok]", "reviews: none")
-	for _, name := range []string{"reviews", "incidents", "assigned", "my_open"} {
+	for _, name := range []string{"reviews", "incidents", "assigned", "my_open", "open_mrs", "open_issues"} {
 		if n, read := kv.Numbers[name]; !read || n != 0 {
 			t.Errorf("%s = %v, %v: want a zero, which is not an answer that could not be read", name, n, read)
 		}
@@ -270,6 +272,14 @@ func TestACountGitLabDoesNotHaveIsNotTheRowsRead(t *testing.T) {
 	if figure := lineOf(t, kv, "assigned").Figure; figure != "" {
 		t.Errorf("assigned names the figure %q, which it does not have", figure)
 	}
+
+	g = healthyMorning(t)
+	g.routes[openIssuesKey] = reply{body: listBody(glIssue(4, "g/p", "a typo")), next: true}
+	kv = g.tile(nil)
+	wantLines(t, "uncounted issues", kv, "status: ok [ok]", "main: ok [ok]", "reviews: none", "open: 0 merge requests, more than 10000 issues")
+	if n, counted := kv.Numbers["open_issues"]; counted {
+		t.Errorf("open_issues = %v", n)
+	}
 }
 
 // What could not be read is said on its own line with the reason, and the first
@@ -291,7 +301,8 @@ func TestALineThatCouldNotBeReadIsNeverOK(t *testing.T) {
 		t.Errorf("status = %q, want what is broken before what is missing", status.Value)
 	}
 
-	for key, line := range map[string]string{pipelinesKey: "main", "/projects/g%2Fp": "project"} {
+	for key, line := range map[string]string{pipelinesKey: "main", "/projects/g%2Fp": "project", openMRsKey: "open",
+		openIssuesKey: "open"} {
 		g = healthyMorning(t)
 		g.refused[key] = http.StatusForbidden
 		if kv := g.tile(nil); lineOf(t, kv, line).Value != refused || lineOf(t, kv, "status").Value != "warn — "+line+" could not be read" {
@@ -341,14 +352,15 @@ func TestAnArchivedProjectIsSaidWithoutAColour(t *testing.T) {
 }
 
 // A tile is read again every five minutes for as long as a dashboard is open, so
-// it asks for the counts and the one row each line names.
+// it asks for the counts and the one row each line names: seven requests, five
+// of them without a token, and nothing of a project where none is in view.
 func TestTheTileAsksForNoMoreThanItShows(t *testing.T) {
 	g := newMorningGitLab(t)
 	g.tile(nil)
-	if got, want := g.requested(), []string{graphqlKey, "/projects/g%2Fp", pipelinesKey, incidentsKey, assignedKey}; !slices.Equal(got, want) {
+	if got, want := g.requested(), []string{graphqlKey, "/projects/g%2Fp", pipelinesKey, incidentsKey, assignedKey, openMRsKey, openIssuesKey}; !slices.Equal(got, want) {
 		t.Errorf("asked %v\nwant  %v", got, want)
 	}
-	for _, key := range []string{incidentsKey, assignedKey} {
+	for _, key := range []string{incidentsKey, assignedKey, openMRsKey, openIssuesKey} {
 		if got := g.query(key).Get("per_page"); got != "1" {
 			t.Errorf("%s asked for %s rows", key, got)
 		}
@@ -356,12 +368,29 @@ func TestTheTileAsksForNoMoreThanItShows(t *testing.T) {
 	if got := g.query(graphqlKey).Get("variables"); got != `{"first":1,"mine":30}` {
 		t.Errorf("variables = %s", got)
 	}
+
+	g = newMorningGitLab(t)
+	g.token = ""
+	g.tile(nil)
+	if got, want := g.requested(), []string{"/projects/g%2Fp", pipelinesKey, incidentsKey, openMRsKey, openIssuesKey}; !slices.Equal(got, want) {
+		t.Errorf("without a token: asked %v\nwant  %v", got, want)
+	}
+
+	g = newMorningGitLab(t)
+	if kv := g.tile(map[string]any{"project": ""}); has(kv, "open") || !slices.Equal(g.requested(), []string{graphqlKey, assignedKey}) {
+		t.Errorf("without a project: %q, asked %v", lines(kv), g.requested())
+	}
 }
 
-// Without a token nobody is asked about, and the tile says what one would add.
+// Without a token nobody is asked about, and the tile says what is open in the
+// project and what a token would add.
 func TestATileWithoutATokenSaysWhatOneAdds(t *testing.T) {
 	g := healthyMorning(t)
 	g.token = ""
 	wantLines(t, "anonymous", g.tile(map[string]any{"token": ""}), "status: ok [ok]", "main: ok [ok]",
 		"account: anonymous, a token shows what waits on you [plain]")
+
+	g.routes[openMRsKey] = reply{body: listBody(glMR(7, "g/p", "fix the probe", false)), total: "1"}
+	wantLines(t, "anonymous, one open", g.tile(map[string]any{"token": ""}), "status: ok [ok]", "main: ok [ok]",
+		"open: 1 merge request, 0 issues", "account: anonymous, a token shows what waits on you [plain]")
 }

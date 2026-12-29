@@ -1026,7 +1026,7 @@ func TestAListHandsItsTextOverWhole(t *testing.T) {
 		g.routes[key] = r
 	}
 	page := g.page(nil)
-	for _, id := range []string{"yours", "review", "assigned", "incidents", "issues"} {
+	for _, id := range []string{"yours", "review", "assigned", "incidents", "mrs", "issues"} {
 		got := cells(t, listOf(t, page, id), "Title")
 		if len(got) == 0 || slices.ContainsFunc(got, func(s string) bool { return strings.TrimPrefix(s, "(confidential) ") != title }) {
 			t.Errorf("%s holds the titles %q", id, got)
