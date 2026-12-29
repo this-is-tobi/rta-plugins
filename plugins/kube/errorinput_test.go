@@ -81,6 +81,9 @@ func TestARefusalOfOneInputNamesIt(t *testing.T) {
 	refusing := func(stderr string) func(*testing.T) {
 		return func(t *testing.T) { refusingKubectl(t, stderr) }
 	}
+	noAgentA := func(t *testing.T) {
+		newVerbKubectl(t).fails(t, "get", `Error from server (NotFound): serviceaccounts "agent-a" not found`)
+	}
 	const nodes = `{"items":[{"metadata":{"name":"worker-1"}}]}`
 	provision := func(values map[string]any) map[string]any {
 		out := map[string]any{"name": "agent-a", "namespace": "team-prod", "grant": []string{"kube.pod.list"}, "ttl": "15m"}
@@ -191,7 +194,7 @@ func TestARefusalOfOneInputNamesIt(t *testing.T) {
 		{why: "a namespace kubectl would read as a flag", id: "kube.serviceaccount.revoke",
 			values: map[string]any{"name": "agent-a", "namespace": "-team"}, code: "kube.name.invalid", input: "namespace"},
 		{why: "a ServiceAccount that is not there", id: "kube.serviceaccount.revoke",
-			kubectl: refusing(`Error from server (NotFound): serviceaccounts "agent-a" not found`),
+			kubectl: noAgentA,
 			values:  map[string]any{"name": "agent-a", "namespace": "team-prod"}, code: "kube.serviceaccount.notfound", input: "name"},
 		{why: "a ServiceAccount that is there and is not provision's", id: "kube.serviceaccount.revoke",
 			kubectl: answering(`{"metadata":{"name":"agent-a","labels":{}}}`),
@@ -231,7 +234,7 @@ func TestARefusalOfANameSaysWhichCallListsThem(t *testing.T) {
 		{"kube.context.set", plugin.SurfaceCLI, map[string]any{"name": " "}, "kube.context.empty", "`rta kube context list` lists"},
 		{"kube.context.set", plugin.SurfaceTUI, map[string]any{"name": " "}, "kube.context.empty", "`kube.context.list` lists"},
 	} {
-		refusingKubectl(t, `Error from server (NotFound): serviceaccounts "agent-a" not found`)
+		newVerbKubectl(t).fails(t, "get", `Error from server (NotFound): serviceaccounts "agent-a" not found`)
 		if ve := refusedInput(t, tc.id, tc.sf, tc.values, tc.code); !strings.Contains(ve.Hint, tc.want) {
 			t.Errorf("%s on %v: the hint is %q, want %q", tc.id, tc.sf, ve.Hint, tc.want)
 		}

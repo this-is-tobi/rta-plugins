@@ -73,7 +73,7 @@ func TestNoCallLeavesPastAProxyThatDoesNotRead(t *testing.T) {
 	}{
 		"a list":                 {runPodList, map[string]any{}, "config view --minify -o"},
 		"a list of one context":  {runPodList, map[string]any{"context": "homelab"}, "config view --minify --context=homelab -o"},
-		"an object that is made": {runServiceAccountProvision, map[string]any{"name": "ci", "namespace": "payments", "grant": []string{"kube.pod.list"}, "ttl": "1h"}, "config view --minify -o"},
+		"an object that is made": {runServiceAccountProvision, map[string]any{"name": "ci", "namespace": "payments", "grant": []string{"kube.pod.list"}, "ttl": "1h"}, "config view --minify --context=homelab -o"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			password := droppedProxy(t, "")

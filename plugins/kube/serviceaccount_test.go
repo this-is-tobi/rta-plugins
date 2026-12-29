@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -72,6 +73,7 @@ func fakeRevokeCluster(t *testing.T, name string, roleExists, roleLabelled, bind
 	b.WriteString("#!/bin/sh\n")
 	b.WriteString("echo \"$@\" >> '" + logFile + "'\n")
 	b.WriteString("case \"$*\" in\n")
+	b.WriteString("\"config view\"*) echo '{}' ;;\n")
 	b.WriteString(getCase("serviceaccount", true, true))
 	b.WriteString(getCase("role", roleExists, roleLabelled))
 	b.WriteString(getCase("rolebinding", bindingExists, bindingLabelled))
@@ -198,7 +200,7 @@ func TestRevokeSaysWhatWasNotThere(t *testing.T) {
 }
 
 func TestProvisionDryRunNeverTouchesTheCluster(t *testing.T) {
-	failIfInvoked(t)
+	k := newVerbKubectl(t)
 	v, err := runServiceAccountProvision(context.Background(), saReq(plugin.SurfaceCLI, true, map[string]any{
 		"name": "agent-a", "namespace": "team-prod",
 		"grant": []string{"kube.pod.list", "kube.deployment.list"},
@@ -212,6 +214,95 @@ func TestProvisionDryRunNeverTouchesTheCluster(t *testing.T) {
 		if !strings.Contains(body, want) {
 			t.Errorf("dry run output missing %q:\n%s", want, body)
 		}
+	}
+	if calls := k.onTheCluster(t); len(calls) != 0 {
+		t.Errorf("the dry run asked the cluster %q", calls)
+	}
+}
+
+// An identity is made, and taken back, on the cluster that was current as the call began, every
+// object of it, and which that is can be read before and after. kubectl finds the current one
+// again each time it is run: somebody who made another current in between had the account on one
+// cluster, its Role on another, and a revoke that looked at the label of one and deleted the other.
+func TestAnIdentityIsOfOneClusterAndNamesIt(t *testing.T) {
+	const ours = `{"metadata":{"labels":{"` + provisionedByLabel + `":"` + provisionedByValue + `"}}}`
+	identity := map[string]any{"name": "agent-a", "namespace": "shop"}
+	for _, tc := range []struct {
+		name  string
+		run   func(context.Context, plugin.Request) (view.View, error)
+		calls int
+	}{
+		{"kube.serviceaccount.provision", runServiceAccountProvision, 4},
+		{"kube.serviceaccount.revoke", runServiceAccountRevoke, 6},
+	} {
+		values := maps.Clone(identity)
+		if tc.name == "kube.serviceaccount.provision" {
+			values["grant"], values["ttl"] = []string{"kube.pod.list"}, "1h"
+		}
+		k := newVerbKubectl(t).current(t, "prod").says(t, "create", "made-up\n").says(t, "get", ours).says(t, "delete", "")
+		v, err := tc.run(context.Background(), asked(t, tc.name, plugin.SurfaceCLI, true, values))
+		if err != nil {
+			t.Fatalf("%s, a dry run: %v", tc.name, err)
+		}
+		if got := v.(view.Text).Body; !strings.Contains(got, "in namespace shop on context prod") {
+			t.Errorf("%s: the dry run says %q, want the cluster it is on", tc.name, got)
+		}
+		if err := os.Remove(filepath.Join(k.dir, "calls")); err != nil {
+			t.Fatal(err)
+		}
+		v, err = tc.run(context.Background(), asked(t, tc.name, plugin.SurfaceCLI, false, values))
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		calls := k.onTheCluster(t)
+		if len(calls) != tc.calls {
+			t.Errorf("%s asked the cluster %q, want %d calls", tc.name, calls, tc.calls)
+		}
+		for _, call := range calls {
+			if !strings.Contains(call+" ", " --context=prod ") {
+				t.Errorf("%s asked kubectl %q, want it held to prod", tc.name, call)
+			}
+		}
+		switch v := v.(type) {
+		case view.Text:
+			if !strings.Contains(v.Body, "revoked agent-a in namespace shop on context prod") {
+				t.Errorf("the revoke says %q, want the cluster it was on", v.Body)
+			}
+		case view.Sections:
+			if got := rowsOf(v.Items[0].View.(view.KeyValue).Pairs); got["on"] != "context prod" {
+				t.Errorf("the receipt is %q, want the cluster it was on", got)
+			}
+			if got := v.Items[1].View.(view.Text).Body; !strings.Contains(got, "https://prod.test:6443") {
+				t.Errorf("the kubeconfig does not reach prod:\n%s", got)
+			}
+		}
+	}
+}
+
+// A kubeconfig is assembled last and out of what this machine's own says of the cluster, so
+// where that says nothing the identity would be made, its token minted and then thrown away.
+func TestAClusterNoKubeconfigCanBeMadeForIsRefusedBeforeAnythingIsMade(t *testing.T) {
+	for current, want := range map[string]string{"": "kube.context.none", "gone": "kube.context.unknown", "adrift": "kube.unreadable"} {
+		k := newVerbKubectl(t).current(t, current).says(t, "create", "made-up\n")
+		_, err := runServiceAccountProvision(context.Background(), asked(t, "kube.serviceaccount.provision", plugin.SurfaceCLI, false,
+			map[string]any{"name": "agent-a", "namespace": "shop", "grant": []string{"kube.pod.list"}, "ttl": "1h"}))
+		if verr := asViewError(t, err); verr.Code != want || len(k.onTheCluster(t)) != 0 {
+			t.Errorf("with %q current: %+v after %q, want %s and nothing made", current, verr, k.calls(t), want)
+		}
+	}
+}
+
+// The context, the address handed over and every call are of one reading of the kubeconfig: with a
+// second one, a context made current between the two had the objects made on whichever was current
+// by then, and the kubeconfig of another handed over with the receipt of neither.
+func TestAnIdentityIsMadeOutOfOneReadingOfTheKubeconfig(t *testing.T) {
+	k := newVerbKubectl(t).says(t, "create", "made-up\n")
+	if _, err := runServiceAccountProvision(context.Background(), asked(t, "kube.serviceaccount.provision", plugin.SurfaceCLI, false,
+		map[string]any{"name": "agent-a", "namespace": "shop", "grant": []string{"kube.pod.list"}, "ttl": "1h"})); err != nil {
+		t.Fatal(err)
+	}
+	if calls := k.called(t, "config"); len(calls) != 1 {
+		t.Errorf("the kubeconfig was read by %q, want once", calls)
 	}
 }
 
@@ -572,18 +663,11 @@ func TestExpandHomeResolvesABareTildeAsWellAsAPrefix(t *testing.T) {
 // command line rta takes, with the namespace as the --namespace flag revoke
 // declares. It once read `kube.serviceaccount.revoke x -n ns`, a capability ID
 // and kubectl's -n, which the CLI refuses as an unknown command and an
-// unknown shorthand. And on the cluster the objects were made on: a provision
-// given a context names it too, where a revoke without one reads the
-// current context, another cluster, which may hold a provisioned identity of
-// the same name.
+// unknown shorthand. And on the cluster the objects were made on, the context it
+// was given or the one that was current: a revoke without one reads whichever is
+// current as it is run, which may hold a provisioned identity of the same name.
 func TestAPartialProvisionNamesTheRevokeItsReaderCanRun(t *testing.T) {
-	script := filepath.Join(t.TempDir(), "kubectl")
-	if err := writeKubectl(script, "#!/bin/sh\necho 'error: the server is having a bad day' >&2\nexit 1\n"); err != nil {
-		t.Fatal(err)
-	}
-	orig := kubectlBin
-	kubectlBin = script
-	t.Cleanup(func() { kubectlBin = orig })
+	newVerbKubectl(t).fails(t, "create", "error: the server is having a bad day\n")
 
 	for _, tc := range []struct {
 		sf      plugin.Surface
@@ -591,11 +675,11 @@ func TestAPartialProvisionNamesTheRevokeItsReaderCanRun(t *testing.T) {
 		profile string
 		want    string
 	}{
-		{plugin.SurfaceCLI, "", "", "`rta kube serviceaccount revoke agent-x --namespace team-a` cleans up whatever it left behind"},
-		{plugin.SurfaceTUI, "", "", "`kube.serviceaccount.revoke name=agent-x namespace=team-a` cleans up whatever it left behind"},
-		{plugin.SurfaceCLI, "kind", "", "`rta kube serviceaccount revoke agent-x --namespace team-a --context kind` cleans up"},
-		{plugin.SurfaceTUI, "kind", "", "`kube.serviceaccount.revoke name=agent-x namespace=team-a context=kind` cleans up"},
-		{plugin.SurfaceCLI, "kind", "prod", "`rta kube serviceaccount revoke agent-x --namespace team-a --profile prod --context kind` cleans up"},
+		{plugin.SurfaceCLI, "", "", "`rta kube serviceaccount revoke agent-x --namespace team-a --context lab` cleans up whatever it left behind"},
+		{plugin.SurfaceTUI, "", "", "`kube.serviceaccount.revoke name=agent-x namespace=team-a context=lab` cleans up whatever it left behind"},
+		{plugin.SurfaceCLI, "prod", "", "`rta kube serviceaccount revoke agent-x --namespace team-a --context prod` cleans up"},
+		{plugin.SurfaceTUI, "prod", "", "`kube.serviceaccount.revoke name=agent-x namespace=team-a context=prod` cleans up"},
+		{plugin.SurfaceCLI, "prod", "ops", "`rta kube serviceaccount revoke agent-x --namespace team-a --profile ops --context prod` cleans up"},
 	} {
 		r := plugin.NewRequest(map[string]any{
 			"name": "agent-x", "namespace": "team-a", "ttl": "1h", "grant": []string{"kube.pod.list"},
