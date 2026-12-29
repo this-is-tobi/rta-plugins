@@ -14,7 +14,7 @@ godebug x509sslcertoverrideplatform=0
 
 require (
 	github.com/this-is-tobi/rta v0.91.0
-	github.com/this-is-tobi/rta-plugins/plugins/mysql v0.22.1
+	github.com/this-is-tobi/rta-plugins/plugins/mysql v0.22.2
 )
 
 require (
