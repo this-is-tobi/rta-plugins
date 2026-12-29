@@ -26,8 +26,8 @@ import (
 // Three calls make the compact page, one after the other: `ps`, one `inspect`
 // of the containers that are up for what `ps` leaves out (restarts.go), and
 // `system df`. A daemon that does not answer the first has no other to wait for. The image
-// list, which only the detailed page reads, is a fourth that it makes and the
-// compact page does not. It used to be the second call, summed into a figure
+// list, which only the detailed page reads, is made of calls that the
+// compact page does not make. It used to be the second call, summed into a figure
 // that counted every layer shared between images once for each of them and left
 // out the volumes and the build cache, which are where the disk usually went.
 
@@ -361,7 +361,8 @@ func (p overviewPage) detail(images []imageRow, imgErr *view.Error) view.View {
 }
 
 // imagesRow is how many images there are and how many of them are untagged
-// leftovers of a rebuild. Not a sum of their sizes: the size `image ls` prints is
+// leftovers of a rebuild. An image is one however many tags it has, each of which is
+// a line of the list. Not a sum of their sizes: the size `image ls` prints is
 // the image with every layer it shares, so the sum counts a base layer once for
 // each image built on it, and the table of the largest images beside it has the
 // sizes one by one.
@@ -369,13 +370,14 @@ func imagesRow(images []imageRow, imgErr *view.Error) string {
 	if imgErr != nil {
 		return unreadable(imgErr)
 	}
-	dangling := 0
+	ids, dangling := map[string]bool{}, 0
 	for _, im := range images {
-		if im.dangling() {
+		if im.dangling && !ids[im.ID] {
 			dangling++
 		}
+		ids[im.ID] = true
 	}
-	v := fmt.Sprintf("%d", len(images))
+	v := fmt.Sprintf("%d", len(ids))
 	if dangling > 0 {
 		v += fmt.Sprintf(", %d dangling", dangling)
 	}

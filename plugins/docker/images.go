@@ -23,16 +23,14 @@ type imageRow struct {
 	Size         string `json:"Size"`
 	CreatedSince string `json:"CreatedSince"`
 	Containers   string `json:"Containers"`
-}
-
-// dangling reports an untagged leftover of a rebuild — the usual answer to
-// "where did my disk go".
-func (r imageRow) dangling() bool {
-	return r.Repository == "<none>" || r.Tag == "<none>"
+	// dangling is an untagged leftover of a rebuild — the usual answer to
+	// "where did my disk go". It is docker's word and not read off the tag:
+	// an image pulled by its digest has none either, and is no leftover.
+	dangling bool
 }
 
 func (r imageRow) name() string {
-	if r.dangling() {
+	if r.dangling {
 		return "<dangling>"
 	}
 	return r.Repository + ":" + r.Tag
@@ -87,19 +85,44 @@ func sizeCell(s string) view.Cell {
 	return view.Size(s, n)
 }
 
+// fetchImages asks twice. Since v29 a plain `image ls` leaves the dangling images
+// out, and `--all` is no way to have them back: with the classic store it lists the
+// layers of every build beside them. Before v29 they are in both answers.
 func fetchImages(ctx context.Context, c connection) ([]imageRow, *view.Error) {
-	raw, verr := run(ctx, c, "image", "ls", "--format", "json", "--no-trunc")
+	rows, verr := listImages(ctx, c)
 	if verr != nil {
 		return nil, verr
 	}
-	rows, verr := jsonLines[imageRow](raw)
+	leftovers, verr := listImages(ctx, c, "--filter", "dangling=true")
 	if verr != nil {
 		return nil, verr
+	}
+	listed := map[string]bool{}
+	for _, r := range rows {
+		listed[r.ID] = true
+	}
+	dangling := map[string]bool{}
+	for _, r := range leftovers {
+		dangling[r.ID] = true
+		if !listed[r.ID] {
+			rows = append(rows, r)
+		}
+	}
+	for i := range rows {
+		rows[i].dangling = dangling[rows[i].ID]
 	}
 	sort.Slice(rows, func(i, j int) bool {
 		return parseSize(rows[i].Size) > parseSize(rows[j].Size)
 	})
 	return rows, nil
+}
+
+func listImages(ctx context.Context, c connection, filter ...string) ([]imageRow, *view.Error) {
+	raw, verr := run(ctx, c, append([]string{"image", "ls", "--format", "json", "--no-trunc"}, filter...)...)
+	if verr != nil {
+		return nil, verr
+	}
+	return jsonLines[imageRow](raw)
 }
 
 func imageTable(rows []imageRow) view.Table {

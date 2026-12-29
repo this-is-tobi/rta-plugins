@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -421,9 +422,35 @@ type inspected struct {
 	} `json:"Mounts"`
 	NetworkSettings struct {
 		Networks map[string]struct {
-			IPAddress string `json:"IPAddress"`
+			IPAddress         string `json:"IPAddress"`
+			GlobalIPv6Address string `json:"GlobalIPv6Address"`
 		} `json:"Networks"`
 	} `json:"NetworkSettings"`
+}
+
+// exited is whether the exit code is of a run that is over. A container that never ran
+// has 0 for one and an end in the year 1, and one that could not be started has the code
+// of that and no end. Between two runs of a crash loop the daemon says that it is running,
+// and `docker ps` gives the code of the one that ended.
+func (d inspected) exited() bool {
+	if d.State.Running && d.State.Status != "restarting" {
+		return false
+	}
+	end, err := time.Parse(time.RFC3339Nano, d.State.FinishedAt)
+	return d.State.ExitCode != 0 || err == nil && !end.IsZero()
+}
+
+// commandLine is a command as `docker ps` writes it, with quotes around an argument that
+// spaces alone would not keep apart from the next.
+func commandLine(args []string) string {
+	quoted := make([]string, len(args))
+	for i, arg := range args {
+		if arg == "" || strings.ContainsFunc(arg, unicode.IsSpace) {
+			arg = "'" + arg + "'"
+		}
+		quoted[i] = arg
+	}
+	return strings.Join(quoted, " ")
 }
 
 // inspectOne is what the daemon says about the container the request names,
@@ -475,7 +502,7 @@ func runInspect(ctx context.Context, req plugin.Request) (view.View, error) {
 		}
 		pairs[len(pairs)-1].Status = runningGrade(verdict)
 	}
-	if !d.State.Running && d.State.FinishedAt != "" {
+	if d.exited() {
 		pairs = append(pairs, view.Pair{Key: "exit code", Value: fmt.Sprintf("%d", d.State.ExitCode)})
 	}
 	if h := d.State.Health; h != nil {
@@ -489,11 +516,13 @@ func runInspect(ctx context.Context, req plugin.Request) (view.View, error) {
 		pairs = append(pairs, view.Pair{Key: "restart policy", Value: p})
 	}
 	if len(d.Config.Cmd) > 0 {
-		pairs = append(pairs, view.Stored("command", strings.Join(d.Config.Cmd, " ")))
+		pairs = append(pairs, view.Stored("command", commandLine(d.Config.Cmd)))
 	}
 	for _, network := range slices.Sorted(maps.Keys(d.NetworkSettings.Networks)) {
-		if ip := d.NetworkSettings.Networks[network].IPAddress; ip != "" {
-			pairs = append(pairs, view.Pair{Key: "network " + network, Value: ip})
+		n := d.NetworkSettings.Networks[network]
+		ips := slices.DeleteFunc([]string{n.IPAddress, n.GlobalIPv6Address}, func(ip string) bool { return ip == "" })
+		if len(ips) > 0 {
+			pairs = append(pairs, view.Pair{Key: "network " + network, Value: strings.Join(ips, ", ")})
 		}
 	}
 

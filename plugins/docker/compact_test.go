@@ -52,7 +52,11 @@ const dfJSON = `{"Type":"Images","TotalCount":"7","Active":"5","Size":"1.35GB","
 `
 
 const imagesJSON = `{"ID":"sha256:aaaaaaaaaaaaaaaaaaaa","Repository":"app","Tag":"1","Size":"1.05GB","CreatedSince":"2 days ago"}
-{"ID":"sha256:bbbbbbbbbbbbbbbbbbbb","Repository":"<none>","Tag":"<none>","Size":"300MB","CreatedSince":"3 weeks ago"}
+`
+
+// danglingJSON is the leftover of a rebuild, which docker lists when it is asked for the
+// dangling ones: since v29 a plain `image ls` leaves it out.
+const danglingJSON = `{"ID":"sha256:bbbbbbbbbbbbbbbbbbbb","Repository":"<none>","Tag":"<none>","Size":"300MB","CreatedSince":"3 weeks ago"}
 `
 
 // fixture is what a fake docker answers, and the calls it records.
@@ -84,6 +88,7 @@ func served(t *testing.T, fx fixture) func() []string {
 	ps := write("ps.jsonl", strings.Join(fx.containers, "\n")+"\n")
 	df := write("df.jsonl", fx.df)
 	images := write("images.jsonl", imagesJSON)
+	dangling := write("dangling.jsonl", danglingJSON)
 	dfErr := write("df.err", fx.dfFails)
 	imagesErr := write("images.err", fx.imagesFail)
 	inspect := write("inspect.out", strings.Join(fx.inspect, "\n")+"\n")
@@ -99,7 +104,10 @@ case " $* " in
     cat `+df+` ;;
   *" image ls "*)
     if [ -s `+imagesErr+` ]; then cat `+imagesErr+` >&2; exit 1; fi
-    cat `+images+` ;;
+    case " $* " in
+      *" --filter dangling=true "*) cat `+dangling+` ;;
+      *) cat `+images+` ;;
+    esac ;;
   *" ps "*) cat `+ps+` ;;
 esac
 `)
@@ -393,7 +401,8 @@ func TestAMissingDockerIsNoVerdictOnAnEngine(t *testing.T) {
 }
 
 // Rule six: the compact page asks the daemon for what it needs and the detailed
-// page for the images besides, and neither asks for anything twice.
+// page for the images besides, the dangling ones in a call of their own, and
+// neither asks for anything twice.
 func TestTheCompactPageNeverListsTheImagesAndTheDetailedPageDoes(t *testing.T) {
 	for _, detail := range []bool{false, true} {
 		t.Run(fmt.Sprintf("detail=%v", detail), func(t *testing.T) {
@@ -408,7 +417,7 @@ func TestTheCompactPageNeverListsTheImagesAndTheDetailedPageDoes(t *testing.T) {
 			slices.Sort(got)
 			want := []string{"inspect --type=container", "ps --format", "system df"}
 			if detail {
-				want = []string{"image ls", "inspect --type=container", "ps --format", "system df"}
+				want = []string{"image ls", "image ls", "inspect --type=container", "ps --format", "system df"}
 			}
 			if !slices.Equal(got, want) {
 				t.Errorf("calls = %v, want %v", got, want)
