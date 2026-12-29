@@ -159,7 +159,9 @@ var kubeletSays = []string{
 // runtime's error, with what was printed until then; one that was sent to another host
 // has the body it was answered with; and a lifecycle hook says what its command wrote.
 // That a probe over the network failed is the kubelet's own sentence and stays, and so
-// does the code of a runtime's error.
+// does the code of a runtime's error. A container that could not be started is the fifth:
+// the runtime quotes the program it did not find, and that is the whole command line of a
+// container whose command was written as one string.
 func withoutOutput(e eventItem) string {
 	msg := oneLine(e.Message)
 	switch e.Reason {
@@ -186,6 +188,12 @@ func withoutOutput(e eventItem) string {
 		return probe + " probe warning"
 	case "FailedPostStartHook", "FailedPreStopHook":
 		return "the hook's command failed"
+	case "Failed":
+		for _, lead := range []string{`exec: "`, "executable file `"} {
+			if before, _, quoted := strings.Cut(msg, lead); quoted {
+				return before + "the container's command could not be run"
+			}
+		}
 	}
 	return msg
 }
@@ -253,7 +261,7 @@ func runEventList(ctx context.Context, req plugin.Request) (view.View, error) {
 	if left > 0 {
 		t.Warnings = append(t.Warnings, view.Error{
 			Code:    "kube.events.output",
-			Message: format.CountOf(left, "event") + " shown without what a container's command printed, which can hold a password",
+			Message: format.CountOf(left, "event") + " shown without a container's command or what it printed, which can hold a password",
 			Hint:    plugin.AskOperator("kube event list") + ", which shows it to them",
 		})
 	}
