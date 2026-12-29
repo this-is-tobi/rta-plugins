@@ -155,12 +155,18 @@ func alreadyFound(cond condition, found []finding) bool {
 // exist.
 //
 // The last one is the fourth because "never" is only a finding where the record
-// could have held an answer (statusIsTheRecord). It is graded info and not warn:
+// could have held an answer (recordIsRead). It is graded info and not warn:
 // nothing is known to be wrong, and a warning here would be the false alarm this row
-// used to raise on every plugin-archived cluster that was backing up fine.
+// used to raise on every plugin-archived cluster that was backing up fine. Where the
+// ObjectStore was read it is not said at all, and the plugin's backups get the
+// findings, the grades and the words the in-tree ones do.
+//
+// But for one: a cluster being set up whose ObjectStore holds nothing of it yet is a
+// note. Every cluster on the plugin starts there, and its first backup waits for an
+// instance to take it from.
 func (c cluster) backupFinding(p pointers) (finding, bool) {
 	success, ever := c.lastSuccess()
-	lastFail, failedOnce := parseWhen(c.Status.LastFailedBackup)
+	lastFail, failedOnce := c.lastFailure()
 	reason := ""
 	if cond := c.condition(lastBackupSucceeded); cond.unmet() {
 		reason = oneLine(cond.Message)
@@ -168,12 +174,15 @@ func (c cluster) backupFinding(p pointers) (finding, bool) {
 	switch {
 	case !ever && !c.backupConfigured():
 		return finding{"backup", view.GradeWarn, "not configured", "nothing backs this cluster up"}, true
-	case !ever && !c.statusIsTheRecord():
+	case !ever && !c.recordIsRead():
 		msg := "it records no backup taken through the " + c.walArchiverPlugin() + " plugin"
 		if failedOnce {
 			msg += ", and the one failure it does record is " + age(lastFail) + " old"
 		}
 		return finding{"backup", view.GradeInfo, "the Cluster resource cannot say", msg + groundTruthPointer(p)}, true
+	case c.firstBackupToCome():
+		return finding{"backup", view.GradeInfo, "there is none yet",
+			"the cluster was created " + age(c.Metadata.CreationTimestamp) + " ago"}, true
 	case !ever:
 		f := finding{"backup", view.GradeWarn, "configured, but no backup has ever succeeded", ""}
 		if failedOnce {
@@ -181,7 +190,7 @@ func (c cluster) backupFinding(p pointers) (finding, bool) {
 		}
 		f.more = joinedWith("; ", f.more, reason)
 		return f, true
-	case failedOnce && lastFail.After(success.at) && !c.statusIsTheRecord():
+	case failedOnce && lastFail.After(success.at) && !c.recordIsRead():
 		// What an older arrangement left behind: a cluster that moved to a
 		// plugin keeps the last failure its in-tree mechanism recorded, and
 		// since the plugin's successes are recorded elsewhere nothing a later

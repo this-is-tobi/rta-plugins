@@ -261,9 +261,9 @@ func TestThePluginClusterPageNamesTheListingForTheSurfaceThatAsked(t *testing.T)
 	}
 }
 
-// The status page makes exactly one GET however the cluster is backed up: a
-// pointer to the listing is a sentence and not a second read, which is the
-// property its description promises.
+// The status page makes one GET of a cluster whose plugin names no ObjectStore: a
+// pointer to the listing is a sentence and not a second read, and the ObjectStore is
+// the one thing it reads beside the Cluster.
 func TestTheStatusPageStaysOneRead(t *testing.T) {
 	dir := t.TempDir()
 	log := dir + "/calls"

@@ -25,8 +25,8 @@ func overviewPairs(t *testing.T, c cluster, lag string) map[string]string {
 // what someone opens a status page of replicas to ask. The page says so and
 // says where they are read: the pg plugin's replication page, spelled for the
 // surface that asked, with the profile when the call came through one, and
-// what it takes to reach the primary it reads them from. It only points: this
-// read stays one GET of one resource.
+// what it takes to reach the primary it reads them from. It only points: nothing
+// here connects to a server.
 func TestAClusterWithReplicasPointsAtWhereLagIsRead(t *testing.T) {
 	const lists = " lists each standby's sent, write, flush and replay position (LSN) and how far behind it is"
 	for _, tc := range []struct {

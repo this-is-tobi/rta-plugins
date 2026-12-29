@@ -17,8 +17,8 @@
 // It also does considerably more than read one custom resource — it reaches
 // into pods — and that is the part that stops working behind proxies people
 // put in front of clusters, where a plain API read goes through untouched.
-// This asks one GET and derives the same answers from it, so it works
-// wherever `kubectl get` works. Where both work, use theirs: it knows things
+// This asks for custom resources and derives the same answers from them, so it
+// works wherever `kubectl get` works. Where both work, use theirs: it knows things
 // only an exec into the pod can know.
 //
 // # What it deliberately does not do
@@ -326,37 +326,38 @@ func Plugin() plugin.Plugin {
 				},
 				Safety: plugin.Read, Idempotent: true,
 				Description: "One `kubectl get clusters.postgresql.cnpg.io -o json` for each namespace " +
-					"read, one row per cluster and its namespace. Status is ok, `being set up` for one " +
+					"read, one row per cluster. Status is ok, `being set up` for one " +
 					"in its first 15 minutes, or warn or fail with the worst " +
-					"finding cnpg.status lists for the cluster under Needs attention and how many " +
+					"finding cnpg.status lists under Needs attention and how many " +
 					"more there are (`warn — backup, 2 more`), so a cluster " +
-					"short of its own spec, whose WAL archiving fails, with no backup, with a " +
-					"certificate late to be renewed or without a primary is not ok whatever its phase " +
-					"says. Backup is how long ago the last one succeeded, or `none` when nothing " +
-					"is set up to take one, `never` when one is and none has, `failing` when WAL " +
-					"archiving fails or the last attempt failed after the last success, and " +
-					"`not recorded` for a cluster that archives through a plugin, whose backups " +
-					"the resource does not record (cnpg.backup.list does). Ready is " +
-					"ready/desired instances; Phase is the operator's own, its " +
-					"sentence for a healthy cluster said as `healthy`. `namespace` is a list of at most 30, each " +
+					"short of its own spec, whose WAL archiving fails, with no backup, a " +
+					"certificate late to be renewed or no primary is not ok whatever its phase " +
+					"says. Backup is the age of the last success, or `none` when nothing " +
+					"is set up to take one, `never` when one is and none has, and `failing` when WAL " +
+					"archiving fails or the last attempt failed since. For the barman-cloud plugin, " +
+					"whose backups the Cluster does not record, it is read from the ObjectStore: one " +
+					"more get in each namespace with such a cluster, and `none yet` in the first 15 " +
+					"minutes. The right to list `objectstores.barmancloud.cnpg.io` is optional: without " +
+					"it, as for another plugin, Backup is `not recorded`. Ready is " +
+					"ready/desired instances; Phase is the operator's own, or `healthy`. " +
+					"`namespace` is a list of at most 30, each " +
 					"read with one call of its own, so a Role per namespace is enough; none reads the context's own " +
 					"namespace, `all-namespaces` reads every one in one call, and an empty answer " +
-					"says which it read. `cluster` is a list of at most 30 that keeps the clusters " +
-					"it names: one name is asked of the API server, several are filtered from the " +
+					"says which it read. `cluster` is a list of at most 30 keeping the clusters " +
+					"it names: one is asked of the API server, several are filtered from the " +
 					"namespace's whole list, which a credential limited to clusters by name " +
 					"(RBAC `resourceNames`) is refused. A name found nowhere is a row saying so, " +
-					"and a profile that fences it (`only: cluster:`) lists the clusters it names " +
-					"and no other. A namespace that cannot be read is a row, and a warning, while " +
-					"the others answer. " + listsBelongInTheCall + " Reads one custom resource and " +
-					"nothing else: no pods, no exec, no logs.",
+					"and a profile that fences it (`only: cluster:`) lists those it names " +
+					"and no other. A namespace that cannot be read is a row and a warning beside " +
+					"the others. " + listsBelongInTheCall + " No pods, exec or logs.",
 				Agent: "One row per cluster, with its namespace: Status (ok, `being set up`, warn or fail with the worst " +
 					"cnpg.status lists, so failing WAL archiving, no backup, a certificate late to be renewed or a cluster " +
-					"short of its instances is not ok), Backup (age of the last success; none, never, failing, or " +
-					"not recorded for a cluster that archives through a plugin), Ready, Primary and Phase. " +
+					"short of its instances is not ok), Backup (age of the last success; none, none yet, never, failing, or " +
+					"not recorded where a plugin's record was not read), Ready, Primary and Phase. " +
 					"`namespace` is an array of at most 30, one call each; none reads the context's own " +
 					"namespace and `all-namespaces` reads every one. `cluster` is an array of at most 30 that " +
 					"keeps those named, several filtered from the namespace's whole list; a name found nowhere " +
-					"or a namespace not read is a row saying so. One custom resource: no pods, exec or logs.",
+					"or a namespace not read is a row saying so. Custom resources only: no pods, exec or logs.",
 				Inputs: []plugin.Field{
 					clustersField("only these clusters — every cluster of the namespaces when omitted"),
 					namespacesField(),
@@ -386,17 +387,18 @@ func Plugin() plugin.Plugin {
 					"in its first 15 minutes. Instances are listed primary first, " +
 					"with the role taken from the cluster's own currentPrimary rather than each " +
 					"instance's self-report, which disagrees with it during a failover. " +
-					"A switchover in flight is derived: CNPG moves targetPrimary before " +
-					"currentPrimary, so the two differing means a promotion is happening now. " +
-					"Every instance on one node is reported, because the CRD's own " +
+					"A switchover in flight is derived: targetPrimary moves before " +
+					"currentPrimary, so the two differing is a promotion happening now. " +
+					"Every instance on one node is reported: the CRD's own " +
 					"documentation calls that the absence of high availability. Conditions are " +
-					"shown only when they are not satisfied. The last successful backup is an " +
-					"age, and a backup that is not configured is told from one that is " +
-					"configured and failing, which the resource spells identically. A cluster " +
-					"that archives through a WAL-archiver plugin is told from both: the " +
-					"resource records no backup taken through one, so the row says it cannot " +
-					"tell and points at `cnpg.backup.list`, whose Backup objects are the " +
-					"record, and at `cnpg.backup.show`, which reads where they go. The " +
+					"shown only when not satisfied. The last successful backup is an " +
+					"age, and one that is not configured is told from one " +
+					"configured and failing, which the resource spells identically. The resource " +
+					"records no backup a plugin takes, so for the barman-cloud plugin one more get " +
+					"reads the ObjectStore the cluster names, and the row adds how far back a restore " +
+					"reaches. The right to get `objectstores.barmancloud.cnpg.io` is optional: where " +
+					"it cannot be read the row says why, and that, as for another plugin, this cannot " +
+					"tell. `cnpg.backup.list` lists the backups and `cnpg.backup.show` where they go. The " +
 					"primary's tenure is derived (a young primary on an old cluster is the " +
 					"trace of a failover). A certificate the operator renews warns once that " +
 					"renewal is overdue (it is due 7 days before the expiry), and one named in " +
@@ -409,12 +411,12 @@ func Plugin() plugin.Plugin {
 				Agent: "One cluster as its Cluster resource reports it: `status` (ok, `being set up`, warn, fail), phase, instances (primary " +
 					"first, by the cluster's own currentPrimary), a switchover in flight, instances sharing a " +
 					"node, unmet conditions only, the last successful backup as an age (not configured, failing " +
-					"and unrecorded by a backup plugin are told apart; cnpg.backup.list and cnpg.backup.show read them), " +
+					"and not known are told apart; cnpg.backup.list and cnpg.backup.show read more), " +
 					"WAL archiving, certificates renewed late, " +
 					"replication posture, resource bounds and superuser access. Replication positions (LSN) and lag " +
 					"are not in it: the PostgreSQL plugin's replication capability lists " +
 					"every standby's from the primary, over a profile's kube: forward to " +
-					"<cluster>-rw. One GET of one resource: no pods, exec or logs.",
+					"<cluster>-rw. Custom resources only: no pods, exec or logs.",
 				Inputs: []plugin.Field{clusterField("the cluster to read", true)},
 				// The page has no line of that name, which leaves the cluster to the one it was
 				// asked for: its Cluster line is the namespace and the name together, and no input
@@ -488,13 +490,15 @@ func runList(ctx context.Context, req plugin.Request) (view.View, error) {
 	// too narrow to keep it.
 	found := map[string]bool{}
 	clusters := 0
+	kept := func(c cluster) bool { return len(names) < 2 || slices.Contains(names, c.Metadata.Name) }
+	readWindows(ctx, r.outcomes, kept)
 	for _, o := range r.outcomes {
 		if o.err != nil {
 			t.Rows = append(t.Rows, []string{o.scope.namespace, "", "fail — not read", "", "", "", o.reason()})
 			continue
 		}
 		for _, c := range o.got.Items {
-			if len(names) > 1 && !slices.Contains(names, c.Metadata.Name) {
+			if !kept(c) {
 				continue
 			}
 			found[c.Metadata.Name] = true
@@ -562,7 +566,9 @@ func runStatus(ctx context.Context, req plugin.Request) (view.View, error) {
 	if verr := getJSON(ctx, s, name, &c); verr != nil {
 		return nil, namedCluster(verr)
 	}
-	return statusView(c, pointers{lag: lagPointer(req), backups: s.backupListOf(c), arrangement: s.backupShowOf(c)}), nil
+	unread := readWindow(ctx, s, &c)
+	return statusView(c, pointers{lag: lagPointer(req), backups: s.backupListOf(c), arrangement: s.backupShowOf(c),
+		unread: unread}), nil
 }
 
 // lagPointer says where the positions and the lag this resource does not hold
@@ -572,9 +578,9 @@ func runStatus(ctx context.Context, req plugin.Request) (view.View, error) {
 // through when there was one, since a connection to the server is the
 // profile's to make and the cnpg read is of the cluster around it.
 //
-// A pointer and not a read: this capability is one GET of one resource, and
-// stays that. It is also a plugin that may not be installed, which is why this
-// only names it.
+// A pointer and not a read: this capability is a get of the custom resources that
+// describe the cluster, and stays that. It is also a plugin that may not be
+// installed, which is why this only names it.
 func lagPointer(req plugin.Request) string {
 	sf, call := req.Surface(), ""
 	if profile := req.Profile(); profile != "" {
@@ -598,9 +604,8 @@ func readWriteService(req plugin.Request) string {
 	return "the cluster's read-write service"
 }
 
-// pointers are where a status page sends its reader for what the Cluster
-// resource cannot say. A pointer and not a read, for the reason lagPointer
-// gives: this capability is one GET of one resource, and stays that.
+// pointers are where a status page sends its reader for what the page does not
+// read, for the reason lagPointer gives, and why it could not read what it does.
 type pointers struct {
 	// lag is where the replicas' positions and lag are read, shown only for a
 	// cluster that has replicas.
@@ -611,6 +616,9 @@ type pointers struct {
 	// arrangement is the call that shows where this cluster's backups go and,
 	// for a plugin, what the plugin's own resources say of them.
 	arrangement string
+	// unread is why the ObjectStore the cluster names could not be read, and empty
+	// when it was, or when there is none to read (readWindow).
+	unread string
 }
 
 // The figures a line of the page is the sentence of, by the names a program reads
@@ -620,8 +628,8 @@ const (
 	certFigure   = "certificate_left_seconds"
 )
 
-// numbers is the figures of the page, without the ones the resource does not say: a
-// cluster whose backups it does not record has no backup of no age.
+// numbers is the figures of the page, without the ones it did not read: a cluster
+// whose backups are recorded somewhere else has no backup of no age.
 func (c cluster) numbers() map[string]float64 {
 	out := map[string]float64{
 		"instances":       float64(c.desired()),
@@ -716,7 +724,8 @@ func statusView(c cluster, p pointers) view.View {
 		}
 		overview = append(overview, view.Pair{Key: "Certificates", Value: v, Figure: figureIn(numbers, certFigure)})
 	}
-	if from := c.recoverableFrom(); from != "" {
+	// The Backup row has said it already where it is of an ObjectStore.
+	if from := c.recoverableFrom(); from != "" && c.window == nil {
 		overview = append(overview, view.Pair{Key: "Recoverable from", Value: from})
 	}
 
@@ -745,11 +754,12 @@ func statusView(c cluster, p pointers) view.View {
 	}
 	sections = append(sections, view.Section{Title: "Instances", View: instances})
 	// Both settings sections come out of the read that already happened.
-	// **This capability still makes exactly one GET**, which is the property
-	// its own doc comment claims and the reason it works where `kubectl cnpg
-	// status` does not — so what a cluster states about itself belongs here,
-	// and what needs a second resource (its volumes, its backups) is its own
-	// capability rather than a second round trip hidden inside this one.
+	// **This capability reads the Cluster, and one thing beside it**: the
+	// ObjectStore that keeps the half of the record the Cluster lacks, without
+	// which it cannot answer whether the cluster is backed up (storewindow.go).
+	// Anything else that needs another resource (its volumes, its Backup objects,
+	// its schedules) is its own capability rather than a round trip hidden inside
+	// this one.
 	if s := settingsTable(c, walSettings); len(s.Rows) > 0 {
 		sections = append(sections, view.Section{
 			Title: "Write-ahead log and recovery", View: s})
@@ -852,25 +862,40 @@ func primaryLine(c cluster) string {
 // backupLine is the Backup row of the overview, and it says what the record is
 // a record of: "none recorded" is a statement about the resource, and for a
 // cluster whose backups are taken by a plugin the resource was never going to
-// hold them.
+// hold them. The ObjectStore that does is named where it holds none, with the
+// server it was asked about: a server name that is not the one the backups are
+// filed under looks the same.
 func backupLine(c cluster, p pointers) string {
 	last, ever := c.lastSuccess()
 	archiver := c.walArchiverPlugin()
+	by := ""
+	if last.method != "" {
+		by = " by " + last.method
+	}
+	unread := ""
+	if p.unread != "" {
+		unread = "; the ObjectStore " + c.objectStoreName() + ", which records them, was not read: " + p.unread
+	}
 	switch {
-	case ever && c.statusIsTheRecord():
+	case ever && c.window != nil:
+		line := "last succeeded " + age(last.at) + " ago" + by
+		if from := stamp(c.recoverableFrom()); from != "" {
+			line += "; a restore reaches back to " + from
+		}
+		return line + groundTruthPointer(p)
+	case c.window != nil:
+		return "none recorded in the ObjectStore " + c.objectStoreName() + " for the server " + c.archiveServerName() +
+			groundTruthPointer(p)
+	case ever && c.recordIsRead():
 		return "last succeeded " + age(last.at) + " ago"
 	case ever:
 		// Recorded, and so a real success, but of the mechanisms the operator
 		// runs itself: the plugin's own are not counted.
-		by := ""
-		if last.method != "" {
-			by = " by " + last.method
-		}
 		return "last succeeded " + age(last.at) + " ago" + by + " — backups taken through the " +
-			archiver + " plugin are not recorded in the Cluster resource"
-	case !c.statusIsTheRecord():
+			archiver + " plugin are not recorded in the Cluster resource" + unread
+	case !c.recordIsRead():
 		line := "not recorded — the Cluster resource keeps no record of backups taken through the " +
-			archiver + " plugin"
+			archiver + " plugin" + unread
 		if p.backups != "" {
 			line += "; " + p.backups + " lists them"
 			if p.arrangement != "" {
@@ -889,19 +914,22 @@ func backupLine(c cluster, p pointers) string {
 // Archiving that fails is first, over an age that would read as a clean record:
 // a backup four days old is the recovery point of a cluster that archives, and
 // of one that has stopped it is the last point there is. A cluster that archives
-// through a plugin is "not recorded" whatever the resource holds, because the
-// record it keeps is of the mechanisms the operator runs itself and says nothing
-// of the plugin's backups (statusIsTheRecord).
+// through a plugin is read by the window of its ObjectStore, and without one is
+// "not recorded" whatever the resource holds, because the record it keeps is of the
+// mechanisms the operator runs itself and says nothing of the plugin's backups
+// (recordIsRead).
 func (c cluster) backupCell() string {
 	success, ever := c.lastSuccess()
-	lastFail, failedOnce := parseWhen(c.Status.LastFailedBackup)
+	lastFail, failedOnce := c.lastFailure()
 	switch {
 	case c.archivingFailing():
 		return "failing"
 	case !ever && !c.backupConfigured():
 		return "none"
-	case !c.statusIsTheRecord():
+	case !c.recordIsRead():
 		return "not recorded"
+	case c.firstBackupToCome():
+		return "none yet"
 	case !ever:
 		return "never"
 	case failedOnce && lastFail.After(success.at):
