@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os/exec"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -372,24 +373,38 @@ const (
 	noneCurrentTile = "No kubeconfig context is current — make one current and this tile fills in."
 )
 
+// contexts is what a kubeconfig says of the contexts it holds.
+type contexts struct {
+	Current  string         `json:"current-context"`
+	Contexts []namedContext `json:"contexts"`
+}
+
+type namedContext struct {
+	Name string `json:"name"`
+}
+
+// readContexts asks kubectl for its own file, which it merges out of every one KUBECONFIG names.
+//
+// `config view` leaves the credentials out unless it is asked for them, and it is not.
+func readContexts(ctx context.Context, by caller) (contexts, *view.Error) {
+	raw, verr := run(ctx, by, "config", "view", "-o", "json")
+	if verr != nil {
+		return contexts{}, verr
+	}
+	var file contexts
+	if err := json.Unmarshal(raw, &file); err != nil {
+		return contexts{}, view.Errorf("cnpg.decode", "this machine's kubeconfig could not be read: %v", err)
+	}
+	return file, nil
+}
+
 // noContext is the refusal of a call that names no context where the kubeconfig has none
 // current: none at all, or several of which none was chosen. Where one is, and where the file
 // cannot be read, it is silent, what kubectl's own words came to: there is nothing better to
 // say.
-//
-// `config view` leaves the credentials out unless it is asked for them, and it is not.
 func noContext(ctx context.Context, by caller, silent *view.Error) *view.Error {
-	raw, verr := run(ctx, by, "config", "view", "-o", "json")
-	if verr != nil {
-		return silent
-	}
-	var file struct {
-		Current  string `json:"current-context"`
-		Contexts []struct {
-			Name string `json:"name"`
-		} `json:"contexts"`
-	}
-	if err := json.Unmarshal(raw, &file); err != nil || file.Current != "" {
+	file, verr := readContexts(ctx, by)
+	if verr != nil || file.Current != "" {
 		return silent
 	}
 	if len(file.Contexts) == 0 {
@@ -402,6 +417,47 @@ func noContext(ctx context.Context, by caller, silent *view.Error) *view.Error {
 		WithHint("`kubectl config get-contexts` shows the contexts this machine has, and making one current " +
 			"(`kubectl config use-context`) is the operator's to do").
 		WithAbsent(noneCurrentTile)
+}
+
+// onOneCluster is s held to the context that is current as the call begins, where the call names
+// none: a write that looks before it acts makes several calls, and kubectl finds the current
+// context again in each. The calls its receipt names are of that context too. plugins/kube holds
+// its own writes the same way.
+//
+// With no context current there is no name to hold it to: kubectl reaches the cluster of the pod it
+// runs in, as that pod's own ServiceAccount, or none at all. One the file does not hold is refused,
+// as the file's fault and not of an input nobody gave (contextRefused).
+func onOneCluster(ctx context.Context, req plugin.Request, s selection) (selection, *view.Error) {
+	if s.context != "" {
+		return s, nil
+	}
+	file, verr := readContexts(ctx, s.caller())
+	if verr != nil {
+		return selection{}, verr
+	}
+	if file.Current == "" {
+		return s, nil
+	}
+	if !slices.ContainsFunc(file.Contexts, func(c namedContext) bool { return c.Name == file.Current }) {
+		return selection{}, view.Errorf("cnpg.context.none", "the kubeconfig's current context is %q, and it holds none of that name", file.Current).
+			WithHint("`kubectl config get-contexts` shows the contexts this machine has, and making one of them current " +
+				"(`kubectl config use-context`) is the operator's to do")
+	}
+	s.context = file.Current
+	// An agent can give no context. Nor is one put in a call the reader is told to make where this
+	// plugin would refuse it there, as it does a name with a space in it that kubectl takes.
+	if s.sf != plugin.SurfaceMCP && checkName("context", s.context) == nil {
+		s.reach = req.ReachArgs(plugin.Arg{Name: "context", Value: s.context})
+	}
+	return s, nil
+}
+
+// reached is which Kubernetes cluster a call acts on, for whoever says yes to it and reads what it did.
+func (s selection) reached() string {
+	if s.context == "" {
+		return "the cluster kubectl reaches with no context current"
+	}
+	return "context " + plugin.ListedName(s.context)
 }
 
 // refusesSecrets is the one thing this plugin never asks a cluster for.
