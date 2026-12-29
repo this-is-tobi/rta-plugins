@@ -764,7 +764,7 @@ func mergeable(p prRep) view.Pair {
 	line := view.Pair{Key: "mergeable", Value: "yes"}
 	switch {
 	case p.Merged || p.State == "closed":
-		line.Value = "—"
+		line.Value = ""
 	case p.Mergeable == nil:
 		line.Value = "not computed yet; ask again in a moment"
 	case !*p.Mergeable:
