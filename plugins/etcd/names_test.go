@@ -199,11 +199,11 @@ func TestAMemberNameAndItsURLsThatDoNotReadAsThemselvesAreWrittenOut(t *testing.
 	if plain[1] != plainName || plain[2] != "http://café:2379" || plain[3] != "http://café:2380" {
 		t.Errorf("ordinary member = %q, want it unchanged", plain)
 	}
-	if unstarted := tbl.Rows[2]; unstarted[1] != "-" || unstarted[2] != "-" || unstarted[4] != "unstarted" {
-		t.Errorf("member with no name yet = %q, want the placeholders it always had", unstarted)
+	if unstarted := tbl.Rows[2]; unstarted[1] != "" || unstarted[2] != "" || unstarted[4] != "unstarted" {
+		t.Errorf("member with no name yet = %q, want them empty", unstarted)
 	}
 	// Named as the member names itself, and a member with no name yet is
-	// none, not one called "-".
+	// none, and none is drawn from here.
 	if got, want := nameValues(t, tbl, 1), []string{oddName, plainName, ""}; !slices.Equal(got, want) {
 		t.Errorf("members valued as %q, want %q", got, want)
 	}
@@ -222,8 +222,8 @@ func TestAMemberNameThatDoesNotReadAsItselfIsWrittenOutInTheOverview(t *testing.
 	if got := tbl.Rows[1][1]; got != plainName {
 		t.Errorf("ordinary member = %q, want it unchanged", got)
 	}
-	if got := tbl.Rows[2][1]; got != "-" {
-		t.Errorf("member with no name yet = %q, want -", got)
+	if got := tbl.Rows[2][1]; got != "" {
+		t.Errorf("member with no name yet = %q, want it empty", got)
 	}
 	if got, want := nameValues(t, tbl, 1), []string{oddName, plainName, ""}; !slices.Equal(got, want) {
 		t.Errorf("members valued as %q, want %q", got, want)

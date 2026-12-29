@@ -201,7 +201,7 @@ func kvListTable(kvs []*mvccpb.KeyValue, limit int, sf plugin.Surface) view.Tabl
 			})
 			break
 		}
-		lease := "-"
+		lease := ""
 		if kv.Lease != 0 {
 			lease = leaseID(kv.Lease)
 		}
@@ -540,7 +540,7 @@ func valueLine(value []byte) view.Pair {
 // particular that it marks nothing redacted, being the reveal — is assertable
 // without a cluster.
 func kvGetResult(key string, value []byte, version, created, modified, lease int64) view.View {
-	leaseText := "-"
+	leaseText := ""
 	if lease != 0 {
 		leaseText = leaseID(lease)
 	}

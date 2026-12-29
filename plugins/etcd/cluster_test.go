@@ -40,7 +40,7 @@ func TestTheStorageRowIsGradedAgainstThePhysicalFileNotTheLiveData(t *testing.T)
 func TestAServerThatReportsNoQuotaGetsABlankNotAGuess(t *testing.T) {
 	// etcd before 3.6 answers without dbSizeQuota, which decodes as zero.
 	tbl := storageTable(statusOf(1<<30, 1<<29, 0))
-	if got := tbl.Rows[0]; got[2] != "-" || got[3] != "-" {
+	if got := tbl.Rows[0]; got[2] != "" || got[3] != "" {
 		t.Errorf("row = %v, want quota and use both \"-\" rather than a percentage of the 2 GiB default", got)
 	}
 }
