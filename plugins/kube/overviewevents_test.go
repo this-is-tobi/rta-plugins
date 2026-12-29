@@ -213,7 +213,12 @@ func TestACutListOfEventsNamesTheCallThatReadsTheRest(t *testing.T) {
 // A probe that runs a command and a lifecycle hook put what the program printed in
 // the event. The probes over the network say what the kubelet was answered
 // (https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/).
-func TestAnEventDoesNotCarryWhatAProgramPrinted(t *testing.T) {
+//
+// The other half is what a pod or a volume was given, quoted by whatever failed on it: a container
+// runtime, the mount command, the client of a probe. There are several runtimes and each has words
+// of its own, so what is let through is what is known to be the kubelet's.
+func TestAnEventDoesNotCarryWhatAProgramPrintedOrWasGiven(t *testing.T) {
+	const notThere, notStarted = "the container could not be started: its command is not in its image", "the container could not be started"
 	for name, tc := range map[string]struct{ reason, message, want string }{
 		"a command": {"Unhealthy", "Liveness probe failed: cat: can't open '/tmp/healthy': No such file or directory", "Liveness probe failed"},
 		"an HTTP answer": {"Unhealthy", "Readiness probe failed: HTTP probe failed with statuscode: 503",
@@ -237,11 +242,44 @@ func TestAnEventDoesNotCarryWhatAProgramPrinted(t *testing.T) {
 		"an error that only looks like a runtime's": {"Unhealthy", "Readiness probe errored: hunter2 desc = printed", "Readiness probe errored"},
 		"a hook": {"FailedPostStartHook", `PostStartHook failed: command 'x' exited with 1: printed`, "the hook's command failed"},
 		"a command that could not be run": {"Failed", `Error: failed to start container "app": OCI runtime create failed: unable to start container process: exec: "app -phunter2": stat app -phunter2: no such file or directory: unknown`,
-			`Error: failed to start container "app": OCI runtime create failed: unable to start container process: the container's command could not be run`},
+			notThere},
 		"a command that could not be run, as crun says it": {"Failed", "Error: container create failed: executable file `app -phunter2` not found in $PATH: No such file or directory",
-			"Error: container create failed: the container's command could not be run"},
-		"an image that is not there": {"Failed", `Failed to pull image "web:2": not found`, `Failed to pull image "web:2": not found`},
-		"any other":                  {"BackOff", "Back-off restarting failed container", "Back-off restarting failed container"},
+			notThere},
+		"as an older runc says it": {"Failed", `Error: failed to start container "app": Error response from daemon: OCI runtime create failed: container_linux.go:348: starting container process caused "exec: \"app -phunter2\": executable file not found in $PATH": unknown`,
+			notThere},
+		"as Kata says it": {"Failed", `Error: failed to create containerd task: failed to create shim task: the file app -phunter2 was not found: unknown`,
+			notStarted},
+		"as gVisor says it": {"Failed", `Error: failed to create containerd task: OCI runtime create failed: creating container: error finding executable "app -phunter2" in PATH [/usr/bin]: no such file or directory`,
+			notThere},
+		"as Windows says it, with the environment": {"Failed", `Error: failed to start container "app": container app encountered an error during hcs::System::CreateProcess: failure in a Windows system call: The system cannot find the file specified. (0x2) extra info: {"CommandLine":"app.exe","Environment":{"DB":"hunter2"}}`,
+			notStarted},
+		"a command that may not be run": {"Failed", `Error: failed to create containerd task: OCI runtime create failed: exec: "app": permission denied: unknown`,
+			"the container could not be started: permission denied"},
+		"a runtime that is slow":     {"Failed", "Error: context deadline exceeded", "Error: context deadline exceeded"},
+		"a Secret that is not there": {"Failed", `Error: secret "db" not found`, `Error: secret "db" not found`},
+		"a key that is not there":    {"Failed", "Error: couldn't find key url in Secret shop/db", "Error: couldn't find key url in Secret shop/db"},
+		"an image run as root": {"Failed", `Error: container has runAsNonRoot and image will run as root (pod: "web-1_shop(u)", container: app)`,
+			`Error: container has runAsNonRoot and image will run as root (pod: "web-1_shop(u)", container: app)`},
+		"a layer behind a signed address": {"Failed", `Failed to pull image "web:2": httpReadSeeker: failed open: Get "https://cdn.example.com/blob?X-Amz-Signature=hunter2": EOF`,
+			`Failed to pull image "web:2": httpReadSeeker: failed open: Get "https://cdn.example.com/blob": EOF`},
+		"the address of a probe": {"Unhealthy", `Readiness probe failed: Get "http://10.0.0.5:8080/health?token=hunter2": dial tcp 10.0.0.5:8080: connect: connection refused`,
+			`Readiness probe failed: Get "http://10.0.0.5:8080/health": dial tcp 10.0.0.5:8080: connect: connection refused`},
+		"an answer that is no HTTP": {"Unhealthy", `Liveness probe failed: Get "http://10.0.0.5:6379/": net/http: HTTP/1.x transport connection broken: malformed HTTP response "-ERR hunter2"`,
+			`Liveness probe failed: Get "http://10.0.0.5:6379/": net/http: HTTP/1.x transport connection broken: malformed HTTP response`},
+		"a probe with no answer": {"Unhealthy", `Liveness probe failed: Get "https://10.0.0.5:8443/live": context deadline exceeded (Client.Timeout exceeded while awaiting headers)`,
+			`Liveness probe failed: Get "https://10.0.0.5:8443/live": context deadline exceeded (Client.Timeout exceeded while awaiting headers)`},
+		"a command that says it as the kubelet does": {"Unhealthy", "Liveness probe failed: dial tcp 10.0.0.9:5432: connect: connection refused (dsn postgres://app:hunter2@db/app)",
+			"Liveness probe failed: dial tcp 10.0.0.9:5432: connect: connection refused"},
+		"a command that goes on for a line more": {"Unhealthy", "Liveness probe failed: Get \"http://localhost/\": EOF\nlogin hunter2", "Liveness probe failed"},
+		"a probe in words that are not known":    {"Unhealthy", "the probe of app said hunter2", "a probe failed"},
+		"a share that is not mounted": {"FailedMount", "MountVolume.MountDevice failed for volume \"pv1\" : mount failed: exit status 32\nMounting command: mount\nMounting arguments: -t cifs -o username=u,password=hunter2 //nas/share /var/lib/kubelet/x\nOutput: mount error(13): Permission denied\nRefer to the mount.cifs(8) manual page",
+			`MountVolume.MountDevice failed for volume "pv1" : mount failed: exit status 32: mount error(13): Permission denied`},
+		"a mount in words that are not known": {"FailedMount", "MountVolume.SetUp failed for volume \"pv1\" : rpc error: Mounting command: sshfs Mounting arguments: -o password=hunter2 Output: read hunter2",
+			`MountVolume.SetUp failed for volume "pv1" : rpc error`},
+		"an address with an account in it": {"Synced", "could not reach postgres://app:hunter2@db:5432/app?sslpassword=hunter2 yet", "could not reach postgres://db:5432/app yet"},
+		"a command quoted by a controller": {"TaskRunFailed", `step build: exec: "app -phunter2": executable file not found in $PATH`, notThere},
+		"an image that is not there":       {"Failed", `Failed to pull image "web:2": not found`, `Failed to pull image "web:2": not found`},
+		"any other":                        {"BackOff", "Back-off restarting failed container", "Back-off restarting failed container"},
 	} {
 		if got := withoutOutput(eventItem{Reason: tc.reason, Message: tc.message}); got != tc.want {
 			t.Errorf("%s: %q, want %q", name, got, tc.want)

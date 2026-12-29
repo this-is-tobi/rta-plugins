@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"sort"
 	"strings"
@@ -60,12 +61,28 @@ type containerStatus struct {
 // state is a container's current state, of which exactly one field is set, or how
 // its last run ended.
 type state struct {
-	Waiting *struct {
-		Reason  string `json:"reason"`
-		Message string `json:"message"`
-	} `json:"waiting,omitempty"`
+	Waiting    *wait        `json:"waiting,omitempty"`
 	Running    *struct{}    `json:"running,omitempty"`
 	Terminated *termination `json:"terminated,omitempty"`
+}
+
+// wait is why a container has not started, without what it was given to run (UnmarshalJSON).
+type wait struct {
+	Reason  string `json:"reason"`
+	Message string `json:"message"`
+}
+
+// UnmarshalJSON drops here, before anything words a reason from it (whyOf), what the message of
+// any other wait can quote of what the pod was given: the runtime says which command it could not
+// run, and the kubelet which hook failed and what that printed. Both hold a password as easily as
+// the environment does, and the pages that show a wait are reads that ask for no grant.
+func (w *wait) UnmarshalJSON(raw []byte) error {
+	type plain wait
+	if err := json.Unmarshal(raw, (*plain)(w)); err != nil {
+		return err
+	}
+	w.Message = waitWords(w.Reason, w.Message)
+	return nil
 }
 
 // termination is how a container ended, without its message: that is the end of

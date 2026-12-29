@@ -22,8 +22,8 @@ import (
 // environment, the command and the arguments of every container, the annotations and the end
 // of what a container printed, and any of them holds a password often enough. This is a
 // read that asks nobody, so it describes the pod and shows nothing somebody stored in it or
-// that it said: none of those is decoded (podDetail, termination), which no change to the
-// page can undo by drawing one more field. An event is the one thing here that can quote any
+// that it said: none of those is decoded (podDetail, termination, wait), which no change to
+// the page can undo by drawing one more field. An event is the one thing here that can quote any
 // of it, and is held to what kube.event.list gives whoever asks (eventsFor).
 
 func podShowCapability() plugin.Capability {
@@ -161,29 +161,8 @@ type shownPod struct {
 	detail podDetail
 }
 
-// ownWords are the waits whose message is the kubelet's own, about an image or about a
-// thing the pod names. That of any other can quote what the pod was given: a container that
-// could not be started is said with the command it was to run, and a hook that failed with
-// its command and what that printed.
-var ownWords = []string{
-	"ErrImagePull", "ImagePullBackOff", "ErrImageNeverPull", "InvalidImageName", "ImageInspectError", "RegistryUnavailable",
-	"SignatureValidationFailed", "CreateContainerConfigError",
-}
-
-// UnmarshalJSON reads both halves, and drops the message of a wait that is not in ownWords
-// here, before anything words a reason from it (whyOf).
 func (p *shownPod) UnmarshalJSON(raw []byte) error {
-	if err := errors.Join(json.Unmarshal(raw, &p.podItem), json.Unmarshal(raw, &p.detail)); err != nil {
-		return err
-	}
-	for _, statuses := range [][]containerStatus{p.Status.InitContainerStatuses, p.Status.ContainerStatuses} {
-		for i := range statuses {
-			if w := statuses[i].State.Waiting; w != nil && !slices.Contains(ownWords, w.Reason) {
-				w.Message = ""
-			}
-		}
-	}
-	return nil
+	return errors.Join(json.Unmarshal(raw, &p.podItem), json.Unmarshal(raw, &p.detail))
 }
 
 // staticHash is what a kubelet gives a pod it reads from a file for an identity.
