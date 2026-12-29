@@ -41,12 +41,13 @@ cat ` + dir + `/"$1".says
 	return k.current(t, "lab")
 }
 
-// current makes name the context that is current in the kubeconfig, which holds lab and prod. It
-// may be one that it does not hold, or none.
+// current makes name the context that is current in the kubeconfig, which holds lab and prod, and
+// adrift, whose cluster it does not. It may be one that it does not hold, or none.
 func (k verbKubectl) current(t *testing.T, name string) verbKubectl {
 	t.Helper()
 	return k.says(t, "config", `{"current-context":"`+name+`","contexts":[{"name":"lab","context":{"cluster":"lab"}},`+
-		`{"name":"prod","context":{"cluster":"prod"}},{"name":"my lab","context":{"cluster":"lab"}}]}`)
+		`{"name":"prod","context":{"cluster":"prod"}},{"name":"my lab","context":{"cluster":"lab"}},{"name":"adrift","context":{"cluster":"sunk"}}],`+
+		`"clusters":[{"name":"lab","cluster":{"server":"https://lab.test:6443"}},{"name":"prod","cluster":{"server":"https://prod.test:6443"}}]}`)
 }
 
 func (k verbKubectl) says(t *testing.T, verb, stdout string) verbKubectl {

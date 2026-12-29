@@ -262,8 +262,22 @@ func runServiceAccountProvision(ctx context.Context, req plugin.Request) (view.V
 		}
 	}
 
+	// The kubeconfig handed over at the end is assembled from what this machine's own says of the
+	// cluster, so that is read first, for the reason --out is looked at above: where it says
+	// nothing, four calls have been made for a token nobody is given. Every call is held to the
+	// context this one reading found current, as onOneCluster holds the others.
+	rawCfg, verr := readRawClusterConfig(ctx, s.sf)
+	if verr != nil {
+		return nil, verr
+	}
+	coords, verr := coordinatesFor(rawCfg, s)
+	if verr != nil {
+		return nil, verr
+	}
+	s = s.heldTo(req, rawCfg.CurrentContext)
+
 	if req.DryRun {
-		return dryRunProvision(name, namespace, rules, asked), nil
+		return dryRunProvision(s, name, rules, asked), nil
 	}
 
 	labels := provisionLabels()
@@ -320,14 +334,6 @@ func runServiceAccountProvision(ctx context.Context, req plugin.Request) (view.V
 	}
 	token := strings.TrimSpace(string(tokenOut))
 
-	rawCfg, verr := readRawClusterConfig(ctx, s.sf)
-	if verr != nil {
-		return nil, verr
-	}
-	coords, verr := coordinatesFor(rawCfg, s)
-	if verr != nil {
-		return nil, verr
-	}
 	kubeconfigYAML, verr := assembleKubeconfig(coords, name, namespace, token)
 	if verr != nil {
 		return nil, verr
@@ -354,6 +360,7 @@ func runServiceAccountProvision(ctx context.Context, req plugin.Request) (view.V
 	summary := view.KeyValue{Pairs: []view.Pair{
 		{Key: "serviceaccount", Value: name},
 		{Key: "namespace", Value: namespace},
+		{Key: "on", Value: s.cluster()},
 		{Key: "granted", Value: strings.Join(req.StringSlice("grant"), ", ")},
 		{Key: "requested ttl", Value: asked},
 		{Key: "actual token expiry", Value: grantedExpiry},
@@ -414,19 +421,19 @@ func accountsCall(s selection, namespace string) string {
 	return "`" + s.sf.Call("kube.serviceaccount.list", args...) + "`"
 }
 
-// dryRunProvision describes what would be created, before any cluster call —
+// dryRunProvision describes what would be created, and where, before any cluster call —
 // including the token mint, which is why this branches ahead of everything
 // in runServiceAccountProvision rather than only around the final write, the
 // way cert.pem's --out dry-run does: every step here is a mutation, not just
 // the last one.
-func dryRunProvision(name, namespace string, rules []policyRule, ttl string) view.View {
+func dryRunProvision(s selection, name string, rules []policyRule, ttl string) view.View {
 	ruleLines := make([]string, len(rules))
 	for i, r := range rules {
 		ruleLines[i] = strings.Join(r.APIGroups, ",") + "/" + strings.Join(r.Resources, ",") +
 			": " + strings.Join(r.Verbs, ",")
 	}
 	return view.Text{Body: "would create ServiceAccount/Role/RoleBinding " + name + " in namespace " +
-		namespace + ", mint a token valid for " + ttl + ", and return the assembled kubeconfig.\n\n" +
+		s.Namespace + " on " + s.cluster() + ", mint a token valid for " + ttl + ", and return the assembled kubeconfig.\n\n" +
 		"Role rules:\n  " + strings.Join(ruleLines, "\n  ")}
 }
 
@@ -593,6 +600,9 @@ func runServiceAccountRevoke(ctx context.Context, req plugin.Request) (view.View
 			WithHint("nothing was changed: " + next).WithInput(input)
 	}
 
+	if s, verr = onOneCluster(ctx, req, s); verr != nil {
+		return nil, verr
+	}
 	raw, verr := run(ctx, s.sf, s.args("get", "serviceaccount", name, "-o", "json")...)
 	if verr != nil {
 		if verr.Code == "kube.notfound" {
@@ -617,7 +627,7 @@ func runServiceAccountRevoke(ctx context.Context, req plugin.Request) (view.View
 	}
 	if req.DryRun {
 		return view.Text{Body: "would delete ServiceAccount/Role/RoleBinding " + name +
-			" in namespace " + namespace + " — every token minted against it would stop working immediately"}, nil
+			" in namespace " + namespace + " on " + s.cluster() + " — every token minted against it would stop working immediately"}, nil
 	}
 
 	// The ServiceAccount's own label was just checked above, but the Role and
@@ -655,7 +665,7 @@ func runServiceAccountRevoke(ctx context.Context, req plugin.Request) (view.View
 		return nil, verr
 	}
 
-	body := "revoked " + name + " in namespace " + namespace +
+	body := "revoked " + name + " in namespace " + namespace + " on " + s.cluster() +
 		" — its ServiceAccount is gone, and every token minted against it stops working immediately"
 	if len(gone) > 0 {
 		body += "; its " + strings.Join(gone, " and ") + format.Plural(len(gone), " is", " are") + " gone too"

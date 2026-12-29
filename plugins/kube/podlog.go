@@ -126,13 +126,21 @@ func onOneCluster(ctx context.Context, req plugin.Request, s selection) (selecti
 	if _, _, _, ok := cfg.find(cfg.CurrentContext); !ok {
 		return selection{}, unknownContext(s, cfg.CurrentContext)
 	}
-	s.Context = cfg.CurrentContext
+	return s.heldTo(req, cfg.CurrentContext), nil
+}
+
+// heldTo is s on the context name, where the call names none.
+func (s selection) heldTo(req plugin.Request, name string) selection {
+	if s.Context != "" {
+		return s
+	}
+	s.Context = name
 	// An agent can give no context. Nor is one put in a call the reader is told to make where this
 	// plugin would refuse it there, as it does a name with a space in it that kubectl takes.
 	if s.sf != plugin.SurfaceMCP && checkName("context", s.Context) == nil {
 		s.reach = req.ReachArgs(plugin.Arg{Name: "context", Value: s.Context})
 	}
-	return s, nil
+	return s
 }
 
 // cluster is which cluster a call acts on, for whoever says yes to it and reads what it did.
