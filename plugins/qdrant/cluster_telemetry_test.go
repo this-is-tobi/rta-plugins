@@ -45,7 +45,7 @@ func TestThePeersTableReportsEachPeerFromTheTelemetryOfThePeerAsked(t *testing.T
 		r[6] != "0" || r[7] != "ok" {
 		t.Errorf("the leader, from the follower = %v", r)
 	}
-	if r := byName["dbwp-r12plug-qd3"]; r[3] != "-" || r[4] != "-" || r[5] != "-" ||
+	if r := byName["dbwp-r12plug-qd3"]; r[3] != "" || r[4] != "" || r[5] != "" ||
 		!strings.HasPrefix(r[7], "fail — does not answer the peer asked") {
 		t.Errorf("the stopped peer = %v", r)
 	}
@@ -87,7 +87,7 @@ func TestAServerWithNoPeerTelemetryIsGradedAsItWas(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, r := range section(t, v, "peers").(view.Table).Rows {
-		if r[3] != "-" {
+		if r[3] != "" {
 			t.Errorf("%s reports version %q with no telemetry", r[0], r[3])
 		}
 		if strings.HasPrefix(r[0], "dbwp-oth-qd3") && !strings.HasPrefix(r[7], "info — a follower messages only the leader") {

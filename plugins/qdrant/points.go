@@ -263,7 +263,7 @@ func runPointsScroll(ctx context.Context, req plugin.Request) (view.View, error)
 // the collection reveals can be inverted into its text.
 func vectorSummary(raw json.RawMessage) string {
 	if len(raw) == 0 {
-		return "-"
+		return ""
 	}
 	var floats []float64
 	if err := json.Unmarshal(raw, &floats); err != nil {

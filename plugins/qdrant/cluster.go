@@ -268,7 +268,7 @@ func peersTable(c clusterState, now time.Time) view.Table {
 				strconv.FormatUint(c.info.RaftInfo.PendingOperations, 10), c.selfHealth()})
 			continue
 		}
-		term, commit, pending := "-", "-", "-"
+		var term, commit, pending string
 		if d := c.telemetry[id].Details; d != nil {
 			term, commit, pending = strconv.FormatUint(d.Term, 10), strconv.FormatUint(d.Commit, 10),
 				strconv.FormatUint(d.Pending, 10)
@@ -280,13 +280,13 @@ func peersTable(c clusterState, now time.Time) view.Table {
 	return t
 }
 
-// versionOf is the version peer id reports of itself, or "-" where it did not
+// versionOf is the version peer id reports of itself, or nothing where it did not
 // say: the server has no telemetry endpoint, or the peer does not answer.
 func (c clusterState) versionOf(id uint64) string {
 	if d := c.telemetry[id].Details; d != nil && d.Version != "" {
 		return d.Version
 	}
-	return "-"
+	return ""
 }
 
 func (c clusterState) roleOf(id uint64) string {
@@ -294,7 +294,7 @@ func (c clusterState) roleOf(id uint64) string {
 	case id == c.info.PeerID && c.info.RaftInfo.IsVoter != nil && !*c.info.RaftInfo.IsVoter:
 		return "learner"
 	case c.info.RaftInfo.Leader == nil:
-		return "-"
+		return ""
 	case *c.info.RaftInfo.Leader == id:
 		return "leader"
 	}
