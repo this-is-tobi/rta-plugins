@@ -532,12 +532,12 @@ func quotaShare(dbSize, quota int64) (float64, bool) {
 	return math.Round(float64(dbSize)/float64(quota)*1000) / 10, true
 }
 
-// quotaCell renders the graded cell, or the "-" this file's tables already use
-// for a fact a member did not supply.
+// quotaCell renders the graded cell, empty as every cell here is for a fact a
+// member did not supply.
 func quotaCell(dbSize, quota int64) string {
 	share, ok := quotaShare(dbSize, quota)
 	if !ok {
-		return "-"
+		return ""
 	}
 	return strconv.FormatFloat(share, 'f', 1, 64) + "%"
 }
@@ -546,7 +546,7 @@ func quotaCell(dbSize, quota int64) string {
 // reason — a "0 B" quota would read like a cluster that can hold nothing.
 func quotaBytes(quota int64) string {
 	if quota <= 0 {
-		return "-"
+		return ""
 	}
 	return format.Bytes(quota)
 }
@@ -670,19 +670,18 @@ func memberColumns[T any](id string, rows []T, name func(T) string) (view.Column
 // memberCell is a member's name as a table holds it: drawn as a list of names
 // draws one, and valued as the name itself, which is what a program reading
 // the table takes. etcd leaves the name empty until a member has joined and
-// caught up, and rendering that as a blank cell would read like missing data,
-// so it is a dash — with no value, since the member has no name to read and
-// none is called "-".
+// caught up, and the cell is empty then: the member has no name to read, and a
+// dash written for it here would be read as one.
 func memberCell(name string) view.Cell {
 	if name == "" {
-		return view.Plain("-")
+		return view.Cell{}
 	}
 	return view.Name(name)
 }
 
 func joinURLs(urls []string) string {
 	if len(urls) == 0 {
-		return "-"
+		return ""
 	}
 	listed := make([]string, len(urls))
 	for i, u := range urls {

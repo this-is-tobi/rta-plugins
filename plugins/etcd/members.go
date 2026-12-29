@@ -271,7 +271,7 @@ func membersTable(rows []memberRow, lead leaderView) view.Table {
 	}}
 	for _, r := range rows {
 		cells := append([]view.Cell{view.Plain(hexID(r.id)), memberCell(r.name)},
-			view.PlainRow(roleOf(r, lead), "-", "-", "-", "-", "-", "-", "-")...)
+			view.PlainRow(roleOf(r, lead), "", "", "", "", "", "", "")...)
 		if r.st != nil {
 			cells[3] = view.Plain(r.st.Version)
 			cells[4] = view.Plain(strconv.FormatUint(r.st.RaftTerm, 10))
@@ -304,7 +304,7 @@ func roleOf(r memberRow, lead leaderView) string {
 // as zero and would read as a member that has applied nothing.
 func appliedText(st *clientv3.StatusResponse) string {
 	if st.RaftAppliedIndex == 0 {
-		return "-"
+		return ""
 	}
 	return strconv.FormatUint(st.RaftAppliedIndex, 10)
 }
@@ -327,7 +327,7 @@ func behind(r memberRow, lead leaderView) (uint64, bool) {
 func behindText(r memberRow, lead leaderView) string {
 	n, ok := behind(r, lead)
 	if !ok {
-		return "-"
+		return ""
 	}
 	return strconv.FormatUint(n, 10)
 }

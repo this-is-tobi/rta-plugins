@@ -104,7 +104,7 @@ func TestAFollowerCutOffFromItsPeersShowsHowFarBehindItIs(t *testing.T) {
 		idLeader: statusLeader, idFollower: statusFollower, idCutOff: statusCutOff})
 	table := membersTable(rows, lead).Rows
 
-	if r := rowByName(t, table, "dbwp-oth-eh1"); r[2] != "leader" || r[5] != "308" || r[7] != "-" || r[10] != "ok" {
+	if r := rowByName(t, table, "dbwp-oth-eh1"); r[2] != "leader" || r[5] != "308" || r[7] != "" || r[10] != "ok" {
 		t.Errorf("leader = %v", r)
 	}
 	if r := rowByName(t, table, "dbwp-oth-eh2"); r[2] != "follower" || r[7] != "0" || r[10] != "ok" {
@@ -196,11 +196,11 @@ func TestAMemberThatHasNotAppliedWhatItCommittedIsGraded(t *testing.T) {
 // lack: the cells are blank, not zero.
 func TestAMemberThatReportsLessIsBlankNotZero(t *testing.T) {
 	st := statusOfJSON(t, statusV35)
-	if got := storageTable(st).Rows[0]; got[2] != "-" || got[3] != "-" {
+	if got := storageTable(st).Rows[0]; got[2] != "" || got[3] != "" {
 		t.Errorf("storage = %v", got)
 	}
 	st.RaftAppliedIndex = 0
-	if got := appliedText(st); got != "-" {
+	if got := appliedText(st); got != "" {
 		t.Errorf("applied index absent reads %q", got)
 	}
 }
@@ -249,7 +249,7 @@ func TestASingleMemberClusterSaysItHasNoPeerToFailOverTo(t *testing.T) {
 	if !strings.Contains(got, "1 of 1 voting member answering with a leader; a write needs 1 — a single member has no peer") {
 		t.Errorf("quorum = %q", got)
 	}
-	if r := membersTable(one, leaderView{id: idLeader, st: one[0].st}).Rows[0]; r[2] != "leader" || r[7] != "-" {
+	if r := membersTable(one, leaderView{id: idLeader, st: one[0].st}).Rows[0]; r[2] != "leader" || r[7] != "" {
 		t.Errorf("row = %v", r)
 	}
 }
@@ -271,7 +271,7 @@ func TestAMemberThatCouldNotBeAskedSaysSoAndWhy(t *testing.T) {
 	if got := memberHealth(unstarted, lead); got != "pending — has not started: no client URL yet" {
 		t.Errorf("unstarted = %q", got)
 	}
-	if r := membersTable([]memberRow{unstarted}, lead).Rows[0]; r[2] != "unstarted" || r[1] != "-" {
+	if r := membersTable([]memberRow{unstarted}, lead).Rows[0]; r[2] != "unstarted" || r[1] != "" {
 		t.Errorf("unstarted row = %v", r)
 	}
 }
@@ -353,7 +353,7 @@ func TestALearnerEndpointMakesNoClaimAboutQuorum(t *testing.T) {
 	if got, ok := quorumText(alone, idFollower); ok {
 		t.Errorf("quorum reported from a learner alone: %q", got)
 	}
-	if r := membersTable(alone, leaderView{id: idFollower}).Rows[0]; r[2] != "learner" || r[7] != "-" || r[10] != "ok" {
+	if r := membersTable(alone, leaderView{id: idFollower}).Rows[0]; r[2] != "learner" || r[7] != "" || r[10] != "ok" {
 		t.Errorf("row = %v", r)
 	}
 }
