@@ -62,9 +62,9 @@
 //	  tiles:
 //	    - id: kube.overview
 //
-// kube.overview and every list of objects (pods, workloads, deployments, events,
-// quotas, claims, certificates, pod usage, provisioned ServiceAccounts) take a list of
-// namespaces, each read with a call of its own, which is how a tile on a
+// kube.overview and every list of objects (pods, workloads, deployments, services,
+// events, quotas, claims, certificates, pod usage, provisioned ServiceAccounts) take a
+// list of namespaces, each read with a call of its own, which is how a tile on a
 // connection fenced to several of them names those:
 //
 //	dashboard:
@@ -333,6 +333,7 @@ func Plugin() plugin.Plugin {
 			Run: runDeploymentList,
 		}, nsFields()...),
 		workloadListCapability(),
+		serviceListCapability(),
 		cap(plugin.Capability{
 			ID:       "kube.event.list",
 			Title:    "Events",
@@ -624,7 +625,7 @@ func Plugin() plugin.Plugin {
 	capabilities = append(capabilities, serviceAccountCapabilities()...)
 	return plugin.Plugin{
 		Name:    "kube",
-		Summary: "Read-first Kubernetes: contexts, namespaces, pods and their logs, workloads and their restart",
+		Summary: "Read-first Kubernetes: contexts, namespaces, pods and their logs, workloads and their restart, services",
 		Version: version,
 		Renamed: map[string]string{"serviceaccount.ttl": "serviceaccount.provision.ttl"},
 		// Everything this plugin does is a kubectl call, and kubectl cannot
