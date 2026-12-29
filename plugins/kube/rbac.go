@@ -104,8 +104,14 @@ var provisionable = map[string][]policyRule{
 		{APIGroups: []string{""}, Resources: []string{"pods"}, Verbs: []string{"get", "list"}},
 	},
 
+	// The pod it chooses the container from, and its log. Not the list: a
+	// call names its pod, and finding which one is kube.pod.list's grant.
+	"kube.log.get": {
+		{APIGroups: []string{""}, Resources: []string{"pods", "pods/log"}, Verbs: []string{"get"}},
+	},
+
 	// The bare-word grants. A name without a dot is not a capability ID —
-	// it names a cluster permission this plugin has no capability for,
+	// it names a cluster permission and not what one call of this plugin does,
 	// because the minted kubeconfig's real consumer is not rta: it is
 	// whatever client the agent drives (kubectl, a Kubernetes MCP server),
 	// and an identity that can list pods but not read their logs cannot

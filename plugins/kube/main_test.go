@@ -38,6 +38,7 @@ func TestConformance(t *testing.T) {
 func conformanceInputs(string) map[string]map[string]any {
 	return map[string]map[string]any{
 		"kube.context.set": {"name": "rta-conformance-does-not-exist"},
+		"kube.log.get":     {"pod": "rta-conformance-does-not-exist", "namespace": "rta-conformance-does-not-exist"},
 		"kube.serviceaccount.provision": {
 			"name": "rta-conformance-does-not-exist", "namespace": "rta-conformance-does-not-exist",
 			"grant": []string{"kube.pod.list"}, "ttl": "15m",

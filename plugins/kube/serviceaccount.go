@@ -86,8 +86,8 @@ func serviceAccountCapabilities() []plugin.Capability {
 				"`grant` (nothing broader — an unmapped name refuses the whole request rather than " +
 				"silently granting less than asked), a RoleBinding, and a token scoped to `ttl`. " +
 				"A grant is either a kube.* capability ID (what that capability reads) or a bare " +
-				"word naming a cluster permission the minted identity needs but rta has no " +
-				"capability for: logs, workloads, services, and — the one write — rollout, which " +
+				"word naming a cluster permission for whatever client the minted identity is " +
+				"handed to: logs, workloads, services, and — the one write — rollout, which " +
 				"carries patch on workloads and is meant for environments where changing what runs " +
 				"is acceptable. Returns the assembled kubeconfig — to the terminal, or to `out`, " +
 				"which refuses an existing file unless `force` says to replace it. Refuses to run " +
@@ -533,8 +533,9 @@ func runServiceAccountList(ctx context.Context, req plugin.Request) (view.View, 
 		return nil, verr
 	}
 
-	// The one list that names the namespace of a read of one, where every row
-	// says the same: there it is the first thing a line too short does without.
+	// Named on the rows of one namespace too, for the reason whereColumn gives,
+	// where every row says the same: there it is the first thing a line too
+	// short does without.
 	inNamespace := view.Column{Name: "Namespace"}
 	if !l.wide() {
 		inNamespace.Priority = 1

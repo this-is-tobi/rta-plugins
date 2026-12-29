@@ -101,8 +101,8 @@ func TestOnlyTheListsOfObjectsTheOverviewAndTheTwoFilteredReadsTakeAListOfNamesp
 		case plugin.StringSlice:
 			got = append(got, c.ID)
 		case plugin.String:
-			if c.ID != "kube.serviceaccount.provision" && c.ID != "kube.serviceaccount.revoke" {
-				t.Errorf("%s takes the namespace as one text; only provision and revoke act on one", c.ID)
+			if !slices.Contains([]string{"kube.log.get", "kube.serviceaccount.provision", "kube.serviceaccount.revoke"}, c.ID) {
+				t.Errorf("%s takes the namespace as one text, and is not one of those that act on one object", c.ID)
 			}
 		}
 	}

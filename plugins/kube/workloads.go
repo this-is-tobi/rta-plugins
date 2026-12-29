@@ -69,8 +69,8 @@ type state struct {
 }
 
 // termination is how a container ended, without its message: that is the end of
-// what the program printed, which no page here shows, so it is dropped where the
-// answer is decoded.
+// what the program printed, which only kube.log.get shows, behind a grant, so it is
+// dropped where the answer is decoded.
 type termination struct {
 	Reason     string    `json:"reason"`
 	ExitCode   int       `json:"exitCode"`
@@ -473,29 +473,30 @@ func runPodList(ctx context.Context, req plugin.Request) (view.View, error) {
 	return withUnread(withEmpty(podTable(pods, l.wide()), empty), unread, 1), nil
 }
 
-func podTable(pods []podItem, withNS bool) view.Table {
-	cols := []view.Column{}
-	if withNS {
-		cols = append(cols, view.Column{Name: "namespace"})
+// whereColumn is the column that says where the object of a row is. It is on the rows of
+// one namespace too, where it says nothing a reader does not know and is the first to go: a key
+// on a row acts in it, and has nowhere else to read it.
+func whereColumn(several bool) view.Column {
+	if several {
+		return view.Column{Name: "namespace"}
 	}
-	cols = append(cols,
-		view.Column{Name: "pod", Role: view.RoleTitle},
-		view.Column{Name: "ready"},
-		view.Column{Name: "status", Kind: view.KindStatus},
-		view.Column{Name: "restarts", Kind: view.KindNumber},
-		view.Column{Name: "age", Kind: view.KindDuration},
-		view.Column{Name: "node", Priority: 1},
-	)
-	t := view.Table{Columns: cols}
+	return view.Column{Name: "namespace", Priority: 2}
+}
+
+func podTable(pods []podItem, several bool) view.Table {
+	t := view.Table{Columns: []view.Column{
+		whereColumn(several),
+		{Name: "pod", Role: view.RoleTitle},
+		{Name: "ready"},
+		{Name: "status", Kind: view.KindStatus},
+		{Name: "restarts", Kind: view.KindNumber},
+		{Name: "age", Kind: view.KindDuration},
+		{Name: "node", Priority: 1},
+	}}
 	for _, p := range pods {
 		h := healthOf(p)
-		var row []view.Cell
-		if withNS {
-			row = append(row, view.Plain(p.Metadata.Namespace))
-		}
-		t.Add(append(row,
-			view.Plain(p.Metadata.Name), view.Plain(h.ready), podCell(h),
-			view.Plain(fmt.Sprintf("%d", h.restarts)), ageCell(p.Metadata.CreationTimestamp), view.Plain(p.Spec.NodeName))...)
+		t.Add(view.Plain(p.Metadata.Namespace), view.Plain(p.Metadata.Name), view.Plain(h.ready), podCell(h),
+			view.Plain(fmt.Sprintf("%d", h.restarts)), ageCell(p.Metadata.CreationTimestamp), view.Plain(p.Spec.NodeName))
 	}
 	t.Total = len(t.Rows)
 	return t

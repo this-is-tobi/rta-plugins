@@ -1,6 +1,7 @@
 package main
 
 import (
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -153,6 +154,19 @@ func TestLogsCarriesThePodReadItNeeds(t *testing.T) {
 	}
 	if !podsRead || !logRead {
 		t.Fatalf("logs must grant both the pod read and the log read, got %+v", rules)
+	}
+}
+
+// What the capability's name stands for is the two reads its Run makes and no other: it finds
+// no pod, so an identity minted for one log cannot list what else runs beside it.
+func TestTheGrantOnALogIsTheTwoReadsItMakes(t *testing.T) {
+	rules, verr := rulesFor(plugin.SurfaceCLI, []string{"kube.log.get"})
+	if verr != nil {
+		t.Fatal(verr)
+	}
+	want := []policyRule{{APIGroups: []string{""}, Resources: []string{"pods", "pods/log"}, Verbs: []string{"get"}}}
+	if !reflect.DeepEqual(rules, want) {
+		t.Errorf("got %+v, want %+v", rules, want)
 	}
 }
 

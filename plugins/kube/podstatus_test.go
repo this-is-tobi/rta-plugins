@@ -304,9 +304,10 @@ func podRows(t *testing.T, v view.View) map[string][]string {
 	if !ok {
 		t.Fatalf("got %T, want a table", v)
 	}
+	// Past the namespace, which leads the row.
 	rows := map[string][]string{}
 	for _, r := range tbl.Rows {
-		rows[r[0]] = r
+		rows[r[1]] = r[1:]
 	}
 	return rows
 }
