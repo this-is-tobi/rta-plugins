@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.27.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/pg/v0.26.4...plugins/pg/v0.27.0) (2026-12-29)
+
+
+### Features
+
+* **pg:** name the prepared transaction nobody ended ([1dbbae7](https://github.com/this-is-tobi/rta-plugins/commit/1dbbae7d2261afe5374b6a993a5b64d3f073cc35))
+
+
+### Bug Fixes
+
+* **mysql:** give a view no rows, and a large double its exponent ([a205817](https://github.com/this-is-tobi/rta-plugins/commit/a205817c3e44d1929c4b617f5b7834fa3650bbee))
+* **pg:** say the rows, sizes and keys that psql says ([e086bb4](https://github.com/this-is-tobi/rta-plugins/commit/e086bb492f535d5e99388a7ea08b5f4ba1f34978))
+
 ## [0.26.4](https://github.com/this-is-tobi/rta-plugins/compare/plugins/pg/v0.26.3...plugins/pg/v0.26.4) (2026-12-29)
 
 

@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.22.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/kube/v0.21.0...plugins/kube/v0.22.0) (2026-12-29)
+
+
+### ⚠ BREAKING CHANGES
+
+* **kube:** kube.deployment.list is gone. `rta kube workload list --kind deployment` answers in its place. A grant, a role, a dashboard tile or a `rta kube serviceaccount provision --grant` that names kube.deployment.list has to name kube.workload.list, which may also read the StatefulSets, DaemonSets, Jobs and CronJobs.
+
+### Features
+
+* **kube:** one list for the workloads, without kube.deployment.list ([59b688e](https://github.com/this-is-tobi/rta-plugins/commit/59b688e9224505c73460c998c7ca3b896f68a2ff))
+
 ## [0.21.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/kube/v0.20.3...plugins/kube/v0.21.0) (2026-12-29)
 
 

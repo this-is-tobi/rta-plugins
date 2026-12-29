@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.23.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/mysql/v0.22.2...plugins/mysql/v0.23.0) (2026-12-29)
+
+
+### Features
+
+* **mysql:** describe a schema's tables, and count its views and sequences ([f490f43](https://github.com/this-is-tobi/rta-plugins/commit/f490f434e8f74b64982efb362c97a36820d48380))
+
+
+### Bug Fixes
+
+* **mysql:** give a view no rows, and a large double its exponent ([a205817](https://github.com/this-is-tobi/rta-plugins/commit/a205817c3e44d1929c4b617f5b7834fa3650bbee))
+
 ## [0.22.2](https://github.com/this-is-tobi/rta-plugins/compare/plugins/mysql/v0.22.1...plugins/mysql/v0.22.2) (2026-12-29)
 
 

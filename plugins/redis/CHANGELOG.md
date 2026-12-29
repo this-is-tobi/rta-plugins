@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.18.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/redis/v0.17.4...plugins/redis/v0.18.0) (2026-12-29)
+
+
+### Features
+
+* **redis:** show what a stream holds ([48c810f](https://github.com/this-is-tobi/rta-plugins/commit/48c810fa259130edfc86116689b095dbf87ea940))
+
+
+### Bug Fixes
+
+* **mysql:** give a view no rows, and a large double its exponent ([a205817](https://github.com/this-is-tobi/rta-plugins/commit/a205817c3e44d1929c4b617f5b7834fa3650bbee))
+* **redis:** say no RDB was saved, and which key a leaf is ([a6ec7be](https://github.com/this-is-tobi/rta-plugins/commit/a6ec7be7f14ebea8a10f0be3555aa0709b075e7f))
+* **redis:** sign in as the user that is named, with or without a password ([3a9c798](https://github.com/this-is-tobi/rta-plugins/commit/3a9c79850450a0935837968f3ca7777208f07622))
+
 ## [0.17.4](https://github.com/this-is-tobi/rta-plugins/compare/plugins/redis/v0.17.3...plugins/redis/v0.17.4) (2026-12-29)
 
 

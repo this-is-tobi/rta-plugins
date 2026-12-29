@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.18.8](https://github.com/this-is-tobi/rta-plugins/compare/plugins/vault/v0.18.7...plugins/vault/v0.18.8) (2026-12-29)
+
+
+### Bug Fixes
+
+* **vault:** say which versions are gone, and refuse a KV v1 mount ([66cf34d](https://github.com/this-is-tobi/rta-plugins/commit/66cf34dfbb80f52b276a3136e64af35c7b699e00))
+
 ## [0.18.7](https://github.com/this-is-tobi/rta-plugins/compare/plugins/vault/v0.18.6...plugins/vault/v0.18.7) (2026-12-29)
 
 

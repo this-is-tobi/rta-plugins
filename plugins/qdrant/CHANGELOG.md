@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.17.5](https://github.com/this-is-tobi/rta-plugins/compare/plugins/qdrant/v0.17.4...plugins/qdrant/v0.17.5) (2026-12-29)
+
+
+### Bug Fixes
+
+* **qdrant:** show the sparse vectors and the multivectors ([8d36596](https://github.com/this-is-tobi/rta-plugins/commit/8d36596a9fcf3d9b2db50b4a7d19b68735fb3c0a))
+
 ## [0.17.4](https://github.com/this-is-tobi/rta-plugins/compare/plugins/qdrant/v0.17.3...plugins/qdrant/v0.17.4) (2026-12-29)
 
 

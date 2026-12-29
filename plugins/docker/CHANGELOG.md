@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.15.5](https://github.com/this-is-tobi/rta-plugins/compare/plugins/docker/v0.15.4...plugins/docker/v0.15.5) (2026-12-29)
+
+
+### Bug Fixes
+
+* **docker:** list the dangling images, and only those ([5c6835f](https://github.com/this-is-tobi/rta-plugins/commit/5c6835f430a9ff27fa631e2684423b2481747a14))
+
 ## [0.15.4](https://github.com/this-is-tobi/rta-plugins/compare/plugins/docker/v0.15.3...plugins/docker/v0.15.4) (2026-12-29)
 
 
