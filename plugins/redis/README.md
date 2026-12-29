@@ -124,9 +124,9 @@ The overview already grades the directives that matter most — maxmemory, its p
 
 ## redis.key.get
 
-The value at one key, whatever its type: a string as itself, a hash as its fields, a list, set or sorted set as its members — bounded, and it says when it stopped.
+The value at one key, whatever its type: a string as itself, a hash as its fields, a list, set or sorted set as its members, a stream as its newest entries with the consumer groups that read it — bounded, and it says when it stopped.
 
-**What it holds comes back as stored, on every surface** — a hash's field values and a collection's members included, none of it masked, and an agent holding a grant for the key has it in its context from then on. The read tier — redis.key.list and redis.key.tree — shows names, types and TTLs instead, which is usually the question and costs none of this.
+**What it holds comes back as stored, on every surface** — the field values of a hash or a stream and a collection's members included, none of it masked, and an agent holding a grant for the key has it in its context from then on. The read tier — redis.key.list and redis.key.tree — shows names, types and TTLs instead, which is usually the question and costs none of this.
 
 A value that is not text, a compressed page or a serialised object, is written in double quotes with every byte that is no character of a text spelled out, as in \xff, and its line ends in `(escaped)`.
 

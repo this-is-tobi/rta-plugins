@@ -120,17 +120,17 @@ func TestAKeyThatIsNotThereOrNotRenderedIsNamedQuoted(t *testing.T) {
 		"TYPE " + oddName: "+none\r\n", "TTL " + oddName: ":-2\r\n",
 		"TYPE " + plainName: "+none\r\n", "TTL " + plainName: ":-2\r\n",
 		"TYPE " + blank: "+none\r\n", "TTL " + blank: ":-2\r\n",
-		"TYPE stream:" + oddName: "+stream\r\n", "TTL stream:" + oddName: ":-1\r\n",
-		"TYPE stream:" + blank: "+stream\r\n", "TTL stream:" + blank: ":-1\r\n",
-		"TYPE stream:" + plainName: "+stream\r\n", "TTL stream:" + plainName: ":-1\r\n",
+		"TYPE vector:" + oddName: "+vectorset\r\n", "TTL vector:" + oddName: ":-1\r\n",
+		"TYPE vector:" + blank: "+vectorset\r\n", "TTL vector:" + blank: ":-1\r\n",
+		"TYPE vector:" + plainName: "+vectorset\r\n", "TTL vector:" + plainName: ":-1\r\n",
 	})
 	for _, tc := range []struct{ key, want string }{
 		{oddName, "no key " + oddShown + " on "},
 		{plainName, `no key "` + plainName + `" on `},
 		{blank, `no key "prod\u2800" on `},
-		{"stream:" + oddName, `"stream:esc\u001b[31mred\nbreak" is a stream`},
-		{"stream:" + blank, `"stream:prod\u2800" is a stream`},
-		{"stream:" + plainName, `"stream:` + plainName + `" is a stream`},
+		{"vector:" + oddName, `"vector:esc\u001b[31mred\nbreak" is a vectorset`},
+		{"vector:" + blank, `"vector:prod\u2800" is a vectorset`},
+		{"vector:" + plainName, `"vector:` + plainName + `" is a vectorset`},
 	} {
 		_, err := run(t, "redis.key.get", srv, map[string]any{"key": tc.key})
 		ve := view.AsError(err, "x")
