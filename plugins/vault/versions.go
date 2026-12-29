@@ -88,6 +88,9 @@ func standing(ctx context.Context, client *vaultapi.Client, req plugin.Request, 
 		if verr.Code != "vault.notfound" {
 			return nil
 		}
+		if v1 := withoutVersions(ctx, client, req); v1 != nil {
+			return v1
+		}
 		var more []plugin.Arg
 		if given := req.StringSlice("versions"); len(given) > 0 {
 			more = append(more, plugin.Arg{Name: "versions", Value: given})
@@ -143,25 +146,28 @@ func versionTime(t time.Time) string {
 // An older version that is gone was put away by somebody and needs nobody. The
 // current one gone is worth a look: whoever reads the path is given nothing, and
 // the versions behind it may still hold what they were after.
-func versionState(v vaultapi.KVVersionMetadata, current int) view.Cell {
-	state, gone := "kept", true
+//
+// A deletion has a time to come where delete_version_after is set: Vault writes it
+// beside the version as it makes it, and hands the data out until then.
+func versionState(v vaultapi.KVVersionMetadata, current int, now time.Time) view.Cell {
+	state, until := "", ""
 	switch {
 	case v.Destroyed:
 		state = "destroyed"
+	case v.DeletionTime.After(now):
+		until = " until " + versionTime(v.DeletionTime)
 	case !v.DeletionTime.IsZero():
 		state = "deleted " + versionTime(v.DeletionTime)
-	default:
-		gone = false
 	}
 	switch {
-	case v.Version == current && gone:
+	case v.Version == current && state != "":
 		return view.Status(state+", current", view.GradeWarn)
 	case v.Version == current:
-		return view.Status("current", view.GradeOK)
-	case gone:
+		return view.Status("current"+until, view.GradeOK)
+	case state != "":
 		return view.Status(state, view.GradeInfo)
 	}
-	return view.Status(state, view.GradePlain)
+	return view.Status("kept"+until, view.GradePlain)
 }
 
 // vault.kv.history is Read, like vault.kv.list: it is the shape of the chain
@@ -197,8 +203,7 @@ func runKVHistory(ctx context.Context, req plugin.Request) (view.View, error) {
 	return withClient(req, func(client *vaultapi.Client) (view.View, error) {
 		meta, err := client.KVv2(req.String("mount")).GetMetadata(ctx, req.String("path"))
 		if err != nil {
-			return nil, pathDrawing(ctx, client, req, "vault.kv.history").
-				Answer(naming(classify(err, req), "path", "vault.notfound"), req)
+			return nil, notThere(ctx, client, req, "vault.kv.history", classify(err, req))
 		}
 		// The map's keys are the numbers; the values do not carry their own.
 		versions := make([]vaultapi.KVVersionMetadata, 0, len(meta.Versions))
@@ -216,11 +221,14 @@ func runKVHistory(ctx context.Context, req plugin.Request) (view.View, error) {
 			{Name: "Created", Kind: view.KindTimestamp},
 			{Name: "State", Kind: view.KindStatus},
 		}}
+		now := time.Now()
 		for _, v := range versions {
-			t.Add(view.Plain(strconv.Itoa(v.Version)), view.Plain(versionTime(v.CreatedTime)), versionState(v, meta.CurrentVersion))
+			t.Add(view.Plain(strconv.Itoa(v.Version)), view.Plain(versionTime(v.CreatedTime)), versionState(v, meta.CurrentVersion, now))
 		}
 		t.Total = len(t.Rows)
-		limit := "10 (Vault's default)"
+		// The mount's own limit is in its configuration, which a token that reads this
+		// secret's metadata may well not read.
+		limit := "10, unless the mount sets its own"
 		if meta.MaxVersions > 0 {
 			limit = strconv.Itoa(meta.MaxVersions)
 		}
