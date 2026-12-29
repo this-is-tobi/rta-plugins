@@ -52,13 +52,24 @@ func conformanceInputs(dir string) map[string]map[string]any {
 
 const fakeToken = "fake-token"
 
+// tokenOf is the token a request carries, as GitLab reads one that may be any
+// kind of token: a web login's, the one kind it takes in no other header, is
+// refused as a PRIVATE-TOKEN.
+func tokenOf(r *http.Request) string {
+	if held := r.Header.Get("PRIVATE-TOKEN"); held != "" {
+		return "a PRIVATE-TOKEN, which a web login's token is refused as"
+	}
+	token, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	return token
+}
+
 // fakeGitLab answers the few paths these tests read, keyed by the escaped
 // path, since a project's full path is one %2F-encoded segment.
 func fakeGitLab(t *testing.T, routes map[string]string) *httptest.Server {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if got := r.Header.Get("PRIVATE-TOKEN"); got != fakeToken {
-			t.Errorf("%s arrived with PRIVATE-TOKEN %q", r.URL.EscapedPath(), got)
+		if got := tokenOf(r); got != fakeToken {
+			t.Errorf("%s arrived with the token %q", r.URL.EscapedPath(), got)
 		}
 		key := r.URL.EscapedPath()
 		if q := r.URL.Query().Get("state"); q != "" {
@@ -117,11 +128,12 @@ func TestMRShowNamesTheJobsThatFailed(t *testing.T) {
 	}
 }
 
-// A redirect to another host would carry PRIVATE-TOKEN there, which Go's
-// client does not strip; it is refused, and the far side never sees a request.
+// A redirect to another host is refused, and the far side never sees a request.
+// Go's client strips the token from one to another domain, and not from one to
+// a subdomain of the first.
 func TestARedirectToAnotherHostIsRefused(t *testing.T) {
 	far := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		t.Errorf("the other host was reached, with PRIVATE-TOKEN %q", r.Header.Get("PRIVATE-TOKEN"))
+		t.Errorf("the other host was reached, with the token %q", tokenOf(r))
 	}))
 	t.Cleanup(far.Close)
 	near := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

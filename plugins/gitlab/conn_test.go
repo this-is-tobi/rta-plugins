@@ -219,7 +219,7 @@ func TestASelfManagedInstanceIsReachedThroughAForward(t *testing.T) {
 	ca := newAuthority(t)
 	var asked []string
 	srv := serveTLS(t, ca.issue(t, time.Now().Add(time.Hour), "gitlab.internal"), func(w http.ResponseWriter, r *http.Request) {
-		asked = append(asked, r.URL.EscapedPath()+" "+r.Header.Get("PRIVATE-TOKEN"))
+		asked = append(asked, r.URL.EscapedPath()+" "+tokenOf(r))
 		_, _ = w.Write([]byte(`[]`))
 	})
 	in := forwarded(map[string]any{"url": srv.URL, "ca-file": ca.file, "token": fakeToken, "project": "g/p"})
@@ -329,7 +329,7 @@ func TestAURLThatCannotBeUsedIsNotRepeated(t *testing.T) {
 func TestARedirectIsFollowedOnlyWhereTheCallStaysWhatItWas(t *testing.T) {
 	var asked []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		asked = append(asked, r.Method+" "+r.URL.EscapedPath()+" "+r.Header.Get("PRIVATE-TOKEN"))
+		asked = append(asked, r.Method+" "+r.URL.EscapedPath()+" "+tokenOf(r))
 		if rest, moved := strings.CutPrefix(r.URL.EscapedPath(), "/projects/old%2Fname"); moved {
 			http.Redirect(w, r, "/projects/7"+rest, http.StatusMovedPermanently)
 			return
@@ -603,12 +603,11 @@ func TestAProxysCertificateIsNeverTakenForGitLabs(t *testing.T) {
 	}
 }
 
-// A log is read with the same client as everything else: PRIVATE-TOKEN is a
-// header Go's client carries through any redirect, so one to another host is
-// refused here too, and the far side never sees a request.
+// A log is read with the same client as everything else: a redirect to another
+// host is refused here too, and the far side never sees a request.
 func TestAJobLogStaysOnTheInstance(t *testing.T) {
 	far := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
-		t.Errorf("the other host was reached, with PRIVATE-TOKEN %q", r.Header.Get("PRIVATE-TOKEN"))
+		t.Errorf("the other host was reached, with the token %q", tokenOf(r))
 	}))
 	t.Cleanup(far.Close)
 	near := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
