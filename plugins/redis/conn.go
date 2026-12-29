@@ -137,12 +137,18 @@ func connect(ctx context.Context, req plugin.Request) (*client, *view.Error) {
 	}
 	c := &client{conn: conn, r: bufio.NewReader(conn), w: bufio.NewWriter(conn), addr: addr, reached: req.Reached(addr), sf: req.Surface(), req: req}
 
-	if pw := req.String("password"); pw != "" {
-		args := []string{"AUTH", pw}
-		if user := req.String("username"); user != "" {
-			args = []string{"AUTH", user, pw}
-		}
-		if _, err := c.do(ctx, args...); err != nil {
+	var auth []string
+	switch user, pw := req.String("username"), req.String("password"); {
+	case user != "" && (pw != "" || user != defaultUser):
+		// Without a password as well, which an ACL user can be set to need none of.
+		// Unsent, the name was passed over and the call ran as the default user, who
+		// may be allowed what the one named is not.
+		auth = []string{"AUTH", user, pw}
+	case pw != "":
+		auth = []string{"AUTH", pw}
+	}
+	if auth != nil {
+		if _, err := c.do(ctx, auth...); err != nil {
 			c.Close()
 			return nil, classifyDial(err, addr, req)
 		}
@@ -171,6 +177,9 @@ type reply struct {
 	null  bool
 	items []reply
 }
+
+// defaultUser is who a connection is until it says otherwise, on a server with ACLs.
+const defaultUser = "default"
 
 // serverError is a `-` reply: the server answered, and the answer is no.
 type serverError struct{ msg string }
@@ -386,9 +395,14 @@ func classify(err error, addr string, req plugin.Request) *view.Error {
 			// such argument, since the bridge drops a Local input given, and
 			// would read this refusal again.
 			return view.Errorf("redis.auth.required", "%s requires a password", reached).
-				WithHint("the password belongs in $" + plugin.LocalEnvVar("redis.overview", "password") +
-					" or " + sf.SettingName("password"))
+				WithHint(passwordBelongs(sf))
 		case "WRONGPASS":
+			if req.String("username") != "" && req.String("password") == "" {
+				// Nothing was refused that was given, as with a NOAUTH, and the server
+				// tells a user it does not have from one who has a password in no way.
+				return view.Errorf("redis.auth.required", "%s does not let the user it was given in without a password", reached).
+					WithHint(passwordBelongs(sf) + "; or " + sf.SettingName("username") + " is no user of that server")
+			}
 			return credentialsRejected(reached, sf)
 		case "NOPERM":
 			denied := view.Errorf("redis.denied", "%s: %s", reached, relayed(srv.msg, req))
@@ -475,6 +489,11 @@ func relayed(msg string, req plugin.Request) string {
 		return "its answer repeated the password, and is not shown"
 	}
 	return words
+}
+
+// passwordBelongs is where a password that is missing is set.
+func passwordBelongs(sf plugin.Surface) string {
+	return "the password belongs in $" + plugin.LocalEnvVar("redis.overview", "password") + " or " + sf.SettingName("password")
 }
 
 // credentialsRejected is the server turning the account down: redis.auth.failed,

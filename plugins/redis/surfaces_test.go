@@ -140,7 +140,7 @@ func TestARefusalNamesWhatItsSurfaceGives(t *testing.T) {
 // and nothing Local.
 func TestTheListingAMissingKeyOffersReachesTheServerTheLookupReached(t *testing.T) {
 	srv := newFakeServer(t, map[string]string{"TYPE nope": "+none\r\n", "TTL nope": ":-2\r\n",
-		"SELECT 3": "+OK\r\n"})
+		"AUTH reader ": "+OK\r\n", "SELECT 3": "+OK\r\n"})
 	for _, tc := range []struct {
 		name    string
 		values  map[string]any

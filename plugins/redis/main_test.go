@@ -11,6 +11,7 @@ import (
 	"encoding/pem"
 	"fmt"
 	"io"
+	"maps"
 	"math/big"
 	stdnet "net"
 	"os"
@@ -688,6 +689,39 @@ func TestServerErrorsAreClassified(t *testing.T) {
 		if got := ve.CredentialRefused(); got != want.refused {
 			t.Errorf("%s.CredentialRefused() = %v, want %v", ve.Code, got, want.refused)
 		}
+	}
+}
+
+// A user named without a password was not named to the server at all: the call went on as
+// the default user, who may be allowed what the one named is not. An ACL user can have
+// no password (nopass), and the server takes any for one, so the name is sent with none.
+func TestAUserIsSignedInAsWithoutAPassword(t *testing.T) {
+	overview := map[string]string{"INFO": bulk(sampleInfo), "SLOWLOG LEN": ":0\r\n"}
+	for name, tc := range map[string]struct {
+		values map[string]any
+		answer string
+		sent   string
+		code   string
+	}{
+		"a user with no password":           {map[string]any{"username": "monitor"}, "+OK\r\n", "AUTH monitor ", ""},
+		"a user who has one":                {map[string]any{"username": "monitor"}, "-WRONGPASS invalid username-password pair or user is disabled.\r\n", "AUTH monitor ", "redis.auth.required"},
+		"the user every connection is":      {map[string]any{"username": "default"}, "-ERR wrong number of arguments for 'auth' command\r\n", "PING", ""},
+		"nobody named":                      {nil, "", "PING", ""},
+		"the default user, with a password": {map[string]any{"username": "default", "password": "pw"}, "+OK\r\n", "AUTH default pw", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			answers := maps.Clone(overview)
+			answers["AUTH monitor "], answers["AUTH default "], answers["AUTH default pw"] = tc.answer, tc.answer, tc.answer
+			srv := newFakeServer(t, answers)
+			_, err := run(t, "redis.overview", srv, tc.values)
+			code := ""
+			if err != nil {
+				code = view.AsError(err, "x").Code
+			}
+			if code != tc.code || len(srv.seen) == 0 || srv.seen[0] != tc.sent {
+				t.Errorf("%q after %q, want %q after %q first", code, srv.seen, tc.code, tc.sent)
+			}
+		})
 	}
 }
 
