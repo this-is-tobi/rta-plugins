@@ -1,6 +1,6 @@
 # docker
 
-Containers and images: what is running, what is stale, and the daily tidy-up
+Containers, images and volumes: what is running, what is stale, and the daily tidy-up
 
 Runs `docker`, looked up on $PATH: `rta doctor` says whether it is found.
 
@@ -17,17 +17,18 @@ Runs `docker`, looked up on $PATH: `rta doctor` says whether it is found.
 | docker.container.stop    | write       | Stop a running container                                                    |
 | docker.image.list        | read        | Images, with size and age                                                   |
 | docker.overview          | read        | One daemon at a glance: its verdict, what is unhealthy, where the disk went |
+| docker.volume.list       | read        | Volumes, the biggest first, with the containers that use them               |
 
 ## Configuration
 
 Under `plugins: docker@<digest>:` in rta's configuration, or in a profile's `set:`. An installed plugin's section is pinned to the artifact it is for, and `rta doctor` prints the exact line. The caller always wins, so a configured value is a default, never a lock. A profile can state a lock where it matters: its `only:` list fences an input to the values that connection reaches, and a call outside it is refused.
 
-| Key                 | Read By                                                                                                                                                                                               | Help                                                                                          |
-|---------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------------|
-| all                 | docker.container.list                                                                                                                                                                                 | include stopped containers                                                                    |
-| container.log.lines | docker.container.log                                                                                                                                                                                  | how many lines from the end                                                                   |
-| context             | docker.container.env, docker.container.inspect, docker.container.list, docker.container.log, docker.container.restart, docker.container.rm, docker.container.stop, docker.image.list, docker.overview | docker context to use — the current one when omitted, or \`default\` where a sandbox hides it |
-| host                | docker.container.env, docker.container.inspect, docker.container.list, docker.container.log, docker.container.restart, docker.container.rm, docker.container.stop, docker.image.list, docker.overview | daemon address, e.g. unix:///var/run/docker.sock — the CLI's own default when omitted         |
+| Key                 | Read By                                                                                                                                                                                                                   | Help                                                                                          |
+|---------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------------|
+| all                 | docker.container.list                                                                                                                                                                                                     | include stopped containers                                                                    |
+| container.log.lines | docker.container.log                                                                                                                                                                                                      | how many lines from the end                                                                   |
+| context             | docker.container.env, docker.container.inspect, docker.container.list, docker.container.log, docker.container.restart, docker.container.rm, docker.container.stop, docker.image.list, docker.overview, docker.volume.list | docker context to use — the current one when omitted, or \`default\` where a sandbox hides it |
+| host                | docker.container.env, docker.container.inspect, docker.container.list, docker.container.log, docker.container.restart, docker.container.rm, docker.container.stop, docker.image.list, docker.overview, docker.volume.list | daemon address, e.g. unix:///var/run/docker.sock — the CLI's own default when omitted         |
 
 ## docker.container.env
 
@@ -241,3 +242,25 @@ The first row, `status`, is the verdict: ok, or warn or fail with the worst fact
 | action:x (containers) | remove → docker.container.rm, from a row of section containers, without a form, once a page showing the call is confirmed, container read from "name"                                                         |
 | dashboard             | not on the automatic dashboard — it declines to run unasked; \`rta dashboard add docker.overview\`, or + on it in the TUI, puts it there, re-run every 2m                                                     |
 | input:detail          | bool, default false — full detailed view                                                                                                                                                                      |
+
+## docker.volume.list
+
+Every volume of the daemon: its size, the containers that use it, its driver and when it was created. A stopped container still uses its volumes. One that none uses says `no container` and is graded warn, since it is what a tidy-up looks for; nothing here removes it.
+
+The sizes are those of `docker system df -v`, for which the daemon adds up every file of every volume. That takes it seconds on a host with many, and when it does not answer in time, or refuses, the list comes by name without them and says so. It adds up its own local volumes and no other: one that a driver keeps elsewhere, or a local one mounted from NFS or CIFS, says `not measured`.
+
+An anonymous volume is listed under the 64 characters docker named it, since docker takes no shorter form. **The labels and the driver options of a volume are not shown, nor asked for**: the options of one on NFS or CIFS hold its login.
+
+| Field         | Value                                                                                                                                                                                                         |
+|---------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| id            | docker.volume.list                                                                                                                                                                                            |
+| summary       | Volumes, the biggest first, with the containers that use them                                                                                                                                                 |
+| safety        | read                                                                                                                                                                                                          |
+| idempotent    | true                                                                                                                                                                                                          |
+| cli           | rta docker volume list \[--host \<string>\] \[--context \<string>\]                                                                                                                                           |
+| mcp-tool      | docker_volume_list                                                                                                                                                                                            |
+| profiles      | --profile \<name> runs this against a configured connection; over MCP that always needs \`rta grant allow docker --profile \<name>\`; \`only:\` in a profile's entry fences an input to the values it reaches |
+| input:host    | string, group network, local (never offered to MCP callers), from config plugins.docker.host — daemon address, e.g. unix:///var/run/docker.sock — the CLI's own default when omitted                          |
+| input:context | string, group network, local (never offered to MCP callers), from config plugins.docker.context — docker context to use — the current one when omitted, or \`default\` where a sandbox hides it               |
+| set a key     | rta config set plugins.docker.host \<value>                                                                                                                                                                   |
+| dashboard     | not on the automatic dashboard — it declines to run unasked; \`rta dashboard add docker.volume.list\`, or + on it in the TUI, puts it there, re-run every 2m                                                  |

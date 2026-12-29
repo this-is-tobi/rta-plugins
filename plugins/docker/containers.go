@@ -29,6 +29,7 @@ type containerRow struct {
 	Ports        string `json:"Ports"`
 	RunningFor   string `json:"RunningFor"`
 	Size         string `json:"Size"`
+	Mounts       string `json:"Mounts"`
 }
 
 func fetchContainers(ctx context.Context, c connection, all bool) ([]containerRow, *view.Error) {

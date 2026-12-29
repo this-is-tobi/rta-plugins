@@ -1,7 +1,7 @@
 // Command rta-plugin-docker is the janitorial fast path onto a Docker
-// daemon: what is running and what it printed, what images are taking up the
-// disk, one composed overview — and the small, bounded set of mutations a
-// developer runs by hand every day.
+// daemon: what is running and what it printed, what images and volumes are
+// taking up the disk, one composed overview — and the small, bounded set of
+// mutations a developer runs by hand every day.
 //
 // Build it and put it on your $PATH as `rta-plugin-docker`:
 //
@@ -129,7 +129,7 @@ var version = "dev"
 func Plugin() plugin.Plugin {
 	return plugin.Plugin{
 		Name:    "docker",
-		Summary: "Containers and images: what is running, what is stale, and the daily tidy-up",
+		Summary: "Containers, images and volumes: what is running, what is stale, and the daily tidy-up",
 		Version: version,
 		Runs:    []plugin.Program{{Name: "docker"}},
 		Capabilities: []plugin.Capability{
@@ -164,6 +164,7 @@ func Plugin() plugin.Plugin {
 				Idempotent: true,
 				Run:        runImageList,
 			}),
+			volumeListCapability(),
 			cap(plugin.Capability{
 				ID:       "docker.overview",
 				Title:    "Container engine",
