@@ -82,9 +82,6 @@ var provisionable = map[string][]policyRule{
 		{APIGroups: []string{""}, Resources: []string{"pods"}, Verbs: []string{"get"}},
 		{APIGroups: []string{""}, Resources: []string{"events"}, Verbs: []string{"get", "list"}},
 	},
-	"kube.deployment.list": {
-		{APIGroups: []string{"apps"}, Resources: []string{"deployments"}, Verbs: []string{"get", "list"}},
-	},
 	"kube.workload.list": {
 		{APIGroups: []string{"apps"}, Resources: []string{"deployments", "statefulsets", "daemonsets"}, Verbs: []string{"get", "list"}},
 		{APIGroups: []string{"batch"}, Resources: []string{"cronjobs", "jobs"}, Verbs: []string{"get", "list"}},
@@ -152,7 +149,7 @@ var provisionable = map[string][]policyRule{
 		{APIGroups: []string{""}, Resources: []string{"pods"}, Verbs: []string{"get", "list"}},
 		{APIGroups: []string{""}, Resources: []string{"pods", "pods/log"}, Verbs: []string{"get"}},
 	},
-	// The rest of the workload family beyond kube.deployment.list —
+	// The workload family beyond the Deployments, which kube.workload.list reads —
 	// "which ReplicaSet owns this crashlooping pod, did the CronJob fire" —
 	// all namespaced reads.
 	"workloads": {

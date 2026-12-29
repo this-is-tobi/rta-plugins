@@ -108,11 +108,6 @@ var listCases = []listCase{
 			c.listIn(t, "pods", ns, podFx(t, ns, ns+"-0", "Running", true, 0, "", "n1"))
 		},
 		failWith: failList("pods")},
-	{id: "kube.deployment.list", reason: "deployment", run: runDeploymentList, resource: "deployments", calls: 1,
-		seed: func(t *testing.T, c *scriptedCluster, ns string) {
-			c.listIn(t, "deployments", ns, depFx(t, ns, ns, 2, 2))
-		},
-		failWith: failList("deployments")},
 	{id: "kube.workload.list", reason: "name", run: runWorkloadList, resource: "deployments.apps", calls: 5,
 		seed: func(t *testing.T, c *scriptedCluster, ns string) {
 			c.listIn(t, "deployments.apps", ns, depFx(t, ns, ns, 2, 2))

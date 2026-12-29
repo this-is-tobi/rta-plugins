@@ -459,11 +459,11 @@ func (p overviewPage) detail(id identity) view.View {
 		if len(p.short) > 0 {
 			sections = append(sections, view.Section{
 				ID: "deployments", Title: "Deployments short of replicas or stuck",
-				View: deploymentTable(p.short, true)})
+				View: deploymentTable(p.short)})
 		}
 		if len(p.rolling) > 0 {
 			sections = append(sections, view.Section{
-				ID: "rollouts", Title: "Deployments rolling out", View: deploymentTable(p.rolling, true)})
+				ID: "rollouts", Title: "Deployments rolling out", View: deploymentTable(p.rolling)})
 		}
 		if len(p.short)+len(p.rolling) == 0 {
 			sections = append(sections, view.Section{

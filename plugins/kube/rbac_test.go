@@ -193,7 +193,7 @@ func TestTheGrantInputOffersExactlyTheTable(t *testing.T) {
 }
 
 func TestRulesForDeduplicatesAndSorts(t *testing.T) {
-	rules, verr := rulesFor(plugin.SurfaceCLI, []string{"kube.pod.list", "kube.pod.list", "kube.deployment.list"})
+	rules, verr := rulesFor(plugin.SurfaceCLI, []string{"kube.pod.list", "kube.pod.list", "kube.pvc.list"})
 	if verr != nil {
 		t.Fatal(verr)
 	}

@@ -32,9 +32,10 @@ func workloadListCapability() plugin.Capability {
 		ID:       "kube.workload.list",
 		Title:    "Workloads",
 		Summary:  "Deployments, StatefulSets, DaemonSets, Jobs and CronJobs, and whether each runs as it is meant to",
-		Keywords: []string{"statefulset", "daemonset", "cronjob", "rollout", "unhealthy", "broken"},
+		Keywords: []string{"deployment", "statefulset", "daemonset", "cronjob", "rollout", "scale", "unhealthy", "broken"},
 		Examples: []plugin.Example{
 			{Title: "what does not run anywhere in the cluster", Inputs: map[string]any{"all-namespaces": true, "unhealthy": true}},
+			{Title: "the deployments of one namespace", Inputs: map[string]any{"namespace": []string{"production"}, "kind": []string{"deployment"}}},
 			{Title: "the batch work of one namespace", Inputs: map[string]any{"namespace": []string{"production"}, "kind": []string{"cronjob", "job"}}},
 		},
 		Description: "Ready is ready pods over the pods wanted, for a Job its completions and for a CronJob its runs under " +
@@ -51,7 +52,9 @@ func workloadListCapability() plugin.Capability {
 		Safety:     plugin.Read,
 		Idempotent: true,
 		Scope:      "namespace",
-		// As on a Deployment's row. A Job and a CronJob have no rollout, and are told so.
+		// Asked in a line and not run at the press: every pod of the workload is
+		// replaced, and the row beside the one meant is another workload. A Job and a
+		// CronJob have no rollout, and are told so.
 		Actions: []plugin.Action{{Key: "R", Label: "restart", Target: "kube.rollout.restart", Source: plugin.ActionRow,
 			Seed: map[string]string{"name": "name", "namespace": "namespace", "kind": "kind"}, Confirm: true}},
 		Run: runWorkloadList,
