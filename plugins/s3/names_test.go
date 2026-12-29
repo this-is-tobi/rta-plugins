@@ -427,14 +427,23 @@ func TestAnObjectIsNamedByAnAddressWhoseKeyIsQuotedWhenItNeedsIt(t *testing.T) {
 			{"get of an object too large to print", "s3.object.get", runObjectGet, false, map[string]any{},
 				bucketContents{object: big}, name.address + " is larger than 1.0 MiB", true},
 			{"a preview of copy", "s3.object.copy", runObjectCopy, true, map[string]any{"dest-key": "copy"},
-				bucketContents{}, "would copy " + name.address + " to test-bucket/copy", false},
+				bucketContents{}, "would copy " + name.address + " to test-bucket/copy" + unlessTaken, false},
 			{"copy", "s3.object.copy", runObjectCopy, false, map[string]any{"dest-key": "copy"},
 				bucketContents{}, "copied " + name.address + " to test-bucket/copy", false},
 			{"copy onto an object that is there", "s3.object.copy", runObjectCopy, false,
+				map[string]any{"dest-key": name.key, "dest-bucket": "elsewhere"}, bucketContents{taken: true},
+				strings.Replace(name.address, "test-bucket", "elsewhere", 1) + " already exists", true},
+			{"copy onto itself", "s3.object.copy", runObjectCopy, false,
 				map[string]any{"dest-key": name.key}, bucketContents{taken: true},
-				name.address + " already exists", true},
+				name.address + " is what is copied and where it would go", true},
+			{"a preview of a copy onto itself", "s3.object.copy", runObjectCopy, true,
+				map[string]any{"dest-key": name.key}, bucketContents{},
+				name.address + " is what is copied and where it would go", true},
+			{"rename onto itself", "s3.object.rename", runObjectRename, false,
+				map[string]any{"dest-key": name.key}, bucketContents{taken: true},
+				name.address + " is what is moved and where it would go", true},
 			{"a preview of rename", "s3.object.rename", runObjectRename, true, map[string]any{"dest-key": "moved"},
-				bucketContents{}, "would move " + name.address + " to test-bucket/moved", false},
+				bucketContents{}, "would move " + name.address + " to test-bucket/moved" + unlessTaken, false},
 			{"rename", "s3.object.rename", runObjectRename, false, map[string]any{"dest-key": "moved"},
 				bucketContents{}, "moved " + name.address + " to test-bucket/moved", false},
 			{"rename that could not remove its source", "s3.object.rename", runObjectRename, false,
@@ -494,11 +503,11 @@ func TestADestinationIsNamedByAnAddressAsTheSourceIs(t *testing.T) {
 			isErr  bool
 		}{
 			{"a preview of copy", "s3.object.copy", runObjectCopy, true, bucketContents{},
-				"would copy test-bucket/src to " + name.address, false},
+				"would copy test-bucket/src to " + name.address + unlessTaken, false},
 			{"copy", "s3.object.copy", runObjectCopy, false, bucketContents{},
 				"copied test-bucket/src to " + name.address, false},
 			{"a preview of rename", "s3.object.rename", runObjectRename, true, bucketContents{},
-				"would move test-bucket/src to " + name.address, false},
+				"would move test-bucket/src to " + name.address + unlessTaken, false},
 			{"rename", "s3.object.rename", runObjectRename, false, bucketContents{},
 				"moved test-bucket/src to " + name.address, false},
 			{"rename that could not remove its source", "s3.object.rename", runObjectRename, false,
@@ -547,6 +556,23 @@ func TestTheRemovalAHintOffersStillQuotesTheKeyForTheShell(t *testing.T) {
 	}
 	if strings.ContainsAny(verr.Hint, "\x1b\n") || !strings.Contains(verr.Hint, "rta s3 object rm") {
 		t.Errorf("hint = %q, want a removal line with the key spelled for a shell", verr.Hint)
+	}
+}
+
+// The hint for a taken destination is the command that removes it, and where the
+// destination is the source that command removes the only copy there is.
+func TestACopyOntoItselfIsNotToldToRemoveTheObject(t *testing.T) {
+	srv := serveNames(t, bucketContents{taken: true})
+	for id, run := range map[string]plugin.Handler{"s3.object.copy": runObjectCopy, "s3.object.rename": runObjectRename} {
+		_, err := run(context.Background(), reqFor(t, id, endpointOf(t, srv),
+			map[string]any{"bucket": "test-bucket", "key": plainKey, "dest-key": plainKey}))
+		var verr *view.Error
+		if !errors.As(err, &verr) {
+			t.Fatalf("%s: err = %v, want a refusal", id, err)
+		}
+		if strings.Contains(verr.Hint, "object rm") || !strings.Contains(verr.Hint, "--dest-key") {
+			t.Errorf("%s: hint = %q, want another destination and no removal", id, verr.Hint)
+		}
 	}
 }
 

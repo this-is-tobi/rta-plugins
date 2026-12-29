@@ -50,6 +50,30 @@ func refusingS3(t *testing.T, status int, code, bucket, key string) string {
 	return endpointOf(t, srv)
 }
 
+// withoutBucket is a server that holds every bucket but the one named, and
+// whose refusal of a copy does not say which of the two is missing: rustfs
+// answers so.
+func withoutBucket(missing string) func(*testing.T) string {
+	return func(t *testing.T) string {
+		t.Helper()
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			bucket, key, _ := strings.Cut(strings.Trim(r.URL.Path, "/"), "/")
+			switch {
+			case r.Method == http.MethodHead && key == "" && bucket != missing:
+				w.WriteHeader(http.StatusOK)
+			case r.Method == http.MethodHead:
+				w.WriteHeader(http.StatusNotFound)
+			default:
+				w.Header().Set("Content-Type", "application/xml")
+				w.WriteHeader(http.StatusNotFound)
+				_, _ = w.Write([]byte(`<Error><Code>NoSuchBucket</Code><Message>refused</Message></Error>`))
+			}
+		}))
+		t.Cleanup(srv.Close)
+		return endpointOf(t, srv)
+	}
+}
+
 // goneOnceListed lists one key in test-bucket and answers its GET with
 // NoSuchKey: an object a download's listing found and that was removed before
 // it was fetched.
@@ -187,6 +211,26 @@ func TestARefusalOfOneInputNamesIt(t *testing.T) {
 			endpoint: refusing(http.StatusNotFound, "NoSuchBucket", "elsewhere", ""),
 			values:   given(map[string]any{"bucket": "shop", "key": "k", "dest-bucket": "elsewhere", "dest-key": "k2"}),
 			code:     "s3.bucket.notfound", input: "dest-bucket"},
+		{name: "a destination bucket the answer does not name", id: "s3.object.copy",
+			endpoint: withoutBucket("elsewhere"),
+			values:   given(map[string]any{"bucket": "shop", "key": "k", "dest-bucket": "elsewhere", "dest-key": "k2"}),
+			code:     "s3.bucket.notfound", input: "dest-bucket"},
+		{name: "a destination bucket the answer does not name", id: "s3.object.rename",
+			endpoint: withoutBucket("elsewhere"),
+			values:   given(map[string]any{"bucket": "shop", "key": "k", "dest-bucket": "elsewhere", "dest-key": "k2"}),
+			code:     "s3.bucket.notfound", input: "dest-bucket"},
+		{name: "a source bucket the answer does not name", id: "s3.object.copy",
+			endpoint: withoutBucket("shop"),
+			values:   given(map[string]any{"bucket": "shop", "key": "k", "dest-bucket": "elsewhere", "dest-key": "k2"}),
+			code:     "s3.bucket.notfound", input: "bucket"},
+		{name: "itself for a destination", id: "s3.object.copy",
+			endpoint: served(bucketContents{taken: true}),
+			values:   given(map[string]any{"bucket": "test-bucket", "key": "k", "dest-key": "k"}),
+			code:     "s3.copy.same", input: "dest-key"},
+		{name: "itself for a destination, bucket and all", id: "s3.object.rename",
+			endpoint: served(bucketContents{taken: true}),
+			values:   given(map[string]any{"bucket": "test-bucket", "key": "k", "dest-bucket": "test-bucket", "dest-key": "k"}),
+			code:     "s3.rename.same", input: "dest-key"},
 		{name: "a destination that is taken", id: "s3.object.copy",
 			endpoint: served(bucketContents{taken: true}),
 			values:   given(map[string]any{"bucket": "test-bucket", "key": "k", "dest-key": "k2"}),
