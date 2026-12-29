@@ -413,10 +413,10 @@ func keyGetCapability() plugin.Capability {
 		// top of it was a grant that bought an agent ••••••.
 		Reveals: true,
 		Description: "The value at one key, whatever its type: a string as itself, a hash as " +
-			"its fields, a list, set or sorted set as its members — bounded, and it says " +
-			"when it stopped.\n\n" +
-			"**What it holds comes back as stored, on every surface** — a hash's field values and a " +
-			"collection's members included, none of it masked, and an agent holding a grant for " +
+			"its fields, a list, set or sorted set as its members, a stream as its newest entries " +
+			"with the consumer groups that read it — bounded, and it says when it stopped.\n\n" +
+			"**What it holds comes back as stored, on every surface** — the field values of a hash or a " +
+			"stream and a collection's members included, none of it masked, and an agent holding a grant for " +
 			"the key has it in its context from then on. The read tier — redis.key.list and " +
 			"redis.key.tree — shows names, types and TTLs instead, which is usually the question " +
 			"and costs none of this.\n\n" +
@@ -427,7 +427,8 @@ func keyGetCapability() plugin.Capability {
 			"keeps tokens and a cache keeps whatever the application cached, so reading an " +
 			"arbitrary key can be reading somebody's session.",
 		Agent: "The value at one key, whatever its type: a string as itself, a hash as its fields, a list, set " +
-			"or sorted set as its members, bounded, and it says when it stopped. `key` is the exact key. " +
+			"or sorted set as its members, a stream as its newest entries and its consumer groups; bounded, and " +
+			"it says when it stopped. `key` is the exact key. " +
 			"Needs a grant naming the key.",
 		Run: func(ctx context.Context, req plugin.Request) (view.View, error) {
 			return withClient(ctx, req, func(ctx context.Context, c *client) (view.View, error) {
@@ -527,9 +528,11 @@ func keyGetView(ctx context.Context, c *client, req plugin.Request) (view.View, 
 			items = append(items, written(p[0])+" ("+p[1]+")")
 		}
 		return collectionView(pairs, items, c.count(ctx, "ZCARD", key)), nil
+	case "stream":
+		return streamView(ctx, c, key, pairs)
 	default:
 		return nil, view.Errorf("redis.key.type", "%s is a %s, which this does not render", quotedName(key), typ.text()).
-			WithHint("streams and modules' own types need their own client")
+			WithHint("modules' own types need their own client")
 	}
 	pairs = append(pairs, valueLine("value", value))
 	return view.KeyValue{Pairs: pairs}, nil
@@ -577,35 +580,52 @@ func (c *client) count(ctx context.Context, command, key string) int64 {
 	return n.num
 }
 
+// bound is what a key's answer says of how much of it is there: how many it holds,
+// what is shown of them, and whether that is less than all. total is 0 where they
+// were not counted.
+type bound struct {
+	says, shown string
+	total       int64
+	cut         bool
+}
+
+// boundOf holds read items, asked for with one past maxValueItems, against how many the
+// server says there are.
+//
+// A total below the items read is no count of them (count), or one of a key that
+// changed between the two calls. What was read is then all there is, or a part
+// of more than was asked for.
+func boundOf(read int, total int64, which, nouns string) bound {
+	b := bound{total: total, cut: read > maxValueItems}
+	if total < int64(read) {
+		if b.cut {
+			return bound{cut: true, says: fmt.Sprintf("more than %d", maxValueItems),
+				shown: fmt.Sprintf("the %s %d %s are shown; there are more", which, maxValueItems, nouns)}
+		}
+		b.total = int64(read)
+	}
+	b.says = strconv.FormatInt(b.total, 10)
+	b.shown = fmt.Sprintf("the %s %d of %d %s are shown", which, maxValueItems, b.total, nouns)
+	return b
+}
+
 // collectionView is a list, set or sorted set: the metadata pairs, then the
 // members as rows, bounded and honest about the bound.
-//
-// A total below the members read is no count of them (count), or one of a key that
-// changed between the two calls. What was read is then all there is, or the first
-// of more than was asked for.
 func collectionView(meta []view.Pair, items []string, total int64) view.View {
-	truncated, counted := len(items) > maxValueItems, true
-	if total < int64(len(items)) {
-		total, counted = int64(len(items)), !truncated
-	}
-	if truncated {
+	held := boundOf(len(items), total, "first", "members")
+	if held.cut {
 		items = items[:maxValueItems]
 	}
-	says, shown := strconv.FormatInt(total, 10), fmt.Sprintf("the first %d of %d members are shown", maxValueItems, total)
-	if !counted {
-		total = 0
-		says, shown = fmt.Sprintf("more than %d", maxValueItems), fmt.Sprintf("the first %d members are shown; there are more", maxValueItems)
-	}
-	meta = append(meta, view.Pair{Key: "members", Value: says})
+	meta = append(meta, view.Pair{Key: "members", Value: held.says})
 	t := view.Table{Columns: []view.Column{{Name: "Member"}}}
 	for _, it := range items {
 		t.Rows = append(t.Rows, []string{it})
 	}
-	t.Total = int(total)
-	if truncated {
+	t.Total = int(held.total)
+	if held.cut {
 		// Said beside the members, not as one of them.
 		t.Warnings = append(t.Warnings, view.Error{Code: "redis.key.members.partial",
-			Message: shown,
+			Message: held.shown,
 			Hint:    "redis-cli reads the rest"})
 	}
 	return view.Sections{Items: []view.Section{

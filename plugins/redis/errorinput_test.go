@@ -88,7 +88,7 @@ func TestARefusalOfOneInputNamesIt(t *testing.T) {
 	srv := newFakeServer(t, map[string]string{
 		"SELECT 20":   "-ERR DB index is out of range\r\n",
 		"TYPE absent": "+none\r\n", "TTL absent": ":-2\r\n",
-		"TYPE events": "+stream\r\n", "TTL events": ":-1\r\n",
+		"TYPE events": "+vectorset\r\n", "TTL events": ":-1\r\n",
 		"TYPE elsewhere": "-MOVED 3999 10.0.0.2:6379\r\n",
 	})
 	answering := func(answers map[string]string) string { return newFakeServer(t, answers).addr() }
