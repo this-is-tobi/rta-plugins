@@ -76,6 +76,12 @@ var provisionable = map[string][]policyRule{
 	"kube.pod.list": {
 		{APIGroups: []string{""}, Resources: []string{"pods"}, Verbs: []string{"get", "list"}},
 	},
+	// The events are half of what the page is read for: without the second rule it comes
+	// with a warning in their place.
+	"kube.pod.show": {
+		{APIGroups: []string{""}, Resources: []string{"pods"}, Verbs: []string{"get"}},
+		{APIGroups: []string{""}, Resources: []string{"events"}, Verbs: []string{"get", "list"}},
+	},
 	"kube.deployment.list": {
 		{APIGroups: []string{"apps"}, Resources: []string{"deployments"}, Verbs: []string{"get", "list"}},
 	},
