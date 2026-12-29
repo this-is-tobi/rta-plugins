@@ -85,7 +85,15 @@ type schemaTable struct {
 	// foreign holds FOREIGN KEY definitions, emitted as ALTER after every
 	// table so that a cycle between two tables is not an ordering problem.
 	foreign []string
-	indexes []string
+	indexes []schemaIndex
+}
+
+// schemaIndex is one index of a table. A failed CREATE INDEX CONCURRENTLY
+// leaves one behind that no query uses and that, unique, vouches for nothing
+// already in the table; its definition reads like any other's.
+type schemaIndex struct {
+	def     string
+	invalid bool
 }
 
 // dropped counts what the structure rule left out, per kind. Every field
@@ -94,9 +102,11 @@ type schemaTable struct {
 type dropped struct {
 	defaults int
 	checks   int
+	excludes int
 	indexes  int
 	views    int
 	matviews int
+	foreign  int
 	routines int
 	triggers int
 	// truncated is a flag rather than a count on purpose: the walk reads one
@@ -108,7 +118,24 @@ type dropped struct {
 
 func runSchema(ctx context.Context, req plugin.Request) (view.View, error) {
 	return withConn(ctx, req, func(ctx context.Context, conn *pgx.Conn) (view.View, error) {
-		return schemaDDL(ctx, conn, req)
+		var out view.View
+		err := readOnly(ctx, conn, func(tx pgx.Tx) error {
+			// PostgreSQL leaves the schema off a name its search path reaches, so
+			// a key of billing.orders to public.users read REFERENCES users(id)
+			// beside a billing.users that is another table. With no path every
+			// name comes with its schema, which is how pg_dump asks. Local to the
+			// transaction, so a pooler's connection goes back as it was.
+			if _, err := tx.Exec(ctx, "set local search_path = ''"); err != nil {
+				return err
+			}
+			var err error
+			out, err = schemaDDL(ctx, tx, req)
+			return err
+		})
+		if err != nil {
+			return nil, classify(err, req)
+		}
+		return out, nil
 	})
 }
 
@@ -126,13 +153,13 @@ func unknownSchema(ctx context.Context, q querier, req plugin.Request, schema st
 	if slices.Contains(names, schema) {
 		return nil
 	}
-	e := view.Errorf("pg.schema.missing", "%s has no schema named %q",
+	e := view.Errorf("pg.schema.missing", "%s has no schema named %q that this role may use",
 		req.String("database"), schema).WithInput("schema")
 	if len(names) == 0 {
 		return e.WithHint("this role can see no schemas at all in this database — " +
 			nextCall(req, "pg.status") + " shows which role the connection is using")
 	}
-	return e.WithHint("this database has: " + listedNames(names))
+	return e.WithHint("the schemas this role may use there: " + listedNames(names))
 }
 
 func schemaDDL(ctx context.Context, q querier, req plugin.Request) (view.View, error) {
@@ -288,7 +315,7 @@ func readSchema(ctx context.Context, q querier, schema, only string, limit int) 
 		  join pg_class c on c.oid = con.conrelid
 		  join pg_namespace n on n.oid = c.relnamespace
 		where n.nspname = $1 and c.relname = any($2)
-		  and con.contype in ('p', 'u', 'f', 'c')
+		  and con.contype in ('p', 'u', 'f', 'c', 'x')
 		order by c.relname, con.contype, con.conname`, schema, names)
 	if err != nil {
 		return nil, om, err
@@ -303,6 +330,8 @@ func readSchema(ctx context.Context, q querier, schema, only string, limit int) 
 		switch {
 		case kind == "c":
 			om.checks++
+		case kind == "x":
+			om.excludes++
 		case t == nil:
 		case kind == "f":
 			t.foreign = append(t.foreign, def)
@@ -318,23 +347,31 @@ func readSchema(ctx context.Context, q querier, schema, only string, limit int) 
 	// Indexes, minus the ones a constraint already declared. A partial index
 	// carries a WHERE clause and an expression index carries an expression;
 	// both are counted and neither is drawn.
+	//
+	// The constraint has to be of the kinds that make their index: a foreign
+	// key names one too, the index of the table it points at, and a unique
+	// index somebody's key relied on was then missing from the description,
+	// and counted nowhere.
 	rows, err = q.Query(ctx, `
 		select c.relname, pg_get_indexdef(ix.indexrelid),
-		       ix.indpred is not null or ix.indexprs is not null
+		       ix.indpred is not null or ix.indexprs is not null,
+		       not ix.indisvalid
 		from pg_index ix
 		  join pg_class c on c.oid = ix.indrelid
 		  join pg_class i on i.oid = ix.indexrelid
 		  join pg_namespace n on n.oid = c.relnamespace
 		where n.nspname = $1 and c.relname = any($2)
-		  and not exists (select 1 from pg_constraint pc where pc.conindid = ix.indexrelid)
+		  and not exists (select 1 from pg_constraint pc
+		                  where pc.conindid = ix.indexrelid and pc.contype in ('p', 'u', 'x'))
 		order by c.relname, i.relname`, schema, names)
 	if err != nil {
 		return nil, om, err
 	}
 	for rows.Next() {
-		var table, def string
+		var table string
+		var idx schemaIndex
 		var expr bool
-		if err := rows.Scan(&table, &def, &expr); err != nil {
+		if err := rows.Scan(&table, &idx.def, &expr, &idx.invalid); err != nil {
 			rows.Close()
 			return nil, om, err
 		}
@@ -343,7 +380,7 @@ func readSchema(ctx context.Context, q querier, schema, only string, limit int) 
 			continue
 		}
 		if t := byName[table]; t != nil {
-			t.indexes = append(t.indexes, def)
+			t.indexes = append(t.indexes, idx)
 		}
 	}
 	rows.Close()
@@ -362,13 +399,15 @@ func readSchema(ctx context.Context, q querier, schema, only string, limit int) 
 		     where $2 = '' and n.nspname = $1 and c.relkind = 'v'),
 		  (select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace
 		     where $2 = '' and n.nspname = $1 and c.relkind = 'm'),
+		  (select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace
+		     where $2 = '' and n.nspname = $1 and c.relkind = 'f'),
 		  (select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
 		     where $2 = '' and n.nspname = $1),
 		  (select count(*) from pg_trigger tg
 		     join pg_class c on c.oid = tg.tgrelid
 		     join pg_namespace n on n.oid = c.relnamespace
 		     where n.nspname = $1 and ($2 = '' or c.relname = $2) and not tg.tgisinternal)`, schema, only).
-		Scan(&om.views, &om.matviews, &om.routines, &om.triggers)
+		Scan(&om.views, &om.matviews, &om.foreign, &om.routines, &om.triggers)
 	if err != nil {
 		return nil, om, err
 	}
@@ -474,7 +513,11 @@ func renderDDL(req plugin.Request, schema string, tables []schemaTable, om dropp
 		}
 		b.WriteString("\n")
 		for _, idx := range t.indexes {
-			b.WriteString(writtenOut(idx) + ";\n")
+			b.WriteString(writtenOut(idx.def) + ";")
+			if idx.invalid {
+				b.WriteString(" -- invalid: no query uses it, and it vouches for no row already there")
+			}
+			b.WriteString("\n")
 		}
 		b.WriteString("\n")
 		for _, f := range t.foreign {
@@ -507,9 +550,13 @@ func (d dropped) summary(sf plugin.Surface) string {
 	}
 	add(d.defaults, "default expression", "default expressions")
 	add(d.checks, "check constraint", "check constraints")
+	// An exclusion constraint is operators over expressions, with a predicate
+	// of its own, so it is one of the things counted and not drawn.
+	add(d.excludes, "exclusion constraint", "exclusion constraints")
 	add(d.indexes, "expression or partial index", "expression or partial indexes")
 	add(d.views, "view", "views")
 	add(d.matviews, "materialized view", "materialized views")
+	add(d.foreign, "foreign table", "foreign tables")
 	add(d.routines, "routine", "routines")
 	add(d.triggers, "trigger", "triggers")
 	if d.truncated {

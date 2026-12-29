@@ -156,7 +156,7 @@ func TestTheSchemaDescriptionWritesAnOddNameAsSQLsOwnEscape(t *testing.T) {
 			{name: "my col é", typ: "text"},
 		},
 		keys:    []string{"PRIMARY KEY (id)"},
-		indexes: []string{"CREATE INDEX \"idx\x1b[1m\nx\" ON public.\"esc\x1b[31mred\nline\" USING btree (\"esc\x1b[31mred\nline\")"},
+		indexes: []schemaIndex{{def: "CREATE INDEX \"idx\x1b[1m\nx\" ON public.\"esc\x1b[31mred\nline\" USING btree (\"esc\x1b[31mred\nline\")"}},
 		foreign: []string{"FOREIGN KEY (\"esc\x1b[31mred\nline\") REFERENCES public.\"esc\x1b[31mred\nline\"(id)"},
 	}, {name: plainName, columns: []schemaColumn{{name: "id", typ: "bigint"}}}}
 	body := renderDDL(req(t, map[string]any{"database": "app", "host": "db.internal", "port": 5432}),

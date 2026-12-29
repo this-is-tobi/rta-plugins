@@ -91,7 +91,7 @@ The sessions of the database it connects to, idle ones included, by when their l
 
 Exists because pg.status's "no database named X" hint promises it. A hint naming a command that does not exist is worse than no hint: it sends somebody to type something that fails differently.
 
-The largest first, bounded by `limit`, and it says when it stopped.
+The largest first, bounded by `limit`, and it says when it stopped. A database this role may not connect to is last, with no size: PostgreSQL does not tell it.
 
 | Field                 | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 |-----------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
@@ -443,6 +443,8 @@ The first thing to run. Answers "can I reach it, as whom, and what is it" in one
 | dashboard             | not on the automatic dashboard — it declines to run unasked; \`rta dashboard add pg.status\`, or + on it in the TUI, puts it there, re-run every 30s                                                                                                                                                                                                                                                                                                                           |
 
 ## pg.table.list
+
+Rows is an estimate, PostgreSQL's own: what a vacuum or an analyze counted, and what was written since. It is empty for a table nothing has counted yet, and for a partitioned table, whose rows and size are those of its partitions, listed beside it. Size takes in the indexes and what is stored out of line.
 
 | Field                 | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 |-----------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|

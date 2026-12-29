@@ -272,6 +272,36 @@ func statusWord(text string) view.Grade {
 	return view.GradeOf(text)
 }
 
+// tableListSQL is every table with an estimate of its rows and its size on disk.
+//
+// **n_live_tup alone answers 0 for a table full of rows.** It counts what this
+// server saw written since its counters began, and those begin again at zero
+// after a crash, after pg_stat_reset, after an upgrade, and on a standby, which
+// replays writes and never counts them: there every table of the database read
+// "0 rows". reltuples is the catalogue's own estimate and outlives all four. So
+// the counter is taken where a vacuum or an analyze has set it here, and
+// otherwise the larger of the two, reltuples being the older one where rows
+// arrived since.
+//
+// Where neither knows, on a table that has pages, the cell is left empty: 0
+// would be a statement about it. It is empty for a partitioned table as well,
+// which holds no rows of its own: its partitions are listed with theirs.
+const tableListSQL = `
+	select s.schemaname, s.relname,
+	       case
+	         when c.relkind = 'p' then null
+	         when coalesce(s.last_vacuum, s.last_autovacuum, s.last_analyze, s.last_autoanalyze) is not null
+	           then s.n_live_tup
+	         when c.reltuples <= 0 and s.n_live_tup = 0 and s.n_tup_ins = 0 and pg_relation_size(s.relid) > 0
+	           then null
+	         else greatest(s.n_live_tup, c.reltuples::bigint)
+	       end,
+	       case when c.relkind <> 'p' then pg_total_relation_size(s.relid) end
+	from pg_stat_user_tables s join pg_class c on c.oid = s.relid
+	where ($1 = '' or s.schemaname = $1)
+	order by pg_total_relation_size(s.relid) desc
+	limit $2`
+
 // tableListView lists tables with their row estimates and sizes — pg.table.list
 // and a "largest tables" section of pg.overview at a tighter limit, which is
 // why say is a parameter: see listed.
@@ -279,14 +309,7 @@ func tableListView(ctx context.Context, conn querier, req plugin.Request, say bo
 	// The raw count, which typed shows as rta shows a size and carries as the
 	// size's value; pg_size_pretty's "16 kB" was one more spelling of a size
 	// beside rta's own, and a program reading it had a string to parse.
-	rows, err := conn.Query(ctx, `
-		select schemaname, relname,
-		       n_live_tup,
-		       pg_total_relation_size(relid)
-		from pg_stat_user_tables
-		where ($1 = '' or schemaname = $1)
-		order by pg_total_relation_size(relid) desc
-		limit $2`, req.String("schema"), req.Int("limit")+1)
+	rows, err := conn.Query(ctx, tableListSQL, req.String("schema"), req.Int("limit")+1)
 	if err != nil {
 		return nil, classify(err, req)
 	}
@@ -332,15 +355,24 @@ func describeRow(section string) plugin.Action {
 		Bare: true, Section: section}
 }
 
+// databaseListSQL asks a size only of a database this role may measure, by the
+// two rights pg_database_size itself checks. It raises an error for any other,
+// so one database closed to the role refused the whole list, and a managed
+// server always has one: the provider's own.
+const databaseListSQL = `
+	select datname,
+	       case when has_database_privilege(oid, 'CONNECT')
+	              or pg_has_role(current_user, 'pg_read_all_stats', 'USAGE')
+	            then pg_database_size(oid) end as size,
+	       pg_get_userbyid(datdba)
+	from pg_database
+	where not datistemplate
+	order by size desc nulls last, datname
+	limit $1`
+
 // databaseListView lists databases on this server, with their sizes.
 func databaseListView(ctx context.Context, conn querier, req plugin.Request) (view.View, error) {
-	rows, err := conn.Query(ctx, `
-		select datname, pg_database_size(datname),
-		       pg_get_userbyid(datdba)
-		from pg_database
-		where not datistemplate
-		order by pg_database_size(datname) desc
-		limit $1`, req.Int("limit")+1)
+	rows, err := conn.Query(ctx, databaseListSQL, req.Int("limit")+1)
 	if err != nil {
 		return nil, classify(err, req)
 	}
@@ -466,6 +498,10 @@ func Plugin() plugin.Plugin {
 				Title:    "Tables",
 				Summary:  "List tables with their row estimates and sizes",
 				Keywords: []string{"relations", "disk", "space", "bloat"},
+				Description: "Rows is an estimate, PostgreSQL's own: what a vacuum or an analyze counted, and " +
+					"what was written since. It is empty for a table nothing has counted yet, and for a " +
+					"partitioned table, whose rows and size are those of its partitions, listed beside it. " +
+					"Size takes in the indexes and what is stored out of line.",
 				Examples: []plugin.Example{
 					{Title: "the tables of one schema", Inputs: map[string]any{"schema": "public", "limit": 20}},
 				},
@@ -833,7 +869,8 @@ func Plugin() plugin.Plugin {
 				Description: "Exists because pg.status's \"no database named X\" hint promises it. " +
 					"A hint naming a command that does not exist is worse than no hint: it sends " +
 					"somebody to type something that fails differently.\n\n" +
-					"The largest first, bounded by `limit`, and it says when it stopped.",
+					"The largest first, bounded by `limit`, and it says when it stopped. A database this role " +
+					"may not connect to is last, with no size: PostgreSQL does not tell it.",
 				Run: func(ctx context.Context, req plugin.Request) (view.View, error) {
 					return withConn(ctx, req, func(ctx context.Context, conn *pgx.Conn) (view.View, error) {
 						return databaseListView(ctx, conn, req)
