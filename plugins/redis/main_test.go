@@ -329,7 +329,7 @@ func TestOverviewBlanksTheShareWithoutACeiling(t *testing.T) {
 		t.Fatal(err)
 	}
 	mem := sectionOf(t, v.(view.Sections), "memory").(view.Table)
-	if got := mem.Rows[0]; got[1] != "not set" || got[2] != "-" || !strings.Contains(got[5], "no ceiling") {
+	if got := mem.Rows[0]; got[1] != "not set" || got[2] != "" || !strings.Contains(got[5], "no ceiling") {
 		t.Errorf("memory row without maxmemory = %v", got)
 	}
 }

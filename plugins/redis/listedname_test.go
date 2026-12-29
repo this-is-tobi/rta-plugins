@@ -207,13 +207,13 @@ func TestAClientNameIsShownQuotedAndAnEmptyOneIsStillADash(t *testing.T) {
 	if len(table.Rows) != 3 {
 		t.Fatalf("rows = %v", table.Rows)
 	}
-	for i, want := range []string{`"esc\u001b[31mred\u202e"`, "wörker-1", "-"} {
+	for i, want := range []string{`"esc\u001b[31mred\u202e"`, "wörker-1", ""} {
 		if got := table.Rows[i][2]; got != want {
 			t.Errorf("name of client %d = %q, want %q", i+3, got, want)
 		}
 	}
 	// A program reads each name as the client gave it, and none for a client
-	// that gave none, which is no client called "-".
+	// that gave none, whose cell is empty.
 	if kind := table.Columns[2].Kind; kind != view.KindName {
 		t.Errorf("column %s is %q, want %q", table.Columns[2].Name, kind, view.KindName)
 	}

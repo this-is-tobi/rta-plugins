@@ -644,7 +644,7 @@ func countingSince(in info, now time.Time) string {
 // it, on exactly the server whose memory nobody is watching.
 func memoryTable(in info) view.Table {
 	used, max := in.int("used_memory"), in.int("maxmemory")
-	use := view.Plain("-")
+	var use view.Cell
 	if share, ok := usageShare(used, max); ok {
 		use = view.Number(strconv.FormatFloat(share, 'f', 1, 64)+"%", share)
 	}
@@ -687,7 +687,7 @@ func usageShare(used, max int64) (float64, bool) {
 // AOF is on. A client cannot pull the file; it can say whether one exists.
 func persistenceTable(in info, now time.Time) view.Table {
 	lastSave := time.Unix(in.int("rdb_last_save_time"), 0)
-	age := "-"
+	age := ""
 	if in.int("rdb_last_save_time") > 0 {
 		age = span(now.Sub(lastSave).Truncate(time.Second)) + " ago"
 	}
@@ -697,7 +697,7 @@ func persistenceTable(in info, now time.Time) view.Table {
 		rdbStatus = view.Status("saving", view.GradeRunning)
 	}
 	aof := "off"
-	aofStatus, aofWrite := view.Plain("-"), "-"
+	aofStatus, aofWrite := view.Cell{}, ""
 	if in.get("aof_enabled") == "1" {
 		aof = "on"
 		aofWrite = in.get("aof_last_write_status")
@@ -761,7 +761,7 @@ func keyspaceTable(in info) view.Table {
 	sort.Strings(names)
 	for _, name := range names {
 		f := fieldsOf(ks[name])
-		ttl := "-"
+		ttl := ""
 		if ms, err := strconv.ParseInt(f["avg_ttl"], 10, 64); err == nil && ms > 0 {
 			ttl = span(time.Duration(ms) * time.Millisecond)
 		}
@@ -769,7 +769,7 @@ func keyspaceTable(in info) view.Table {
 	}
 	t.Total = len(t.Rows)
 	if len(t.Rows) == 0 {
-		t.Rows = [][]string{{"-", "0", "0", "-"}}
+		t.Rows = [][]string{{"", "0", "0", ""}}
 		t.Total = 1
 	}
 	return t
@@ -867,8 +867,8 @@ func clientTable(raw string) view.Table {
 			}
 		}
 		// The name the client gave itself, valued as given; a client that gave
-		// none is a dash, and no name a program could read.
-		name := view.Plain("-")
+		// none has none here either.
+		var name view.Cell
 		if f["name"] != "" {
 			name = view.Name(f["name"])
 		}
@@ -1019,7 +1019,7 @@ func nodesTable(raw string, positions map[string]position) view.Table {
 		if f[7] != "connected" {
 			health = "down — link " + f[7]
 		}
-		offset, behind := "-", view.Plain("-")
+		offset, behind := "", view.Cell{}
 		if pos, ok := positions[f[0]]; ok {
 			offset = strconv.FormatInt(pos.offset, 10)
 			if pos.replica && pos.behind >= 0 {
@@ -1029,11 +1029,11 @@ func nodesTable(raw string, positions map[string]position) view.Table {
 				health = "pending — loading its dataset"
 			}
 		}
-		replicaOf := "-"
+		replicaOf := ""
 		if f[3] != "-" {
 			replicaOf = f[3][:min(8, len(f[3]))]
 		}
-		slots := "-"
+		slots := ""
 		if len(f) > 8 {
 			slots = strings.Join(f[8:], " ")
 		}

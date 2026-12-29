@@ -212,7 +212,7 @@ func ttlText(ttl int64) string {
 	case ttl == -2:
 		return "gone"
 	case ttl < 0:
-		return "-"
+		return ""
 	default:
 		return span(time.Duration(ttl) * time.Second)
 	}

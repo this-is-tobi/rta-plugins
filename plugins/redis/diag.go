@@ -131,7 +131,7 @@ func slowlogView(ctx context.Context, c *client, req plugin.Request) (view.View,
 		if len(e.items) < 4 {
 			continue
 		}
-		client, name := "-", ""
+		var client, name string
 		if len(e.items) > 4 {
 			client = e.items[4].text()
 		}
