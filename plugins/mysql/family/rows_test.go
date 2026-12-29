@@ -61,6 +61,10 @@ func answerFor(q string) fakeResult {
 			return r.result
 		}
 	}
+	if strings.Contains(q, "TABLE_TYPE IN ('VIEW', 'SEQUENCE')") {
+		// Asked beside the columns of a schema, which is what the answer given is.
+		return fakeResult{columns: []string{"TABLE_NAME", "TABLE_TYPE"}}
+	}
 	return fakeResult{columns: fakeAnswer.columns, rows: fakeAnswer.rows, err: fakeAnswer.err}
 }
 

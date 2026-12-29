@@ -1,6 +1,7 @@
 package family
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"strings"
@@ -200,8 +201,9 @@ func schemaCapability() plugin.Capability {
 			"Names and types only, never a value. That is what keeps it in the read tier — an " +
 			"agent that can describe a database still cannot read one row of it, and " + engine.NS + ".query " +
 			"is where rows live.\n\n" +
-			"Name one table to expand only that one, which is also how to see a database too " +
-			"large to draw whole.",
+			"Views and sequences are counted and not drawn. Name one to see its columns, or one " +
+			"table to expand only that one, which is also how to see a database too large to draw " +
+			"whole.",
 		Run: func(ctx context.Context, req plugin.Request) (view.View, error) {
 			return withDB(ctx, req, func(ctx context.Context, db *sql.DB) (view.View, error) {
 				return schemaTree(ctx, db, req)
@@ -304,19 +306,69 @@ func partialListing(code, schema, what string) view.Error {
 	}
 }
 
+// otherKinds is what a schema holds in INFORMATION_SCHEMA.COLUMNS beside its tables:
+// its views, and MariaDB's sequences, which it keeps as a table of one row. Each is
+// named with its kind.
+//
+// Asked for by those two names and not as whatever is no BASE TABLE: MariaDB calls a
+// table that keeps its history SYSTEM VERSIONED, and INFORMATION_SCHEMA's own are
+// SYSTEM VIEWs, which are all there is of it to describe.
+func otherKinds(ctx context.Context, db *sql.DB, schema string) (map[string]string, error) {
+	rows, err := db.QueryContext(ctx, `
+		SELECT TABLE_NAME, TABLE_TYPE FROM INFORMATION_SCHEMA.TABLES
+		 WHERE TABLE_SCHEMA = ? AND TABLE_TYPE IN ('VIEW', 'SEQUENCE')`, schema)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	kinds := map[string]string{}
+	for rows.Next() {
+		var name, kind string
+		if err := rows.Scan(&name, &kind); err != nil {
+			return nil, err
+		}
+		kinds[name] = strings.ToLower(kind)
+	}
+	return kinds, rows.Err()
+}
+
+// notShown is the count of them for the line of the schema, where a description that
+// left them out in silence would read as a schema that has none.
+func notShown(kinds map[string]string) string {
+	counts := map[string]int{}
+	for _, kind := range kinds {
+		counts[kind]++
+	}
+	var parts []string
+	for _, kind := range []string{"view", "sequence"} {
+		if n := counts[kind]; n > 0 {
+			parts = append(parts, format.CountOf(n, kind))
+		}
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return " — not shown: " + strings.Join(parts, ", ")
+}
+
 func schemaTree(ctx context.Context, db *sql.DB, req plugin.Request) (view.View, error) {
 	schema, verr := schemaOf(req)
 	if verr != nil {
 		return nil, verr
+	}
+	kinds, err := otherKinds(ctx, db, schema)
+	if err != nil {
+		return nil, classify(err, req)
 	}
 
 	// One query for every column of every table, rather than one query per
 	// table. A schema with two hundred tables would otherwise cost two hundred
 	// round trips to draw, which is the difference between a call somebody
 	// makes and one they learn to avoid.
+	only := req.String("table")
 	args := []any{schema}
 	where := "c.TABLE_SCHEMA = ?"
-	if only := req.String("table"); only != "" {
+	if only != "" {
 		where += " AND c.TABLE_NAME = ?"
 		args = append(args, only)
 	}
@@ -343,6 +395,9 @@ func schemaTree(ctx context.Context, db *sql.DB, req plugin.Request) (view.View,
 		if err := rows.Scan(&table, &c.name, &c.dataType, &nullable, &c.key, &c.extra); err != nil {
 			return nil, classify(err, req)
 		}
+		if kinds[table] != "" && only == "" {
+			continue
+		}
 		c.nullable = nullable == "YES"
 		if _, seen := byTable[table]; !seen {
 			order = append(order, table)
@@ -353,8 +408,8 @@ func schemaTree(ctx context.Context, db *sql.DB, req plugin.Request) (view.View,
 		return nil, classify(err, req)
 	}
 
-	if len(order) == 0 {
-		if only := req.String("table"); only != "" {
+	if len(order) == 0 && (only != "" || len(kinds) == 0) {
+		if only != "" {
 			return nil, view.Errorf(engine.NS+".table.notfound", "no table %q in %q", only, schema).
 				WithHint(nextCall(req, engine.NS+".table.list", plugin.Arg{Name: "schema", Value: schema}) +
 					" shows what is there").WithInput("table")
@@ -379,12 +434,19 @@ func schemaTree(ctx context.Context, db *sql.DB, req plugin.Request) (view.View,
 			Label:  listed(table),
 			Detail: format.CountOf(len(cols), "column"),
 		}
+		if kind := kinds[table]; kind != "" {
+			node.Detail = kind + ", " + node.Detail
+		}
 		for _, c := range cols {
 			node.Children = append(node.Children, view.Node{Label: listed(c.name), Detail: columnDetail(c)})
 		}
 		root.Children = append(root.Children, node)
 	}
-	root.Detail = format.CountOf(len(order), "table")
+	if only == "" {
+		root.Detail = format.CountOf(len(order), "table") + notShown(kinds)
+	} else {
+		root.Detail = format.CountOf(len(order), cmp.Or(kinds[order[0]], "table"))
+	}
 	tree := view.Tree{Roots: []view.Node{root}}
 	// A Tree has nowhere to carry a caveat, so one is wrapped the way
 	// plugins/kube's quotaView wraps its table: the shape changes only when
@@ -392,7 +454,7 @@ func schemaTree(ctx context.Context, db *sql.DB, req plugin.Request) (view.View,
 	//
 	// Only for the whole-schema view. Where one table was named and found,
 	// nothing about this answer is partial.
-	if req.String("table") == "" && !schemaFullyVisible(ctx, db, schema) {
+	if only == "" && !schemaFullyVisible(ctx, db, schema) {
 		return view.Sections{
 			Items:    []view.Section{{ID: "schema", Title: listed(schema), View: tree}},
 			Warnings: []view.Error{partialListing(engine.NS+".schema.partial", schema, "this shape")},

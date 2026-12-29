@@ -288,7 +288,7 @@ The shape of a database as a tree: every table, its columns with their types and
 
 Names and types only, never a value. That is what keeps it in the read tier — an agent that can describe a database still cannot read one row of it, and mysql.query is where rows live.
 
-Name one table to expand only that one, which is also how to see a database too large to draw whole.
+Views and sequences are counted and not drawn. Name one to see its columns, or one table to expand only that one, which is also how to see a database too large to draw whole.
 
 | Field                 | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 |-----------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|

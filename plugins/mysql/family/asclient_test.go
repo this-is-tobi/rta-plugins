@@ -55,3 +55,55 @@ func TestADoubleIsWrittenAsTheClientWritesIt(t *testing.T) {
 		}
 	}
 }
+
+// INFORMATION_SCHEMA.COLUMNS has the columns of a view and of a sequence beside a
+// table's, and each was drawn as one and counted as one.
+func TestASchemasViewsAndSequencesAreCountedAndNotDrawn(t *testing.T) {
+	columns := []string{"TABLE_NAME", "COLUMN_NAME", "COLUMN_TYPE", "IS_NULLABLE", "COLUMN_KEY", "EXTRA"}
+	column := func(table, name string) []driver.Value { return []driver.Value{table, name, "bigint", "NO", "", ""} }
+	kinds := route("TABLE_TYPE IN ('VIEW', 'SEQUENCE')", []string{"TABLE_NAME", "TABLE_TYPE"},
+		[][]driver.Value{{"recent", "VIEW"}, {"late", "VIEW"}, {"numbers", "SEQUENCE"}})
+	describe := func(rows [][]driver.Value, values map[string]any) view.Node {
+		t.Helper()
+		db := fakeDB(t, columns, rows)
+		fakeRoutes = []struct {
+			match  string
+			result fakeResult
+		}{kinds}
+		t.Cleanup(func() { fakeRoutes = nil })
+		values["schema"] = "shop"
+		v, err := schemaTree(context.Background(), db, req(t, "mysql.schema", values))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s, wrapped := v.(view.Sections); wrapped {
+			v = s.Items[0].View
+		}
+		return v.(view.Tree).Roots[0]
+	}
+
+	all := [][]driver.Value{column("late", "id"), column("numbers", "start_value"), column("orders", "id"),
+		column("recent", "id"), column("users", "id")}
+	root := describe(all, map[string]any{"limit": 2})
+	if len(root.Children) != 2 || root.Children[0].Label != "orders" || root.Children[1].Label != "users" {
+		t.Errorf("the schema draws %+v, want its two tables, which the limit holds", root.Children)
+	}
+	if want := "2 tables — not shown: 2 views, 1 sequence"; root.Detail != want {
+		t.Errorf("the schema says %q, want %q", root.Detail, want)
+	}
+
+	root = describe([][]driver.Value{column("late", "id")}, map[string]any{})
+	if want := "0 tables — not shown: 2 views, 1 sequence"; root.Detail != want || len(root.Children) != 0 {
+		t.Errorf("a schema of views alone says %q and draws %+v, want %q", root.Detail, root.Children, want)
+	}
+
+	// Named, one is what was asked for, and is said to be what it is.
+	root = describe([][]driver.Value{column("recent", "id")}, map[string]any{"table": "recent"})
+	if len(root.Children) != 1 || root.Children[0].Detail != "view, 1 column" || root.Detail != "1 view" {
+		t.Errorf("a view asked for by name is %+v, want its columns and that it is a view", root)
+	}
+	root = describe([][]driver.Value{column("orders", "id")}, map[string]any{"table": "orders"})
+	if len(root.Children) != 1 || root.Children[0].Detail != "1 column" || root.Detail != "1 table" {
+		t.Errorf("a table asked for by name is %+v, want nothing said of what is beside it", root)
+	}
+}
