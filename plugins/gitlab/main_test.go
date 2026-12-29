@@ -780,6 +780,54 @@ func TestAMergeRequestsPageGradesItsPipelineAndItsConflict(t *testing.T) {
 	}
 }
 
+// What is done has nothing left to merge: its page read "merge status —" and
+// nothing of who merged or closed it, or when.
+func TestAMergeRequestsPageSaysHowItEnded(t *testing.T) {
+	for name, tc := range map[string]struct {
+		facts string
+		want  map[string]string
+	}{
+		"open, and set to merge by itself": {`"state":"opened","detailed_merge_status":"mergeable","merge_user":{"username":"bea"}`,
+			map[string]string{"merge status": "mergeable"}},
+		"merged": {`"state":"merged","merged_at":"2026-12-02T12:00:00+02:00",` +
+			`"merge_user":{"username":"bea"},"merged_by":{"username":"cal"}`,
+			map[string]string{"merged": "2026-12-02T10:00:00Z by bea"}},
+		"merged, of a GitLab without merge_user": {`"state":"merged","merged_at":"2026-12-02T10:00:00Z","merged_by":{"username":"cal"}`,
+			map[string]string{"merged": "2026-12-02T10:00:00Z by cal"}},
+		"merged by nobody GitLab names": {`"state":"merged","merged_at":"2026-12-02T10:00:00Z","merge_user":null`,
+			map[string]string{"merged": "2026-12-02T10:00:00Z"}},
+		"merged by a user with no username": {`"state":"merged","merged_at":"2026-12-02T10:00:00Z","merge_user":{}`,
+			map[string]string{"merged": "2026-12-02T10:00:00Z"}},
+		"merged, with no time said": {`"state":"merged","closed_at":"2026-12-03T10:00:00Z"`, map[string]string{}},
+		"closed without a merge": {`"state":"closed","closed_at":"2026-12-03T10:00:00Z","closed_by":{"username":"dee"}`,
+			map[string]string{"closed": "2026-12-03T10:00:00Z by dee"}},
+		"being merged": {`"state":"locked"`, map[string]string{}},
+	} {
+		srv := fakeGitLab(t, map[string]string{
+			"/projects/g%2Fp/merge_requests/7": `{"iid":7,"title":"t",` + tc.facts + `}`,
+		})
+		v, err := run(t, "gitlab.mr.show", map[string]any{"url": srv.URL, "token": fakeToken, "project": "g/p", "number": 7})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := map[string]string{}
+		for _, p := range v.(view.KeyValue).Pairs {
+			if p.Key == "merge status" || p.Key == "merged" || p.Key == "closed" {
+				got[p.Key] = p.Value
+			}
+		}
+		if !maps.Equal(got, tc.want) {
+			t.Errorf("%s: the page says %v, want %v", name, got, tc.want)
+		}
+		// A username is its owner's to choose, and one can be a word rta grades.
+		for _, key := range []string{"merged", "closed"} {
+			if _, ok := tc.want[key]; ok && lineOf(t, v.(view.KeyValue), key).Status != view.GradePlain {
+				t.Errorf("%s: the line naming who did it is graded by its words", name)
+			}
+		}
+	}
+}
+
 // A pipeline's page is opened to find what failed, and the log says why: L on a
 // job reads it, with the job's own id and the project it is in. log.get names its
 // project in a grant and so takes it from no checkout: a row without that column
