@@ -7,29 +7,29 @@
 #
 # Regenerate with `rta plugin manifest` rather than editing.
 name: terraform
-version: 0.6.8
+version: 0.6.9
 summary: "Terraform and OpenTofu: outputs, state, and drift, read from a working directory"
 homepage: https://github.com/this-is-tobi/rta-plugins/tree/main/plugins/terraform
 platforms:
 - os: darwin
   arch: amd64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fterraform%2Fv0.6.8/rta-plugin-terraform_0.6.8_darwin_amd64.tar.gz
-  sha256: 94edce7e7d7c8b32ce5f70c967b00a5290cfe76314fc129561662bbacc8dfafb
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fterraform%2Fv0.6.9/rta-plugin-terraform_0.6.9_darwin_amd64.tar.gz
+  sha256: 7c9dfdf93e1bd0b5a6d884b99432cee508a5b2d3919973549fe5d9c8253f8225
   bin: rta-plugin-terraform
 - os: darwin
   arch: arm64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fterraform%2Fv0.6.8/rta-plugin-terraform_0.6.8_darwin_arm64.tar.gz
-  sha256: f1ab60d00aec153b031896a328f08fa6db76d9b37aa97fbaa76ab29d670dbd03
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fterraform%2Fv0.6.9/rta-plugin-terraform_0.6.9_darwin_arm64.tar.gz
+  sha256: 0dadceb5090134cfdd121130c78c1ab95b543b3f0283182f64dc2208ea43b6ee
   bin: rta-plugin-terraform
 - os: linux
   arch: amd64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fterraform%2Fv0.6.8/rta-plugin-terraform_0.6.8_linux_amd64.tar.gz
-  sha256: 5eccddae631dc20b09cd9865ad3074048f43315f64597a83e65d054c5a0d0b29
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fterraform%2Fv0.6.9/rta-plugin-terraform_0.6.9_linux_amd64.tar.gz
+  sha256: 394288b0c64fe6097a3e279b63e367c85aef834e073c70746b295b534769e508
   bin: rta-plugin-terraform
 - os: linux
   arch: arm64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fterraform%2Fv0.6.8/rta-plugin-terraform_0.6.8_linux_arm64.tar.gz
-  sha256: dec9c66e243090a6564089f2ae2deb1bcad7843c951b2b0a9cc883261bc5ea7a
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fterraform%2Fv0.6.9/rta-plugin-terraform_0.6.9_linux_arm64.tar.gz
+  sha256: abcb6b296467b2b72017ff9a7497f265a035a021b92037bedb0bb7326ec8fbbb
   bin: rta-plugin-terraform
 capabilities:
 - id: terraform.overview

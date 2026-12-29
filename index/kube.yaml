@@ -7,29 +7,29 @@
 #
 # Regenerate with `rta plugin manifest` rather than editing.
 name: kube
-version: 0.20.3
-summary: "Read-first Kubernetes: contexts, namespaces, pods, deployments"
+version: 0.21.0
+summary: "Read-first Kubernetes: contexts, namespaces, pods and their logs, workloads and their restart, services"
 homepage: https://github.com/this-is-tobi/rta-plugins/tree/main/plugins/kube
 platforms:
 - os: darwin
   arch: amd64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fkube%2Fv0.20.3/rta-plugin-kube_0.20.3_darwin_amd64.tar.gz
-  sha256: f42b41fe22bf5ecd295c78c11ba3f877610e09472a9b5f141b452bbc3e41370a
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fkube%2Fv0.21.0/rta-plugin-kube_0.21.0_darwin_amd64.tar.gz
+  sha256: 1f8119024468cff746c40d8b449432048a3a914c28ed450c7c686301b4399f91
   bin: rta-plugin-kube
 - os: darwin
   arch: arm64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fkube%2Fv0.20.3/rta-plugin-kube_0.20.3_darwin_arm64.tar.gz
-  sha256: d7428a8ab3834502c3f63c4c9c5b55263f2780a2bb82dcbfa8b64eb48506787e
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fkube%2Fv0.21.0/rta-plugin-kube_0.21.0_darwin_arm64.tar.gz
+  sha256: aaf80c912bdd2b22c635fbb9c61ffa651e19476ef75886a5bf1b462805fc0acd
   bin: rta-plugin-kube
 - os: linux
   arch: amd64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fkube%2Fv0.20.3/rta-plugin-kube_0.20.3_linux_amd64.tar.gz
-  sha256: 845f82472cad3328d2dc48dde95f4b0210b424602455c5cf5208b888c4724a3e
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fkube%2Fv0.21.0/rta-plugin-kube_0.21.0_linux_amd64.tar.gz
+  sha256: 9177f52bd41334d89253a15aa7a4e3c3c45315bf6d77ad27b6568b457dda72ce
   bin: rta-plugin-kube
 - os: linux
   arch: arm64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fkube%2Fv0.20.3/rta-plugin-kube_0.20.3_linux_arm64.tar.gz
-  sha256: 24ed69012ee3668549a8d0ae9bede252b1498fa81e6919cd7f22bad7c3db652a
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fkube%2Fv0.21.0/rta-plugin-kube_0.21.0_linux_arm64.tar.gz
+  sha256: efd389738b7a1616b0731e9f3efef6385f34833bae78798276744fc1d29368a8
   bin: rta-plugin-kube
 capabilities:
 - id: kube.context.list
@@ -48,8 +48,20 @@ capabilities:
 - id: kube.pod.list
   summary: Pods in one namespace or several, with readiness, restarts and age
   safety: read
+- id: kube.pod.show
+  summary: "One pod in detail: why it is not serving, its containers, conditions, volumes and last events"
+  safety: read
 - id: kube.deployment.list
   summary: Deployments in one namespace or several, with how many replicas are actually ready
+  safety: read
+- id: kube.workload.list
+  summary: Deployments, StatefulSets, DaemonSets, Jobs and CronJobs, and whether each runs as it is meant to
+  safety: read
+- id: kube.service.list
+  summary: Services in one namespace or several, with their ports and how many endpoints are ready behind each
+  safety: read
+- id: kube.ingress.list
+  summary: Which host and path leads to which Service, one row for each path of each Ingress
   safety: read
 - id: kube.event.list
   summary: What the cluster is complaining about, oldest-running problems still visible
@@ -78,6 +90,14 @@ capabilities:
 - id: kube.overview
   summary: "One cluster at a glance: its verdict, and what is not healthy"
   safety: read
+- id: kube.log.get
+  summary: The last lines of one container's log, or of its run before the last restart
+  safety: write
+  grant: true
+- id: kube.rollout.restart
+  summary: Replace the pods of one Deployment, StatefulSet or DaemonSet by its own rolling update
+  safety: write
+  grant: true
 - id: kube.context.set
   summary: Switch this machine's current kubeconfig context
   safety: write
