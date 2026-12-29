@@ -84,7 +84,7 @@ func TestEveryListOfNamespacesCompletesOnAPress(t *testing.T) {
 	want := []string{
 		"kube.cert.list", "kube.deployment.list", "kube.event.list", "kube.metrics.pod", "kube.namespace.list",
 		"kube.overview", "kube.pod.list", "kube.pvc.list", "kube.pvc.usage", "kube.quota.list",
-		"kube.serviceaccount.list", "kube.workload.list",
+		"kube.service.list", "kube.serviceaccount.list", "kube.workload.list",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("the capabilities that take a list of namespaces are %v, want %v", got, want)

@@ -122,6 +122,11 @@ var listCases = []listCase{
 				c.failInWith(t, k.resource, ns, stderr)
 			}
 		}},
+	{id: "kube.service.list", reason: "service", run: runServiceList, resource: "services", calls: 2,
+		seed: func(t *testing.T, c *scriptedCluster, ns string) {
+			c.listIn(t, "services", ns, clusterService(t, ns, ns))
+		},
+		failWith: failList("services")},
 	{id: "kube.event.list", reason: "message", run: runEventList, resource: "events", calls: 1,
 		seed: func(t *testing.T, c *scriptedCluster, ns string) {
 			c.listIn(t, "events", ns, eventFx(t, ns, ns+"-0"))
