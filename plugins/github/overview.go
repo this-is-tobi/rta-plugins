@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -37,25 +36,29 @@ func overviewCapability() plugin.Capability {
 			"could not be read or under a tenth of the hour's request budget left. What waits on you changes no " +
 			"colour. A line with nothing to say is left out, and the budget is said only when it is nearly spent.\n\n" +
 			"With `repo`, a line named for its default branch, `ok` or each red workflow and since when (`at " +
-			"least` where no run that passed is among the fifty read), and `incidents`, its open issues carrying " +
-			"`incident-label`, read from `incident-repo` when they are filed there. With a token, across every " +
-			"repository it sees: `reviews` waiting on you and how long ago the oldest was opened, `my PRs` in " +
-			"conflict, red or ready to merge, of the thirty last updated, and the issues `assigned` to you. " +
-			"With neither there is nothing to read, and a tile says what would fill it in.\n\n" +
+			"least` where no run that passed is among the fifty read), `incidents`, its open issues carrying " +
+			"`incident-label`, read from `incident-repo` when they are filed there, and `open`, how many pull " +
+			"requests and issues it has. With a token, across every repository it sees: `reviews` waiting on you " +
+			"and how long ago the oldest was opened, `my PRs` in conflict, red or ready to merge, of the thirty " +
+			"last updated, and the issues `assigned` to you. With neither there is nothing to read, and a tile " +
+			"says what would fill it in.\n\n" +
 			"`detail` is the page: those lines, the account, then the list behind each, `limit` rows of it and how " +
-			"many there are in all, the five most recently updated other issues, and the repository's facts. A red " +
+			"many there are in all, the five most recently updated other issues, and the repository's facts. The " +
+			"list behind `open` is the repository's pull requests, whoever opened them, the last updated first. A red " +
 			"workflow names the commit that broke it, a pull request of yours its checks, review and merge, and " +
 			"enter opens a row; R on a red workflow runs its failed jobs again, once you have said so. A fine-grained token cannot be given the checks of a private repository, and that " +
 			"column says so.\n\n" +
-			"A refresh of the tile spends two requests of the hour's budget, one point of GraphQL's and three of the " +
-			"thirty searches a minute a token has; the page spends five searches. A server that refuses the " +
-			"GraphQL query costs one request more, and leaves out only your own pull requests.",
+			"A refresh of the tile spends two requests of the hour's budget, one point of GraphQL's and four of the " +
+			"thirty searches a minute a token has; the page spends five searches. Without a token there are ten " +
+			"searches a minute: the tile spends two, the page three. A server that refuses the GraphQL query " +
+			"costs one request more, and leaves out only your own pull requests.",
 		Agent: "Lines: `status` (fail: the default branch is red; warn: an open incident, a line that could not be " +
 			"read, the request budget nearly spent), a line named for `repo`'s default branch (`ok`, or each red " +
 			"workflow and since when), `reviews` waiting on the token's user, `my PRs` in conflict, red or ready to " +
-			"merge, `incidents` (open issues labelled `incident-label`, in `incident-repo` when set), `assigned`. " +
-			"None of the user's work is graded. `detail` adds the lists behind them, up to `limit` rows each: " +
-			"`branch`, `review`, `yours`, `incidents`, `assigned`, `issues` (recent), and `repository`'s facts.",
+			"merge, `incidents` (open issues labelled `incident-label`, in `incident-repo` when set), `assigned`, " +
+			"`open` (how many pull requests and issues `repo` has). None of the user's work is graded. `detail` " +
+			"adds the lists behind them, up to `limit` rows each: `branch`, `review`, `yours`, `incidents`, " +
+			"`assigned`, `pulls` (open in `repo`, anyone's), `issues` (recent), and `repository`'s facts.",
 		Run: runOverview,
 		Actions: []plugin.Action{
 			show("github.run.show", "branch", nil),
@@ -64,6 +67,7 @@ func overviewCapability() plugin.Capability {
 			show("github.pr.show", "yours", number),
 			show("github.issue.show", "incidents", number),
 			show("github.issue.show", "assigned", number),
+			show("github.pr.show", "pulls", number),
 			show("github.issue.show", "issues", number),
 		},
 	},
@@ -79,11 +83,11 @@ func overviewCapability() plugin.Capability {
 // runOverview reads one request after another, in the order of the lines. A tile
 // is read again at every refresh for as long as a dashboard is open, so it asks
 // for no more than it shows: the repository and its runs from the hour's budget,
-// one query of GraphQL's, and three searches, for what waits on your review, the
-// incidents and what is assigned to you. The page is two searches more, the
-// recent issues and the count of open pull requests. What is left of the budget
-// is answered for nothing, and the account costs a request only where the query
-// was refused (readMine).
+// one query of GraphQL's, and four searches, for what waits on your review, the
+// incidents, what is assigned to you and the repository's open pull requests.
+// The page is one search more, the recent issues. What is left of the budget is
+// answered for nothing, and the account costs a request only where the query was
+// refused (readMine).
 func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 	return withSession(ctx, req, func(ctx context.Context, s *session) (view.View, error) {
 		var path string
@@ -158,6 +162,10 @@ func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 		if s.token != "" {
 			m.readAssigned(ctx)
 		}
+		var open view.Pair
+		if repo != nil {
+			open = m.readOpen(ctx, listedRepo(path), *repo)
+		}
 		if !req.Bool("detail") {
 			m.readBudget(ctx)
 			if s.token == "" {
@@ -172,7 +180,7 @@ func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 		var facts view.View
 		if repo != nil {
 			m.readRecent(ctx, listedRepo(path), label)
-			facts = s.repositoryFacts(ctx, path, *repo)
+			facts = repositoryFacts(*repo, open)
 		}
 		m.readBudget(ctx)
 		if s.token == "" {
@@ -236,19 +244,13 @@ func (m *morning) readBudget(ctx context.Context) {
 }
 
 // repositoryFacts is the repository at a glance: its name, visibility,
-// default branch, open issues and pull requests, and last push.
-func (s *session) repositoryFacts(ctx context.Context, path string, r repoRep) view.KeyValue {
+// default branch, what is open in it as readOpen counted it, and last push.
+func repositoryFacts(r repoRep, open view.Pair) view.KeyValue {
 	rows := []view.Pair{
 		named("repository", r.FullName),
 		{Key: "visibility", Value: visibility(r)},
 		named("default branch", r.DefaultBranch),
-	}
-	if prs, verr := s.openPRs(ctx, path); verr != nil {
-		rows = append(rows, view.Pair{Key: "open", Value: view.CouldNotRead(verr.Message)})
-	} else {
-		// open_issues_count counts pull requests too; the difference is the issues.
-		rows = append(rows, view.Pair{Key: "open", Value: format.CountOf(r.OpenIssues-prs, "issue") + ", " +
-			format.CountOf(prs, "pull request")})
+		open,
 	}
 	if !r.PushedAt.IsZero() {
 		rows = append(rows, view.Pair{Key: "last push", Value: r.PushedAt.UTC().Format(time.RFC3339)})
@@ -257,13 +259,6 @@ func (s *session) repositoryFacts(ctx context.Context, path string, r repoRep) v
 		rows = append(rows, view.Pair{Key: "archived", Value: "yes"})
 	}
 	return view.KeyValue{Pairs: rows}
-}
-
-// openPRs counts a repository's open pull requests from the search API's
-// total, which answers in one request what listing them would take pages for.
-func (s *session) openPRs(ctx context.Context, path string) (int, *view.Error) {
-	_, total, verr := s.search(ctx, "repo:"+listedRepo(path)+" is:pr is:open", "", "", 1)
-	return total, verr
 }
 
 func unescape(p string) string {

@@ -30,7 +30,8 @@ const (
 
 // morningGitHub is a GitHub holding o/r, whose default branch is main, on a
 // morning with one red workflow, one open incident, two pull requests waiting
-// on ann's review and one issue assigned to her. A search is answered by its
+// on ann's review, one issue assigned to her and three pull requests open in
+// o/r, two of them hers. A search is answered by its
 // q, and one nobody prepared fails the test, so every search a page makes is
 // one a test states; a refused search answers 403, as GitHub answers a
 // fine-grained token without access to what it reads.
@@ -74,7 +75,8 @@ func newMorningGitHub(t *testing.T) *morningGitHub {
 			assignedQ:  searchBody(1, ghIssue(3, "x/y", "a flaky test")),
 			incidentsQ: searchBody(1, ghIssue(9, "o/r", "the database is down")),
 			issuesQ:    searchBody(6, ghIssue(4, "o/r", "a typo"), ghIssue(5, "o/r", "a slow start")),
-			openPRsQ:   searchBody(2),
+			openPRsQ: searchBody(3, by("ann", ghIssue(41, "o/r", "retry the upload")),
+				drafted(ghIssue(7, "o/r", "fix\nthe  probe")), by("ann", ghIssue(44, "o/r", "a newer linter"))),
 		},
 		refused:       map[string]bool{},
 		graphqlStatus: http.StatusOK,
@@ -216,6 +218,11 @@ func drafted(issue map[string]any) map[string]any {
 	return issue
 }
 
+func by(login string, issue map[string]any) map[string]any {
+	issue["user"] = map[string]any{"login": login}
+	return issue
+}
+
 func runsBody(runs ...map[string]any) string {
 	return mustJSON(map[string]any{"total_count": len(runs), "workflow_runs": runs})
 }
@@ -310,11 +317,12 @@ func statusOf(t *testing.T, p view.Sections) string {
 
 func TestTheOverviewIsTheMorningPage(t *testing.T) {
 	page := newMorningGitHub(t).page(nil)
-	if got, want := sectionIDs(page), []string{"summary", "branch", "review", "yours", "incidents", "assigned", "issues", "repository"}; !slices.Equal(got, want) {
+	if got, want := sectionIDs(page), []string{"summary", "branch", "review", "yours", "incidents", "assigned", "pulls", "issues", "repository"}; !slices.Equal(got, want) {
 		t.Fatalf("sections = %v, want %v", got, want)
 	}
 	titles := map[string]string{"summary": "Summary", "review": "Waiting on your review", "yours": "Your pull requests",
-		"assigned": "Assigned to you", "branch": "Failing on main", "incidents": "Open incidents", "issues": "Recent issues", "repository": "Repository"}
+		"assigned": "Assigned to you", "branch": "Failing on main", "incidents": "Open incidents", "pulls": "Open pull requests",
+		"issues": "Recent issues", "repository": "Repository"}
 	for _, s := range page.Items {
 		if s.Title != titles[s.ID] {
 			t.Errorf("section %s is titled %q, want %q", s.ID, s.Title, titles[s.ID])
@@ -326,7 +334,7 @@ func TestTheOverviewIsTheMorningPage(t *testing.T) {
 	for _, p := range summary.Pairs {
 		keys = append(keys, p.Key)
 	}
-	if want := []string{"status", "main", "reviews", "my PRs", "incidents", "assigned", "account"}; !slices.Equal(keys, want) {
+	if want := []string{"status", "main", "reviews", "my PRs", "incidents", "assigned", "open", "account"}; !slices.Equal(keys, want) {
 		t.Errorf("summary = %v, want %v", keys, want)
 	}
 	if status := statusOf(t, page); status != "fail — main is red" {
@@ -335,7 +343,7 @@ func TestTheOverviewIsTheMorningPage(t *testing.T) {
 	if summary.Pairs[len(summary.Pairs)-1].Value != "ann" || summary.Numbers["reviews"] != 2 {
 		t.Errorf("account = %q, numbers = %v", summary.Pairs[len(summary.Pairs)-1].Value, summary.Numbers)
 	}
-	if facts := factsOf(t, page, "repository"); facts["open"] != "3 issues, 2 pull requests" || facts["default branch"] != "main" {
+	if facts := factsOf(t, page, "repository"); facts["open"] != "3 pull requests, 2 issues" || facts["default branch"] != "main" {
 		t.Errorf("repository = %v", facts)
 	}
 	if len(page.Warnings) != 0 {
@@ -344,7 +352,8 @@ func TestTheOverviewIsTheMorningPage(t *testing.T) {
 }
 
 // Each list shows what it was asked: the red workflow and nothing that went
-// green, the incident, the five latest issues, a review's draft said.
+// green, the incident, the five latest issues, a draft said, and every pull
+// request open in the repository, ann's own among them.
 func TestEachListHoldsWhatItsSearchFound(t *testing.T) {
 	page := newMorningGitHub(t).page(nil)
 	for _, tc := range []struct {
@@ -360,6 +369,11 @@ func TestEachListHoldsWhatItsSearchFound(t *testing.T) {
 		{"branch", "ID", []string{"31"}},
 		{"incidents", "#", []string{"9"}},
 		{"incidents", "Comments", []string{"4"}},
+		{"pulls", "#", []string{"41", "7", "44"}},
+		{"pulls", "Title", []string{"retry the upload", "fix the probe", "a newer linter"}},
+		{"pulls", "Author", []string{"ann", "bob", "ann"}},
+		{"pulls", "Draft", []string{"no", "yes", "no"}},
+		{"yours", "#", []string{"41", "44", "13"}},
 		{"issues", "Title", []string{"a typo", "a slow start"}},
 	} {
 		if got := cells(t, listOf(t, page, tc.section), tc.column); !slices.Equal(got, tc.want) {
@@ -387,17 +401,97 @@ func TestThePageSpendsFiveSearches(t *testing.T) {
 		// The review that has waited longest is the first row, or a list cut at its
 		// limit would leave out the one the tile gives the age of.
 		want := map[string]string{reviewQ: "created asc", assignedQ: "updated desc", incidentsQ: "created desc",
-			issuesQ: "updated desc"}[q.Get("q")]
+			issuesQ: "updated desc", openPRsQ: "updated desc"}[q.Get("q")]
 		if got := q.Get("sort") + " " + q.Get("order"); want != "" && got != want {
 			t.Errorf("%q sorted by %q, want %q", q.Get("q"), got, want)
 		}
-		perPage := map[string]string{reviewQ: "7", assignedQ: "7", incidentsQ: "7", issuesQ: "5", openPRsQ: "1"}[q.Get("q")]
+		perPage := map[string]string{reviewQ: "7", assignedQ: "7", incidentsQ: "7", issuesQ: "5", openPRsQ: "7"}[q.Get("q")]
 		if q.Get("per_page") != perPage {
 			t.Errorf("%q asked for %s rows, want %s", q.Get("q"), q.Get("per_page"), perPage)
 		}
 	}
 	if runs := g.runsAsked(); runs.Get("branch") != "main" || runs.Get("per_page") != "50" || runs.Get("exclude_pull_requests") != "true" {
 		t.Errorf("runs asked with %v", runs)
+	}
+}
+
+// Without a token a search allows ten a minute, and the page makes no search
+// about somebody it cannot name.
+func TestThePageWithoutATokenSpendsThreeSearches(t *testing.T) {
+	g := newMorningGitHub(t)
+	g.token = ""
+	g.page(nil)
+	if got := g.searched(); !slices.Equal(got, []string{incidentsQ, openPRsQ, issuesQ}) {
+		t.Errorf("searched %q", got)
+	}
+}
+
+// Cut at the limit, the list says how many are open in all, and the lines count
+// all of them and not the rows; GitHub's own count is of issues and pull
+// requests together.
+func TestTheOpenPullRequestsAreCountedPastTheLimit(t *testing.T) {
+	g := newMorningGitHub(t)
+	g.routes["/repos/o/r"] = `{"full_name":"o/r","default_branch":"main","open_issues_count":52}`
+	g.searches[openPRsQ] = searchBody(40, ghIssue(41, "o/r", "retry the upload"), ghIssue(7, "o/r", "fix the probe"))
+	page := g.page(map[string]any{"limit": 2})
+	if pulls := listOf(t, page, "pulls"); len(pulls.Rows) != 2 || pulls.Total != 40 || len(pulls.Warnings) != 0 {
+		t.Errorf("%d rows of %d, warnings = %v: want 2 of 40 and none", len(pulls.Rows), pulls.Total, pulls.Warnings)
+	}
+	for _, section := range []string{"summary", "repository"} {
+		if open := factsOf(t, page, section)["open"]; open != "40 pull requests, 12 issues" {
+			t.Errorf("%s: open = %q", section, open)
+		}
+	}
+}
+
+// The search is an index behind the repository's own count, so a pull request
+// closed a moment ago is in one and not in the other.
+func TestTheOpenIssuesAreNeverFewerThanNone(t *testing.T) {
+	g := newMorningGitHub(t)
+	g.routes["/repos/o/r"] = `{"full_name":"o/r","default_branch":"main","open_issues_count":2}`
+	if open := factsOf(t, g.page(nil), "repository")["open"]; open != "3 pull requests, 0 issues" {
+		t.Errorf("open = %q", open)
+	}
+}
+
+// With nothing open the page says so under the list and among the facts, and
+// has no line for it.
+func TestARepositoryWithNothingOpenSaysSo(t *testing.T) {
+	page := healthyMorning(t).page(nil)
+	if pulls := listOf(t, page, "pulls"); len(pulls.Rows) != 0 || pulls.Empty != "no open pull requests" {
+		t.Errorf("pulls = %+v", pulls)
+	}
+	if open := factsOf(t, page, "repository")["open"]; open != "0 pull requests, 0 issues" {
+		t.Errorf("open = %q", open)
+	}
+	if line, said := factsOf(t, page, "summary")["open"]; said {
+		t.Errorf("the summary says open: %q of a repository with nothing open", line)
+	}
+}
+
+// Refused, the pull requests cost the page their list and the count, which is
+// read from them, and nothing else.
+func TestOpenPullRequestsThatCouldNotBeReadCostTheListAndTheCount(t *testing.T) {
+	g := newMorningGitHub(t)
+	g.refused[openPRsQ] = true
+	page := g.page(nil)
+	pulls := listOf(t, page, "pulls")
+	if len(pulls.Rows) != 0 || len(pulls.Warnings) != 1 || pulls.Warnings[0].Code != "github.denied" || pulls.Warnings[0].Hint == "" {
+		t.Errorf("pulls = %+v: want no rows and the refusal with what to change", pulls)
+	}
+	for _, section := range []string{"summary", "repository"} {
+		if open := factsOf(t, page, section)["open"]; !strings.HasPrefix(open, "could not be read — the token may not read this") {
+			t.Errorf("%s: open = %q, want the refusal", section, open)
+		}
+	}
+	numbers := sectionOf(t, page, "summary").View.(view.KeyValue).Numbers
+	for _, name := range []string{"open_pulls", "open_issues"} {
+		if n, counted := numbers[name]; counted {
+			t.Errorf("%s = %v of a list that could not be read", name, n)
+		}
+	}
+	if got := cells(t, listOf(t, page, "issues"), "#"); len(got) != 2 {
+		t.Errorf("issues = %v, want the recent issues all the same", got)
 	}
 }
 
@@ -417,6 +511,7 @@ func TestEveryListOnThePageOpensItsRow(t *testing.T) {
 		show("github.pr.show", "yours", number),
 		show("github.issue.show", "incidents", number),
 		show("github.issue.show", "assigned", number),
+		show("github.pr.show", "pulls", number),
 		show("github.issue.show", "issues", number),
 	}
 	c := overviewCapability()
@@ -425,7 +520,7 @@ func TestEveryListOnThePageOpensItsRow(t *testing.T) {
 	}
 	page := newMorningGitHub(t).page(nil)
 	repos := map[string][]string{"review": {"o/r", "x/y"}, "yours": {"o/r", "o/r", "x/y"}, "assigned": {"x/y"},
-		"branch": {"o/r"}, "incidents": {"o/r"}, "issues": {"o/r", "o/r"}}
+		"branch": {"o/r"}, "incidents": {"o/r"}, "pulls": {"o/r", "o/r", "o/r"}, "issues": {"o/r", "o/r"}}
 	for _, a := range c.Actions {
 		tbl := listOf(t, page, a.Section)
 		if got := cells(t, tbl, "Repo"); !slices.Equal(got, repos[a.Section]) {
@@ -603,7 +698,7 @@ func TestAListThatCouldNotBeReadKeepsItsPlace(t *testing.T) {
 	g := newMorningGitHub(t)
 	g.refused[reviewQ] = true
 	page := g.page(nil)
-	if got := sectionIDs(page); !slices.Equal(got, []string{"summary", "branch", "review", "yours", "incidents", "assigned", "issues", "repository"}) {
+	if got := sectionIDs(page); !slices.Equal(got, []string{"summary", "branch", "review", "yours", "incidents", "assigned", "pulls", "issues", "repository"}) {
 		t.Fatalf("sections = %v", got)
 	}
 	review := listOf(t, page, "review")
@@ -623,13 +718,17 @@ func TestAListThatCouldNotBeReadKeepsItsPlace(t *testing.T) {
 
 // Without a token, GitHub cannot say who you are: the lists about you are
 // left out, and a note says a token shows them. Advisory, so the tile keeps
-// its colour over a page missing nothing it could have read.
+// its colour over a page missing nothing it could have read. The pull requests
+// open in the repository are about nobody, and are all there.
 func TestWithoutATokenTheListsAboutYouAreLeftOut(t *testing.T) {
 	g := newMorningGitHub(t)
 	g.token = ""
 	page := g.page(map[string]any{"token": ""})
-	if got := sectionIDs(page); !slices.Equal(got, []string{"summary", "branch", "incidents", "issues", "repository"}) {
+	if got := sectionIDs(page); !slices.Equal(got, []string{"summary", "branch", "incidents", "pulls", "issues", "repository"}) {
 		t.Errorf("sections = %v", got)
+	}
+	if got := cells(t, listOf(t, page, "pulls"), "#"); !slices.Equal(got, []string{"41", "7", "44"}) {
+		t.Errorf("pulls = %v, want every open one", got)
 	}
 	if len(page.Warnings) != 1 || !page.Warnings[0].Advisory || page.Warnings[0].Hint == "" {
 		t.Errorf("warnings = %+v, want one advisory note saying where a token goes", page.Warnings)
