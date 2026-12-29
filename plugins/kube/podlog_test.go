@@ -638,14 +638,19 @@ func TestAPodIsCompletedInItsNamespace(t *testing.T) {
 	}
 }
 
-// The log of a pod is read from its row, in the namespace of the row: which one that is has to
+// The log of a pod is read from its row and from its page, in the namespace of the row: which one that is has to
 // be on it however the pods were listed, and is the first thing a short line gives up where
 // every row says the same.
 func TestAPodsLogIsReadFromItsRow(t *testing.T) {
-	want := []plugin.Action{{Key: "L", Label: "log", Target: "kube.log.get", Source: plugin.ActionRow, Bare: true,
-		Seed: map[string]string{"pod": "pod", "namespace": "namespace"}}}
-	if got := capabilityNamed(t, "kube.pod.list").Actions; !reflect.DeepEqual(got, want) {
-		t.Fatalf("kube.pod.list actions = %+v, want %+v", got, want)
+	names := map[string]string{"pod": "pod", "namespace": "namespace"}
+	for id, want := range map[string][]plugin.Action{
+		"kube.pod.list": {{Key: "enter", Label: "show", Target: "kube.pod.show", Source: plugin.ActionRow, Bare: true, Seed: names},
+			{Key: "L", Label: "log", Target: "kube.log.get", Source: plugin.ActionRow, Bare: true, Seed: names}},
+		"kube.pod.show": {{Key: "L", Label: "log", Target: "kube.log.get", Source: plugin.ActionSelf, Bare: true, Seed: names}},
+	} {
+		if got := capabilityNamed(t, id).Actions; !reflect.DeepEqual(got, want) {
+			t.Fatalf("%s actions = %+v, want %+v", id, got, want)
+		}
 	}
 	c := newScriptedCluster(t)
 	c.list(t, "pods", podFx(t, "shop", "web-1", "Running", true, 0, "", "n1"))

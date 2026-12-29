@@ -221,6 +221,23 @@ func fetchEvents(ctx context.Context, s selection) ([]eventItem, *view.Error) {
 	return out.Items, nil
 }
 
+// eventsFor is events as sf may have them, and the warning that goes with it: an agent is
+// not given what a container's program printed in one (withheld), and ask is whom to ask for it.
+func eventsFor(sf plugin.Surface, events []eventItem, ask string) ([]eventItem, []view.Error) {
+	if sf != plugin.SurfaceMCP {
+		return events, nil
+	}
+	events, left := withheld(events)
+	if left == 0 {
+		return events, nil
+	}
+	return events, []view.Error{{
+		Code:    "kube.events.output",
+		Message: format.CountOf(left, "event") + " shown without a container's command or what it printed, which can hold a password",
+		Hint:    ask + ", which shows it to them",
+	}}
+}
+
 func runEventList(ctx context.Context, req plugin.Request) (view.View, error) {
 	l, verr := listingOf(req)
 	if verr != nil {
@@ -253,18 +270,9 @@ func runEventList(ctx context.Context, req plugin.Request) (view.View, error) {
 	if !req.Bool("normal") {
 		empty = "no warning events in " + l.scopeWords() + " — " + req.Surface().InputName("normal") + " includes the routine ones"
 	}
-	left := 0
-	if req.Surface() == plugin.SurfaceMCP {
-		items, left = withheld(items)
-	}
+	items, warnings := eventsFor(req.Surface(), items, plugin.AskOperator("kube event list"))
 	t := withEmpty(eventTable(items, l.wide(), true), empty)
-	if left > 0 {
-		t.Warnings = append(t.Warnings, view.Error{
-			Code:    "kube.events.output",
-			Message: format.CountOf(left, "event") + " shown without a container's command or what it printed, which can hold a password",
-			Hint:    plugin.AskOperator("kube event list") + ", which shows it to them",
-		})
-	}
+	t.Warnings = append(t.Warnings, warnings...)
 	// The message is the widest column of a table of events and the one a row
 	// that cannot be read has the most to say in.
 	return withUnread(t, unread, len(t.Columns)-1), nil

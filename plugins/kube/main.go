@@ -1,7 +1,7 @@
 // Command rta-plugin-kube is the read-first fast path onto a Kubernetes
-// cluster: which contexts this machine has, which namespaces, pods and
-// deployments a cluster holds, what a pod's container printed, and one
-// composed overview — plus a small set of deliberate mutations: switching the
+// cluster: which contexts this machine has, which namespaces, pods, workloads,
+// services and ingresses a cluster holds, one pod in detail, what a container
+// of it printed, and one composed overview — plus a small set of deliberate mutations: switching the
 // current context, restarting a workload's rollout, and minting (and revoking)
 // a scoped ServiceAccount identity for an agent to use instead of the
 // operator's own ambient kubeconfig (kube.serviceaccount.*, in
@@ -307,12 +307,16 @@ func Plugin() plugin.Plugin {
 			Safety:     plugin.Read,
 			Idempotent: true,
 			Scope:      "namespace",
-			// Read at once, being a read, as github.run.show's key on a job is.
-			Actions: []plugin.Action{{Key: "L", Label: "log", Target: "kube.log.get", Source: plugin.ActionRow, Bare: true,
-				Seed: map[string]string{"pod": "pod", "namespace": "namespace"}}},
+			// Read at once, being reads, as github.run.show's key on a job is.
+			Actions: []plugin.Action{
+				{Key: "enter", Label: "show", Target: "kube.pod.show", Source: plugin.ActionRow, Bare: true,
+					Seed: map[string]string{"pod": "pod", "namespace": "namespace"}},
+				{Key: "L", Label: "log", Target: "kube.log.get", Source: plugin.ActionRow, Bare: true,
+					Seed: map[string]string{"pod": "pod", "namespace": "namespace"}}},
 			Run: runPodList,
 		}, append(nsFields(), plugin.Field{Name: "unhealthy", Type: plugin.Bool,
 			Help: "only pods that are not serving — Failed, Pending, Unknown, stuck terminating, or Running without every container ready"})...),
+		podShowCapability(),
 		cap(plugin.Capability{
 			ID:       "kube.deployment.list",
 			Title:    "Deployments",

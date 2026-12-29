@@ -816,9 +816,10 @@ func firstLine(s string) string {
 	return strings.TrimSpace(strings.TrimPrefix(s, ":"))
 }
 
-// getJSON runs a `kubectl get -o json` and decodes the list it returns.
-func getJSON(ctx context.Context, s selection, kind string, out any) *view.Error {
-	raw, verr := run(ctx, s.sf, s.args("get", kind, "-o", "json")...)
+// getJSON runs a `kubectl get -o json` and decodes the list it returns, or the one object
+// that rest names. A name in rest has been checked: kubectl would read a leading dash.
+func getJSON(ctx context.Context, s selection, kind string, out any, rest ...string) *view.Error {
+	raw, verr := run(ctx, s.sf, s.args(append([]string{"get", kind, "-o", "json"}, rest...)...)...)
 	if verr != nil {
 		return verr
 	}
