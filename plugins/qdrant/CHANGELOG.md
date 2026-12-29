@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.17.3](https://github.com/this-is-tobi/rta-plugins/compare/plugins/qdrant/v0.17.2...plugins/qdrant/v0.17.3) (2026-12-29)
+
+
+### Bug Fixes
+
+* **qdrant:** a collection named as a step in an address is refused ([b813e25](https://github.com/this-is-tobi/rta-plugins/commit/b813e25fed234ceaceacbb4d837b7eed6602960f))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.90.0 ([98fbcbd](https://github.com/this-is-tobi/rta-plugins/commit/98fbcbd70b631fc61bb9ae2dd11c99261091eabb))
+
 ## [0.17.2](https://github.com/this-is-tobi/rta-plugins/compare/plugins/qdrant/v0.17.1...plugins/qdrant/v0.17.2) (2026-12-28)
 
 

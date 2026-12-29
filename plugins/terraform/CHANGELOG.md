@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.8](https://github.com/this-is-tobi/rta-plugins/compare/plugins/terraform/v0.6.7...plugins/terraform/v0.6.8) (2026-12-29)
+
+
+### Dependencies
+
+* every plugin builds against rta v0.90.0 ([98fbcbd](https://github.com/this-is-tobi/rta-plugins/commit/98fbcbd70b631fc61bb9ae2dd11c99261091eabb))
+
 ## [0.6.7](https://github.com/this-is-tobi/rta-plugins/compare/plugins/terraform/v0.6.6...plugins/terraform/v0.6.7) (2026-12-28)
 
 

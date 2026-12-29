@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.20.8](https://github.com/this-is-tobi/rta-plugins/compare/plugins/s3/v0.20.7...plugins/s3/v0.20.8) (2026-12-29)
+
+
+### Bug Fixes
+
+* **s3:** a folder is on one page of a listing, whatever its name ([6b6c278](https://github.com/this-is-tobi/rta-plugins/commit/6b6c278206786e589b0eb56630dd793a8c1d961d))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.90.0 ([98fbcbd](https://github.com/this-is-tobi/rta-plugins/commit/98fbcbd70b631fc61bb9ae2dd11c99261091eabb))
+
 ## [0.20.7](https://github.com/this-is-tobi/rta-plugins/compare/plugins/s3/v0.20.6...plugins/s3/v0.20.7) (2026-12-28)
 
 

@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.20.3](https://github.com/this-is-tobi/rta-plugins/compare/plugins/kube/v0.20.2...plugins/kube/v0.20.3) (2026-12-29)
+
+
+### Bug Fixes
+
+* **kube:** a pod's percentage is that of the container closest to its own limit ([63d248c](https://github.com/this-is-tobi/rta-plugins/commit/63d248cb9a4e431ae0323650c59220a57695a206))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.90.0 ([98fbcbd](https://github.com/this-is-tobi/rta-plugins/commit/98fbcbd70b631fc61bb9ae2dd11c99261091eabb))
+
 ## [0.20.2](https://github.com/this-is-tobi/rta-plugins/compare/plugins/kube/v0.20.1...plugins/kube/v0.20.2) (2026-12-28)
 
 

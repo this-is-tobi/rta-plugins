@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.9.6](https://github.com/this-is-tobi/rta-plugins/compare/plugins/github/v0.9.5...plugins/github/v0.9.6) (2026-12-29)
+
+
+### Bug Fixes
+
+* **github:** a pull request is judged by all its checks, and a log's last lines are its last ([3ad2665](https://github.com/this-is-tobi/rta-plugins/commit/3ad2665097e120d16e5c8dd87360da44597d7e1c))
+* **github:** an owner that is no name and a repository named as a folder are refused ([e39e365](https://github.com/this-is-tobi/rta-plugins/commit/e39e3659dfe2efc69c7961d6e26d3bb91f1a8b19))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.90.0 ([98fbcbd](https://github.com/this-is-tobi/rta-plugins/commit/98fbcbd70b631fc61bb9ae2dd11c99261091eabb))
+
 ## [0.9.5](https://github.com/this-is-tobi/rta-plugins/compare/plugins/github/v0.9.4...plugins/github/v0.9.5) (2026-12-28)
 
 

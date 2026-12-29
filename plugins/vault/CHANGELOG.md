@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.18.6](https://github.com/this-is-tobi/rta-plugins/compare/plugins/vault/v0.18.5...plugins/vault/v0.18.6) (2026-12-29)
+
+
+### Bug Fixes
+
+* **vault:** a path, key, policy or mount that asks for another place is refused ([9e90bc8](https://github.com/this-is-tobi/rta-plugins/commit/9e90bc85a19164dc307cd86d9da4dcd281caa3c9))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.90.0 ([98fbcbd](https://github.com/this-is-tobi/rta-plugins/commit/98fbcbd70b631fc61bb9ae2dd11c99261091eabb))
+
 ## [0.18.5](https://github.com/this-is-tobi/rta-plugins/compare/plugins/vault/v0.18.4...plugins/vault/v0.18.5) (2026-12-28)
 
 

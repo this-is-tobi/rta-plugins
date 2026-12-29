@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.22.1](https://github.com/this-is-tobi/rta-plugins/compare/plugins/mysql/v0.22.0...plugins/mysql/v0.22.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* **mysql:** bytes are written in hexadecimal, and a time as the server holds it ([36d921c](https://github.com/this-is-tobi/rta-plugins/commit/36d921cc411fa9c4422c80203d8dff60bde10977))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.90.0 ([98fbcbd](https://github.com/this-is-tobi/rta-plugins/commit/98fbcbd70b631fc61bb9ae2dd11c99261091eabb))
+
 ## [0.22.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/mysql/v0.21.4...plugins/mysql/v0.22.0) (2026-12-28)
 
 

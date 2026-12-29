@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.15.3](https://github.com/this-is-tobi/rta-plugins/compare/plugins/docker/v0.15.2...plugins/docker/v0.15.3) (2026-12-29)
+
+
+### Bug Fixes
+
+* **docker:** a container name that docker reads as another one is refused ([6af6943](https://github.com/this-is-tobi/rta-plugins/commit/6af69438463b9df0a75e5813c7cf3c65fde1118b))
+* **docker:** the container shown is the one removed, restarted or stopped ([2367162](https://github.com/this-is-tobi/rta-plugins/commit/2367162be9ce04e5b88244487033a813d96e9953))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.90.0 ([98fbcbd](https://github.com/this-is-tobi/rta-plugins/commit/98fbcbd70b631fc61bb9ae2dd11c99261091eabb))
+
 ## [0.15.2](https://github.com/this-is-tobi/rta-plugins/compare/plugins/docker/v0.15.1...plugins/docker/v0.15.2) (2026-12-28)
 
 

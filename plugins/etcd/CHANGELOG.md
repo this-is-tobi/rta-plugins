@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.17.3](https://github.com/this-is-tobi/rta-plugins/compare/plugins/etcd/v0.17.2...plugins/etcd/v0.17.3) (2026-12-29)
+
+
+### Dependencies
+
+* every plugin builds against rta v0.90.0 ([98fbcbd](https://github.com/this-is-tobi/rta-plugins/commit/98fbcbd70b631fc61bb9ae2dd11c99261091eabb))
+
 ## [0.17.2](https://github.com/this-is-tobi/rta-plugins/compare/plugins/etcd/v0.17.1...plugins/etcd/v0.17.2) (2026-12-28)
 
 
