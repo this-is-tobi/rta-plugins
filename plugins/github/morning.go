@@ -205,6 +205,41 @@ func (m *morning) readIncidents(ctx context.Context, tracker, label string) {
 	m.say(line)
 }
 
+// readOpen is the repository's open pull requests, the last updated first, and
+// the line of how much is open in it. The pull requests are everybody's, yours
+// too: the list answers what is open here, and its rows are the ones the line
+// counts. It answers the line as the repository's facts have it, which say none
+// where the summary leaves the line out.
+//
+// The search and not the repository's own listing, for its count: that listing
+// has none, and would take pages to count.
+func (m *morning) readOpen(ctx context.Context, repo string, r repoRep) view.Pair {
+	_, pulls, read := m.list(ctx, searchList{id: "pulls", title: "Open pull requests", line: "open",
+		q: "repo:" + repo + " is:pr is:open", sort: "updated", order: "desc", limit: m.rows,
+		cols: []view.Column{repoCol(), numberCol(), titleCol(), {Name: "Author", Priority: 3},
+			{Name: "Draft", Priority: 2}, {Name: "Updated", Kind: view.KindTimestamp, Priority: 1}},
+		row: func(i issueRep) []view.Cell {
+			return []view.Cell{repoCell(i), view.Count(i.Number), view.Plain(oneLine(i.Title)),
+				view.Plain(i.User.Login), view.Plain(yesNo(i.Draft)), view.Ago(i.UpdatedAt)}
+		},
+		empty: "no open pull requests"})
+	if !read {
+		// The line list left in its place, which says why.
+		return m.lines[len(m.lines)-1]
+	}
+	// open_issues_count counts pull requests too, and the difference is the
+	// issues. The search is an index that lags behind it, so it can still hold
+	// a pull request the count has lost.
+	issues := max(r.OpenIssues-pulls, 0)
+	m.count("open_pulls", pulls)
+	m.count("open_issues", issues)
+	line := view.Pair{Key: "open", Value: format.CountOf(pulls, "pull request") + ", " + format.CountOf(issues, "issue")}
+	if pulls+issues > 0 {
+		m.say(line)
+	}
+	return line
+}
+
 // readRecent is the repository's most recently updated open issues, the
 // incidents left to their own list; five at most, as many as limit allows. The
 // page's alone: it is something to read, and no line of the tile is about it.

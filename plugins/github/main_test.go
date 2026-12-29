@@ -894,11 +894,11 @@ func TestAListHandsItsTextOverWhole(t *testing.T) {
 
 	g := newMorningGitHub(t)
 	for q, body := range g.searches {
-		g.searches[q] = strings.NewReplacer("fix the probe", title, "a flaky test", title, "the database is down", title, "a typo", title).Replace(body)
+		g.searches[q] = strings.NewReplacer("fix the probe", title, "retry the upload", title, "a flaky test", title, "the database is down", title, "a typo", title).Replace(body)
 	}
 	g.graphql = strings.ReplaceAll(g.graphql, "retry the upload", title)
 	page := g.page(nil)
-	for _, id := range []string{"yours", "review", "assigned", "incidents", "issues"} {
+	for _, id := range []string{"yours", "review", "assigned", "incidents", "pulls", "issues"} {
 		if got := cells(t, listOf(t, page, id), "Title"); !slices.Contains(got, title) {
 			t.Errorf("%s holds the titles %q", id, got)
 		}

@@ -276,7 +276,7 @@ func TestAPageWhoseQueryIsRefusedKeepsTheRest(t *testing.T) {
 		g := newMorningGitHub(t)
 		g.graphqlStatus, g.graphql, g.graphqlRemains = tc.status, tc.body, tc.remains
 		page := g.page(nil)
-		if got := sectionIDs(page); !slices.Equal(got, []string{"summary", "branch", "review", "yours", "incidents", "assigned", "issues", "repository"}) {
+		if got := sectionIDs(page); !slices.Equal(got, []string{"summary", "branch", "review", "yours", "incidents", "assigned", "pulls", "issues", "repository"}) {
 			t.Errorf("%s: sections = %v", name, got)
 		}
 		if account := factsOf(t, page, "summary")["account"]; account != "ann" {

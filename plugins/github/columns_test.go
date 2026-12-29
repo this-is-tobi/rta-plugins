@@ -94,6 +94,7 @@ func TestTheListsOfThePageSayWhichColumnNamesARow(t *testing.T) {
 		"yours":     {title: "Title", spare: "Updated"},
 		"assigned":  {title: "Title", spare: "Labels, Updated"},
 		"incidents": {title: "Title", ids: "#", spare: "Repo, Comments, Author, Opened"},
+		"pulls":     {title: "Title", ids: "#", spare: "Repo, Author, Draft, Updated"},
 		"issues":    {title: "Title", ids: "#", spare: "Repo, Labels, Updated"},
 		"branch":    {title: "Workflow", ids: "ID", spare: "Repo, Started, By, Commit"},
 	} {
