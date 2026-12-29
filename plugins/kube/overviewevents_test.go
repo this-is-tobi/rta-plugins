@@ -235,8 +235,13 @@ func TestAnEventDoesNotCarryWhatAProgramPrinted(t *testing.T) {
 		"an error with no code": {"Unhealthy", "Readiness probe errored and resulted in Failure state: hunter2 is not a port",
 			"Readiness probe errored and resulted in Failure state"},
 		"an error that only looks like a runtime's": {"Unhealthy", "Readiness probe errored: hunter2 desc = printed", "Readiness probe errored"},
-		"a hook":    {"FailedPostStartHook", `PostStartHook failed: command 'x' exited with 1: printed`, "the hook's command failed"},
-		"any other": {"BackOff", "Back-off restarting failed container", "Back-off restarting failed container"},
+		"a hook": {"FailedPostStartHook", `PostStartHook failed: command 'x' exited with 1: printed`, "the hook's command failed"},
+		"a command that could not be run": {"Failed", `Error: failed to start container "app": OCI runtime create failed: unable to start container process: exec: "app -phunter2": stat app -phunter2: no such file or directory: unknown`,
+			`Error: failed to start container "app": OCI runtime create failed: unable to start container process: the container's command could not be run`},
+		"a command that could not be run, as crun says it": {"Failed", "Error: container create failed: executable file `app -phunter2` not found in $PATH: No such file or directory",
+			"Error: container create failed: the container's command could not be run"},
+		"an image that is not there": {"Failed", `Failed to pull image "web:2": not found`, `Failed to pull image "web:2": not found`},
+		"any other":                  {"BackOff", "Back-off restarting failed container", "Back-off restarting failed container"},
 	} {
 		if got := withoutOutput(eventItem{Reason: tc.reason, Message: tc.message}); got != tc.want {
 			t.Errorf("%s: %q, want %q", name, got, tc.want)
