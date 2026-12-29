@@ -7,29 +7,29 @@
 #
 # Regenerate with `rta plugin manifest` rather than editing.
 name: kube
-version: 0.20.2
+version: 0.20.3
 summary: "Read-first Kubernetes: contexts, namespaces, pods, deployments"
 homepage: https://github.com/this-is-tobi/rta-plugins/tree/main/plugins/kube
 platforms:
 - os: darwin
   arch: amd64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fkube%2Fv0.20.2/rta-plugin-kube_0.20.2_darwin_amd64.tar.gz
-  sha256: c3064ec25063ec8e484a0970c302b0e2af9fa35c8a2a7f83ecbcb261b24e6ecb
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fkube%2Fv0.20.3/rta-plugin-kube_0.20.3_darwin_amd64.tar.gz
+  sha256: f42b41fe22bf5ecd295c78c11ba3f877610e09472a9b5f141b452bbc3e41370a
   bin: rta-plugin-kube
 - os: darwin
   arch: arm64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fkube%2Fv0.20.2/rta-plugin-kube_0.20.2_darwin_arm64.tar.gz
-  sha256: fa5c573e14162fab8a78ea94887d545cd3d61f36cd22dfb6bfce78c13a016f2d
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fkube%2Fv0.20.3/rta-plugin-kube_0.20.3_darwin_arm64.tar.gz
+  sha256: d7428a8ab3834502c3f63c4c9c5b55263f2780a2bb82dcbfa8b64eb48506787e
   bin: rta-plugin-kube
 - os: linux
   arch: amd64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fkube%2Fv0.20.2/rta-plugin-kube_0.20.2_linux_amd64.tar.gz
-  sha256: 041f419bf38018101173743f9bb6d2538ce464c72059016e43e9dd2fba0c33cd
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fkube%2Fv0.20.3/rta-plugin-kube_0.20.3_linux_amd64.tar.gz
+  sha256: 845f82472cad3328d2dc48dde95f4b0210b424602455c5cf5208b888c4724a3e
   bin: rta-plugin-kube
 - os: linux
   arch: arm64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fkube%2Fv0.20.2/rta-plugin-kube_0.20.2_linux_arm64.tar.gz
-  sha256: 01c7830f03ecc2e2ca9be7fca0b315f8938e4fec9cb19cd46904292a34c1fe97
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fkube%2Fv0.20.3/rta-plugin-kube_0.20.3_linux_arm64.tar.gz
+  sha256: 24ed69012ee3668549a8d0ae9bede252b1498fa81e6919cd7f22bad7c3db652a
   bin: rta-plugin-kube
 capabilities:
 - id: kube.context.list
