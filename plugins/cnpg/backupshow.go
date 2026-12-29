@@ -15,13 +15,13 @@ import (
 
 // How one cluster's backups are arranged, and where they land.
 //
-// `cnpg.status` answers whether a cluster is backed up from the one resource it
-// reads, and for a cluster that backs up through a plugin that resource cannot
-// say (cluster.go, statusIsTheRecord). The answer is in the plugin's own
-// resources — an ObjectStore that holds the destination and the retention and
-// reports a recovery window per server, and ScheduledBackups that say when
-// anything runs — and reading them is a second and third request, which
-// `cnpg.status` promises not to make. So this is the capability that does.
+// `cnpg.status` answers whether a cluster is backed up: from the Cluster, and for
+// one that archives through the barman-cloud plugin from the recovery window of
+// the ObjectStore it names (cluster.go, recordIsRead). Where the backups go, for
+// how long they are kept, with whose credentials, and when anything runs are other
+// questions, answered by the rest of the ObjectStore, the ScheduledBackups and the
+// Backup objects: more requests, and more of the arrangement than a page about
+// health should show. So this is the capability that does.
 //
 // **Every read beside the Cluster stands alone.** The Cluster is the one read
 // whose failure is the page's: with it the arrangement is known, and without it
@@ -108,6 +108,15 @@ type recoveryWindow struct {
 	FirstRecoverabilityPoint string `json:"firstRecoverabilityPoint"`
 	LastSuccessfulBackupTime string `json:"lastSuccessfulBackupTime"`
 	LastFailedBackupTime     string `json:"lastFailedBackupTime"`
+	// LastSuccussfulBackupTime is the field as the plugin's releases before 0.6.0
+	// spelled it. Read under the right name alone, a cluster on one of them has a
+	// window and no success in it, which says its backups never worked.
+	LastSuccussfulBackupTime string `json:"lastSuccussfulBackupTime"`
+}
+
+// lastSuccess is the last time a backup worked, under either name.
+func (w recoveryWindow) lastSuccess() string {
+	return firstNonEmpty(w.LastSuccessfulBackupTime, w.LastSuccussfulBackupTime)
 }
 
 // credentials says what kind of credential the object store uses and which
@@ -288,8 +297,8 @@ func backupShowCapability() plugin.Capability {
 			"ScheduledBackups that name the cluster (cron, method, whether suspended, when " +
 			"each last ran and runs next) and the ContinuousArchiving and LastBackupSucceeded " +
 			"conditions when the cluster reports them.\n\n" +
-			"This is where a plugin-archived cluster's answer to `cnpg.status`'s question is, " +
-			"since the Cluster resource keeps no record of backups taken through a plugin. A " +
+			"`cnpg.status` reads the same recovery window to say whether the backups work; where " +
+			"they go, and with which credentials, is only here. A " +
 			"URL is shown without a user name, password or query.\n\n" +
 			"Each read beside the Cluster stands alone: one that is refused, or whose type or " +
 			"object is absent, becomes a note in its section and a warning that the page is " +
@@ -545,7 +554,7 @@ func (p *showPage) recovery(c cluster, s selection, store *objectStore) {
 			return
 		}
 		p.add(id, title, windowOf(view.Plain(server), stampCell(window.FirstRecoverabilityPoint),
-			stampCell(window.LastSuccessfulBackupTime), stampCell(window.LastFailedBackupTime)))
+			stampCell(window.lastSuccess()), stampCell(window.LastFailedBackupTime)))
 	case c.Spec.Backup != nil:
 		last, ever := c.lastSuccess()
 		from, failed := c.recoverableFrom(), c.Status.LastFailedBackup

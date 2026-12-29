@@ -240,11 +240,11 @@ func backupListCapability() plugin.Capability {
 		Safety:     plugin.Read,
 		Idempotent: true,
 		Description: "The Backup objects themselves, which the Cluster resource does not " +
-			"carry. `cnpg.status` answers 'is this cluster backed up' from the summary " +
-			"fields the operator keeps for the mechanisms it runs itself — last success, " +
-			"last failure, first recoverable point — which is the right answer for those " +
-			"and no answer for a cluster that backs up through a plugin, whose backups " +
-			"are recorded only here. This is the other question: which individual " +
+			"carry. `cnpg.status` answers 'is this cluster backed up' from a summary — " +
+			"last success, last failure, first recoverable point — that the operator keeps " +
+			"for the mechanisms it runs itself and the barman-cloud plugin keeps in its " +
+			"ObjectStore; for another plugin the backups are recorded only here. This is " +
+			"the other question: which individual " +
 			"backups exist, how each was taken, how long it took, where the bytes went, " +
 			"and what the operator said when one failed. The WAL a backup spans is not " +
 			"in this table, which stays the same table whatever the backups record: " +

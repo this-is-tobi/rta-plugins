@@ -146,7 +146,11 @@ type cluster struct {
 		// carry. A cluster archived through a WAL-archiver plugin therefore leaves
 		// all five empty however healthy its backups are, and an empty field read
 		// as "no backup has ever succeeded" is a claim about a record that was
-		// never going to hold the answer (statusIsTheRecord).
+		// never going to hold the answer (recordIsRead).
+		//
+		// The last failure is the one the operator writes all the same, for a
+		// Backup it handed to a plugin and that came back failed, so one that is
+		// there is real whatever took the backup (lastFailure).
 		LastSuccessfulBackup             string            `json:"lastSuccessfulBackup"`
 		LastFailedBackup                 string            `json:"lastFailedBackup"`
 		FirstRecoverabilityPoint         string            `json:"firstRecoverabilityPoint"`
@@ -168,6 +172,13 @@ type cluster struct {
 		UnusablePVC []string `json:"unusablePVC"`
 		ResizingPVC []string `json:"resizingPVC"`
 	} `json:"status"`
+
+	// window is what the ObjectStore the cluster names reports of its backups, for
+	// a cluster that archives through the barman-cloud plugin: another resource,
+	// which cnpg.list and cnpg.status read beside this one (storewindow.go). It is
+	// nil where there was none to read or it could not be read, and empty where it
+	// was read and holds nothing for this cluster's server.
+	window *recoveryWindow
 }
 
 // clusterBackup is `.spec.backup`: which mechanisms are set up, and for the
@@ -561,14 +572,19 @@ type recordedBackup struct {
 	method string
 }
 
-// lastSuccess is the newest successful backup the resource records, from the
-// by-method map and the legacy timestamp together.
+// lastSuccess is the newest successful backup on record, from the by-method map
+// and the legacy timestamp together, and from the ObjectStore's window where that
+// was read.
 //
 // Both, because an operator that predates the map writes only the timestamp and
 // one that has it writes both, the timestamp calculated from the map. The map
 // is read first and the comparison is strict, so when the two name one instant
 // the answer carries the method the map attached to it. The timestamps are
 // RFC3339 in the resource; the question is always asked as a duration.
+//
+// Beside a window the legacy timestamp is left out: it is of whichever in-tree
+// mechanism ran last, and the only cluster it would add anything to is one that
+// has left that mechanism for the plugin (stillTakes).
 func (c cluster) lastSuccess() (recordedBackup, bool) {
 	var best recordedBackup
 	var found bool
@@ -578,14 +594,55 @@ func (c cluster) lastSuccess() (recordedBackup, bool) {
 		}
 	}
 	for _, method := range slices.Sorted(maps.Keys(c.Status.LastSuccessfulBackupByMethod)) {
-		consider(c.Status.LastSuccessfulBackupByMethod[method], method)
+		if c.stillTakes(method) {
+			consider(c.Status.LastSuccessfulBackupByMethod[method], method)
+		}
 	}
-	consider(c.Status.LastSuccessfulBackup, "")
+	if c.window != nil {
+		consider(c.window.lastSuccess(), "")
+	} else {
+		consider(c.Status.LastSuccessfulBackup, "")
+	}
 	return best, found
 }
 
-// recoverableFrom is the earliest first recoverability point the resource
-// records, as the operator wrote it, or "" when it records none.
+// lastFailure is the newest failed backup on record.
+//
+// The Cluster's and the window's together, because each misses what the other has:
+// the plugin writes the failure of a backup it ran, and one that failed before the
+// plugin ran anything is recorded by the operator alone.
+func (c cluster) lastFailure() (time.Time, bool) {
+	last, found := parseWhen(c.Status.LastFailedBackup)
+	if c.window != nil {
+		if t, ok := parseWhen(c.window.LastFailedBackupTime); ok && t.After(last) {
+			last, found = t, true
+		}
+	}
+	return last, found
+}
+
+// stillTakes reports whether what the Cluster records of method is a record of
+// backups the cluster takes now.
+//
+// The operator never clears the record of a mechanism that was taken away, and
+// for a cluster whose window was read it would answer for the plugin: the last
+// backup of the object store it has left, over a new one that holds none. Volume
+// snapshots stay, which a cluster can take beside the plugin. Without a window the
+// Cluster is all there is to read, and is told whole.
+func (c cluster) stillTakes(method string) bool {
+	return c.window == nil || slices.Contains(c.configuredMethods(), method)
+}
+
+// firstBackupToCome is whether a cluster has no backup because it is being set up:
+// nothing is recorded of it, not a failure either, and it has not had the time.
+func (c cluster) firstBackupToCome() bool {
+	_, ever := c.lastSuccess()
+	_, failedOnce := c.lastFailure()
+	return c.window != nil && !ever && !failedOnce && c.settingUp()
+}
+
+// recoverableFrom is the earliest first recoverability point on record, as it was
+// written, or "" when there is none.
 //
 // The earliest, because the question is how far back a restore can reach and
 // each method answers for its own window.
@@ -598,15 +655,20 @@ func (c cluster) recoverableFrom() string {
 		}
 	}
 	for _, method := range slices.Sorted(maps.Keys(c.Status.FirstRecoverabilityPointByMethod)) {
-		consider(c.Status.FirstRecoverabilityPointByMethod[method])
+		if c.stillTakes(method) {
+			consider(c.Status.FirstRecoverabilityPointByMethod[method])
+		}
 	}
-	consider(c.Status.FirstRecoverabilityPoint)
+	if c.window != nil {
+		consider(c.window.FirstRecoverabilityPoint)
+	} else {
+		consider(c.Status.FirstRecoverabilityPoint)
+	}
 	return raw
 }
 
-// statusIsTheRecord reports whether the backup fields of the Cluster resource
-// can be read as the record of every backup this cluster takes — and so
-// whether their being empty means anything.
+// recordIsRead reports whether what was read holds the record of every backup
+// this cluster takes — and so whether its being empty means anything.
 //
 // **An empty record only means "never" where the record could have been
 // filled.** The operator writes these fields for the mechanisms it runs
@@ -617,10 +679,14 @@ func (c cluster) recoverableFrom() string {
 // has ever succeeded" told every healthy cluster on the newer arrangement that
 // its backups never worked, on the page somebody opens to check exactly that.
 //
+// So it takes the plugin's own record, which for barman-cloud is the window of
+// the ObjectStore the cluster names. Without it, because the plugin is another
+// one or the ObjectStore could not be read, nothing here can say.
+//
 // A cluster with `.spec.backup` and a plugin together has the in-tree
 // mechanism's record and not the plugin's, which is the same answer: the
 // fields are a part of the story, and an empty part proves nothing.
-func (c cluster) statusIsTheRecord() bool { return c.walArchiverPlugin() == "" }
+func (c cluster) recordIsRead() bool { return c.walArchiverPlugin() == "" || c.window != nil }
 
 // primaryFor is how long the current primary has held the role. A young
 // value is the trace of a failover: the pod may be days old, the *role* hours
