@@ -3,6 +3,7 @@ package main
 import (
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -144,6 +145,60 @@ func TestAtTheMostACallListsNoHintSaysRaiseIt(t *testing.T) {
 	}
 	if len(cut.Warnings) != 1 || strings.Contains(cut.Warnings[0].Hint, "raise") {
 		t.Errorf("warnings = %+v, want no advice to raise the limit", cut.Warnings)
+	}
+}
+
+// GitHub's list does not say which release is the latest, and it is not always
+// the first there: a pre-release or a patch to an older line stands above it.
+// Where nothing says which it is, the list is what it was, with no error: the
+// mark is all that is lost.
+func TestTheReleaseGitHubCallsLatestIsMarked(t *testing.T) {
+	releases := `[{"id":3,"tag_name":"v3-rc","prerelease":true},{"id":2,"tag_name":"v1.9.1"},` +
+		`{"id":1,"tag_name":"v2"},{"tag_name":"v0"}]`
+	unmarked := []string{"pre-release", "release", "release", "release"}
+	for name, tc := range map[string]struct {
+		status int
+		latest string
+		want   []string
+	}{
+		"below the first row":     {http.StatusOK, `{"id":1,"tag_name":"v2"}`, []string{"pre-release", "release", "latest", "release"}},
+		"not among the rows":      {http.StatusOK, `{"id":9,"tag_name":"v9"}`, unmarked},
+		"no full release":         {http.StatusNotFound, `{"message":"Not Found"}`, unmarked},
+		"a failure":               {http.StatusInternalServerError, `{"message":"no"}`, unmarked},
+		"an answer cut in halves": {http.StatusOK, `{"id":1,`, unmarked},
+	} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/repos/o/r/releases/latest" {
+				w.WriteHeader(tc.status)
+				_, _ = w.Write([]byte(tc.latest))
+				return
+			}
+			_, _ = w.Write([]byte(releases))
+		}))
+		t.Cleanup(srv.Close)
+		tbl := listOfCut(t, "github.release.list", srv, map[string]any{"repo": "o/r"})
+		var kinds []string
+		for _, row := range tbl.Rows {
+			kinds = append(kinds, row[2])
+		}
+		if !slices.Equal(kinds, tc.want) || len(tbl.Warnings) != 0 {
+			t.Errorf("%s: kinds %q, warnings %v; want %q and none", name, kinds, tbl.Warnings, tc.want)
+		}
+	}
+}
+
+// With no release there is none to mark, and the request is one of the hour's
+// sixty without a token.
+func TestAnEmptyReleaseListAsksForNoLatest(t *testing.T) {
+	var asked []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked = append(asked, r.URL.Path)
+		_, _ = w.Write([]byte(`[]`))
+	}))
+	t.Cleanup(srv.Close)
+	listOfCut(t, "github.release.list", srv, map[string]any{"repo": "o/r"})
+	if want := []string{"/repos/o/r/releases"}; !slices.Equal(asked, want) {
+		t.Errorf("asked %q, want %q", asked, want)
 	}
 }
 

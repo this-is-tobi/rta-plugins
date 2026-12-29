@@ -610,6 +610,50 @@ func TestAPullRequestsPageGradesItsChecksAndItsConflict(t *testing.T) {
 	}
 }
 
+// What is done has nothing left to merge: its page read "mergeable —" and
+// nothing of who merged it or when.
+func TestAPullRequestsPageSaysHowItEnded(t *testing.T) {
+	for name, tc := range map[string]struct {
+		facts string
+		want  map[string]string
+	}{
+		"open": {`"state":"open","mergeable":true`, map[string]string{"mergeable": "yes"}},
+		"merged": {`"state":"closed","merged":true,"merged_at":"2026-12-02T12:00:00+02:00",` +
+			`"closed_at":"2026-12-02T10:00:00Z","merged_by":{"login":"bea"}`,
+			map[string]string{"merged": "2026-12-02T10:00:00Z by bea"}},
+		"merged by nobody GitHub names": {`"state":"closed","merged_at":"2026-12-02T10:00:00Z","merged_by":null`,
+			map[string]string{"merged": "2026-12-02T10:00:00Z"}},
+		"merged by a user with no login": {`"state":"closed","merged_at":"2026-12-02T10:00:00Z","merged_by":{}`,
+			map[string]string{"merged": "2026-12-02T10:00:00Z"}},
+		"closed without a merge": {`"state":"closed","merged":false,"merged_at":null,"closed_at":"2026-12-03T10:00:00Z"`,
+			map[string]string{"closed": "2026-12-03T10:00:00Z"}},
+		"merged, with no time said": {`"state":"closed","merged":true,"closed_at":"2026-12-03T10:00:00Z"`,
+			map[string]string{}},
+	} {
+		srv := fakeGitHub(t, map[string]string{
+			"/repos/o/r/pulls/7":         `{"number":7,"title":"t",` + tc.facts + `}`,
+			"/repos/o/r/pulls/7/reviews": `[]`,
+		})
+		v, err := run(t, "github.pr.show", map[string]any{"url": srv.URL, "token": fakeToken, "repo": "o/r", "number": 7})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := map[string]string{}
+		for _, p := range v.(view.KeyValue).Pairs {
+			if p.Key == "mergeable" || p.Key == "merged" || p.Key == "closed" {
+				got[p.Key] = p.Value
+			}
+		}
+		if !maps.Equal(got, tc.want) {
+			t.Errorf("%s: the page says %v, want %v", name, got, tc.want)
+		}
+		// A login is GitHub's to hand out, and one can be a word rta grades.
+		if _, ok := tc.want["merged"]; ok && lineOf(t, v.(view.KeyValue), "merged").Status != view.GradePlain {
+			t.Errorf("%s: the line naming who merged it is graded by its words", name)
+		}
+	}
+}
+
 // The checks of a private repository are refused to every fine-grained token,
 // and no setting of it changes that: said, and not a warning on every page.
 func TestChecksRefusedToTheTokenAreNotAWarning(t *testing.T) {

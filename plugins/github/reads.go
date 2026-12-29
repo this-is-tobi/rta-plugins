@@ -87,6 +87,8 @@ type prRep struct {
 	Draft          bool       `json:"draft"`
 	Merged         bool       `json:"merged"`
 	MergedAt       *time.Time `json:"merged_at"`
+	MergedBy       *userRep   `json:"merged_by"`
+	ClosedAt       *time.Time `json:"closed_at"`
 	Mergeable      *bool      `json:"mergeable"`
 	MergeableState string     `json:"mergeable_state"`
 	User           userRep    `json:"user"`
@@ -634,9 +636,10 @@ func prShowCapability() plugin.Capability {
 		Summary:  "One pull request: whether it can merge, its reviews, its size, and how its checks went",
 		Keywords: []string{"ci", "approvals", "mergeable"},
 		Examples: []plugin.Example{{Title: "pull request 42", Inputs: map[string]any{"number": 42}}},
-		Description: "State, author, branches, size, mergeability as GitHub last computed it, each reviewer's " +
-			"latest verdict, and the check runs on its head commit tallied by outcome, with the ones that failed named.",
-		Agent: "One pull request of `repo` by `number`: state, mergeability, reviews, size and the check runs on its head commit, failures named.",
+		Description: "State, author, branches, size, each reviewer's latest verdict, and the check runs on its head commit " +
+			"tallied by outcome, with the ones that failed named. An open one says whether it can merge, as GitHub last " +
+			"computed it; a merged one when and by whom, a closed one when.",
+		Agent: "One pull request of `repo` by `number`: state, mergeability or how it ended, reviews, size and the check runs on its head commit, failures named.",
 		Run:   runPRShow,
 	},
 		plugin.Field{Name: "number", Type: plugin.Int, Required: true, Positional: true, Min: 1, Help: "the pull request's number"},
@@ -659,11 +662,21 @@ func runPRShow(ctx context.Context, req plugin.Request) (view.View, error) {
 			{Key: "state", Value: prState(p) + draftNote(p)},
 			named("author", p.User.Login),
 			named("branches", p.Head.Ref+" → "+p.Base.Ref),
-			mergeable(p),
-			{Key: "size", Value: format.CountOf(p.Commits, "commit") + ", " + format.CountOf(p.ChangedFiles, "file") +
+		}
+		// Only what is still open can be merged: of any other the line is empty.
+		if prState(p) == "open" {
+			rows = append(rows, mergeable(p))
+		}
+		rows = append(rows,
+			view.Pair{Key: "size", Value: format.CountOf(p.Commits, "commit") + ", " + format.CountOf(p.ChangedFiles, "file") +
 				", +" + strconv.Itoa(p.Additions) + " −" + strconv.Itoa(p.Deletions)},
-			{Key: "created", Value: p.CreatedAt.UTC().Format(time.RFC3339)},
-			{Key: "updated", Value: p.UpdatedAt.UTC().Format(time.RFC3339)},
+			view.Pair{Key: "created", Value: p.CreatedAt.UTC().Format(time.RFC3339)},
+			view.Pair{Key: "updated", Value: p.UpdatedAt.UTC().Format(time.RFC3339)})
+		switch state := prState(p); {
+		case state == "merged" && p.MergedAt != nil:
+			rows = append(rows, mergedLine(*p.MergedAt, p.MergedBy))
+		case state == "closed" && p.ClosedAt != nil:
+			rows = append(rows, view.Pair{Key: "closed", Value: p.ClosedAt.UTC().Format(time.RFC3339)})
 		}
 		var warnings []view.Error
 		var reviews []reviewRep
@@ -760,11 +773,19 @@ func draftNote(p prRep) string {
 	return ""
 }
 
+// mergedLine is when a pull request was merged and, where GitHub names them, by
+// whom.
+func mergedLine(at time.Time, by *userRep) view.Pair {
+	line := at.UTC().Format(time.RFC3339)
+	if by != nil && by.Login != "" {
+		line += " by " + by.Login
+	}
+	return named("merged", line)
+}
+
 func mergeable(p prRep) view.Pair {
 	line := view.Pair{Key: "mergeable", Value: "yes"}
 	switch {
-	case p.Merged || p.State == "closed":
-		line.Value = ""
 	case p.Mergeable == nil:
 		line.Value = "not computed yet; ask again in a moment"
 	case !*p.Mergeable:

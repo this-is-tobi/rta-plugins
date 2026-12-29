@@ -244,6 +244,7 @@ func tail(text string, n int) string {
 // --- releases --------------------------------------------------------------
 
 type releaseRep struct {
+	ID          int64     `json:"id"`
 	TagName     string    `json:"tag_name"`
 	Name        string    `json:"name"`
 	Draft       bool      `json:"draft"`
@@ -254,13 +255,14 @@ type releaseRep struct {
 
 func releaseListCapability() plugin.Capability {
 	return cap(plugin.Capability{
-		ID:          "github.release.list",
-		Title:       "Releases",
-		Summary:     "A repository's releases, newest first",
-		Keywords:    []string{"tags", "versions", "changelog"},
-		Description: "Each release's tag, title, whether it is a draft or a pre-release, who published it and when.",
-		Agent:       "Releases of `repo`, newest first: tag, title, draft/pre-release, author, published.",
-		Run:         runReleaseList,
+		ID:       "github.release.list",
+		Title:    "Releases",
+		Summary:  "A repository's releases, newest first",
+		Keywords: []string{"tags", "versions", "changelog"},
+		Description: "Each release's tag, title, whether it is the latest, a draft or a pre-release, who published it and " +
+			"when. GitHub's list does not say which is the latest, so a list with rows is two requests.",
+		Agent: "Releases of `repo`, newest first: tag, title, latest/draft/pre-release, author, published.",
+		Run:   runReleaseList,
 	},
 		repoField(),
 		limitField("release.list.limit", 20, "how many releases to list"),
@@ -279,6 +281,10 @@ func runReleaseList(ctx context.Context, req plugin.Request) (view.View, error) 
 		if verr != nil {
 			return nil, verr
 		}
+		var latest int64
+		if len(rels) > 0 {
+			latest = s.latestRelease(ctx, path)
+		}
 		t := view.Table{Columns: []view.Column{col("Tag"), col("Title"), col("Kind"), {Name: "Author", Priority: 1}, timeCol("Published")}}
 		for _, r := range rels {
 			kind := "release"
@@ -287,6 +293,8 @@ func runReleaseList(ctx context.Context, req plugin.Request) (view.View, error) 
 				kind = "draft"
 			case r.Prerelease:
 				kind = "pre-release"
+			case latest != 0 && r.ID == latest:
+				kind = "latest"
 			}
 			t.Add(view.Plain(r.TagName), view.Plain(oneLine(r.Name)), view.Plain(kind), view.Plain(r.Author.Login),
 				stampCell(r.PublishedAt))
@@ -296,6 +304,18 @@ func runReleaseList(ctx context.Context, req plugin.Request) (view.View, error) 
 		}
 		return finish(t, "no releases"), nil
 	})
+}
+
+// latestRelease is the id of the release GitHub calls the latest, which its list
+// does not say. It is zero where there is none, which GitHub answers with a 404,
+// and where it could not be read: the mark is all that is lost, and the list
+// stands without it.
+func (s *session) latestRelease(ctx context.Context, path string) int64 {
+	var latest releaseRep
+	if verr := s.get(ctx, path+"/releases/latest", nil, &latest); verr != nil {
+		return 0
+	}
+	return latest.ID
 }
 
 // --- reviews ---------------------------------------------------------------

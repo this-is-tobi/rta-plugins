@@ -182,7 +182,7 @@ Each pull request's number, title, author, branches and whether it is a draft. `
 
 ## github.pr.show
 
-State, author, branches, size, mergeability as GitHub last computed it, each reviewer's latest verdict, and the check runs on its head commit tallied by outcome, with the ones that failed named.
+State, author, branches, size, each reviewer's latest verdict, and the check runs on its head commit tallied by outcome, with the ones that failed named. An open one says whether it can merge, as GitHub last computed it; a merged one when and by whom, a closed one when.
 
 | Field                 | Value                                                                                                                                                                                                                                                                                                                                                                                             |
 |-----------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
@@ -205,7 +205,7 @@ State, author, branches, size, mergeability as GitHub last computed it, each rev
 
 ## github.release.list
 
-Each release's tag, title, whether it is a draft or a pre-release, who published it and when.
+Each release's tag, title, whether it is the latest, a draft or a pre-release, who published it and when. GitHub's list does not say which is the latest, so a list with rows is two requests.
 
 | Field                 | Value                                                                                                                                                                                                                                                                                                                                                                                             |
 |-----------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
