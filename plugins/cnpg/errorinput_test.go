@@ -62,7 +62,7 @@ func TestARefusalOfOneInputNamesIt(t *testing.T) {
 			`User "u" cannot get resource "clusters" in API group "postgresql.cnpg.io" in the namespace "prod"`
 	)
 	failing := func(stderr string) func(*testing.T) {
-		return func(t *testing.T) { failingWith(t, stderr) }
+		return func(t *testing.T) { kubectlWith(t, `{"current-context":"lab","contexts":[{"name":"lab"}]}`, stderr) }
 	}
 	serving := func(mutate ...func(map[string]any)) func(*testing.T) {
 		return func(t *testing.T) { serves(t, aCluster("app-db", "prod", mutate...)) }

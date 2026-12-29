@@ -28,7 +28,8 @@ type answer struct {
 }
 
 // routedKubectl is a kubectl that answers by the resource its get names — the
-// second word of the call — and keeps every call it was given, so a test can
+// second word of the call, "view" for the kubeconfig, which holds nothing unless
+// a test says otherwise — and keeps every call that asked a cluster, so a test can
 // assert on what was asked as well as on what the page says.
 func routedKubectl(t *testing.T, routes answers) (calls func() []string) {
 	t.Helper()
@@ -65,6 +66,9 @@ func routedKubectlWithStdin(t *testing.T, routes answers) (calls func() []string
 		emit("create", a)
 	}
 	script.WriteString("*) case \"$2\" in\n")
+	if _, ok := routes["view"]; !ok {
+		emit("view", answer{body: map[string]any{}})
+	}
 	for resource, a := range routes {
 		if resource != "create" {
 			emit(resource, a)
@@ -77,7 +81,8 @@ func routedKubectlWithStdin(t *testing.T, routes answers) (calls func() []string
 			if err != nil {
 				return nil
 			}
-			return strings.Split(strings.TrimSpace(string(raw)), "\n")
+			return slices.DeleteFunc(strings.Split(strings.TrimSpace(string(raw)), "\n"),
+				func(call string) bool { return call == "config view -o json" })
 		}, func() string {
 			raw, err := os.ReadFile(sent)
 			if err != nil {

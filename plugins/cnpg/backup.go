@@ -653,6 +653,10 @@ func runBackupRequest(ctx context.Context, req plugin.Request) (view.View, error
 			WithHint(s.caller().listEverywhere() + " shows what is there").WithInput("cluster")
 	}
 
+	if s, verr = onOneCluster(ctx, req, s); verr != nil {
+		return nil, verr
+	}
+
 	// The cluster is read before anything is written, and it earns its round
 	// trip three times over: it proves the cluster exists (a Backup naming a
 	// missing cluster is accepted and fails later), it proves something is
@@ -689,7 +693,7 @@ func runBackupRequest(ctx context.Context, req plugin.Request) (view.View, error
 		}
 	}
 	if req.DryRun {
-		return dryRunView(b, c, doc, where), nil
+		return dryRunView(s, b, c, doc, where), nil
 	}
 
 	var created backupObject
@@ -931,10 +935,11 @@ func oneOf(field, value string, allowed ...string) *view.Error {
 
 // dryRunView shows the exact document, because "what would this send" is the
 // only question a dry run of a create is asked.
-func dryRunView(b backupRequest, c cluster, doc []byte, where string) view.View {
+func dryRunView(s selection, b backupRequest, c cluster, doc []byte, where string) view.View {
 	return view.KeyValue{Pairs: []view.Pair{
 		{Key: "would create", Value: b.Metadata.Namespace + "/" + b.Metadata.Name},
 		{Key: "for cluster", Value: c.Metadata.Namespace + "/" + c.Metadata.Name},
+		{Key: "on", Value: s.reached()},
 		{Key: "how", Value: methodLine(b)},
 		{Key: "where", Value: where},
 		{Key: "which instance", Value: targetLine(b)},
@@ -958,6 +963,7 @@ func requestReceipt(s selection, created backupObject, b backupRequest, c cluste
 	pairs := []view.Pair{
 		{Key: "requested", Value: ns + "/" + name},
 		{Key: "cluster", Value: c.Metadata.Namespace + "/" + c.Metadata.Name},
+		{Key: "on", Value: s.reached()},
 		{Key: "how", Value: methodLine(b)},
 		{Key: "where", Value: where},
 		{Key: "which instance", Value: targetLine(b)},

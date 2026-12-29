@@ -259,6 +259,63 @@ func TestAnOrdinaryRequestSendsTheClusterAndTheMethodItResolved(t *testing.T) {
 	}
 }
 
+// What was looked at is what is written to, and where that is can be read before it and after:
+// kubectl finds the current context again each time it is run, and one made current in between
+// had the cluster of staging looked at and a backup asked of production's, which may have the
+// same name.
+func TestABackupIsAskedOfTheClusterThatWasLookedAt(t *testing.T) {
+	const known = `"contexts":[{"name":"prod"},{"name":"my lab"}]}`
+	for _, tc := range []struct {
+		name, config, given string
+		flag, on, watch     string
+	}{
+		{"the current one", `{"current-context":"prod",` + known, "", " --context=prod ", "context prod", " --context prod`"},
+		{"the one the call gives", `{"current-context":"my lab",` + known, "prod", " --context=prod ", "context prod", " --context prod`"},
+		// kubectl takes a name with a space in it, and a call that gives this plugin one is refused.
+		{"one a call cannot name", `{"current-context":"my lab",` + known, "", " --context=my lab ", "context my lab", " --namespace prod`"},
+		// Where there is no context, as in a pod, kubectl reaches a cluster all the same.
+		{"none", `{"current-context":"",` + known, "", "", "the cluster kubectl reaches with no context current", " --namespace prod`"},
+	} {
+		for _, dry := range []bool{true, false} {
+			calls := routedKubectl(t, answers{
+				"view":         {body: json.RawMessage(tc.config)},
+				clusterCRD:     {body: pluginCluster(pluginStatusOf(barmanCloudPlugin, "RPC_TYPE_BACKUP"))},
+				objectStoreCRD: {body: anObjectStore()},
+				"create":       {body: aCreatedBackup()},
+			})
+			receipt := receiptOf(t, dry, map[string]any{"context": tc.given, "method": "plugin"})
+			if !strings.Contains(receipt, tc.on) || !dry && !strings.Contains(receipt, tc.watch) {
+				t.Errorf("%s, a dry run %v: want %q and the call that watches it ending %q:\n%s", tc.name, dry, tc.on, tc.watch, receipt)
+			}
+			asked := calls()
+			if want := map[bool]int{true: 2, false: 3}[dry]; len(asked) != want {
+				t.Errorf("%s, a dry run %v: the cluster was asked %q, want %d calls", tc.name, dry, asked, want)
+			}
+			for _, call := range asked {
+				if tc.flag == "" && strings.Contains(call, "--context") || !strings.Contains(call+" ", tc.flag) {
+					t.Errorf("%s: kubectl was asked %q, want%s", tc.name, call, tc.flag)
+				}
+			}
+		}
+	}
+}
+
+// One the file does not hold is no name to hold a call to, and left to kubectl to refuse it would be
+// let through where somebody makes another one current before kubectl is run.
+func TestABackupIsNotAskedForWhereTheCurrentContextIsNotThere(t *testing.T) {
+	calls := routedKubectl(t, answers{
+		"view":     {body: json.RawMessage(`{"current-context":"gone","contexts":[{"name":"prod"}]}`)},
+		clusterCRD: {body: pluginCluster(pluginStatusOf(barmanCloudPlugin, "RPC_TYPE_BACKUP"))},
+	})
+	err := requestAs(t, plugin.SurfaceCLI, false, nil)
+	if verr := view.AsError(err, "x"); verr == nil || verr.Code != "cnpg.context.none" || verr.Input != "" || !strings.Contains(verr.Message, `"gone"`) {
+		t.Errorf("answered %v, want the current context refused, on no input", err)
+	}
+	if asked := calls(); len(asked) != 0 {
+		t.Errorf("the cluster was asked %q", asked)
+	}
+}
+
 // The object lands beside the cluster it names, taken from the cluster rta
 // actually read rather than from the flag — which is the same answer whenever
 // the flag was given, and the resolved one when it was not.
