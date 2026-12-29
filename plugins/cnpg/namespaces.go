@@ -345,6 +345,6 @@ func (r reading[T]) warnings() []view.Error {
 		Code: "cnpg.namespace.unreadable",
 		Message: fmt.Sprintf("%d of %s could not be read: %s",
 			len(r.unread), format.CountOf(len(r.outcomes), "namespace"), listed(names)),
-		Hint: "the other namespaces are complete on this page; each one that is not has a row saying why",
+		Hint: "each of them has a row saying why, and any other namespace is complete on this page",
 	}}
 }

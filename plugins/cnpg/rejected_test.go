@@ -88,6 +88,7 @@ func TestEveryWayTheAPIServerAnswers401IsARefusedCredential(t *testing.T) {
 func TestAListingWhoseCredentialAnyNamespaceDidNotAcceptIsTheRefusalAndNotAPage(t *testing.T) {
 	named := []string{"alpha", "beta", "gamma"}
 	for name, run := range map[string]func(context.Context, plugin.Request) (view.View, error){
+		"cnpg.overview":    runOverview,
 		"cnpg.list":        runList,
 		"cnpg.backup.list": runBackupList,
 		"cnpg.storage":     runStorage,

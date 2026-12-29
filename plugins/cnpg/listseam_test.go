@@ -14,11 +14,11 @@ import (
 	"github.com/this-is-tobi/rta/pkg/view"
 )
 
-// The three listings as the host calls them: with the lists a fence holds, with
+// The listings, and the overview of one, as the host calls them: with the lists a fence holds, with
 // a name as it was written, and with a call that is cut short.
 
 var theListings = map[string]func(context.Context, plugin.Request) (view.View, error){
-	"cnpg.list": runList, "cnpg.backup.list": runBackupList, "cnpg.storage": runStorage,
+	"cnpg.overview": runOverview, "cnpg.list": runList, "cnpg.backup.list": runBackupList, "cnpg.storage": runStorage,
 }
 
 // fenceOf is a profile's `only:` entries, input by input.
@@ -97,6 +97,9 @@ func TestTheWholeFenceAHostFillsInIsReadLikeAnyListTheCallerNamed(t *testing.T) 
 	}{
 		{"cnpg.list", clusters, func(_ *testing.T, v view.View) []string { return clusterNames(v.(view.Table)) },
 			[]string{"alpha/app-db", "alpha/cache", "beta/app-db", "gamma/cache"}, ""},
+		{"cnpg.overview", clusters, func(_ *testing.T, v view.View) []string {
+			return []string{strconv.FormatFloat(v.(view.KeyValue).Numbers["clusters"], 'f', -1, 64)}
+		}, []string{"4"}, ""},
 		{"cnpg.backup.list", backups, func(t *testing.T, v view.View) []string {
 			tbl, _ := tableOf(t, v)
 			var out []string
@@ -174,6 +177,8 @@ func TestEveryListingHoldsWhatItReadWhetherItReadOneNamespaceOrSeveral(t *testin
 		}{
 			{"cnpg.list", func(ns string) any { return backupItems(aCluster("app-db", ns), aCluster("cache", ns)) },
 				func(_ *testing.T, v view.View) int { return len(v.(view.Table).Rows) }},
+			{"cnpg.overview", func(ns string) any { return backupItems(aCluster("app-db", ns), aCluster("cache", ns)) },
+				func(_ *testing.T, v view.View) int { return int(v.(view.KeyValue).Numbers["clusters"]) }},
 			{"cnpg.backup.list", func(ns string) any {
 				return backupItems(aBackup("one", ns, "app-db", "completed", time.Hour), aBackup("two", ns, "app-db", "completed", 2*time.Hour))
 			}, func(t *testing.T, v view.View) int { tbl, _ := tableOf(t, v); return len(tbl.Rows) }},
@@ -488,6 +493,7 @@ func TestTheDescriptionsSayWhereTheListOfClustersIsFilteredAndWhereAListIsWritte
 		says  string
 	}{
 		{"cnpg.list", func(c plugin.Capability) []string { return []string{c.Description, c.Agent} }, "namespace's whole list"},
+		{"cnpg.overview", func(c plugin.Capability) []string { return []string{c.Description} }, "namespace's whole list"},
 		{"cnpg.backup.list", func(c plugin.Capability) []string { return []string{c.Description} }, "listed whole"},
 	} {
 		c := capabilityOf(t, tc.id)
@@ -500,7 +506,7 @@ func TestTheDescriptionsSayWhereTheListOfClustersIsFilteredAndWhereAListIsWritte
 	if text := capabilityOf(t, "cnpg.list").Description; !strings.Contains(text, "resourceNames") {
 		t.Errorf("cnpg.list: %q never says what a credential allowed clusters by name meets", text)
 	}
-	for _, id := range []string{"cnpg.list", "cnpg.backup.list", "cnpg.storage"} {
+	for _, id := range []string{"cnpg.overview", "cnpg.list", "cnpg.backup.list", "cnpg.storage"} {
 		text := capabilityOf(t, id).Description
 		for _, want := range []string{"`with:`", "`only:`", "take them as text"} {
 			if !strings.Contains(text, want) {

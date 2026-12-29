@@ -126,6 +126,22 @@ func (c cluster) findings(p pointers) []finding {
 	return out
 }
 
+// findingOrder is the words of the findings in the order cluster.findings looks for them,
+// for a page that has those of several clusters: the order one cluster's come in is not
+// there to be read in another's. anyCondition is where the ones named by a condition are.
+var findingOrder = []string{"primary", "timeline", "WAL archiving", "switchover", "instances", "backup", "certificates",
+	"dangling PVCs", "unusable PVCs", "resizing PVCs", anyCondition, "topology"}
+
+const anyCondition = ""
+
+// readAt is where a word is in that order.
+func readAt(what string) int {
+	if at := slices.Index(findingOrder, what); at >= 0 {
+		return at
+	}
+	return slices.Index(findingOrder, anyCondition)
+}
+
 // alreadyFound is whether a condition that is not true says again what a finding has
 // said: two rows for one trouble make a cluster short of one instance look like one
 // with two things wrong. A note says nothing is known to be wrong and the condition says
@@ -243,6 +259,9 @@ func (c cluster) certFindings() []finding {
 	return out
 }
 
+// beingSetUp is how a cluster stands that has nothing wrong with it and is not there yet.
+const beingSetUp = "being set up"
+
 // verdict is the worst of the findings, named by name, and how many more there are:
 // fail, else warn, else ok. The rows of "Needs attention" from the same function, so
 // that the list cannot call a cluster ok whose status page has a warning on it. A
@@ -267,7 +286,7 @@ func (c cluster) verdict(name func(finding) string) view.Pair {
 		}
 	}
 	if v.OK() && comingUp {
-		return view.Pair{Key: view.StatusKey, Value: "being set up", Status: view.GradeRunning}
+		return view.Pair{Key: view.StatusKey, Value: beingSetUp, Status: view.GradeRunning}
 	}
 	return v.Line()
 }

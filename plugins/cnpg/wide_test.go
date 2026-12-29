@@ -43,7 +43,7 @@ func inputOf(c plugin.Capability, name string) (plugin.Field, bool) {
 // nothing that writes.
 func TestTheWideSwitchIsOneDeclarationOnTheReadsAndOnNoWrite(t *testing.T) {
 	want := allNamespacesField()
-	for _, id := range []string{"cnpg.list", "cnpg.backup.list", "cnpg.storage"} {
+	for _, id := range []string{"cnpg.overview", "cnpg.list", "cnpg.backup.list", "cnpg.storage"} {
 		got, ok := inputOf(capabilityOf(t, id), "all-namespaces")
 		if !ok {
 			t.Errorf("%s has no wide form", id)
@@ -74,7 +74,7 @@ func TestEveryWideReadRefusesANamespaceBesideIt(t *testing.T) {
 	fakeKubectl(t, `echo '{"items":[]}'`)
 	both := map[string]any{"namespace": "prod", "all-namespaces": true}
 	for name, run := range map[string]func(context.Context, plugin.Request) (view.View, error){
-		"cnpg.list": runList, "cnpg.backup.list": runBackupList, "cnpg.storage": runStorage,
+		"cnpg.overview": runOverview, "cnpg.list": runList, "cnpg.backup.list": runBackupList, "cnpg.storage": runStorage,
 	} {
 		_, err := run(context.Background(), req(both))
 		if got := asViewError(t, err).Code; got != "cnpg.namespace.ambiguous" {
