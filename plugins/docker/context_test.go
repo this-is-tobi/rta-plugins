@@ -100,7 +100,7 @@ func unreadIn(v view.View) *view.Error {
 
 var (
 	dockerReads = []string{"docker.container.list", "docker.image.list", "docker.overview"}
-	oneByName   = []string{"docker.container.inspect", "docker.container.env", "docker.container.stop",
+	oneByName   = []string{"docker.container.inspect", "docker.container.env", "docker.container.log", "docker.container.stop",
 		"docker.container.restart", "docker.container.rm"}
 )
 

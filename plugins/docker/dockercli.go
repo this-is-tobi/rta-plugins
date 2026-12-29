@@ -1,10 +1,12 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os/exec"
 	"regexp"
 	"strings"
@@ -258,21 +260,33 @@ func reachArgs(req plugin.Request, host, context string) []plugin.Arg {
 // CLI writes warnings and progress to stderr, so merging them would turn a
 // good answer into a parse error.
 func run(ctx context.Context, c connection, args ...string) ([]byte, *view.Error) {
+	out, _, verr := runWarned(ctx, c, args...)
+	return out, verr
+}
+
+// runWarned is run, and what docker wrote on stderr of a call that did not fail:
+// the warnings it begins with (withoutWarnings), the same ones at the next call.
+func runWarned(ctx context.Context, c connection, args ...string) ([]byte, string, *view.Error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, dockerBin, c.args(args...)...)
+	var out bytes.Buffer
 	var errBuf strings.Builder
-	cmd.Stderr = &errBuf
+	if err := invoke(ctx, c, &out, &errBuf, args...); err != nil {
+		// What was printed before the failure comes back beside it: `inspect` of
+		// several containers answers for the ones it finds and fails for the rest.
+		return out.Bytes(), "", classify(ctx, err, errBuf.String(), args, c)
+	}
+	return out.Bytes(), errBuf.String(), nil
+}
+
+// invoke starts docker on the daemon c reaches and waits for it to end.
+func invoke(ctx context.Context, c connection, stdout, stderr io.Writer, args ...string) error {
+	cmd := exec.CommandContext(ctx, dockerBin, c.args(args...)...)
+	cmd.Stdout, cmd.Stderr = stdout, stderr
 	// No stdin: nothing here prompts, and a subprocess that inherited this
 	// process's stdin would be reading the plugin host's gRPC channel.
 	cmd.Stdin = nil
-	out, err := cmd.Output()
-	if err == nil {
-		return out, nil
-	}
-	// What was printed before the failure comes back beside it: `inspect` of
-	// several containers answers for the ones it finds and fails for the rest.
-	return out, classify(ctx, err, errBuf.String(), args, c)
+	return cmd.Run()
 }
 
 // classify turns a docker failure into something an operator can act on.

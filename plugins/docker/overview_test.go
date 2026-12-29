@@ -119,7 +119,8 @@ func TestTheDetailedOverviewWarnsAboutTheImageQuery(t *testing.T) {
 // What a person does to a container is on the row it is in, in the list and among the
 // containers the detailed overview names. Restart and stop ask in one line. Inspect opens a
 // form, being classified write for the command line it shows, the way kv's reveal does, so
-// it may not run at once. The key of a removal opens the page that asks, with no form before
+// it may not run at once. The log opens at once, as a pod's and a job's do: what the program
+// printed is what the key was pressed for. The key of a removal opens the page that asks, with no form before
 // it: the only boxes such a form had were where the daemon is, and nothing is removed until
 // enter on that page.
 //
@@ -131,12 +132,15 @@ func TestEveryListOfContainersActsOnTheContainerOfTheRow(t *testing.T) {
 		return plugin.Action{Key: key, Label: label, Target: target, Source: plugin.ActionRow,
 			Seed: map[string]string{"container": "name"}, Confirm: confirm}
 	}
+	log := key("L", "log", "docker.container.log", false)
+	log.Bare = true
 	remove := key("x", "remove", "docker.container.rm", false)
 	remove.Bare = true
 	want := []plugin.Action{
 		key("R", "restart", "docker.container.restart", true),
 		key("X", "stop", "docker.container.stop", true),
 		key("i", "inspect", "docker.container.inspect", false),
+		log,
 		remove,
 	}
 	if got := capabilityNamed(t, "docker.container.list").Actions; !reflect.DeepEqual(got, want) {
@@ -181,9 +185,10 @@ func TestEveryListOfContainersActsOnTheContainerOfTheRow(t *testing.T) {
 
 // The page of a container masks what its variables are set to and names the call that shows
 // them, and the key makes that call for the container of the page. It asks first: the values
-// are on a screen from then on that somebody may be sharing.
+// are on a screen from then on that somebody may be sharing. Its log is a key away as well.
 func TestTheValuesAPageMasksAreRevealedFromIt(t *testing.T) {
-	want := []plugin.Action{{Key: "v", Label: "reveal", Target: "docker.container.env", Source: plugin.ActionSelf, Confirm: true}}
+	want := []plugin.Action{{Key: "v", Label: "reveal", Target: "docker.container.env", Source: plugin.ActionSelf, Confirm: true},
+		{Key: "L", Label: "log", Target: "docker.container.log", Source: plugin.ActionSelf, Bare: true}}
 	if got := capabilityNamed(t, "docker.container.inspect").Actions; !reflect.DeepEqual(got, want) {
 		t.Errorf("docker.container.inspect actions = %+v, want %+v", got, want)
 	}
@@ -196,8 +201,10 @@ func TestTheValuesAPageMasksAreRevealedFromIt(t *testing.T) {
 		}
 		return inputs[at]
 	}
-	if page, asked := of("docker.container.inspect"), of("docker.container.env"); page.Type != asked.Type {
-		t.Errorf("the container is %v on the page and %v where its variables are read", page.Type, asked.Type)
+	for _, id := range []string{"docker.container.env", "docker.container.log"} {
+		if page, asked := of("docker.container.inspect"), of(id); page.Type != asked.Type {
+			t.Errorf("the container is %v on the page and %v for %s", page.Type, asked.Type, id)
+		}
 	}
 }
 

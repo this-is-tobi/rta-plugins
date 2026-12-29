@@ -1,7 +1,7 @@
 // Command rta-plugin-docker is the janitorial fast path onto a Docker
-// daemon: what is running, what images are taking up the disk, one composed
-// overview — and the small, bounded set of mutations a developer runs by hand
-// every day.
+// daemon: what is running and what it printed, what images are taking up the
+// disk, one composed overview — and the small, bounded set of mutations a
+// developer runs by hand every day.
 //
 // Build it and put it on your $PATH as `rta-plugin-docker`:
 //
@@ -88,12 +88,15 @@ func nameInput(help string) plugin.Field {
 // section of a page named section.
 //
 // Restart and stop say in one line what they are about to do and do it on enter, which is
-// what keeps a slip of a finger from being an outage. The other two do not:
+// what keeps a slip of a finger from being an outage. The others do not:
 //
 //   - inspect opens a form, not the page: it is classified write for the command line it
 //     shows, and a key on a row that put that in front of whoever stands at the screen, with
 //     nothing between, is the reveal kv's `v` stops on a form for too. It is `i` and not
 //     enter for the same reason: enter opens without a form.
+//   - log opens the log at once, under the key it has on a pod and on a job of a pipeline: what
+//     the program printed is what it is pressed for, where an inspect shows a command line to
+//     somebody who came for a mount.
 //   - remove is destructive, and its key opens the page that asks, with no form before it:
 //     the only boxes that form had were where the daemon is, and nothing is removed until
 //     enter on the page. For a plugin the page lists what the call runs with, the container
@@ -103,12 +106,15 @@ func containerKeys(section string) []plugin.Action {
 		return plugin.Action{Key: key, Label: label, Target: "docker.container." + verb, Source: plugin.ActionRow,
 			Seed: map[string]string{"container": "name"}, Confirm: confirm, Section: section}
 	}
+	log := key("L", "log", "log", false)
+	log.Bare = true
 	remove := key("x", "remove", "rm", false)
 	remove.Bare = true
 	return []plugin.Action{
 		key("R", "restart", "restart", true),
 		key("X", "stop", "stop", true),
 		key("i", "inspect", "inspect", false),
+		log,
 		remove,
 	}
 }
@@ -229,8 +235,9 @@ func Plugin() plugin.Plugin {
 				Inputs:     []plugin.Field{nameInput("the container to inspect")},
 				// The values the page masks, once the line that asks has said
 				// whose: they are on a screen somebody may be sharing.
-				Actions: []plugin.Action{{Key: "v", Label: "reveal", Target: "docker.container.env", Source: plugin.ActionSelf, Confirm: true}},
-				Run:     runInspect,
+				Actions: []plugin.Action{{Key: "v", Label: "reveal", Target: "docker.container.env", Source: plugin.ActionSelf, Confirm: true},
+					{Key: "L", Label: "log", Target: "docker.container.log", Source: plugin.ActionSelf, Bare: true}},
+				Run: runInspect,
 			}),
 			cap(plugin.Capability{
 				ID:       "docker.container.env",
@@ -263,6 +270,7 @@ func Plugin() plugin.Plugin {
 				Inputs:     []plugin.Field{nameInput("the container whose environment to read")},
 				Run:        runEnv,
 			}),
+			containerLogCapability(),
 			cap(plugin.Capability{
 				ID:      "docker.container.stop",
 				Summary: "Stop a running container",
