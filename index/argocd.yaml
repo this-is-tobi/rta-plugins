@@ -1,0 +1,64 @@
+# rta-plugin-argocd, as rta read it out of the binary.
+#
+# Everything here except the platform URLs came from the artifact's own
+# declaration, so this file cannot disagree with the plugin it describes.
+# `rta plugin install` derives all of it again from the bytes it downloads
+# and refuses the install if the two differ, naming this index.
+#
+# Regenerate with `rta plugin manifest` rather than editing.
+name: argocd
+version: 0.1.0
+summary: "Argo CD: what is out of sync or unhealthy and why, clusters, repositories; diff, refresh and sync behind a grant"
+homepage: https://github.com/this-is-tobi/rta-plugins/tree/main/plugins/argocd
+platforms:
+- os: darwin
+  arch: amd64
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fargocd%2Fv0.1.0/rta-plugin-argocd_0.1.0_darwin_amd64.tar.gz
+  sha256: c3b8dc399c5707236e1b94490b78487db932f367587c48be0e0e1f74563f3fc8
+  bin: rta-plugin-argocd
+- os: darwin
+  arch: arm64
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fargocd%2Fv0.1.0/rta-plugin-argocd_0.1.0_darwin_arm64.tar.gz
+  sha256: 3107d4e64662138dc5ecf33b5e07239a418981e36d7f3273ebf82021b17e99c1
+  bin: rta-plugin-argocd
+- os: linux
+  arch: amd64
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fargocd%2Fv0.1.0/rta-plugin-argocd_0.1.0_linux_amd64.tar.gz
+  sha256: 18fb394dd3c526ab5423505c8dd6a88f3c3d6fce19a40edaa1e0d6cb98761d17
+  bin: rta-plugin-argocd
+- os: linux
+  arch: arm64
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fargocd%2Fv0.1.0/rta-plugin-argocd_0.1.0_linux_arm64.tar.gz
+  sha256: 765fedcd2c70f2ac70bb242a3b244b982ac1a93ed654060aac81f25a4c7256d0
+  bin: rta-plugin-argocd
+capabilities:
+- id: argocd.overview
+  summary: How many applications are out of sync, degraded or failed to deploy, and which clusters or repositories do not connect
+  safety: read
+- id: argocd.app.list
+  summary: Applications with their sync, their health and how the last operation ended, the worst first
+  safety: read
+- id: argocd.app.show
+  summary: "One application: how it stands against git, why it is unhealthy, how its last sync ended and what was deployed before"
+  safety: read
+- id: argocd.resource.list
+  summary: Every resource of one application, with its sync, its health and why it is not healthy
+  safety: read
+- id: argocd.cluster.list
+  summary: The clusters Argo CD deploys to, with their version, whether it reaches them and how many applications each has
+  safety: read
+- id: argocd.repo.list
+  summary: The repositories Argo CD deploys from, and whether it can read each
+  safety: read
+- id: argocd.app.diff
+  summary: What a sync would change in one application, as a unified diff of the live manifests against the desired ones
+  safety: write
+  grant: true
+- id: argocd.app.refresh
+  summary: Have Argo CD compare one application with git again, now
+  safety: write
+  grant: true
+- id: argocd.app.sync
+  summary: Deploy what git says of one application
+  safety: write
+  grant: true

@@ -7,29 +7,29 @@
 #
 # Regenerate with `rta plugin manifest` rather than editing.
 name: docker
-version: 0.15.5
-summary: "Containers and images: what is running, what is stale, and the daily tidy-up"
+version: 0.16.0
+summary: "Containers, images and volumes: what is running, what is stale, and the daily tidy-up"
 homepage: https://github.com/this-is-tobi/rta-plugins/tree/main/plugins/docker
 platforms:
 - os: darwin
   arch: amd64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fdocker%2Fv0.15.5/rta-plugin-docker_0.15.5_darwin_amd64.tar.gz
-  sha256: ce7f7a0a658b6090cab0294a10ee741b499207dd947f395196f91b65afa9c472
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fdocker%2Fv0.16.0/rta-plugin-docker_0.16.0_darwin_amd64.tar.gz
+  sha256: efa21829fbca9f668596d4f7e33f1bb7a7ff6bb1d443704e36659747f53be839
   bin: rta-plugin-docker
 - os: darwin
   arch: arm64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fdocker%2Fv0.15.5/rta-plugin-docker_0.15.5_darwin_arm64.tar.gz
-  sha256: 103520a3f251b1c2c26b4b66304bb3b7066eb20343dcbd8d8bf5faff1163315f
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fdocker%2Fv0.16.0/rta-plugin-docker_0.16.0_darwin_arm64.tar.gz
+  sha256: decad6555128ce84b5a760e04c880dd42418ab16952b85cc19b07fd78b2882b9
   bin: rta-plugin-docker
 - os: linux
   arch: amd64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fdocker%2Fv0.15.5/rta-plugin-docker_0.15.5_linux_amd64.tar.gz
-  sha256: 9e65a86ffe20c093b710204b1070ae13f8c9ebdda5b2844c0e444d5384594b77
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fdocker%2Fv0.16.0/rta-plugin-docker_0.16.0_linux_amd64.tar.gz
+  sha256: 03f4bf8f6ad2934a2c7433b13ba3e96d6abea113d8618bf608a91ac615ae0f3a
   bin: rta-plugin-docker
 - os: linux
   arch: arm64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fdocker%2Fv0.15.5/rta-plugin-docker_0.15.5_linux_arm64.tar.gz
-  sha256: dbe18f7aace8166bfb318af08f18822a693026de8024dd706441225c4051cea2
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fdocker%2Fv0.16.0/rta-plugin-docker_0.16.0_linux_arm64.tar.gz
+  sha256: ce7cffec7adca1c757a0c50a7ff3b398d117bb46fca09e76e0792b0320b6bca8
   bin: rta-plugin-docker
 capabilities:
 - id: docker.container.list
@@ -38,8 +38,14 @@ capabilities:
 - id: docker.image.list
   summary: Images, with size and age
   safety: read
+- id: docker.volume.list
+  summary: Volumes, the biggest first, with the containers that use them
+  safety: read
 - id: docker.overview
   summary: "One daemon at a glance: its verdict, what is unhealthy, where the disk went"
+  safety: read
+- id: docker.container.show
+  summary: "One container: how it is doing and why, what it uses, and what it is connected to"
   safety: read
 - id: docker.container.inspect
   summary: Everything the daemon knows about one container
@@ -47,6 +53,10 @@ capabilities:
   grant: true
 - id: docker.container.env
   summary: The environment variables one container was started with
+  safety: write
+  grant: true
+- id: docker.container.log
+  summary: The last lines one container printed
   safety: write
   grant: true
 - id: docker.container.stop

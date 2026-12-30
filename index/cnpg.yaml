@@ -7,33 +7,36 @@
 #
 # Regenerate with `rta plugin manifest` rather than editing.
 name: cnpg
-version: 0.22.4
+version: 0.23.0
 summary: Read the state of CloudNativePG PostgreSQL clusters
 homepage: https://github.com/this-is-tobi/rta-plugins/tree/main/plugins/cnpg
 platforms:
 - os: darwin
   arch: amd64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fcnpg%2Fv0.22.4/rta-plugin-cnpg_0.22.4_darwin_amd64.tar.gz
-  sha256: cc1df4d02336904e3a3c6ef1e34261f85198664581df075e72d86921485110e3
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fcnpg%2Fv0.23.0/rta-plugin-cnpg_0.23.0_darwin_amd64.tar.gz
+  sha256: def286ef2d0ba50357ccaaf4ad4abdae212051b893fae40e84ba6c7535d53163
   bin: rta-plugin-cnpg
 - os: darwin
   arch: arm64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fcnpg%2Fv0.22.4/rta-plugin-cnpg_0.22.4_darwin_arm64.tar.gz
-  sha256: dbb80202f54945a505867b323327dea21ac963d936cca5115044541ddb7e6618
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fcnpg%2Fv0.23.0/rta-plugin-cnpg_0.23.0_darwin_arm64.tar.gz
+  sha256: bb0472b938a82af704a8b6396a0a348a78c30e3b3b9a1337d3278677549754eb
   bin: rta-plugin-cnpg
 - os: linux
   arch: amd64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fcnpg%2Fv0.22.4/rta-plugin-cnpg_0.22.4_linux_amd64.tar.gz
-  sha256: 6013dc7d8ee42118ceaa9af57e4e726f5585915640189d330a03ca2e4920f18e
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fcnpg%2Fv0.23.0/rta-plugin-cnpg_0.23.0_linux_amd64.tar.gz
+  sha256: 9d68caa10a0a586cdd042ea80b179b00f1577e784cafa03bb8d20f8add52e5af
   bin: rta-plugin-cnpg
 - os: linux
   arch: arm64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fcnpg%2Fv0.22.4/rta-plugin-cnpg_0.22.4_linux_arm64.tar.gz
-  sha256: fbc3a256f31588b22693aff94be8ecf975b619856403984a37650f1b6af8732f
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fcnpg%2Fv0.23.0/rta-plugin-cnpg_0.23.0_linux_arm64.tar.gz
+  sha256: 868872b9731d9273d16f1f0c42837d500f9b5787a8c581f585c1df6cf1fc6c2d
   bin: rta-plugin-cnpg
 capabilities:
 - id: cnpg.list
   summary: Every CloudNativePG cluster, and whether it is healthy
+  safety: read
+- id: cnpg.overview
+  summary: "Every CloudNativePG cluster at a glance: what is wrong, and how old the backups are"
   safety: read
 - id: cnpg.status
   summary: "One cluster in depth: instances, replication, backups, storage"
