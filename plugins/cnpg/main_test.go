@@ -686,3 +686,24 @@ func TestAnUnreadableExpiryDoesNotHideTheOnesThatParsed(t *testing.T) {
 		t.Errorf("Certificates = %q, want it to name the one it could not read", v)
 	}
 }
+
+// What kubectl starts, a credential helper of the kubeconfig, can outlive it and keep the pipe it was given. The
+// answer is kubectl's, which has ended, and is not waited for past that.
+func TestAHelperLeftRunningDoesNotHoldTheAnswer(t *testing.T) {
+	delay := waitDelay
+	waitDelay = 300 * time.Millisecond
+	t.Cleanup(func() { waitDelay = delay })
+	fakeKubectl(t, "/bin/sleep 8 &\necho '{\"kind\":\"Backup\"}'\n")
+	began := time.Now()
+	out, verr := run(t.Context(), caller{}, "get", "clusters")
+	if verr != nil || !strings.Contains(string(out), "Backup") {
+		t.Errorf("read: %q, %+v", out, verr)
+	}
+	var made struct{ Kind string }
+	if verr := createJSON(t.Context(), selection{}, []byte("{}"), &made); verr != nil || made.Kind != "Backup" {
+		t.Errorf("made: %+v, %+v", made, verr)
+	}
+	if took := time.Since(began); took > 5*time.Second {
+		t.Errorf("waited %s for what kubectl left running", took)
+	}
+}

@@ -45,6 +45,12 @@ import (
 // one.
 var kubectlBin = "kubectl"
 
+// waitDelay is how long the output of kubectl is still read once it has ended or was stopped.
+// What it starts, a credential helper of the kubeconfig, can outlive it with the pipe it was given, and
+// without this a call waited for that one too, past its own time limit. A variable so that a
+// test does not wait it out.
+var waitDelay = 2 * time.Second
+
 // timeout bounds one kubectl invocation, and requestTimeout is what kubectl
 // is told so its own error — which names the cluster and is actionable — is
 // what an operator usually sees rather than this package's blunter one.
@@ -334,8 +340,10 @@ func run(ctx context.Context, by caller, args ...string) ([]byte, *view.Error) {
 	cmd := exec.CommandContext(cctx, kubectlBin, args...)
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
+	cmd.WaitDelay = waitDelay
 	out, err := cmd.Output()
-	if err != nil {
+	// It ended well, and what it left running is not waited for.
+	if err != nil && !errors.Is(err, exec.ErrWaitDelay) {
 		verr := classify(cctx, err, stderr.String(), args, by)
 		if verr.Code == "cnpg.unreachable" && triedLocalhost(stderr.String(), args, by) {
 			verr = noContext(ctx, by, verr)
@@ -777,8 +785,9 @@ func createJSON(ctx context.Context, s selection, doc []byte, out any, extra ...
 	cmd.Stdin = bytes.NewReader(doc)
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
+	cmd.WaitDelay = waitDelay
 	raw, err := cmd.Output()
-	if err != nil {
+	if err != nil && !errors.Is(err, exec.ErrWaitDelay) {
 		return classify(cctx, err, stderr.String(), args, s.caller())
 	}
 	if out == nil {

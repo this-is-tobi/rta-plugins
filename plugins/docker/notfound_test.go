@@ -159,3 +159,20 @@ func TestTheCheckADaemonThatDoesNotAnswerOffersAsksThatDaemon(t *testing.T) {
 		t.Errorf("what to check = %q, want %s in it", check, want)
 	}
 }
+
+// What docker starts, the ssh of a daemon on another machine, can outlive it and keep the pipe it was given. The
+// answer is docker's, which has ended, and is not waited for past that.
+func TestAHelperLeftRunningDoesNotHoldTheAnswer(t *testing.T) {
+	delay := waitDelay
+	waitDelay = 300 * time.Millisecond
+	t.Cleanup(func() { waitDelay = delay })
+	scriptedDocker(t, "/bin/sleep 8 &\necho said\n")
+	var out strings.Builder
+	began := time.Now()
+	if err := invoke(t.Context(), connection{}, &out, &strings.Builder{}, "version"); err != nil || out.String() != "said\n" {
+		t.Errorf("%q, %v", out.String(), err)
+	}
+	if took := time.Since(began); took > 5*time.Second {
+		t.Errorf("waited %s for what docker left running", took)
+	}
+}
