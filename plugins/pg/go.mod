@@ -14,7 +14,7 @@ godebug x509sslcertoverrideplatform=0
 
 require (
 	github.com/jackc/pgx/v5 v5.14.1
-	github.com/this-is-tobi/rta v0.95.0
+	github.com/this-is-tobi/rta v0.96.0
 )
 
 require (
