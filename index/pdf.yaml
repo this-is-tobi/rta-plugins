@@ -7,29 +7,29 @@
 #
 # Regenerate with `rta plugin manifest` rather than editing.
 name: pdf
-version: 0.3.10
+version: 0.3.11
 summary: "PDF files read and rearranged by PDFium in a WebAssembly sandbox: show a page, text, merge, rotate"
 homepage: https://github.com/this-is-tobi/rta-plugins/tree/main/plugins/pdf
 platforms:
 - os: darwin
   arch: amd64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fpdf%2Fv0.3.10/rta-plugin-pdf_0.3.10_darwin_amd64.tar.gz
-  sha256: df94efba73055e285c099bc27bdd84ac5e3b02d0ff1d453688f86c565a2b6740
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fpdf%2Fv0.3.11/rta-plugin-pdf_0.3.11_darwin_amd64.tar.gz
+  sha256: 75a4f9ddb8b49df1cfca7eaeee5d805a029ec19ebd149c9c4a7d2eac5e142fc1
   bin: rta-plugin-pdf
 - os: darwin
   arch: arm64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fpdf%2Fv0.3.10/rta-plugin-pdf_0.3.10_darwin_arm64.tar.gz
-  sha256: 050138c44deca7fa2b176afd88878fe43cc1a5c1d8b3955cc8b6d93cb91e8a4d
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fpdf%2Fv0.3.11/rta-plugin-pdf_0.3.11_darwin_arm64.tar.gz
+  sha256: df8c9174893ed942538d071801d1270a1fdaa434fab8268833ba904df04a2434
   bin: rta-plugin-pdf
 - os: linux
   arch: amd64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fpdf%2Fv0.3.10/rta-plugin-pdf_0.3.10_linux_amd64.tar.gz
-  sha256: 1f96c31df3efe2a2271f0582aba7ab145fc002e75337333af1909ffccdf5dba8
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fpdf%2Fv0.3.11/rta-plugin-pdf_0.3.11_linux_amd64.tar.gz
+  sha256: aae1cbae5419bc50f487a6e2fa3cfafecd8aaca0ce8daedf758838aca4e25b93
   bin: rta-plugin-pdf
 - os: linux
   arch: arm64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fpdf%2Fv0.3.10/rta-plugin-pdf_0.3.10_linux_arm64.tar.gz
-  sha256: 1daa92314629b24596e0d5d968ac290ac690547d952e1a34d7d672a0cc01ffb4
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fpdf%2Fv0.3.11/rta-plugin-pdf_0.3.11_linux_arm64.tar.gz
+  sha256: e2e3b859f4292994867bd082ab3c4496378c52de98fa66bdc28f4e53c4938a86
   bin: rta-plugin-pdf
 capabilities:
 - id: pdf.inspect

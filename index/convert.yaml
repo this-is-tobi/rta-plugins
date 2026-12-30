@@ -7,29 +7,29 @@
 #
 # Regenerate with `rta plugin manifest` rather than editing.
 name: convert
-version: 0.4.10
+version: 0.4.11
 summary: "Documents converted with pandoc, held to the one file: Word, OpenDocument, EPUB, HTML to Markdown and back"
 homepage: https://github.com/this-is-tobi/rta-plugins/tree/main/plugins/convert
 platforms:
 - os: darwin
   arch: amd64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fconvert%2Fv0.4.10/rta-plugin-convert_0.4.10_darwin_amd64.tar.gz
-  sha256: fd3049c2fb1810869ba6d48282ac38d02ff8f703656aeeee7672e3d52c4179e4
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fconvert%2Fv0.4.11/rta-plugin-convert_0.4.11_darwin_amd64.tar.gz
+  sha256: 638a5e05e3480fbfbf37a4bc8110865756de6f7080719edaa51dca32f7bb0869
   bin: rta-plugin-convert
 - os: darwin
   arch: arm64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fconvert%2Fv0.4.10/rta-plugin-convert_0.4.10_darwin_arm64.tar.gz
-  sha256: 47a5a4c30aa3946dcfbd31c94a5e312c1c23f27a623f1e4839463de2820711db
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fconvert%2Fv0.4.11/rta-plugin-convert_0.4.11_darwin_arm64.tar.gz
+  sha256: ecc7874d5bf2a77dece688d73889b5f88df0e7c2ce3a3618063ff851204792f7
   bin: rta-plugin-convert
 - os: linux
   arch: amd64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fconvert%2Fv0.4.10/rta-plugin-convert_0.4.10_linux_amd64.tar.gz
-  sha256: 4d611a75e601d29980f47eee9843a22ed951bd2e150ce1a1a8161b6135fd2fac
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fconvert%2Fv0.4.11/rta-plugin-convert_0.4.11_linux_amd64.tar.gz
+  sha256: 3f48d216249726496d283ce239031eac8f1147aa8d11d172e6b7a35bcdad722e
   bin: rta-plugin-convert
 - os: linux
   arch: arm64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fconvert%2Fv0.4.10/rta-plugin-convert_0.4.10_linux_arm64.tar.gz
-  sha256: 945df6feabc868be0c7893862d5c77ba1273551db0bfd90f03c56d7fc412d0a9
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fconvert%2Fv0.4.11/rta-plugin-convert_0.4.11_linux_arm64.tar.gz
+  sha256: a3857851baaf3446033f4784c956da6041550bc9be4c747d18d5811fec1fe2a1
   bin: rta-plugin-convert
 capabilities:
 - id: convert.overview

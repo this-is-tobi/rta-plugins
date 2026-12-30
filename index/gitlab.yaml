@@ -7,29 +7,29 @@
 #
 # Regenerate with `rta plugin manifest` rather than editing.
 name: gitlab
-version: 0.10.0
+version: 0.11.0
 summary: "GitLab: projects, issues, merge requests with their pipelines, and CI pipelines, retried or cancelled behind a grant"
 homepage: https://github.com/this-is-tobi/rta-plugins/tree/main/plugins/gitlab
 platforms:
 - os: darwin
   arch: amd64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fgitlab%2Fv0.10.0/rta-plugin-gitlab_0.10.0_darwin_amd64.tar.gz
-  sha256: 7a303b9741460401f04b3a42ac5b35d33012368675268be13bbad31b2db5130f
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fgitlab%2Fv0.11.0/rta-plugin-gitlab_0.11.0_darwin_amd64.tar.gz
+  sha256: dd27c45a99d1778c528ca8997a4e541f8ee734dfb18d5dec66e8e0207a07e7e1
   bin: rta-plugin-gitlab
 - os: darwin
   arch: arm64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fgitlab%2Fv0.10.0/rta-plugin-gitlab_0.10.0_darwin_arm64.tar.gz
-  sha256: c599d4848d2f7af5a0534c559fe1a256dd51e57c499511343f42fc76881a09cc
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fgitlab%2Fv0.11.0/rta-plugin-gitlab_0.11.0_darwin_arm64.tar.gz
+  sha256: 34747ef4a666334f8d1c7d1e9208a738c0741b6a679d763c3a08346b0720a9fc
   bin: rta-plugin-gitlab
 - os: linux
   arch: amd64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fgitlab%2Fv0.10.0/rta-plugin-gitlab_0.10.0_linux_amd64.tar.gz
-  sha256: d431fd375c1d8ba9d012ca9f38698633d06eeb89a14d565c7a0d158247e42d13
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fgitlab%2Fv0.11.0/rta-plugin-gitlab_0.11.0_linux_amd64.tar.gz
+  sha256: f99569e58c3d0e4085e8747e6067e7c64f92b98e2a3380aaea9a7fcd9d6c6479
   bin: rta-plugin-gitlab
 - os: linux
   arch: arm64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fgitlab%2Fv0.10.0/rta-plugin-gitlab_0.10.0_linux_arm64.tar.gz
-  sha256: 5da7c398e0b2333549678c89dd148e3785f5365d0e0734f65798565502678951
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fgitlab%2Fv0.11.0/rta-plugin-gitlab_0.11.0_linux_arm64.tar.gz
+  sha256: 3fa4d4f132ccce15330f1a15602fab48518c89243a921bbbb673ed23da4be6af
   bin: rta-plugin-gitlab
 capabilities:
 - id: gitlab.overview

@@ -7,29 +7,29 @@
 #
 # Regenerate with `rta plugin manifest` rather than editing.
 name: keycloak
-version: 0.17.10
+version: 0.17.11
 summary: "Keycloak: users, clients, roles, flows, sessions, events — and a realm graded against named controls"
 homepage: https://github.com/this-is-tobi/rta-plugins/tree/main/plugins/keycloak
 platforms:
 - os: darwin
   arch: amd64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fkeycloak%2Fv0.17.10/rta-plugin-keycloak_0.17.10_darwin_amd64.tar.gz
-  sha256: 6ebf39946898a64a578833641f7c4b0276da7ea136a39dcd09011956d92f406a
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fkeycloak%2Fv0.17.11/rta-plugin-keycloak_0.17.11_darwin_amd64.tar.gz
+  sha256: ecd82bec201fa0313b169e389404a266ff192ec770dba62f6e6ea3d6e9487dd4
   bin: rta-plugin-keycloak
 - os: darwin
   arch: arm64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fkeycloak%2Fv0.17.10/rta-plugin-keycloak_0.17.10_darwin_arm64.tar.gz
-  sha256: 39ad7d92cb3ebd9ffb726d0b2c87d07b2ec5cacacd297506e597d85a660cc3b2
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fkeycloak%2Fv0.17.11/rta-plugin-keycloak_0.17.11_darwin_arm64.tar.gz
+  sha256: 3f746d1895b58e7db999bf5804e56a24cf31733e6e72b4c3c46b15d5f3953ebe
   bin: rta-plugin-keycloak
 - os: linux
   arch: amd64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fkeycloak%2Fv0.17.10/rta-plugin-keycloak_0.17.10_linux_amd64.tar.gz
-  sha256: 971aefe51521c055612e18d82ae9b94f772126236defbf2b5161cd9bb104ded6
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fkeycloak%2Fv0.17.11/rta-plugin-keycloak_0.17.11_linux_amd64.tar.gz
+  sha256: 9078303af92b5dd9df224ea28dc3b887f3407b531d82ab5cbd6f52db5317459e
   bin: rta-plugin-keycloak
 - os: linux
   arch: arm64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fkeycloak%2Fv0.17.10/rta-plugin-keycloak_0.17.10_linux_arm64.tar.gz
-  sha256: 97b0ff5039e7c5715ebd29213301f9b779fcba6bb430437ff8ba2dc1ab4cfc13
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fkeycloak%2Fv0.17.11/rta-plugin-keycloak_0.17.11_linux_arm64.tar.gz
+  sha256: 350f645b80941c7803a3bbfa26ad23d3de5ea7a305c84dd60a83dc4e8523d551
   bin: rta-plugin-keycloak
 capabilities:
 - id: keycloak.overview

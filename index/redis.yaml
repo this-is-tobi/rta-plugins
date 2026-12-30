@@ -7,29 +7,29 @@
 #
 # Regenerate with `rta plugin manifest` rather than editing.
 name: redis
-version: 0.18.1
+version: 0.19.0
 summary: "Redis: health, memory, persistence, replication, the keyspace and the slow log"
 homepage: https://github.com/this-is-tobi/rta-plugins/tree/main/plugins/redis
 platforms:
 - os: darwin
   arch: amd64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fredis%2Fv0.18.1/rta-plugin-redis_0.18.1_darwin_amd64.tar.gz
-  sha256: 195121107aa229d4152c6ad8f634521da47ebaa842ea56590c60dd878b23ad4f
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fredis%2Fv0.19.0/rta-plugin-redis_0.19.0_darwin_amd64.tar.gz
+  sha256: 66ba6ef80423d8700439843e5b02382e959f771e5c3e904b10ee300a97b4a9f6
   bin: rta-plugin-redis
 - os: darwin
   arch: arm64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fredis%2Fv0.18.1/rta-plugin-redis_0.18.1_darwin_arm64.tar.gz
-  sha256: 619e6056e1b09f30c9416e7ecefb98ae43befb5f29cf6a02526c834761a50b69
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fredis%2Fv0.19.0/rta-plugin-redis_0.19.0_darwin_arm64.tar.gz
+  sha256: a83524ad1d19e24ff2d0828c29a35d0b7e02a7fef595e69d6652d1bb29d9f9b1
   bin: rta-plugin-redis
 - os: linux
   arch: amd64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fredis%2Fv0.18.1/rta-plugin-redis_0.18.1_linux_amd64.tar.gz
-  sha256: 065b51108baba4b357548292b6b1617ed93322db13b73a5253eee83b295b9f4f
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fredis%2Fv0.19.0/rta-plugin-redis_0.19.0_linux_amd64.tar.gz
+  sha256: 5a627eefc7a6ce74346c1b2795e9b2afc198ee8dedd3ef747f83d7f59cfef039
   bin: rta-plugin-redis
 - os: linux
   arch: arm64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fredis%2Fv0.18.1/rta-plugin-redis_0.18.1_linux_arm64.tar.gz
-  sha256: fecc4cfc5733394a4ff00bd2cfc8937e2e98f1f5b92c0d42f521019fa444c2be
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fredis%2Fv0.19.0/rta-plugin-redis_0.19.0_linux_arm64.tar.gz
+  sha256: c952b94160798399a79785c8864f1ad261a28263e2e43f4262f9b192752e0fb9
   bin: rta-plugin-redis
 capabilities:
 - id: redis.overview
@@ -46,6 +46,9 @@ capabilities:
   safety: read
 - id: redis.key.tree
   summary: The shape of the keyspace in one call — names only
+  safety: read
+- id: redis.key.show
+  summary: Everything about one key except what it holds
   safety: read
 - id: redis.key.get
   summary: What one key holds
