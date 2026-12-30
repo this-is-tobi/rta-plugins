@@ -117,7 +117,8 @@ func TestTheDetailedOverviewWarnsAboutTheImageQuery(t *testing.T) {
 }
 
 // What a person does to a container is on the row it is in, in the list and among the
-// containers the detailed overview names. Restart and stop ask in one line. Inspect opens a
+// containers the detailed overview names, and on the page enter opens of it, which is the
+// read that asks for nothing. Restart and stop ask in one line. Inspect opens a
 // form, being classified write for the command line it shows, the way kv's reveal does, so
 // it may not run at once. The log opens at once, as a pod's and a job's do: what the program
 // printed is what the key was pressed for. The key of a removal opens the page that asks, with no form before
@@ -136,7 +137,10 @@ func TestEveryListOfContainersActsOnTheContainerOfTheRow(t *testing.T) {
 	log.Bare = true
 	remove := key("x", "remove", "docker.container.rm", false)
 	remove.Bare = true
+	show := key("enter", "show", "docker.container.show", false)
+	show.Bare = true
 	want := []plugin.Action{
+		show,
 		key("R", "restart", "docker.container.restart", true),
 		key("X", "stop", "docker.container.stop", true),
 		key("i", "inspect", "docker.container.inspect", false),
@@ -152,6 +156,13 @@ func TestEveryListOfContainersActsOnTheContainerOfTheRow(t *testing.T) {
 	}
 	if got := capabilityNamed(t, "docker.overview").Actions; !reflect.DeepEqual(got, onOverview) {
 		t.Errorf("docker.overview actions = %+v, want %+v", got, onOverview)
+	}
+	onPage := slices.Clone(want[1:])
+	for i := range onPage {
+		onPage[i].Source, onPage[i].Seed = plugin.ActionSelf, nil
+	}
+	if got := capabilityNamed(t, "docker.container.show").Actions; !reflect.DeepEqual(got, onPage) {
+		t.Errorf("docker.container.show actions = %+v, want %+v", got, onPage)
 	}
 
 	scriptedDocker(t, "case \"$*\" in\n"+
