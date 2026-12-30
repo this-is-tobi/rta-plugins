@@ -327,7 +327,7 @@ func TestATileWhoseQueryIsRefusedStaysGreen(t *testing.T) {
 		g := healthyMorning(t)
 		g.routes[graphqlKey], g.routes[reviewKey] = reply{body: refusal}, tc.listed
 		kv := g.tile(nil)
-		wantLines(t, "a refused query", kv, "status: ok [ok]", "main: ok [ok]", tc.want, "my MRs: could not be read [plain]")
+		wantLines(t, "a refused query", kv, "status: ok [ok]", "main: ok [ok]", tc.want, "my MRs: could not be read [plain]", "release: could not be read [plain]")
 		for _, name := range []string{"oldest_review_age_seconds", "reviews", "my_open"} {
 			if n, counted := kv.Numbers[name]; counted {
 				t.Errorf("%s = %v of an instance that could not say", name, n)
@@ -365,7 +365,7 @@ func TestTheTileAsksForNoMoreThanItShows(t *testing.T) {
 			t.Errorf("%s asked for %s rows", key, got)
 		}
 	}
-	if got := g.query(graphqlKey).Get("variables"); got != `{"first":1,"mine":30}` {
+	if got := g.query(graphqlKey).Get("variables"); got != `{"first":1,"mine":30,"named":true,"project":"g/p"}` {
 		t.Errorf("variables = %s", got)
 	}
 

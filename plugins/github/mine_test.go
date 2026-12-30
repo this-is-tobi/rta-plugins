@@ -3,11 +3,13 @@ package main
 import (
 	"encoding/json"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -34,12 +36,25 @@ func pullsBody(total int, pulls ...map[string]any) string {
 	return mustJSON(map[string]any{"data": viewerWith(total, pulls...)})
 }
 
+// releasesOf is what the query says of a repository's releases: the one GitHub calls the
+// latest, null where there is none, and the list, the newest first.
+func releasesOf(latest map[string]any, list ...map[string]any) map[string]any {
+	if list == nil {
+		list = []map[string]any{}
+	}
+	var is any
+	if latest != nil {
+		is = latest
+	}
+	return map[string]any{"latestRelease": is, "releases": map[string]any{"nodes": list}}
+}
+
 func viewerWith(total int, pulls ...map[string]any) map[string]any {
 	if pulls == nil {
 		pulls = []map[string]any{}
 	}
 	return map[string]any{"viewer": map[string]any{"login": "ann",
-		"pullRequests": map[string]any{"totalCount": total, "nodes": pulls}}}
+		"pullRequests": map[string]any{"totalCount": total, "nodes": pulls}}, "repository": releasesOf(nil)}
 }
 
 // Three things make a pull request of yours yours to act on, and the page says
@@ -339,7 +354,7 @@ func countOf(paths []string, path string) int {
 }
 
 // The query is a read sent the way GraphQL takes one: a POST whose body is the
-// plugin's own words and a number. A GitHub Enterprise Server has it beside the
+// plugin's own words, with the repository beside them and never in them. A GitHub Enterprise Server has it beside the
 // REST API and not under it.
 func TestTheQueryIsAskedWhereTheServerHasIt(t *testing.T) {
 	for base, want := range map[string]string{"": "/graphql", "/api/v3": "/api/graphql", "/ghe/api/v3": "/ghe/api/graphql"} {
@@ -367,8 +382,140 @@ func TestTheQueryIsAskedWhereTheServerHasIt(t *testing.T) {
 		if method != http.MethodPost || path != want || kind != "application/json" {
 			t.Errorf("%q: asked %s %s as %q, want POST %s", base, method, path, kind, want)
 		}
-		if !strings.HasPrefix(sent.Query, "query(") || strings.Contains(sent.Query, "mutation") || len(sent.Variables) != 1 {
+		if !strings.HasPrefix(sent.Query, "query(") || strings.Contains(sent.Query, "mutation") || len(sent.Variables) != 4 || sent.Variables["named"] != false {
 			t.Errorf("%q: sent %q with %v", base, sent.Query, sent.Variables)
 		}
+	}
+}
+
+// ghRelease is a release published that long ago, and a draft for none.
+func ghRelease(tag string, ago time.Duration, pre bool) map[string]any {
+	r := map[string]any{"tagName": tag, "isPrerelease": pre, "isDraft": ago == 0, "publishedAt": nil}
+	if ago > 0 {
+		r["publishedAt"] = before(ago)
+	}
+	return r
+}
+
+// releasing is a morning in a repository with those releases, and what of them GitHub
+// withheld.
+func releasing(t *testing.T, repository any, withheld ...map[string]any) *morningGitHub {
+	g := healthyMorning(t)
+	data := viewerWith(0)
+	data["repository"] = repository
+	g.graphql = mustJSON(map[string]any{"data": data, "errors": withheld})
+	return g
+}
+
+// The latest is what GitHub calls so, and not the last thing published: a fix to an old
+// line comes after the release everybody is on. A repository that has had only
+// pre-releases has one of those for its latest, and the line says it is.
+func TestTheLatestReleaseIsOnTheTile(t *testing.T) {
+	for name, tc := range map[string]struct {
+		repository any
+		want       string
+	}{
+		"a release": {releasesOf(ghRelease("v2.1.0", 3*day+hour, false), ghRelease("v1.9.5", hour, false)), "v2.1.0, 3d ago"},
+		"only pre-releases": {releasesOf(nil, ghRelease("v3", 0, false), ghRelease("v3.0.0-rc.2", 2*hour, true), ghRelease("v3.0.0-rc.1", day, true)),
+			"v3.0.0-rc.2, 2h ago, pre-release"},
+		"a name that is a verdict": {releasesOf(ghRelease("failed\n1", hour, false)), "failed 1, 1h ago"},
+	} {
+		g := releasing(t, tc.repository)
+		kv := g.tile(nil)
+		if line := lineOf(t, kv, "release"); line.Value != tc.want || line.Status != view.GradePlain {
+			t.Errorf("%s: %+v, want %q", name, line, tc.want)
+		}
+		if got := g.read(); countOf(got, "/graphql") != 1 || slices.ContainsFunc(got, func(p string) bool { return strings.Contains(p, "releases") }) {
+			t.Errorf("%s: asked %v, want the release in the one query", name, got)
+		}
+		if want := map[string]any{"first": 30.0, "owner": "o", "name": "r", "named": true}; !maps.Equal(g.query, want) {
+			t.Errorf("%s: asked with %v, want %v", name, g.query, want)
+		}
+	}
+	for name, repository := range map[string]any{"nothing released": releasesOf(nil), "a draft alone": releasesOf(nil, ghRelease("v1", 0, false))} {
+		if kv := releasing(t, repository).tile(nil); has(kv, "release") {
+			t.Errorf("%s has a line: %q", name, lines(kv))
+		}
+	}
+}
+
+// Contents is the code of a private repository, which nobody gives a dashboard's token
+// to see one line. So the line says it is not known, which is not that there is none,
+// and nothing turns yellow; the page says what it takes. The error is the release's and
+// no reason for what is missing of the pull requests.
+func TestAReleaseTheTokenMayNotReadIsSaidWithoutAColour(t *testing.T) {
+	const why = "Resource not accessible by personal access token"
+	refusal := func(path ...any) map[string]any {
+		return map[string]any{"type": "FORBIDDEN", "path": path, "message": why}
+	}
+	for name, g := range map[string]*morningGitHub{
+		"the releases":   releasing(t, map[string]any{"latestRelease": nil, "releases": nil}, refusal("repository", "latestRelease"), refusal("repository", "releases")),
+		"the repository": releasing(t, nil, refusal("repository")),
+	} {
+		kv := g.tile(nil)
+		if line := lineOf(t, kv, "release"); line.Value != "could not be read" || line.Status != view.GradePlain {
+			t.Errorf("%s: %+v", name, line)
+		}
+		if status := lineOf(t, kv, "status").Value; status != "ok" {
+			t.Errorf("%s: status = %q", name, status)
+		}
+		page := g.page(nil)
+		if len(page.Warnings) != 1 || !page.Warnings[0].Advisory || !strings.Contains(page.Warnings[0].Message, why) || !strings.Contains(page.Warnings[0].Hint, "Contents") {
+			t.Errorf("%s: warnings = %+v", name, page.Warnings)
+		}
+	}
+
+	g := newMorningGitHub(t)
+	data := viewerWith(1, nil)
+	data["repository"] = nil
+	g.graphql = mustJSON(map[string]any{"data": data, "errors": []any{refusal("repository"),
+		map[string]any{"path": []any{"viewer", "pullRequests", "nodes", 0}, "message": "SAML enforcement"}}})
+	if notes := listOf(t, g.page(nil), "yours").Warnings; len(notes) != 1 || !strings.HasSuffix(notes[0].Message, "SAML enforcement") {
+		t.Errorf("notes on the pull requests = %+v", notes)
+	}
+}
+
+// Without a repository there is none whose release to ask for, and without a token there
+// is no query to ask it in.
+func TestTheReleaseIsOfARepositoryAndNeedsAToken(t *testing.T) {
+	g := releasing(t, nil)
+	if kv := g.tile(map[string]any{"repo": ""}); has(kv, "release") || g.query["named"] != false {
+		t.Errorf("no repository: %q, asked with %v", lines(kv), g.query)
+	}
+	g = healthyMorning(t)
+	g.token = ""
+	if kv := g.tile(map[string]any{"token": ""}); has(kv, "release") {
+		t.Errorf("no token: %q", lines(kv))
+	}
+}
+
+// What a token is told to be given is what GitHub's own table wants of that address. A
+// repository may be called as one of its parts is.
+func TestARefusalNamesThePermissionItsAddressNeeds(t *testing.T) {
+	for path, want := range map[string]string{
+		"/repos/o/r/releases":                 "Contents",
+		"/repos/o/r/releases/latest":          "Contents",
+		"/api/v3/repos/o/r/commits/tags%2Fv1": "Contents",
+		"/repos/o/r/actions/runs/1/jobs":      "Actions",
+		"/repos/o/r/issues/4/comments":        "Issues",
+		"/repos/o/r/pulls/4/reviews":          "Pull requests",
+		"/repos/releases/issues/pulls/1":      "Pull requests",
+		"/repos/o/releases":                   "Metadata, Issues, Pull requests and Actions, and to Contents for the releases,",
+		"/search/issues":                      "Metadata, Issues, Pull requests and Actions, and to Contents for the releases,",
+		"/user/repos":                         "Metadata, Issues, Pull requests and Actions, and to Contents for the releases,",
+	} {
+		if got := permissionFor(path); got != want {
+			t.Errorf("%s needs %q, want %q", path, got, want)
+		}
+	}
+	g := newMorningGitHub(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"message":"Resource not accessible by personal access token"}`))
+	}))
+	t.Cleanup(srv.Close)
+	_, err := run(t, "github.release.list", map[string]any{"url": srv.URL, "token": g.token, "repo": "o/r"})
+	if ve := view.AsError(err, "x"); ve == nil || ve.Code != "github.denied" || !strings.Contains(ve.Hint, "read access to Contents on this repository") {
+		t.Errorf("a refused list of releases: %+v", ve)
 	}
 }

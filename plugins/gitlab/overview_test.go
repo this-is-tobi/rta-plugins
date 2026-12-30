@@ -221,7 +221,8 @@ func youBody(reviews int, waiting []map[string]any, mine int, own ...map[string]
 	}
 	b, err := json.Marshal(map[string]any{"data": map[string]any{"currentUser": map[string]any{"username": "ann",
 		"reviewRequestedMergeRequests": map[string]any{"count": reviews, "nodes": waiting},
-		"authoredMergeRequests":        map[string]any{"count": mine, "nodes": own}}}})
+		"authoredMergeRequests":        map[string]any{"count": mine, "nodes": own}},
+		"project": map[string]any{"releases": map[string]any{"nodes": []any{}}}}})
 	if err != nil {
 		panic(err)
 	}
@@ -616,7 +617,7 @@ func TestTheReviewListIsWhatWaitsOnYourReview(t *testing.T) {
 			t.Errorf("the review query lacks %q:\n%s", want, query)
 		}
 	}
-	if got := q.Get("variables"); got != `{"first":7,"mine":30}` {
+	if got := q.Get("variables"); got != `{"first":7,"mine":30,"named":true,"project":"g/p"}` {
 		t.Errorf("variables = %s, want limit as first", got)
 	}
 	review := listOf(t, page, "review")

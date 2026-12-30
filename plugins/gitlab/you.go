@@ -37,7 +37,10 @@ const mineRead = 30
 // reviewer's inactive list. The REST listing cannot leave those out: its reviewer
 // is whoever is assigned, whatever they did since, and its not[] takes no
 // approver.
-const youQuery = `query($first: Int!, $mine: Int!) {
+//
+// The releases are those of the project in view, as many as gitlab.release.show looks
+// through for the latest (lastReleases): the ones dated ahead come first.
+const youQuery = `query($first: Int!, $mine: Int!, $project: ID!, $named: Boolean!) {
   currentUser {
     username
     reviewRequestedMergeRequests(state: opened, reviewStates: [UNREVIEWED, REVIEW_STARTED, UNAPPROVED], sort: CREATED_ASC, first: $first) {
@@ -62,6 +65,9 @@ const youQuery = `query($first: Int!, $mine: Int!) {
       }
     }
   }
+  project(fullPath: $project) @include(if: $named) {
+    releases(first: 30, sort: RELEASED_AT_DESC) { nodes { tagName releasedAt upcomingRelease } }
+  }
 }`
 
 // youAnswer is youQuery's data. CurrentUser is null to a caller GitLab does not
@@ -79,6 +85,19 @@ type youAnswer struct {
 			Nodes []*ownRep `json:"nodes"`
 		} `json:"authoredMergeRequests"`
 	} `json:"currentUser"`
+	Project *struct {
+		Releases *struct {
+			Nodes []*releasedRep `json:"nodes"`
+		} `json:"releases"`
+	} `json:"project"`
+}
+
+// releasedRep is one release. Its tag is null to whoever may not read the project's
+// code.
+type releasedRep struct {
+	TagName    string    `json:"tagName"`
+	ReleasedAt time.Time `json:"releasedAt"`
+	Upcoming   bool      `json:"upcomingRelease"`
 }
 
 type reviewRep struct {
@@ -136,6 +155,10 @@ type you struct {
 	// many of them this knows of.
 	own        []ownRep
 	mine, read int
+	// release is the latest release of the project in view that is out, nil where
+	// there is none, and unreleased says that it is not known whether there is.
+	release    *releasedRep
+	unreleased bool
 	// unread is why they could not be read. Advisory: the lists beside it do not
 	// depend on it, and what an instance cannot answer is not its reader's to
 	// repair.
@@ -148,9 +171,11 @@ type you struct {
 // the account is then read by itself, one request more, and the reviews from the
 // REST listing (readReviews). A token that is refused fails the page here, since
 // every list after it would be refused the same.
-func (s *session) readYou(ctx context.Context, reviews, own int) (you, *view.Error) {
+//
+// project is the full path of the one in view, and "" for none.
+func (s *session) readYou(ctx context.Context, reviews, own int, project string) (you, *view.Error) {
 	var a youAnswer
-	verr := s.graphql(ctx, youQuery, map[string]any{"first": reviews, "mine": own}, &a)
+	verr := s.graphql(ctx, youQuery, map[string]any{"first": reviews, "mine": own, "project": project, "named": project != ""}, &a)
 	if verr != nil && verr.Code == "gitlab.auth.failed" {
 		return you{}, verr
 	}
@@ -162,10 +187,11 @@ func (s *session) readYou(ctx context.Context, reviews, own int) (you, *view.Err
 		if uerr := s.get(ctx, "user", nil, &me); uerr != nil {
 			return you{}, uerr
 		}
-		return you{login: me.Username, unfiltered: verr.Message, unread: withoutYours(s.req.Surface(), verr.Message)}, nil
+		return you{login: me.Username, unreleased: true, unfiltered: verr.Message, unread: withoutYours(s.req.Surface(), verr.Message)}, nil
 	}
 
 	y := you{login: a.CurrentUser.Username}
+	y.release, y.unreleased = a.latest()
 	if r := a.CurrentUser.Reviews; r == nil {
 		y.unfiltered = noList
 	} else {
@@ -204,6 +230,32 @@ func withoutYours(sf plugin.Surface, why string) *view.Error {
 			" reads one project's without it")
 	verr.Advisory = true
 	return verr
+}
+
+// latest is the project's latest release that is out, and whether it is not known. One
+// that is still to come is not the latest, as it is not to gitlab.release.show.
+func (a youAnswer) latest() (*releasedRep, bool) {
+	if a.Project == nil || a.Project.Releases == nil {
+		return nil, true
+	}
+	for _, r := range a.Project.Releases.Nodes {
+		if r != nil && !r.Upcoming {
+			return r, r.TagName == ""
+		}
+	}
+	return nil, false
+}
+
+// sayRelease is the line of what the project last released, left out where that is
+// nothing. GitLab has no pre-release. One it does not tell the token is said, in no
+// colour: it is a fact of the project's, and nothing waits on it.
+func (m *morning) sayRelease(y you) {
+	switch {
+	case y.unreleased:
+		m.say(named("release", view.CouldNotRead("")))
+	case y.release != nil:
+		m.say(named("release", clean(y.release.TagName, 60)+", "+format.Ago(y.release.ReleasedAt)))
+	}
 }
 
 // need is what a merge request of yours waits on you for, in the order the page

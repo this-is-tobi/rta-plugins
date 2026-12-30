@@ -40,25 +40,26 @@ func overviewCapability() plugin.Capability {
 			"`incident-label`, read from `incident-repo` when they are filed there, and `open`, how many pull " +
 			"requests and issues it has. With a token, across every repository it sees: `reviews` waiting on you " +
 			"and how long ago the oldest was opened, `my PRs` in conflict, red or ready to merge, of the thirty " +
-			"last updated, and the issues `assigned` to you. With neither there is nothing to read, and a tile " +
-			"says what would fill it in.\n\n" +
+			"last updated, and the issues `assigned` to you. With both, `release` is the latest one, or a " +
+			"pre-release where there is no other.\n\n" +
 			"`detail` is the page: those lines, the account, then the list behind each, `limit` rows of it and how " +
 			"many there are in all, the five most recently updated other issues, and the repository's facts. The " +
-			"list behind `open` is the repository's pull requests, whoever opened them, the last updated first. A red " +
+			"list behind `open` is everybody's pull requests in the repository, the last updated first. A red " +
 			"workflow names the commit that broke it, a pull request of yours its checks, review and merge, and " +
-			"enter opens a row; R on a red workflow runs its failed jobs again, once you have said so. A fine-grained token cannot be given the checks of a private repository, and that " +
-			"column says so.\n\n" +
+			"enter opens a row; R on a red workflow reruns its failed jobs. A fine-grained token cannot be " +
+			"given the checks of a private repository, and needs Contents for its releases: the column and the " +
+			"line say so.\n\n" +
 			"A refresh of the tile spends two requests of the hour's budget, one point of GraphQL's and four of the " +
 			"thirty searches a minute a token has; the page spends five searches. Without a token there are ten " +
 			"searches a minute: the tile spends two, the page three. A server that refuses the GraphQL query " +
-			"costs one request more, and leaves out only your own pull requests.",
+			"costs one request more, and leaves out only your own pull requests and the release.",
 		Agent: "Lines: `status` (fail: the default branch is red; warn: an open incident, a line that could not be " +
-			"read, the request budget nearly spent), a line named for `repo`'s default branch (`ok`, or each red " +
+			"read, the budget nearly spent), a line named for `repo`'s default branch (`ok`, or each red " +
 			"workflow and since when), `reviews` waiting on the token's user, `my PRs` in conflict, red or ready to " +
 			"merge, `incidents` (open issues labelled `incident-label`, in `incident-repo` when set), `assigned`, " +
-			"`open` (how many pull requests and issues `repo` has). None of the user's work is graded. `detail` " +
-			"adds the lists behind them, up to `limit` rows each: `branch`, `review`, `yours`, `incidents`, " +
-			"`assigned`, `pulls` (open in `repo`, anyone's), `issues` (recent), and `repository`'s facts.",
+			"`open` (how many pull requests and issues `repo` has), `release` (the latest). None of the user's " +
+			"work is graded. `detail` adds the lists behind them, `limit` rows each: `branch`, `review`, `yours`, `incidents`, " +
+			"`assigned`, `pulls` (open in `repo`, anyone's), `issues` (recent), `repository` (facts).",
 		Run: runOverview,
 		Actions: []plugin.Action{
 			show("github.run.show", "branch", nil),
@@ -121,7 +122,7 @@ func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 		// refused the same.
 		var yours mine
 		if s.token != "" {
-			read, verr := s.readMine(ctx, max(m.rows, mineRead))
+			read, verr := s.readMine(ctx, max(m.rows, mineRead), listedRepo(path))
 			if verr != nil {
 				return nil, verr
 			}
@@ -165,6 +166,9 @@ func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 		var open view.Pair
 		if repo != nil {
 			open = m.readOpen(ctx, listedRepo(path), *repo)
+			if s.token != "" {
+				m.sayRelease(yours)
+			}
 		}
 		if !req.Bool("detail") {
 			m.readBudget(ctx)
@@ -179,6 +183,7 @@ func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 		page.Warn(refused)
 		var facts view.View
 		if repo != nil {
+			page.Warn(yours.unreleased)
 			m.readRecent(ctx, listedRepo(path), label)
 			facts = repositoryFacts(*repo, open)
 		}

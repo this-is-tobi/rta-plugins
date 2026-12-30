@@ -40,7 +40,8 @@ func overviewCapability() plugin.Capability {
 			"has. With a token, across every project it sees: `reviews` waiting on you and how long ago the oldest " +
 			"was opened, `my MRs` in conflict, red or ready to merge, of the thirty last updated, and the issues " +
 			"`assigned` to you. One you approved, commented on or asked changes of waits on its author until they " +
-			"ask again. With neither there is nothing to read, and a tile says what would fill it in.\n\n" +
+			"ask again. With both, `release` is the latest one that is out. With neither there is nothing to read, " +
+			"and a tile says what would fill it in.\n\n" +
 			"`detail` is the page: those lines, the account and the instance's version, then the list behind each, " +
 			"`limit` rows of it and how many there are in all, the five most recently updated issues, and the " +
 			"project's facts. The list behind `open` is the project's merge requests, whoever opened them, the last " +
@@ -49,14 +50,14 @@ func overviewCapability() plugin.Capability {
 			"said so. A pipeline the token may not see reads as none.\n\n" +
 			"A refresh of the tile is seven requests and the page nine; without a token, five and six. An instance " +
 			"older than GitLab 17.0 refuses the GraphQL query, which costs two more: it leaves out your own merge " +
-			"requests, and lists every one naming you as a reviewer.",
+			"requests and the release, and lists every one naming you as a reviewer.",
 		Agent: "Lines: `status` (fail: the default branch is red; warn: an open incident, a line that could not be " +
 			"read), a line named for `project`'s default branch (`ok`, or since when it is red), `reviews` waiting " +
 			"on the token's user, `my MRs` in conflict, red or ready to merge, `incidents` (in `incident-project` " +
-			"when set), `assigned`, `open` (how many merge requests and issues `project` has). None of the user's " +
-			"work is graded. `detail` adds the lists behind them, up to `limit` rows each: `branch`, `review` (every " +
+			"when set), `assigned`, `open` (how many merge requests and issues `project` has), `release` " +
+			"(the latest). None of the user's work is graded. `detail` adds the lists behind them, `limit` rows each: `branch`, `review` (every " +
 			"one naming the user as a reviewer where a note says so), `yours`, `incidents`, `assigned`, `mrs` (open " +
-			"in `project`, anyone's), `issues` (recent), and `repository`, the project's facts.",
+			"in `project`, anyone's), `issues` (recent), `repository` (facts).",
 		Run: runOverview,
 		Actions: []plugin.Action{
 			show("gitlab.pipeline.show", "branch", nil),
@@ -113,7 +114,7 @@ func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 		// refused the same.
 		var y you
 		if s.token != "" {
-			read, verr := s.readYou(ctx, m.rows, max(m.rows, mineRead))
+			read, verr := s.readYou(ctx, m.rows, max(m.rows, mineRead), listedProject(path))
 			if verr != nil {
 				return nil, verr
 			}
@@ -161,6 +162,9 @@ func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 		var open view.Pair
 		if project != nil {
 			open = m.readOpen(ctx, path, *project)
+			if s.token != "" {
+				m.sayRelease(y)
+			}
 		}
 		if !req.Bool("detail") {
 			if s.token == "" {

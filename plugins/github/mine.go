@@ -16,18 +16,23 @@ import (
 // mergeability, the review and the checks of a pull request on three addresses
 // of its own, which for thirty of them is ninety requests a refresh. GraphQL
 // answers all of it, and whose the token is, in one, which costs a point of the
-// five thousand an hour a user has there, apart from the REST budget.
+// five thousand an hour a user has there, apart from the REST budget. The latest
+// release of the repository in view comes with it for the same point.
 
 // mineRead is how many of your open pull requests are read, and so counted:
 // GitHub works out whether each one merges as it answers, so a query for more is
 // a slow one. A page of more rows than that reads as many as it shows.
 const mineRead = 30
 
-// mineQuery asks who the token belongs to and what they have open. Every name in
-// it is in GitHub's reference and in the schema of the Enterprise Servers it
-// still supports; one that does not know a name refuses the query whole
-// (readMine).
-const mineQuery = `query($first: Int!) {
+// mineQuery asks who the token belongs to and what they have open, and what the
+// repository in view last released. Every name in it is in GitHub's reference and
+// in the schema of the Enterprise Servers it still supports; one that does not
+// know a name refuses the query whole (readMine).
+//
+// latestRelease is what GitHub calls the latest, never a pre-release, and the list
+// is for a repository that has had nothing else: its first may be drafts, which are
+// shown to who may push.
+const mineQuery = `query($first: Int!, $owner: String!, $name: String!, $named: Boolean!) {
   viewer {
     login
     pullRequests(states: OPEN, first: $first, orderBy: {field: UPDATED_AT, direction: DESC}) {
@@ -47,7 +52,12 @@ const mineQuery = `query($first: Int!) {
       }
     }
   }
-}`
+  repository(owner: $owner, name: $name) @include(if: $named) {
+    latestRelease { ...released }
+    releases(first: 10, orderBy: {field: CREATED_AT, direction: DESC}) { nodes { ...released } }
+  }
+}
+fragment released on Release { tagName publishedAt isPrerelease isDraft }`
 
 type pullRep struct {
 	Number           int       `json:"number"`
@@ -80,10 +90,31 @@ type pullRep struct {
 	checksUnread bool
 }
 
-// mine is who the token belongs to and the pull requests they have open.
+type releasedRep struct {
+	TagName      string    `json:"tagName"`
+	PublishedAt  time.Time `json:"publishedAt"`
+	IsPrerelease bool      `json:"isPrerelease"`
+	IsDraft      bool      `json:"isDraft"`
+}
+
+// releasesRep is the repository in view, null where the token may not read it, as
+// is each of its fields the token may not.
+type releasesRep struct {
+	Latest *releasedRep `json:"latestRelease"`
+	List   struct {
+		Nodes []*releasedRep `json:"nodes"`
+	} `json:"releases"`
+}
+
+// mine is who the token belongs to, the pull requests they have open and the latest
+// release of the repository in view.
 type mine struct {
 	login string
-	prs   []pullRep
+	// release is nil where nothing was released, and unreleased why it is not known
+	// that anything was. Advisory: nothing waits on it.
+	release    *releasedRep
+	unreleased *view.Error
+	prs        []pullRep
 	// total is how many are open in all, read how many of them this knows of, and
 	// checksUnread of how many of those it does not know the checks.
 	total, read, checksUnread int
@@ -99,9 +130,12 @@ type mine struct {
 // account is then read by itself, one request more, and the page is what it was
 // before there was a query. A token that is refused fails the page here, since
 // every request after would end the same.
-func (s *session) readMine(ctx context.Context, first int) (mine, *view.Error) {
+//
+// repo is the repository in view, as owner/name, and "" for none.
+func (s *session) readMine(ctx context.Context, first int, repo string) (mine, *view.Error) {
 	var answer struct {
-		Viewer *struct {
+		Repository *releasesRep `json:"repository"`
+		Viewer     *struct {
 			Login        string `json:"login"`
 			PullRequests struct {
 				Total int        `json:"totalCount"`
@@ -109,7 +143,8 @@ func (s *session) readMine(ctx context.Context, first int) (mine, *view.Error) {
 			} `json:"pullRequests"`
 		} `json:"viewer"`
 	}
-	withheld, verr := s.query(ctx, mineQuery, map[string]any{"first": first}, &answer)
+	owner, name, named := strings.Cut(repo, "/")
+	withheld, verr := s.query(ctx, mineQuery, map[string]any{"first": first, "owner": owner, "name": name, "named": named}, &answer)
 	if verr == nil && answer.Viewer == nil {
 		verr = s.unanswered("")
 	}
@@ -126,6 +161,11 @@ func (s *session) readMine(ctx context.Context, first int) (mine, *view.Error) {
 	}
 
 	m := mine{login: answer.Viewer.Login, total: answer.Viewer.PullRequests.Total}
+	// The errors about the repository say nothing of the pull requests, and the
+	// first of a kind is what a note quotes (reason).
+	ofRepo := func(e withheldRep) bool { return len(e.Path) > 0 && e.Path[0] == any("repository") }
+	m.release, m.unreleased = answer.Repository.latest(slices.DeleteFunc(slices.Clone(withheld), func(e withheldRep) bool { return !ofRepo(e) }))
+	withheld = slices.DeleteFunc(withheld, ofRepo)
 	nodes := answer.Viewer.PullRequests.Nodes
 	m.read = len(nodes)
 	why := ""
@@ -166,6 +206,48 @@ func (s *session) readMine(ctx context.Context, first int) (mine, *view.Error) {
 		m.notes = append(m.notes, *note)
 	}
 	return m, nil
+}
+
+// latest is the release GitHub calls the latest, or the newest pre-release of a
+// repository that has released nothing else, and nil for one with neither. withheld
+// is what GitHub did not answer of it: nothing found is then no answer.
+func (r *releasesRep) latest(withheld []withheldRep) (*releasedRep, *view.Error) {
+	switch {
+	case r != nil && r.Latest != nil:
+		return r.Latest, nil
+	case r != nil && len(withheld) == 0:
+		for _, one := range r.List.Nodes {
+			if one != nil && !one.IsDraft {
+				return one, nil
+			}
+		}
+		return nil, nil
+	}
+	verr := view.Errorf("github.overview.release", "the latest release could not be read: %s", reason(withheld)).
+		WithHint("a fine-grained token needs read access to Contents for the releases of a private repository, " +
+			"which is to its code as well")
+	verr.Advisory = true
+	return nil, verr
+}
+
+// sayRelease is the line of what the repository last released, left out where that is
+// nothing. One that could not be read is said in no colour: nothing waits on it, and
+// the permission it takes, to the code, is one a token for the rest of the page has no
+// use for.
+func (m *morning) sayRelease(yours mine) {
+	line := named("release", "")
+	switch r := yours.release; {
+	case yours.unread != nil, yours.unreleased != nil:
+		line.Value = view.CouldNotRead("")
+	case r == nil:
+		return
+	default:
+		line.Value = clean(r.TagName, 60) + ", " + format.Ago(r.PublishedAt)
+		if r.IsPrerelease {
+			line.Value += ", pre-release"
+		}
+	}
+	m.say(line)
 }
 
 // need is what a pull request of yours waits on you for, in the order the page

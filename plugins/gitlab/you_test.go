@@ -1,11 +1,13 @@
 package main
 
 import (
+	"encoding/json"
 	"net/http"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -132,12 +134,12 @@ func TestARowThatNeedsYouIsNotCutByTheLimit(t *testing.T) {
 	if got := cells(t, yours, "!"); !slices.Equal(got, []string{"4", "1"}) || yours.Total != 4 {
 		t.Errorf("rows = %v of %d, want the failed one first and four in all", got, yours.Total)
 	}
-	if got := g.query(graphqlKey).Get("variables"); got != `{"first":2,"mine":30}` {
+	if got := g.query(graphqlKey).Get("variables"); got != `{"first":2,"mine":30,"named":true,"project":"g/p"}` {
 		t.Errorf("variables = %s", got)
 	}
 	g = newMorningGitLab(t)
 	g.page(map[string]any{"limit": 80})
-	if got := g.query(graphqlKey).Get("variables"); got != `{"first":80,"mine":80}` {
+	if got := g.query(graphqlKey).Get("variables"); got != `{"first":80,"mine":80,"named":true,"project":"g/p"}` {
 		t.Errorf("variables = %s, want a page of 80 to be read whole", got)
 	}
 }
@@ -198,5 +200,77 @@ func TestTheQueryIsOneRequestAndNoneWithoutAToken(t *testing.T) {
 	g.token = ""
 	if page := g.page(map[string]any{"token": ""}); slices.Contains(sectionIDs(page), "yours") {
 		t.Errorf("sections = %v: nobody's merge requests", sectionIDs(page))
+	}
+}
+
+// releasing is a morning in a project whose releases the query answers with that.
+func releasing(t *testing.T, project any) *morningGitLab {
+	t.Helper()
+	g := healthyMorning(t)
+	body, err := json.Marshal(map[string]any{"data": map[string]any{"project": project, "currentUser": map[string]any{"username": "ann",
+		"reviewRequestedMergeRequests": map[string]any{"count": 0, "nodes": []any{}},
+		"authoredMergeRequests":        map[string]any{"count": 0, "nodes": []any{}}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	g.routes[graphqlKey] = reply{body: string(body)}
+	return g
+}
+
+// The latest release is the newest that is out, as gitlab.release.show has it, and comes
+// with the one query. A tag GitLab does not tell is no release that is not there: the
+// line says it is not known, and nothing turns yellow for a fact nothing waits on.
+func TestTheLatestReleaseIsOnTheTile(t *testing.T) {
+	released := func(tag any, ago time.Duration) map[string]any {
+		return map[string]any{"tagName": tag, "releasedAt": time.Now().Add(-ago).UTC().Format(time.RFC3339), "upcomingRelease": ago < 0}
+	}
+	of := func(list ...any) any {
+		return map[string]any{"releases": map[string]any{"nodes": append([]any{}, list...)}}
+	}
+	const unknown = "could not be read"
+	for name, tc := range map[string]struct {
+		project any
+		want    string
+	}{
+		"a release":           {of(released("v2.1.0", 50*time.Hour), released("v2.0.0", 90*time.Hour)), "v2.1.0, 2d ago"},
+		"one still to come":   {of(released("v3.0.0", -50*time.Hour), released("failed\n1", 50*time.Hour)), "failed 1, 2d ago"},
+		"a tag it keeps":      {of(released(nil, 50*time.Hour)), unknown},
+		"releases it keeps":   {map[string]any{"releases": nil}, unknown},
+		"a project it hides":  {nil, unknown},
+		"nothing released":    {of(), ""},
+		"nothing that is out": {of(released("v3.0.0", -50*time.Hour)), ""},
+	} {
+		g := releasing(t, tc.project)
+		kv := g.tile(nil)
+		at := slices.IndexFunc(kv.Pairs, func(p view.Pair) bool { return p.Key == "release" })
+		if (at >= 0) != (tc.want != "") || at >= 0 && (kv.Pairs[at].Value != tc.want || kv.Pairs[at].Status != view.GradePlain) {
+			t.Errorf("%s: %+v, want %q", name, kv.Pairs, tc.want)
+		}
+		if kv.Pairs[0].Value != "ok" {
+			t.Errorf("%s: status = %q", name, kv.Pairs[0].Value)
+		}
+		if got := g.requested(); slices.ContainsFunc(got, func(key string) bool { return strings.Contains(key, "releases") }) {
+			t.Errorf("%s: asked %v, want the release in the one query", name, got)
+		}
+	}
+	if !strings.Contains(youQuery, "releases(first: "+strconv.Itoa(lastReleases)+",") {
+		t.Error("the overview looks for the latest release through another number of them than gitlab.release.show")
+	}
+}
+
+// Without a project there is none whose release to ask for, and without a token there is
+// no query to ask it in.
+func TestTheReleaseIsOfAProjectAndNeedsAToken(t *testing.T) {
+	g := releasing(t, nil)
+	if kv := g.tile(map[string]any{"project": ""}); slices.ContainsFunc(kv.Pairs, func(p view.Pair) bool { return p.Key == "release" }) {
+		t.Errorf("no project: %+v", kv.Pairs)
+	}
+	if got := g.query(graphqlKey).Get("variables"); !strings.Contains(got, `"named":false`) {
+		t.Errorf("no project: asked with %s", got)
+	}
+	g = healthyMorning(t)
+	g.token = ""
+	if kv := g.tile(map[string]any{"token": ""}); slices.ContainsFunc(kv.Pairs, func(p view.Pair) bool { return p.Key == "release" }) {
+		t.Errorf("no token: %+v", kv.Pairs)
 	}
 }
