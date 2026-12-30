@@ -34,7 +34,7 @@ func ingressListCapability() plugin.Capability {
 			"whatever the listener takes, and a backend that takes what no rule does is a row of its own, `default backend`. " +
 			"The path has its type beside it: Prefix, Exact, or what the controller makes of it, and then the method, headers " +
 			"and query parameters an HTTPRoute asks for, by their names and never their values. Several backends of a rule " +
-			"have the weight of each, and a rule that redirects says where to.\n\n`class` is the class of an Ingress and the " +
+			"have the weight of each, and a rule that redirects says where to, without the query.\n\n`class` is the class of an Ingress and the " +
 			"Gateways of an HTTPRoute. `status` is what those made of it: `not accepted`, `unresolved` where a backend cannot " +
 			"be found or may not be used, `waiting` where one has not answered, with the reason in `detail`. `tls` is whether " +
 			"an entry of the Ingress covers the host, by its name, a wildcard or an entry for every host; whether the " +
