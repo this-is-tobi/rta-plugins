@@ -85,7 +85,10 @@ func nameInput(help string) plugin.Field {
 }
 
 // containerKeys are what a person does to the container a row names, in the list or in the
-// section of a page named section.
+// section of a page named section, and to the one that a page of its own is about.
+//
+// enter opens that page, which describes the container and shows nothing that is asked for
+// (docker.container.show).
 //
 // Restart and stop say in one line what they are about to do and do it on enter, which is
 // what keeps a slip of a finger from being an outage. The others do not:
@@ -93,7 +96,8 @@ func nameInput(help string) plugin.Field {
 //   - inspect opens a form, not the page: it is classified write for the command line it
 //     shows, and a key on a row that put that in front of whoever stands at the screen, with
 //     nothing between, is the reveal kv's `v` stops on a form for too. It is `i` and not
-//     enter for the same reason: enter opens without a form.
+//     enter for the same reason: enter opens without a form, and opens the page that has
+//     no such line.
 //   - log opens the log at once, under the key it has on a pod and on a job of a pipeline: what
 //     the program printed is what it is pressed for, where an inspect shows a command line to
 //     somebody who came for a mount.
@@ -101,22 +105,31 @@ func nameInput(help string) plugin.Field {
 //     the only boxes that form had were where the daemon is, and nothing is removed until
 //     enter on the page. For a plugin the page lists what the call runs with, the container
 //     among it, and `e` there opens the boxes.
-func containerKeys(section string) []plugin.Action {
+func containerKeys(source plugin.ActionSource, section string) []plugin.Action {
 	key := func(key, label, verb string, confirm bool) plugin.Action {
-		return plugin.Action{Key: key, Label: label, Target: "docker.container." + verb, Source: plugin.ActionRow,
-			Seed: map[string]string{"container": "name"}, Confirm: confirm, Section: section}
+		a := plugin.Action{Key: key, Label: label, Target: "docker.container." + verb, Source: source, Confirm: confirm, Section: section}
+		if source == plugin.ActionRow {
+			a.Seed = map[string]string{"container": "name"}
+		}
+		return a
 	}
 	log := key("L", "log", "log", false)
 	log.Bare = true
 	remove := key("x", "remove", "rm", false)
 	remove.Bare = true
-	return []plugin.Action{
+	keys := []plugin.Action{
 		key("R", "restart", "restart", true),
 		key("X", "stop", "stop", true),
 		key("i", "inspect", "inspect", false),
 		log,
 		remove,
 	}
+	if source == plugin.ActionRow {
+		show := key("enter", "show", "show", false)
+		show.Bare = true
+		keys = append([]plugin.Action{show}, keys...)
+	}
+	return keys
 }
 
 // version is what this build claims to be, stamped by whatever built it:
@@ -146,7 +159,7 @@ func Plugin() plugin.Plugin {
 					"from state because a container can be up and failing its own healthcheck.",
 				Safety:     plugin.Read,
 				Idempotent: true,
-				Actions:    containerKeys(""),
+				Actions:    containerKeys(plugin.ActionRow, ""),
 				// What `x` removes is a stopped container, and the list opens without them.
 				Toggles: []plugin.Toggle{{Key: "A", Label: "stopped too", Input: "all"}},
 				Run:     runContainerList,
@@ -203,9 +216,10 @@ func Plugin() plugin.Plugin {
 				Idempotent: true,
 				Detailed:   true,
 				Refresh:    overviewRefresh,
-				Actions:    containerKeys("containers"),
+				Actions:    containerKeys(plugin.ActionRow, "containers"),
 				Run:        runOverview,
 			}),
+			containerShowCapability(),
 			cap(plugin.Capability{
 				ID:       "docker.container.inspect",
 				Summary:  "Everything the daemon knows about one container",
