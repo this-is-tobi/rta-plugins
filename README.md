@@ -16,6 +16,7 @@ The first-party plugins for [rta](https://github.com/this-is-tobi/rta), and the 
 | [`openstack`](./plugins/openstack/) | OpenStack: servers, networks, security groups, floating addresses, volumes and quota usage of one project, with servers powered and volumes snapshotted behind a grant — stdlib HTTP against the catalog Keystone returns, with an application credential | 10 |
 | [`kube`](./plugins/kube/) | Kubernetes, through the `kubectl` you already have | 26 |
 | [`cnpg`](./plugins/cnpg/) | CloudNativePG: clusters at a glance, their health, replication, backups and volumes, and asking for a backup now | 7 |
+| [`argocd`](./plugins/argocd/) | Argo CD: applications with their sync, health and why, their resources, clusters and repositories — stdlib HTTP against the REST API, acting as the token it is given | 6 |
 | [`docker`](./plugins/docker/) | Containers, their logs, images and volumes over the local daemon socket | 11 |
 | [`gitlab`](./plugins/gitlab/) | GitLab: projects, issues, merge requests with their approvals and pipelines, CI pipelines and their jobs, retried or cancelled behind a grant, job logs behind a grant, and releases — stdlib HTTP against the REST API, acting as the token it is given | 13 |
 | [`keycloak`](./plugins/keycloak/) | Keycloak: users, clients, roles, flows, sessions and events, and a realm graded against named controls — stdlib HTTP against the Admin REST API, acting as a service account, never an administrator | 12 |
@@ -88,6 +89,7 @@ rta's [Writing a plugin](https://github.com/this-is-tobi/rta/blob/main/docs/40-p
 | [`keycloak`](./plugins/keycloak/) | A plugin whose whole reason to exist is an audit: `pkg/findings` from a plugin, a representation decoded into a shape that has no field for the secret it carries, and a credential exchanged for a five-minute token on every call |
 | [`github`](./plugins/github/) | A hosted API with an hourly budget: every capability kept off the automatic dashboard, a redirect followed only where the token already goes |
 | [`docker`](./plugins/docker/) | A local daemon socket rather than a network endpoint |
+| [`argocd`](./plugins/argocd/) | An API that hands every reader the passwords in an application's parameters: what is never asked for, and what is taken out of the server's own messages |
 | [`gitlab`](./plugins/gitlab/) | A self-managed instance as the default case: nested group paths as one encoded segment, and a redirect followed only where the token already goes |
 | [`archive`](./plugins/archive/) | A plugin that writes where an agent asks: paths rta judges against the MCP roots, a destination opened as an `os.Root`, and bounds only the operator can raise |
 | [`convert`](./plugins/convert/) | Shelling out to a tool that parses untrusted input: every argument the plugin's own, the document on standard input, an empty environment, and bounds the tool cannot outgrow |
