@@ -14,7 +14,7 @@ The first-party plugins for [rta](https://github.com/this-is-tobi/rta), and the 
 | [`terraform`](./plugins/terraform/) | Terraform and OpenTofu: outputs, state, workspaces and drift, read from a working directory through the binary you already run — never an apply | 6 |
 | [`vault`](./plugins/vault/) | HashiCorp Vault | 20 |
 | [`openstack`](./plugins/openstack/) | OpenStack: servers, networks, security groups, floating addresses, volumes and quota usage of one project, with servers powered and volumes snapshotted behind a grant — stdlib HTTP against the catalog Keystone returns, with an application credential | 11 |
-| [`kube`](./plugins/kube/) | Kubernetes, through the `kubectl` you already have | 27 |
+| [`kube`](./plugins/kube/) | Kubernetes, through the `kubectl` you already have | 28 |
 | [`cnpg`](./plugins/cnpg/) | CloudNativePG: clusters at a glance, their health, replication, backups and volumes, and asking for a backup now | 7 |
 | [`argocd`](./plugins/argocd/) | Argo CD: applications with their sync, health and why, their resources, clusters and repositories, and a diff, a refresh and a sync behind a grant naming the application — stdlib HTTP against the REST API, acting as the token it is given | 9 |
 | [`docker`](./plugins/docker/) | Containers, their logs, images and volumes over the local daemon socket | 11 |

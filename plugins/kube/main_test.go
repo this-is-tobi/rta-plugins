@@ -51,6 +51,7 @@ func conformanceInputs(string) map[string]map[string]any {
 		},
 		"kube.pod.show":     {"pod": "rta-conformance-does-not-exist"},
 		"kube.service.show": {"name": "rta-conformance-does-not-exist"},
+		"kube.pvc.show":     {"name": "rta-conformance-does-not-exist"},
 	}
 }
 

@@ -129,6 +129,12 @@ var provisionable = map[string][]policyRule{
 	"kube.pvc.list": {
 		{APIGroups: []string{""}, Resources: []string{"persistentvolumeclaims"}, Verbs: []string{"get", "list"}},
 	},
+	// Without the volume and how full it is, and the page says so: the first is the cluster's,
+	// which no Role reaches, and the second is behind the permission kube.pvc.usage is left out for.
+	"kube.pvc.show": {
+		{APIGroups: []string{""}, Resources: []string{"persistentvolumeclaims"}, Verbs: []string{"get"}},
+		{APIGroups: []string{""}, Resources: []string{"pods", "events"}, Verbs: []string{"get", "list"}},
+	},
 	// Two rules, not one: runMetricsPod also reads core v1 Pods (not just
 	// metrics.k8s.io) to get each pod's own resource limits for the "% of
 	// limit" columns — found by a review that cross-referenced this table
