@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -234,5 +235,28 @@ func TestTheServerCouldNotFindTheResourceIsNotFoundAndNotUnreachable(t *testing.
 	verr := getRawJSON(context.Background(), selection{}, "/apis/metrics.k8s.io/v1beta1/nodes", &struct{}{})
 	if verr == nil || verr.Code != "kube.notfound" || !strings.Contains(verr.Hint, "metrics-server") {
 		t.Errorf("a cluster without metrics-server = %+v, want kube.notfound with the metrics-server hint", verr)
+	}
+}
+
+// What kubectl starts, a credential helper of the kubeconfig, can outlive it and keep the pipe it was given. The
+// answer is kubectl's, which has ended, and is not waited for past that.
+func TestAHelperLeftRunningDoesNotHoldTheAnswer(t *testing.T) {
+	script := filepath.Join(t.TempDir(), "kubectl")
+	orig, delay := kubectlBin, waitDelay
+	kubectlBin, waitDelay = script, 300*time.Millisecond
+	t.Cleanup(func() { kubectlBin, waitDelay = orig, delay })
+	for ends, want := range map[string]string{"echo '{\"kind\":\"NodeList\"}'": "", "echo 'Error from server (NotFound): not found' >&2; exit 1": "kube.notfound"} {
+		if err := writeKubectl(script, "#!/bin/sh\n/bin/sleep 8 &\n"+ends+"\n"); err != nil {
+			t.Fatal(err)
+		}
+		var got struct{ Kind string }
+		began := time.Now()
+		verr := getRawJSON(context.Background(), selection{}, "/api/v1/nodes", &got)
+		if took := time.Since(began); took > 5*time.Second {
+			t.Errorf("%s: waited %s for what kubectl left running", ends, took)
+		}
+		if want == "" && (verr != nil || got.Kind != "NodeList") || want != "" && (verr == nil || verr.Code != want) {
+			t.Errorf("%s: %+v, %+v", ends, got, verr)
+		}
 	}
 }

@@ -49,6 +49,12 @@ var kubectlBin = "kubectl"
 // does not.
 const timeout = 20 * time.Second
 
+// waitDelay is how long the output of kubectl is still read once it has ended or was stopped.
+// What it starts, a credential helper of the kubeconfig, can outlive it with the pipe it was given, and
+// without this a call waited for that one too, past its own time limit. A variable so that a
+// test does not wait it out.
+var waitDelay = 2 * time.Second
+
 // requestTimeout is what kubectl is told, comfortably inside timeout so its
 // own error — which names the cluster and is actionable — is what an operator
 // usually sees, rather than this package's blunter "did not answer".
@@ -342,8 +348,10 @@ func runInto(ctx context.Context, sf plugin.Surface, stdin []byte, out io.Writer
 	if stdin != nil {
 		cmd.Stdin = bytes.NewReader(stdin)
 	}
+	cmd.WaitDelay = waitDelay
 	err := cmd.Run()
-	if err == nil {
+	// It ended well, and what it left running is not waited for.
+	if err == nil || errors.Is(err, exec.ErrWaitDelay) {
 		return nil
 	}
 	verr := classify(ctx, err, errBuf.String(), args, sf)

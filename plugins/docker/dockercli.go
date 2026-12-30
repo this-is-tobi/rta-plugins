@@ -36,6 +36,12 @@ var dockerBin = "docker"
 // is waiting for is a subprocess holding a slot in the plugin host.
 const timeout = 20 * time.Second
 
+// waitDelay is how long the output of docker is still read once it has ended or was stopped.
+// What it starts, the ssh of a daemon on another machine, can outlive it with the pipe it was given, and
+// without this a call waited for that one too, past its own time limit. A variable so that a
+// test does not wait it out.
+var waitDelay = 2 * time.Second
+
 // stopTimeout is how long `docker stop` gives a container to exit on its own
 // before the daemon kills it, and it is deliberately not the CLI's default
 // of ten seconds.
@@ -286,7 +292,12 @@ func invoke(ctx context.Context, c connection, stdout, stderr io.Writer, args ..
 	// No stdin: nothing here prompts, and a subprocess that inherited this
 	// process's stdin would be reading the plugin host's gRPC channel.
 	cmd.Stdin = nil
-	return cmd.Run()
+	cmd.WaitDelay = waitDelay
+	// It ended well, and what it left running is not waited for.
+	if err := cmd.Run(); !errors.Is(err, exec.ErrWaitDelay) {
+		return err
+	}
+	return nil
 }
 
 // classify turns a docker failure into something an operator can act on.

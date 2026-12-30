@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/sdk/sdktest"
 	"github.com/this-is-tobi/rta/pkg/view"
 )
@@ -248,5 +249,27 @@ func TestAMissingBinaryIsNamed(t *testing.T) {
 		if (verr.Absent != "") != tc.absent || tc.absent && !strings.Contains(verr.Absent, "terraform") {
 			t.Errorf("%s: a tile says %q", tc.binary, verr.Absent)
 		}
+	}
+}
+
+// What terraform starts, a provider, can outlive it and keep the pipe it was given. The
+// answer is terraform's, which has ended, and is not waited for past that.
+func TestAHelperLeftRunningDoesNotHoldTheAnswer(t *testing.T) {
+	delay := waitDelay
+	waitDelay = 300 * time.Millisecond
+	t.Cleanup(func() { waitDelay = delay })
+	fakeTerraform(t)
+	dir := t.TempDir()
+	if err := writeTerraform(filepath.Join(dir, "terraform"), "/bin/sleep 8 &\necho said\n"); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	began := time.Now()
+	out, verr := tf(t.Context(), plugin.NewRequest(map[string]any{"binary": "terraform"}, false, false), time.Minute, "version")
+	if verr != nil || string(out) != "said\n" {
+		t.Errorf("%q, %+v", out, verr)
+	}
+	if took := time.Since(began); took > 5*time.Second {
+		t.Errorf("waited %s for what terraform left running", took)
 	}
 }

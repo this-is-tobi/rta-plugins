@@ -23,6 +23,12 @@ const (
 	planTimeout = 15 * time.Minute
 )
 
+// waitDelay is how long the output of terraform is still read once it has ended or was stopped.
+// What it starts, a provider, can outlive it with the pipe it was given, and
+// without this a call waited for that one too, past its own time limit. A variable so that a
+// test does not wait it out.
+var waitDelay = 2 * time.Second
+
 // tf runs the chosen binary in the chosen directory and returns its stdout.
 //
 // TF_IN_AUTOMATION trims the advice written for a person at a prompt, and
@@ -47,8 +53,10 @@ func tf(ctx context.Context, req plugin.Request, timeout time.Duration, args ...
 	cmd.Env = append(os.Environ(), "TF_IN_AUTOMATION=1", "TF_INPUT=0")
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
+	cmd.WaitDelay = waitDelay
 	out, err := cmd.Output()
-	if err == nil {
+	// It ended well, and what it left running is not waited for.
+	if err == nil || errors.Is(err, exec.ErrWaitDelay) {
 		return out, nil
 	}
 	return out, classify(ctx, req, bin, err, stderr.String())
