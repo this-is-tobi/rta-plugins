@@ -549,7 +549,7 @@ An agent needs a grant naming the namespace: one workload's name often stands in
 
 ## kube.service.list
 
-The address is the cluster IP, None for a headless Service and the name an ExternalName stands for; the external one is what a load balancer was given, `pending` until it was, and the external IPs. A port reads `443→8443/TCP`: the Service's, then the pods' where it is another, and a node port in brackets.
+The address is the cluster IP, None for a headless Service and the name an ExternalName stands for; the external one is what a load balancer was given and the external IPs, or `pending` while there is neither. A port reads `443→8443/TCP`: the Service's, then the pods' where it is another, and a node port in brackets.
 
 The endpoints are those ready over all of them, a pod counted once where it has an IPv4 and an IPv6 address, and one that is terminating not at all. None ready behind a selector is a fault, and what `unhealthy` keeps. A Service with no selector, and an ExternalName, have none to count.
 
