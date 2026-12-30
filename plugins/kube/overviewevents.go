@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/this-is-tobi/rta/pkg/format"
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -108,13 +109,22 @@ func (p overviewPage) warningRows() []view.Pair {
 func (p overviewPage) warningTable() view.Table {
 	events, cut := newestWarnings(p.f.warnings)
 	shown := slices.Clone(events[:min(len(events), warningsShown)])
+	refused := 0
 	for i := range shown {
 		shown[i].Message = withoutOutput(shown[i])
+		if strings.Contains(shown[i].Message, hidden) {
+			refused++
+		}
 	}
 	t := eventTable(shown, true, false)
 	// The message, on the page somebody opened to read ten of them.
 	t.Columns[len(t.Columns)-1].Whole = true
 	t.Total = len(events)
+	if refused > 0 {
+		t.Warnings = append(t.Warnings, view.Error{Code: "kube.events.output", Advisory: true,
+			Message: format.CountOf(refused, "event") + " shown without the value that was refused, which can be a password",
+			Hint:    p.everyWarning + " shows it to a person"})
+	}
 	if cut {
 		// A count of the events read is no count of the cluster's, and no More
 		// either, there being no limit on this page to raise: the warning names

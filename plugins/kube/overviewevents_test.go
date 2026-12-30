@@ -287,6 +287,60 @@ func TestAnEventDoesNotCarryWhatAProgramPrintedOrWasGiven(t *testing.T) {
 	}
 }
 
+// What the API server refuses of a manifest it quotes, and whatever applied the manifest repeats
+// it in an event, about a kind of its own as often as about a pod.
+func TestAnEventDoesNotCarryAValueThatWasRefused(t *testing.T) {
+	const db = `Database.db.example.com "db" is invalid: `
+	for message, want := range map[string]string{
+		db + `spec.password: Invalid value: "hunter2": should be at least 12 chars long`: db + `spec.password: Invalid value: <hidden>: should be at least 12 chars long`,
+		db + `spec.mode: Unsupported value: "hunter2": supported values: "a", "b"`:       db + `spec.mode: Unsupported value: <hidden>: supported values: "a", "b"`,
+		// Several errors of one apply, a value with a quote in it, and one with an error in it.
+		db + `[spec.keys[1]: Duplicate value: "hun\"ter2", spec.pin: Invalid value: 2222: too short, spec.key: Required value]`:         db + `[spec.keys[1]: Duplicate value: <hidden>, spec.pin: Invalid value: <hidden>: too short, spec.key: Required value]`,
+		db + `spec.a: Invalid value: "hunter2\\": no, spec.b: Invalid value: "x spec.c: Invalid value: \"hunter2\" y": no`:              db + `spec.a: Invalid value: <hidden>: no, spec.b: Invalid value: <hidden>: no`,
+		`apply failed: "db is invalid: spec.a: Invalid value: \"hun\\\"ter2\\\\\": too short"`:                                          `apply failed: "db is invalid: spec.a: Invalid value: <hidden>: too short"`,
+		db + `spec.ip: Invalid value: "hunter2": spec.ip in body must be of type ipv4: "hunter2"`:                                       db + `spec.ip: Invalid value: <hidden>: spec.ip in body must be of type ipv4: <hidden>`,
+		`Database "admin" is invalid: spec.user: Invalid value: "admin": is taken`:                                                      `Database "admin" is invalid: spec.user: Invalid value: <hidden>: is taken`,
+		db + `spec.password: Invalid value: "hunter2 and the mess`:                                                                      db + `spec.password: Invalid value: <hidden>`,
+		db + `spec.password: Invalid value: hunter2 is too short`:                                                                       db + `spec.password: Invalid value: <hidden>`,
+		db + `spec.password: Duplicate value: 2222`:                                                                                     db + `spec.password: Duplicate value: <hidden>`,
+		db + `spec.auth: Invalid value: v1.Auth{Password:"hunter2"}: field is immutable`:                                                db + `spec.auth: Invalid value: <hidden>: field is immutable`,
+		`failed to create typed patch object: .spec.containers[name="a"].env[name="P"].value: expected string, got &value.any{Value:2}`: `failed to create typed patch object: .spec.containers[name="a"].env[name="P"].value: expected string, got &<hidden>`,
+		// A name is no secret, and an annotation is whatever somebody put in it.
+		`[metadata.name: Invalid value: "Web": a lowercase RFC 1123 label is expected, metadata.labels: Invalid value: "a b": no]`: `[metadata.name: Invalid value: "Web": a lowercase RFC 1123 label is expected, metadata.labels: Invalid value: "a b": no]`,
+		`metadata.annotations[example.com/login]: Invalid value: "hunter2": no`:                                                    `metadata.annotations[example.com/login]: Invalid value: <hidden>: no`,
+		// These say nothing of what is stored.
+		db + `spec: Invalid value: "object": one of a and b is needed`:                                                                                              db + `spec: Invalid value: "object": one of a and b is needed`,
+		db + `spec.a: Invalid value: "string": spec.a in body must be of type integer: "string"`:                                                                    db + `spec.a: Invalid value: "string": spec.a in body must be of type integer: "string"`,
+		db + `spec.a: Invalid value: "": may not be empty, spec.b: Invalid value: true: may not yet`:                                                                db + `spec.a: Invalid value: "": may not be empty, spec.b: Invalid value: true: may not yet`,
+		`an error (exit status 32) occurred while running mount args: [-t cifs -o username=a,password=hunter2 //s/x /m] Output: mount error(13): Permission denied`: `an error (exit status 32): mount error(13): Permission denied`,
+		// Whose words these are is not known, and the reason is among them.
+		`admission webhook "p.example.com" denied the request: no team label`: `admission webhook "p.example.com" denied the request: no team label`,
+	} {
+		for _, kind := range []string{"Pod", "Database", ""} {
+			e := eventItem{Reason: "ReconcileError", Message: message}
+			e.InvolvedObject.Kind = kind
+			if got := withoutOutput(e); got != want {
+				t.Errorf("about a %q:\n%s\nis said as\n%s\nwant\n%s", kind, message, got, want)
+			}
+		}
+	}
+}
+
+// The page leaves the value out for everybody, and says which call has it.
+func TestTheDetailedPageSaysWhereAValueThatWasRefusedIs(t *testing.T) {
+	c := aHealthyCluster(t)
+	c.warnings(t, "", warningFx(t, "apps", "db", "Failed", `Error: spec.a: Invalid value: "hunter2": no`, time.Minute),
+		warningFx(t, "apps", "db", "FailedCreate", `spec.a: Invalid value: "hunter2": no`, time.Minute))
+	table := sectionTable(t, detailOf(t, nil), "events")
+	if strings.Contains(jsonOf(t, table), "hunter2") {
+		t.Errorf("the page has the value: %s", jsonOf(t, table))
+	}
+	if len(table.Warnings) != 1 || !table.Warnings[0].Advisory || !strings.HasPrefix(table.Warnings[0].Message, "1 event shown without ") ||
+		!strings.Contains(table.Warnings[0].Hint, "rta kube event list --all-namespaces` shows it") {
+		t.Errorf("warnings = %+v", table.Warnings)
+	}
+}
+
 // Two lines of one page had the same key, so a program that read "not ready" had
 // the nodes or the pods, and could not tell which.
 func TestNoTwoLinesOfTheDetailedPageHaveTheSameKey(t *testing.T) {

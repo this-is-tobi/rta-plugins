@@ -59,7 +59,13 @@ func ownOf(known []*regexp.Regexp, said string) string {
 	return ""
 }
 
-// withoutOutput is an event's message without what a container was given to run or printed.
+// withoutOutput is an event's message without what a container was given to run or printed, nor a
+// value of a manifest that was refused. The first is the kubelet's to say, of a pod. The rest may
+// be in an event about anything, and are looked for in every one: the message says what wrote it,
+// not the kind it is about.
+//
+// What a webhook or a controller says in words of its own cannot be told from a value it repeats,
+// and is left as it is.
 func withoutOutput(e eventItem) string {
 	msg := oneLine(e.Message)
 	if kind := e.InvolvedObject.Kind; kind == "Pod" || kind == "" {
@@ -84,7 +90,7 @@ func withoutOutput(e eventItem) string {
 	if quotesCommand(msg) {
 		return notStarted(msg)
 	}
-	return withoutQuery(withoutMountOptions(e.Message))
+	return withoutQuery(withoutRefused(withoutMountOptions(e.Message)))
 }
 
 // probeFailed is msg with the kubelet's own words of a probe and no others. An answer of several
@@ -137,8 +143,8 @@ func notStarted(msg string) string {
 }
 
 // mounting is where a failed mount begins to quote its command, the program first and the options
-// after it.
-var mounting = regexp.MustCompile(`Mounting (?:command|arguments):`)
+// after it. The driver of a share has its own words for it.
+var mounting = regexp.MustCompile(`(?i)(?:occurred while running )?\bmount(?:ing)? (?:command|arguments|args):`)
 
 // mountSays is what the two commands that mount a share over the network say of one they could not,
 // which is the server's answer and holds none of the options.
@@ -156,6 +162,98 @@ func withoutMountOptions(msg string) string {
 		said += ": " + oneLine(answer)
 	}
 	return said
+}
+
+// hidden stands in the place of a value that is not shown.
+const hidden = "<hidden>"
+
+var (
+	// refusing is how Kubernetes says that it did not take a value, up to that value: the field,
+	// then what is wrong with it
+	// (https://github.com/kubernetes/apimachinery/blob/master/pkg/util/validation/field/errors.go).
+	// An apply says it of a value of another type.
+	refusing = regexp.MustCompile(`(?i)(\S+: )?\b(?:(?:invalid|unsupported|duplicate) value: *|expected [a-z]+, got &)`)
+	// bareValue is a value written without quotes, as a number is, and what may follow one.
+	bareValue = regexp.MustCompile(`^([-+.\w]+)(?:[:,\]\n]|$)`)
+	// tellsNothing is a value that says nothing of what is stored: an empty one, a yes or a no,
+	// and the bare name of a type, which is all that a rule of a CRD says it refused.
+	tellsNothing = regexp.MustCompile(`^(?:\\*"(?:|object|array|string|integer|number|boolean|null)\\*"|true|false|null)$`)
+)
+
+// immutable is the one thing said behind an object that is worth keeping, and is the same whatever
+// the object is.
+const immutable = "field is immutable"
+
+// withoutRefused is text without the values that Kubernetes says it refused. Which field, and why,
+// is what helps, and a field of a resource of somebody's own is as often a password as not. What is
+// refused under metadata is a name or a label, but for an annotation, which may hold anything.
+//
+// The reason may quote the value a second time, so it goes from the rest of the text too.
+func withoutRefused(text string) string {
+	leads := refusing.FindAllStringSubmatchIndex(text, -1)
+	if leads == nil {
+		return text
+	}
+	var out strings.Builder
+	var again []string
+	begin := leads[0][0]
+	done := begin
+	for _, at := range leads {
+		from := at[1]
+		// One that a value holds went with it.
+		if from <= done {
+			continue
+		}
+		value := refusedValue(text[from:])
+		if at[2] >= 0 && namesOnly(text[at[2]:at[3]]) || tellsNothing.MatchString(value) {
+			continue
+		}
+		out.WriteString(text[done:from] + hidden)
+		done = from + len(value)
+		if done == len(text) && strings.Contains(value, immutable) {
+			out.WriteString(": " + immutable)
+		}
+		if strings.HasSuffix(value, `"`) {
+			again = append(again, value, hidden)
+		}
+	}
+	out.WriteString(text[done:])
+	return text[:begin] + strings.NewReplacer(again...).Replace(out.String())
+}
+
+// namesOnly reports whether what a field at path is given is a name and no value.
+func namesOnly(path string) bool {
+	path = strings.TrimLeft(path, "[('\"`\\.")
+	return strings.HasPrefix(path, "metadata.") && !strings.HasPrefix(path, "metadata.annotations")
+}
+
+// refusedValue is the value text begins with, or all of text where nobody can say where that ends:
+// an object, or a value that is not written as Kubernetes writes one.
+func refusedValue(text string) string {
+	if bare := bareValue.FindStringSubmatch(text); bare != nil {
+		return bare[1]
+	}
+	escapes := len(text) - len(strings.TrimLeft(text, `\`))
+	if !strings.HasPrefix(text[escapes:], `"`) {
+		return text
+	}
+	run := 0
+	for i := escapes + 1; i < len(text); i++ {
+		switch text[i] {
+		case '\\':
+			run++
+		case '"':
+			// The whole sentence may have been quoted in turn, and each time it was a quote of the
+			// value's own has more escapes before it than the one that ends the value.
+			if run <= escapes || (run-escapes)/(escapes+1)%2 == 0 {
+				return text[:i+1]
+			}
+			run = 0
+		default:
+			run = 0
+		}
+	}
+	return text
 }
 
 // address is a URL in a sentence: its scheme, the account in it, the host and the path, and the rest.
