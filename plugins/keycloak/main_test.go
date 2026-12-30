@@ -516,10 +516,10 @@ func TestARefusedSecretNamesTheVariableTheCallRead(t *testing.T) {
 		profile, want, not string
 	}{
 		{"", "its secret is read from $RTA_KEYCLOAK_CLIENT_SECRET or --client-secret", "RTA_PROFILE_"},
-		{"lab", "its secret is read from $RTA_PROFILE_LAB_CLIENT_SECRET or --client-secret, or mapped from " +
-			"the store in profile lab's secrets:", "RTA_KEYCLOAK_CLIENT_SECRET"},
-		{"lab/eu", "its secret is read from --client-secret, or mapped from the store in profile lab/eu's " +
-			"secrets:", "$"},
+		{"lab", "its secret is read from $RTA_PROFILE_LAB_CLIENT_SECRET or --client-secret, or a reference in " +
+			"the `secrets:` of profile lab", "RTA_KEYCLOAK_CLIENT_SECRET"},
+		{"lab/eu", "its secret is read from --client-secret, or a reference in the `secrets:` " +
+			"of profile lab/eu", "$"},
 	} {
 		r := reqAt(t, f, "keycloak.overview", map[string]any{}).With(map[string]any{"client-secret": "wrong"}).
 			WithProfile(tc.profile, plugin.TunnelNone)
