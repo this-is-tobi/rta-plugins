@@ -232,7 +232,14 @@ func liveSessions(t *testing.T) (victim func() (conn *sql.Conn, id int, client s
 			t.Fatal(err)
 		}
 		list := v.(view.Table)
+		statement := slices.IndexFunc(list.Columns, func(c view.Column) bool { return c.Name == "Statement" })
 		for _, row := range list.Rows {
+			if strings.Contains(row[statement], "INFORMATION_SCHEMA.PROCESSLIST") {
+				t.Errorf("the list holds the connection that asks for it: %q", row)
+			}
+			if row[1] == "event_scheduler" {
+				t.Errorf("the list holds the event scheduler: %q", row)
+			}
 			if row[0] == strconv.Itoa(id) {
 				return row[slices.IndexFunc(list.Columns, func(c view.Column) bool { return c.Name == "Query ID" })]
 			}

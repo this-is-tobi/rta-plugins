@@ -186,10 +186,10 @@ func route(match string, columns []string, rows [][]driver.Value) struct {
 // own thread when the account lacks PROCESS**, which an application
 // credential handed to rta generally does.
 //
-// So `mysql activity` on a server with fifty stuck sessions returned one
-// row — this connection's own — with a Total that looked authoritative and
-// no error anywhere. An SRE reading it concludes nothing else is running,
-// on the screen they opened precisely because something is stuck.
+// So `mysql activity` on a server with fifty stuck sessions would say that no
+// session is active, with no error anywhere. An SRE reading it concludes
+// nothing is running, on the screen they opened precisely because something
+// is stuck.
 //
 // Threads_connected is a global status variable any account may read and it
 // counts every connection the server holds, so the gap between it and what
@@ -224,6 +224,25 @@ func TestActivitySaysWhenSessionsAreHiddenFromThisAccount(t *testing.T) {
 	}
 	if !strings.Contains(w.Hint, "PROCESS") {
 		t.Errorf("hint = %q, want it to name the privilege that would fix it", w.Hint)
+	}
+}
+
+// The connection that asks is running a statement by the time it is listed, and the event
+// scheduler waits for as long as the server is up: a server with nothing to do had two busy
+// sessions. Both are left out whichever sessions are named beside the busy ones, which are
+// an OR of their own.
+func TestActivityLeavesOutTheConnectionThatAsksAndTheDaemons(t *testing.T) {
+	for _, named := range [][]int64{nil, {7, 9}} {
+		db := fakeDB(t, processlistColumns, [][]driver.Value{processlistRow("SELECT 1")})
+		statements = nil
+		if _, err := activityView(t.Context(), db, req(t, "mysql.activity", map[string]any{}), true, true, named...); err != nil {
+			t.Fatal(err)
+		}
+		listed := strings.Join(strings.Fields(statements[0]), " ")
+		want := "WHERE ID <> CONNECTION_ID() AND (COMMAND NOT IN ('Sleep', 'Daemon')" + strings.Repeat(" OR ID = ?", len(named)) + ")"
+		if !strings.Contains(listed, want) {
+			t.Errorf("the listing asked is %q, want it to hold %q", listed, want)
+		}
 	}
 }
 

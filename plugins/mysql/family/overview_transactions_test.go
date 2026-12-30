@@ -249,7 +249,7 @@ func TestThePageListsTheSessionsItsSummaryNames(t *testing.T) {
 			f.page(t)
 			found := false
 			for i, q := range f.asked {
-				if !strings.Contains(q, "COMMAND <> 'Sleep'") {
+				if !strings.Contains(q, "COMMAND NOT IN ('Sleep'") {
 					continue
 				}
 				found = true

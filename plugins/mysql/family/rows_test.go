@@ -74,13 +74,18 @@ type fakeConn struct{}
 
 func (fakeConn) Prepare(q string) (driver.Stmt, error) {
 	lastStatement = q
+	statements = append(statements, q)
 	return fakeStmt{query: q}, nil
 }
 func (fakeConn) Close() error              { return nil }
 func (fakeConn) Begin() (driver.Tx, error) { return fakeTx{}, nil }
 
-// lastStatement is the text the last statement was sent as.
-var lastStatement string
+// lastStatement is the text the last statement was sent as, and statements every one a
+// test has sent since it emptied them.
+var (
+	lastStatement string
+	statements    []string
+)
 
 // lastTxOptions records what the query path asked for, so a test can assert
 // the transaction was opened READ ONLY. Without ConnBeginTx here, database/sql
