@@ -79,7 +79,7 @@ func appSyncCapability() plugin.Capability {
 func runAppRefresh(ctx context.Context, req plugin.Request) (view.View, error) {
 	return withApp(ctx, req, func(ctx context.Context, s *session, ref appRef, a appRep) (view.View, error) {
 		if req.DryRun {
-			return view.KeyValue{Pairs: append([]view.Pair{named("would compare with git", ref.String())}, a.standing()...)}, nil
+			return a.standing(named("would compare with git", ref.String()), req.Surface()), nil
 		}
 		q := ref.query()
 		q.Set("refresh", "normal")
@@ -100,14 +100,15 @@ func runAppRefresh(ctx context.Context, req plugin.Request) (view.View, error) {
 		if verr := s.keep(ref, &now); verr != nil {
 			return nil, verr
 		}
-		return view.KeyValue{Pairs: append([]view.Pair{named("compared with git", ref.String())}, now.standing()...)}, nil
+		return now.standing(named("compared with git", ref.String()), req.Surface()), nil
 	})
 }
 
-// standing is how the application stands in a few lines, and what Argo CD does by
-// itself with what differs.
-func (a appRep) standing() []view.Pair {
+// standing is how the application stands in a few lines behind first, and what Argo CD
+// does by itself with what differs.
+func (a appRep) standing(first view.Pair, sf plugin.Surface) view.KeyValue {
 	pairs := []view.Pair{
+		first,
 		{Key: "sync", Value: syncWord(a.Status.Sync.Status), Status: syncGrade(a.Status.Sync.Status)},
 		{Key: "health", Value: plain(a.Status.Health.Status), Status: a.healthGrade()},
 	}
@@ -127,7 +128,7 @@ func (a appRep) standing() []view.Pair {
 		}
 		pairs = append(pairs, named("then", then))
 	}
-	return pairs
+	return view.KeyValue{Pairs: pairs, Warnings: a.inPart(nil, sf)}
 }
 
 func windowRefusal(sf plugin.Surface) *view.Error {

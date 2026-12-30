@@ -88,6 +88,10 @@ type appRep struct {
 	} `json:"status"`
 
 	held []*withheld
+	// whole is that a person reads it, and short how many messages an agent was given
+	// without what they repeat of a manifest.
+	whole bool
+	short *int
 }
 
 type healthRep struct {
@@ -290,8 +294,29 @@ func (a *appRep) UnmarshalJSON(raw []byte) (err error) {
 }
 
 // said is what Argo CD says of the application, without what it repeats of the
-// values it holds.
-func (a appRep) said(text string) string { return said(text, a.held...) }
+// values it holds. An agent is given it without those of a manifest too, which it
+// needs a grant to read with argocd.app.diff.
+func (a appRep) said(text string) string {
+	if a.whole {
+		return saidWhole(text, a.held...)
+	}
+	part := withoutRefused(text)
+	if part != text && a.short != nil {
+		*a.short++
+	}
+	return saidWhole(part, a.held...)
+}
+
+// inPart is out with a word on the messages an agent was given in part, after the
+// last of them was said.
+func (a appRep) inPart(out []view.Error, sf plugin.Surface) []view.Error {
+	if a.short == nil || *a.short == 0 {
+		return out
+	}
+	return append(out, view.Error{Code: "argocd.message.partial", Advisory: true,
+		Message: format.CountOf(*a.short, "message") + " shown without the value that was refused, which can be a password",
+		Hint:    sf.CapabilityName("argocd.app.diff") + " shows the manifest that has it, and needs a grant naming the application"})
+}
 
 // Argo CD's words for a state.
 const (
@@ -474,6 +499,7 @@ func (s *session) keep(ref appRef, a *appRep) *view.Error {
 	}
 	s.held = append(s.held, a.held...)
 	a.held = s.held
+	a.whole, a.short = s.req.Surface() != plugin.SurfaceMCP, new(int)
 	return nil
 }
 

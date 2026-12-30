@@ -164,11 +164,13 @@ func appShowCapability() plugin.Capability {
 			"rendered with — Helm parameters and values, a plugin's variables, Kustomize patches — is said by its count and never " +
 			"shown: people keep passwords there. It is taken out of Argo CD's own messages too, which quote it, so `<hidden>` in one " +
 			"stands where a value of the application was, an ordinary word as well as a password. What a chart made of a value first, a hash " +
-			"of it for one, cannot be told from another word. A message is cut at 8 KiB, and hidden whole in an application with more in it " +
+			"of it for one, cannot be told from another word. The value of a manifest that Kubernetes refused is `<hidden>` for an agent too, which " +
+			"`argocd.app.diff` shows behind its grant; one that a chart or a webhook writes in words of its own cannot be told, and is not hidden. A message is cut at 8 KiB, and hidden whole in an application with more in it " +
 			"than is looked through, 16 MiB. One request.",
 		Agent: "`summary` (sync, health, sources with revisions, sync policy, last operation and its message, ApplicationSet), " +
 			"`conditions` (why a comparison failed), `resources` (only those not in sync or not healthy; argocd.resource.list has " +
-			"all), `deployments` (the last five). Parameters and values are counted, never shown, and are `<hidden>` in a message.",
+			"all), `deployments` (the last five). Parameters and values are counted, never shown, and are `<hidden>` in a message. So is a value of a manifest that was refused: argocd.app.diff, with a grant " +
+			"naming the application, shows the manifest.",
 		Actions: appKeys(plugin.ActionSelf),
 		Run: func(ctx context.Context, req plugin.Request) (view.View, error) {
 			return withApp(ctx, req, showApp)
@@ -194,7 +196,9 @@ func showApp(ctx context.Context, s *session, ref appRef, a appRep) (view.View, 
 	}
 	page.PutAs("resources", "Resources that need a look", finish(a.resourceTable(odd), empty))
 	page.PutAs("deployments", "Last deployments", a.deployments())
-	return page.View(), nil
+	out := page.View()
+	out.Warnings = a.inPart(out.Warnings, s.req.Surface())
+	return out, nil
 }
 
 // conditionGrade is a condition's: Argo CD names an error's type …Error and a
@@ -322,6 +326,7 @@ func resourceListCapability() plugin.Capability {
 				if a.uncompared() {
 					t.Warnings = append(t.Warnings, a.notCompared(req.Surface()))
 				}
+				t.Warnings = a.inPart(t.Warnings, req.Surface())
 				return t, nil
 			})
 		},
