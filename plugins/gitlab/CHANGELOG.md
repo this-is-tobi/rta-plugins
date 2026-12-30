@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.11.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/gitlab/v0.10.0...plugins/gitlab/v0.11.0) (2026-12-30)
+
+
+### Features
+
+* **github,gitlab:** the overview of a repository names its latest release ([40831ea](https://github.com/this-is-tobi/rta-plugins/commit/40831ea938a3beb4b30f1c6a0163a1261ae827ec))
+
+
+### Bug Fixes
+
+* **github,gitlab:** an overview read signed out says to sign in ([f794d2d](https://github.com/this-is-tobi/rta-plugins/commit/f794d2d0494cd0b2f640512949c1b14b6a4048ad))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.94.0 ([6bb30be](https://github.com/this-is-tobi/rta-plugins/commit/6bb30beeb07078ae66d7004189a58e77c4cd7624))
+
 ## [0.10.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/gitlab/v0.9.7...plugins/gitlab/v0.10.0) (2026-12-30)
 
 

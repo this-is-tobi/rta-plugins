@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.27.2](https://github.com/this-is-tobi/rta-plugins/compare/plugins/pg/v0.27.1...plugins/pg/v0.27.2) (2026-12-30)
+
+
+### Dependencies
+
+* every plugin builds against rta v0.94.0 ([6bb30be](https://github.com/this-is-tobi/rta-plugins/commit/6bb30beeb07078ae66d7004189a58e77c4cd7624))
+
 ## [0.27.1](https://github.com/this-is-tobi/rta-plugins/compare/plugins/pg/v0.27.0...plugins/pg/v0.27.1) (2026-12-30)
 
 
