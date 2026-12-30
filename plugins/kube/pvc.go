@@ -23,7 +23,10 @@ import (
 type pvcItem struct {
 	Metadata meta `json:"metadata"`
 	Spec     struct {
-		StorageClassName string `json:"storageClassName"`
+		VolumeName       string   `json:"volumeName"`
+		VolumeMode       string   `json:"volumeMode"`
+		AccessModes      []string `json:"accessModes"`
+		StorageClassName string   `json:"storageClassName"`
 		Resources        struct {
 			Requests struct {
 				Storage string `json:"storage"`
@@ -35,6 +38,7 @@ type pvcItem struct {
 		Capacity struct {
 			Storage string `json:"storage"`
 		} `json:"capacity"`
+		Conditions []podCondition `json:"conditions"`
 	} `json:"status"`
 }
 
@@ -63,29 +67,20 @@ func runPVCList(ctx context.Context, req plugin.Request) (view.View, error) {
 		return nil, verr
 	}
 
-	cols := []view.Column{}
-	if l.wide() {
-		cols = append(cols, view.Column{Name: "namespace"})
-	}
-	cols = append(cols,
-		view.Column{Name: "pvc", Role: view.RoleTitle},
-		view.Column{Name: "status", Kind: view.KindStatus},
-		view.Column{Name: "capacity", Kind: view.KindBytes},
-		view.Column{Name: "requested", Kind: view.KindBytes, Priority: 2},
-		view.Column{Name: "storage class", Priority: 1},
-		view.Column{Name: "age", Kind: view.KindDuration},
-	)
-	claims := view.Table{Columns: cols}
+	claims := view.Table{Columns: []view.Column{
+		whereColumn(l.wide()),
+		{Name: "pvc", Role: view.RoleTitle},
+		{Name: "status", Kind: view.KindStatus},
+		{Name: "capacity", Kind: view.KindBytes},
+		{Name: "requested", Kind: view.KindBytes, Priority: 2},
+		{Name: "storage class", Priority: 1},
+		{Name: "age", Kind: view.KindDuration},
+	}}
 	for _, p := range pvcs {
-		var row []view.Cell
-		if l.wide() {
-			row = append(row, view.Plain(p.Metadata.Namespace))
-		}
-		claims.Add(append(row,
-			view.Plain(p.Metadata.Name), claimCell(p.Status.Phase),
+		claims.Add(view.Plain(p.Metadata.Namespace), view.Plain(p.Metadata.Name), claimCell(p.Status.Phase),
 			quantityCell(p.Status.Capacity.Storage),
 			quantityCell(p.Spec.Resources.Requests.Storage),
-			view.Plain(p.Spec.StorageClassName), ageCell(p.Metadata.CreationTimestamp))...)
+			view.Plain(p.Spec.StorageClassName), ageCell(p.Metadata.CreationTimestamp))
 	}
 	claims.Total = len(claims.Rows)
 	t := withEmpty(claims,
