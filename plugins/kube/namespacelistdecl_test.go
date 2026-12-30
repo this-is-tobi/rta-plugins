@@ -146,12 +146,12 @@ func TestAFenceHoldsEachNamespaceOfEachList(t *testing.T) {
 }
 
 // The namespace is the lists' Scope, and a scope is the one input the host fills
-// from nothing, so a call that names no namespace under a fence is refused as
-// blank, a fence of one included. That is what a grant that can be narrowed to a
-// namespace costs, and the Descriptions say it: a tile or an agent on such a
-// profile names its namespaces. Without the Scope the host would fill the list
-// from the fence, which is the trade kube.overview makes, and the second half
-// holds the two apart.
+// from nothing for a call that a grant may cover, so an agent's call that names no
+// namespace under a fence is refused as blank, a fence of one included. That is
+// what a grant that can be narrowed to a namespace costs, and the Descriptions say
+// it. Without the Scope the host would fill the list from the fence for an agent
+// too, which is the trade kube.overview makes, and the second half holds the two
+// apart.
 func TestAFenceRefusesAListThatNamesNoNamespaceBecauseTheHostFillsNoScope(t *testing.T) {
 	for name, fence := range map[string]plugin.Fence{
 		"a fence of seven": {"namespace": toAny(homelabNamespaces)},
@@ -183,30 +183,35 @@ func TestAFenceRefusesAListThatNamesNoNamespaceBecauseTheHostFillsNoScope(t *tes
 }
 
 // What works under a fence is a call that names its namespaces, the whole of the
-// fence included, and it reads each of them and no other.
-func TestACallThatNamesTheNamespacesOfAFenceReadsEachOfThemAndNoOther(t *testing.T) {
+// fence included, and a person's that names none, which the host answers with all it
+// allows. Either reads each of them and no other.
+func TestTheNamespacesOfAFenceAreEachReadAndNoOther(t *testing.T) {
 	fence := plugin.Fence{"namespace": toAny(homelabNamespaces)}
 	for _, lc := range listCases {
-		t.Run(lc.id, func(t *testing.T) {
-			c := capabilityNamed(t, lc.id)
-			in := plugin.Inputs{Fence: fence, Caller: map[string]any{"namespace": homelabNamespaces}}
-			if breach := plugin.CheckFence(c, in); breach != nil {
-				t.Fatalf("a call that names the seven namespaces of the fence was refused: %+v", breach)
-			}
-			req := plugin.ResolveRequest(c, in, false, false)
-			if got := req.StringSlice("namespace"); strings.Join(got, ",") != strings.Join(homelabNamespaces, ",") {
-				t.Fatalf("the handler is given %v, want the seven the caller named", got)
-			}
+		for name, in := range map[string]plugin.Inputs{
+			"named":            {Fence: fence, Caller: map[string]any{"namespace": homelabNamespaces}},
+			"none, a person's": {Fence: fence, WholeScope: true},
+		} {
+			t.Run(lc.id+"/"+name, func(t *testing.T) {
+				c := capabilityNamed(t, lc.id)
+				if breach := plugin.CheckFence(c, in); breach != nil {
+					t.Fatalf("refused: %+v", breach)
+				}
+				req := plugin.ResolveRequest(c, in, false, false)
+				if got := req.StringSlice("namespace"); strings.Join(got, ",") != strings.Join(homelabNamespaces, ",") {
+					t.Fatalf("the handler is given %v, want the seven of the fence", got)
+				}
 
-			cluster := lc.somewhere(t, homelabNamespaces...)
-			if _, err := lc.run(context.Background(), req); err != nil {
-				t.Fatal(err)
-			}
-			got := namespacesRead(t, cluster.listed(t, lc.resource))
-			if want := slices.Clone(homelabNamespaces); strings.Join(got, ",") != strings.Join(want, ",") {
-				t.Errorf("%s was listed for %v, want each of the seven and not payments", lc.resource, got)
-			}
-		})
+				cluster := lc.somewhere(t, homelabNamespaces...)
+				if _, err := lc.run(context.Background(), req); err != nil {
+					t.Fatal(err)
+				}
+				got := namespacesRead(t, cluster.listed(t, lc.resource))
+				if want := slices.Clone(homelabNamespaces); strings.Join(got, ",") != strings.Join(want, ",") {
+					t.Errorf("%s was listed for %v, want each of the seven and not payments", lc.resource, got)
+				}
+			})
+		}
 	}
 }
 

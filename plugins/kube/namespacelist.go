@@ -23,20 +23,23 @@ import (
 // is not the heavier one that spans the cluster, and `all-namespaces` stays the
 // switch that widens.
 //
-// **A fence does not fill a blank list, because these capabilities declare the
-// namespace as their Scope.** An input a capability names as its scope is the
-// record a grant is checked against, and the host never fills one: the gate
-// checks the records a call names before anything is resolved, so a fill after it
-// would change the record under the grant. Under a profile that fences the
-// namespace a call therefore names its namespaces, each of which the host holds to
-// the fence, and one that names none is refused as blank; a profile's `set:
-// namespace:` is no default for the same reason. What the Scope buys is a grant
-// narrowed to the namespaces it was issued for: internal/grant takes every element
-// of a list-typed scope as a record the call names, and a call is covered only
-// when each of them is, so a grant for shop-web covers a call that names shop-web
-// and refuses one that names shop-web beside shop-billing. kube.overview declares
-// no Scope, because what it takes is the width of its answer and not a record, and
-// is filled from the fence with every namespace it allows; the lists keep theirs.
+// **A fence does not fill an agent's blank list, because these capabilities
+// declare the namespace as their Scope.** An input a capability names as its scope
+// is the record a grant is checked against, and the host fills none for a call
+// that a grant may cover: the gate checks the records a call names before anything
+// is resolved, so a fill after it would change the record under the grant. Under a
+// profile that fences the namespace an agent's call therefore names its
+// namespaces, each of which the host holds to the fence, and one that names none
+// is refused as blank; a profile's `set: namespace:` is no default for the same
+// reason. No gate stands in front of a read a person makes, at a terminal or in a
+// tile, so theirs that names none is given every namespace of the fence. What the
+// Scope buys is a grant narrowed to the namespaces it was issued for:
+// internal/grant takes every element of a list-typed scope as a record the call
+// names, and a call is covered only when each of them is, so a grant for shop-web
+// covers a call that names shop-web and refuses one that names shop-web beside
+// shop-billing. kube.overview declares no Scope, because what it takes is the
+// width of its answer and not a record, and is filled from the fence with every
+// namespace it allows; the lists keep theirs.
 
 // listing is what a list of objects reads: the call's selection and the
 // namespaces it names, once each and sorted (namespacesOf).
@@ -157,9 +160,9 @@ func withUnread(t view.Table, unread []unreadNS, at int) view.Table {
 // none reads and what a fence makes of it. Short on purpose: an agent is shown a
 // capability's Description whenever it has no text of its own, and is held to 800
 // bytes of it with the summary.
-const namespaceWords = "`namespace` is a list, each one read with a call of its own (at most 30) and merged " +
-	"into one table; naming none reads the context's own namespace. Under a profile that fences " +
-	"`namespace` a call must name its namespaces, and `all-namespaces` is refused."
+const namespaceWords = "`namespace` is a list, each read with a call of its own (at most 30) and merged into " +
+	"one table; naming none reads the context's own namespace. Under a profile that fences " +
+	"`namespace`, none reads all it allows, an agent has to name them, and `all-namespaces` is refused."
 
 // agentNamespaceWords is the same for the reader of a tool listing, who has
 // arguments and no flags.
