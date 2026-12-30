@@ -241,15 +241,8 @@ func runPodShow(ctx context.Context, req plugin.Request) (view.View, error) {
 }
 
 func noSuchPod(s selection, name string) *view.Error {
-	args := s.reach
-	hint := " lists the ones there are: a rollout gives every pod a new name"
-	if s.Namespace != "" {
-		args = append([]plugin.Arg{{Name: "namespace", Value: []string{s.Namespace}}}, args...)
-	} else {
-		hint += ", and " + s.sf.InputName("namespace") + " says which namespace is meant"
-	}
 	return view.Errorf("kube.pod.notfound", "no pod called %q in %s", name, s.scopeWords()).
-		WithHint("`" + s.sf.Call("kube.pod.list", args...) + "`" + hint).WithInput("pod")
+		WithHint(s.lists("kube.pod.list", " lists the ones there are: a rollout gives every pod a new name")).WithInput("pod")
 }
 
 func (p shownPod) card(now time.Time) view.KeyValue {
@@ -385,14 +378,29 @@ func newestEvents(sf plugin.Surface, events []eventItem, withType bool, ask stri
 }
 
 func podEventTable(sf plugin.Surface, events []eventItem) view.Table {
-	t := newestEvents(sf, events, true, plugin.AskOperator("kube pod show"))
-	// They are all of this pod.
+	return withEmpty(eventsOfOne(sf, events, plugin.AskOperator("kube pod show")), "no events, which a cluster keeps for an hour unless it is told otherwise")
+}
+
+// eventsOfOne is newestEvents where each of them is of the object the page is of.
+func eventsOfOne(sf plugin.Surface, events []eventItem, ask string) view.Table {
+	t := newestEvents(sf, events, true, ask)
 	t.Columns[columnOf(t, "object")].Priority = 3
-	return withEmpty(t, "no events, which a cluster keeps for an hour unless it is told otherwise")
+	return t
 }
 
 func columnOf(t view.Table, name string) int {
 	return slices.IndexFunc(t.Columns, func(c view.Column) bool { return c.Name == name })
+}
+
+// completing is the selection the call that is being completed would read, and whether there is
+// one: what is typed so far may be no name of a namespace or a context yet.
+func completing(req plugin.Request) (selection, bool) {
+	s := selection{
+		Context:   strings.TrimSpace(req.String("context")),
+		Namespace: strings.TrimSpace(req.String("namespace")),
+		sf:        req.Surface(),
+	}
+	return s, checkName("context", s.Context) == nil && checkNamespaceLabel(s.Namespace) == nil
 }
 
 // suggestShownPods completes a pod with those of the namespace the call would read, each
@@ -400,12 +408,8 @@ func columnOf(t view.Table, name string) int {
 // The context's own namespace when none is given, as the call reads, since a pod of another
 // one is a name that would not be found. Silent on any failure, as suggestNamespaces is.
 func suggestShownPods(ctx context.Context, req plugin.Request) []string {
-	s := selection{
-		Context:   strings.TrimSpace(req.String("context")),
-		Namespace: strings.TrimSpace(req.String("namespace")),
-		sf:        req.Surface(),
-	}
-	if checkName("context", s.Context) != nil || checkNamespaceLabel(s.Namespace) != nil {
+	s, ok := completing(req)
+	if !ok {
 		return nil
 	}
 	pods, verr := fetchPods(ctx, s)

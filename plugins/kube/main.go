@@ -1,6 +1,6 @@
 // Command rta-plugin-kube is the read-first fast path onto a Kubernetes
 // cluster: which contexts this machine has, which namespaces, pods, workloads,
-// services and ingresses a cluster holds, one pod, workload or node in detail,
+// services and ingresses a cluster holds, one pod, workload, service or node in detail,
 // what a container of a pod printed, and one composed overview — plus a small
 // set of deliberate mutations: switching the current context, restarting a
 // workload's rollout, and minting (and revoking) a scoped ServiceAccount
@@ -324,6 +324,7 @@ func Plugin() plugin.Plugin {
 		workloadListCapability(),
 		workloadShowCapability(),
 		serviceListCapability(),
+		serviceShowCapability(),
 		ingressListCapability(),
 		cap(plugin.Capability{
 			ID:       "kube.event.list",

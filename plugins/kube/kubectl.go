@@ -287,6 +287,18 @@ func (s selection) scopeWords() string {
 	}
 }
 
+// lists is the call of a list that has what s could have named, for the hint of an object that
+// is not there, with what else there is to say of the list after it.
+func (s selection) lists(id, hint string) string {
+	args := s.reach
+	if s.Namespace != "" {
+		args = append([]plugin.Arg{{Name: "namespace", Value: []string{s.Namespace}}}, args...)
+	} else {
+		hint += ", and " + s.sf.InputName("namespace") + " says which namespace is meant"
+	}
+	return "`" + s.sf.Call(id, args...) + "`" + hint
+}
+
 // withEmpty says what a table with no rows is, for the person reading it.
 func withEmpty(t view.Table, sentence string) view.Table {
 	if len(t.Rows) == 0 {
@@ -847,6 +859,7 @@ type list[T any] struct {
 type meta struct {
 	Name              string            `json:"name"`
 	Namespace         string            `json:"namespace"`
+	UID               string            `json:"uid,omitempty"`
 	CreationTimestamp time.Time         `json:"creationTimestamp"`
 	DeletionTimestamp *time.Time        `json:"deletionTimestamp,omitempty"`
 	Generation        int64             `json:"generation,omitempty"`

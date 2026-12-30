@@ -41,7 +41,9 @@ func serviceListCapability() plugin.Capability {
 		Safety:     plugin.Read,
 		Idempotent: true,
 		Scope:      "namespace",
-		Run:        runServiceList,
+		Actions: []plugin.Action{{Key: "enter", Label: "show", Target: "kube.service.show", Source: plugin.ActionRow, Bare: true,
+			Seed: map[string]string{"name": "service", "namespace": "namespace"}}},
+		Run: runServiceList,
 	}, append(nsFields(), plugin.Field{Name: "unhealthy", Type: plugin.Bool,
 		Help: "only Services with a selector and no endpoint ready behind it"})...)
 }
@@ -55,6 +57,11 @@ type serviceItem struct {
 		ExternalIPs  []string          `json:"externalIPs"`
 		Selector     map[string]string `json:"selector"`
 		Ports        []servicePort     `json:"ports"`
+
+		SessionAffinity       string `json:"sessionAffinity"`
+		ExternalTrafficPolicy string `json:"externalTrafficPolicy"`
+		InternalTrafficPolicy string `json:"internalTrafficPolicy"`
+		PublishNotReady       bool   `json:"publishNotReadyAddresses"`
 	} `json:"spec"`
 	Status struct {
 		LoadBalancer balancer `json:"loadBalancer"`
@@ -62,6 +69,7 @@ type serviceItem struct {
 }
 
 type servicePort struct {
+	Name     string `json:"name"`
 	Port     int    `json:"port"`
 	Protocol string `json:"protocol"`
 	NodePort int    `json:"nodePort"`
@@ -140,6 +148,7 @@ type endpointSlice struct {
 			Ready       *bool `json:"ready"`
 			Terminating bool  `json:"terminating"`
 		} `json:"conditions"`
+		NodeName  string `json:"nodeName"`
 		TargetRef struct {
 			Kind string `json:"kind"`
 			Name string `json:"name"`
@@ -147,10 +156,54 @@ type endpointSlice struct {
 	} `json:"endpoints"`
 }
 
+// endpoint is one that answers behind a Service, or is to.
+type endpoint struct {
+	who, pod, node string
+	addresses      []string
+	ready          bool
+}
+
 // backing is what is behind a Service: how many endpoints, and how many of them are ready.
 type backing struct{ ready, total int }
 
+// grade is of what answers: nothing, or everything it could have. Some of them ready is a
+// Service that answers, and whether the rest are late is the workload's to be judged for
+// (kube.workload.list), or every rollout would be a trouble in two lists.
+func (b backing) grade() view.Grade {
+	switch b.ready {
+	case 0:
+		return view.GradeFail
+	case b.total:
+		return view.GradeOK
+	}
+	return view.GradePlain
+}
+
+func backingOf(endpoints []endpoint) backing {
+	b := backing{total: len(endpoints)}
+	for _, e := range endpoints {
+		if e.ready {
+			b.ready++
+		}
+	}
+	return b
+}
+
 // backings counts the endpoints of each Service, by its namespace and name.
+func backings(all []endpointSlice) map[string]backing {
+	of := map[string][]endpointSlice{}
+	for _, slice := range all {
+		service := slice.Metadata.Namespace + "/" + slice.Metadata.Labels[serviceOf]
+		of[service] = append(of[service], slice)
+	}
+	out := map[string]backing{}
+	for service, slices := range of {
+		out[service] = backingOf(endpointsOf(slices))
+	}
+	return out
+}
+
+// endpointsOf is what is behind one Service, from its slices.
 //
 // What is counted is what answers and not its addresses. A Service of both families has a
 // slice for each, with every pod in both, and the API lets an endpoint be in two slices
@@ -161,13 +214,9 @@ type backing struct{ ready, total int }
 // A readiness that is not said is to be taken for true, by the API's own word. A pod on its
 // way out is in neither number: every rollout has some, and they made one that has all its
 // pods read 3/4.
-func backings(all []endpointSlice) map[string]backing {
-	seen := map[string]map[string]bool{}
+func endpointsOf(all []endpointSlice) []endpoint {
+	var out []endpoint
 	for _, slice := range all {
-		service := slice.Metadata.Namespace + "/" + slice.Metadata.Labels[serviceOf]
-		if seen[service] == nil {
-			seen[service] = map[string]bool{}
-		}
 		for _, e := range slice.Endpoints {
 			ready := e.Conditions.Ready == nil || *e.Conditions.Ready
 			if e.Conditions.Terminating && !ready {
@@ -177,18 +226,20 @@ func backings(all []endpointSlice) map[string]backing {
 			if e.TargetRef.Name == "" {
 				who = strings.Join(e.Addresses, ",")
 			}
-			seen[service][who] = seen[service][who] || ready
-		}
-	}
-	out := map[string]backing{}
-	for service, endpoints := range seen {
-		b := backing{total: len(endpoints)}
-		for _, ready := range endpoints {
-			if ready {
-				b.ready++
+			at := slices.IndexFunc(out, func(o endpoint) bool { return o.who == who })
+			if at < 0 {
+				at, out = len(out), append(out, endpoint{who: who, node: oneLine(e.NodeName)})
+				if e.TargetRef.Kind == "Pod" {
+					out[at].pod = oneLine(e.TargetRef.Name)
+				}
+			}
+			out[at].ready = out[at].ready || ready
+			for _, address := range e.Addresses {
+				if !slices.Contains(out[at].addresses, address) {
+					out[at].addresses = append(out[at].addresses, address)
+				}
 			}
 		}
-		out[service] = b
 	}
 	return out
 }
@@ -200,22 +251,11 @@ type service struct {
 	behind *backing
 }
 
-// endpointsCell is graded where there is something to say of the Service: nothing answers,
-// or everything it could have does. Some of them ready is a Service that answers, and
-// whether the rest are late is the workload's to be judged for (kube.workload.list), or
-// every rollout would be a trouble in two lists.
 func (s service) endpointsCell() view.Cell {
 	if s.behind == nil {
 		return view.Plain("")
 	}
-	grade := view.GradePlain
-	switch s.behind.ready {
-	case 0:
-		grade = view.GradeFail
-	case s.behind.total:
-		grade = view.GradeOK
-	}
-	return view.Status(fmt.Sprintf("%d/%d", s.behind.ready, s.behind.total), grade)
+	return view.Status(fmt.Sprintf("%d/%d", s.behind.ready, s.behind.total), s.behind.grade())
 }
 
 // scopeServices is the Services one scope gave, and why their endpoints could not be read.
@@ -301,31 +341,24 @@ func serviceTable(all []service, withNS bool) view.Table {
 	slices.SortFunc(all, func(a, b service) int {
 		return cmp.Or(strings.Compare(a.Metadata.Namespace, b.Metadata.Namespace), strings.Compare(a.Metadata.Name, b.Metadata.Name))
 	})
-	cols := []view.Column{}
-	if withNS {
-		cols = append(cols, view.Column{Name: "namespace"})
-	}
 	// The cluster IP is seldom what is looked for and the first to go; the name a load
 	// balancer was given is as long as the rest of the row.
-	t := view.Table{Columns: append(cols,
-		view.Column{Name: "service", Role: view.RoleTitle},
-		view.Column{Name: "type", Priority: 1},
-		view.Column{Name: "address", Priority: 3},
-		view.Column{Name: "external", Priority: 2},
-		view.Column{Name: "ports"},
-		view.Column{Name: "endpoints", Kind: view.KindStatus},
-	)}
+	t := view.Table{Columns: []view.Column{
+		whereColumn(withNS),
+		{Name: "service", Role: view.RoleTitle},
+		{Name: "type", Priority: 1},
+		{Name: "address", Priority: 3},
+		{Name: "external", Priority: 2},
+		{Name: "ports"},
+		{Name: "endpoints", Kind: view.KindStatus},
+	}}
 	for _, s := range all {
-		var row []view.Cell
-		if withNS {
-			row = append(row, view.Plain(s.Metadata.Namespace))
-		}
 		ports := make([]string, len(s.Spec.Ports))
 		for i, p := range s.Spec.Ports {
 			ports[i] = p.String()
 		}
-		t.Add(append(row, view.Plain(s.Metadata.Name), view.Plain(s.Spec.Type), view.Plain(s.address()), view.Plain(s.external()),
-			view.Plain(strings.Join(ports, ", ")), s.endpointsCell())...)
+		t.Add(view.Plain(s.Metadata.Namespace), view.Plain(s.Metadata.Name), view.Plain(s.Spec.Type), view.Plain(s.address()),
+			view.Plain(s.external()), view.Plain(strings.Join(ports, ", ")), s.endpointsCell())
 	}
 	t.Total = len(t.Rows)
 	return t

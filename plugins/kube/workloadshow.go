@@ -315,15 +315,8 @@ func runWorkloadShow(ctx context.Context, req plugin.Request) (view.View, error)
 }
 
 func noSuchWorkload(s selection, kind workloadKind, name string) *view.Error {
-	args := s.reach
-	hint := " lists the ones there are, each with the kind that " + s.sf.InputName("kind") + " takes"
-	if s.Namespace != "" {
-		args = append([]plugin.Arg{{Name: "namespace", Value: []string{s.Namespace}}}, args...)
-	} else {
-		hint += ", and " + s.sf.InputName("namespace") + " says which namespace is meant"
-	}
 	return view.Errorf("kube.workload.notfound", "no %s called %q in %s", kind.option, name, s.scopeWords()).
-		WithHint("`" + s.sf.Call("kube.workload.list", args...) + "`" + hint).WithInput("name")
+		WithHint(s.lists("kube.workload.list", " lists the ones there are, each with the kind that "+s.sf.InputName("kind")+" takes")).WithInput("name")
 }
 
 // read makes the reads beside the workload's own, all at once: each that a selector narrows by
@@ -479,10 +472,13 @@ func (p *partsPage) add(id, title string, t view.Table) {
 // was refused: a part that is only missing reads as one there is nothing of.
 func (p *partsPage) addRead(id, title string, t view.Table, what string, unread *view.Error) {
 	if unread != nil {
-		t.Warnings = append(t.Warnings, view.Error{Code: "kube.part.unreadable",
-			Message: what + " could not be read: " + oneLine(unread.Message), Hint: "the rest of the page is whole"})
+		t.Warnings = append(t.Warnings, unreadPart(what, unread))
 	}
 	p.add(id, title, t)
+}
+
+func unreadPart(what string, why *view.Error) view.Error {
+	return view.Error{Code: "kube.part.unreadable", Message: what + " could not be read: " + oneLine(why.Message), Hint: "the rest of the page is whole"}
 }
 
 // card is the workload as its row has it, the verdict first, and what the row has no room for.
@@ -798,12 +794,8 @@ func budgetRow(all []budgetItem) view.Pair {
 // beside it, from the namespace the call would read, for suggestShownPods' reasons and as silent
 // as it is on any failure.
 func suggestShownWorkloads(ctx context.Context, req plugin.Request) []string {
-	s := selection{
-		Context:   strings.TrimSpace(req.String("context")),
-		Namespace: strings.TrimSpace(req.String("namespace")),
-		sf:        req.Surface(),
-	}
-	if checkName("context", s.Context) != nil || checkNamespaceLabel(s.Namespace) != nil {
+	s, ok := completing(req)
+	if !ok {
 		return nil
 	}
 	kind := workloadKinds[max(slices.IndexFunc(workloadKinds, func(k workloadKind) bool { return k.option == req.String("kind") }), 0)]
