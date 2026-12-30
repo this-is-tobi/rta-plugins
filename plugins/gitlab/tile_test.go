@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -357,7 +358,7 @@ func TestAnArchivedProjectIsSaidWithoutAColour(t *testing.T) {
 func TestTheTileAsksForNoMoreThanItShows(t *testing.T) {
 	g := newMorningGitLab(t)
 	g.tile(nil)
-	if got, want := g.requested(), []string{graphqlKey, "/projects/g%2Fp", pipelinesKey, incidentsKey, assignedKey, openMRsKey, openIssuesKey}; !slices.Equal(got, want) {
+	if got, want := g.requested(), sorted(graphqlKey, "/projects/g%2Fp", pipelinesKey, incidentsKey, assignedKey, openMRsKey, openIssuesKey); !slices.Equal(got, want) {
 		t.Errorf("asked %v\nwant  %v", got, want)
 	}
 	for _, key := range []string{incidentsKey, assignedKey, openMRsKey, openIssuesKey} {
@@ -372,13 +373,70 @@ func TestTheTileAsksForNoMoreThanItShows(t *testing.T) {
 	g = newMorningGitLab(t)
 	g.token = ""
 	g.tile(nil)
-	if got, want := g.requested(), []string{"/projects/g%2Fp", pipelinesKey, incidentsKey, openMRsKey, openIssuesKey}; !slices.Equal(got, want) {
+	if got, want := g.requested(), sorted("/projects/g%2Fp", pipelinesKey, incidentsKey, openMRsKey, openIssuesKey); !slices.Equal(got, want) {
 		t.Errorf("without a token: asked %v\nwant  %v", got, want)
 	}
 
 	g = newMorningGitLab(t)
-	if kv := g.tile(map[string]any{"project": ""}); has(kv, "open") || !slices.Equal(g.requested(), []string{graphqlKey, assignedKey}) {
+	if kv := g.tile(map[string]any{"project": ""}); has(kv, "open") || !slices.Equal(g.requested(), sorted(graphqlKey, assignedKey)) {
 		t.Errorf("without a project: %q, asked %v", lines(kv), g.requested())
+	}
+}
+
+// inRounds is what each request of a page waits for when the page is to be read in
+// rounds of these sizes: the last of its round. One request made after another, where
+// the two could have been made together, would wait for good.
+func inRounds(t *testing.T, sizes ...int) func() {
+	t.Helper()
+	var mu sync.Mutex
+	arrived, full := 0, make([]chan struct{}, len(sizes))
+	for i := range full {
+		full[i] = make(chan struct{})
+	}
+	return func() {
+		mu.Lock()
+		arrived++
+		round, upTo := 0, 0
+		for ; round < len(sizes); round++ {
+			if upTo += sizes[round]; arrived <= upTo {
+				break
+			}
+		}
+		if round == len(sizes) {
+			mu.Unlock()
+			t.Errorf("request %d of a page of %v", arrived, sizes)
+			return
+		}
+		if arrived == upTo {
+			close(full[round])
+		}
+		mu.Unlock()
+		select {
+		case <-full[round]:
+		case <-time.After(20 * time.Second):
+			t.Errorf("a request of round %d waited for one that was not made beside it", round+1)
+		}
+	}
+}
+
+// Nearly all a page takes is GitLab's time over each answer, so nothing waits for a
+// request it does not need the answer of: the token's account and the project are one
+// round, and everything else is the next. The lines are the same, in the same order,
+// whichever is answered first.
+func TestAPageIsReadInTwoRounds(t *testing.T) {
+	want := newMorningGitLab(t)
+	g := newMorningGitLab(t)
+	// The pipelines, the incidents, the issues assigned, and the open merge requests
+	// and issues.
+	g.arrive = inRounds(t, 2, 5)
+	if got := g.tile(nil); !slices.Equal(lines(got), lines(want.tile(nil))) {
+		t.Errorf("read in rounds: %q", lines(got))
+	}
+	g = newMorningGitLab(t)
+	// The recent issues and the version are the page's own.
+	g.arrive = inRounds(t, 2, 7)
+	if got := sectionIDs(g.page(nil)); !slices.Equal(got, sectionIDs(want.page(nil))) {
+		t.Errorf("read in rounds: %q", got)
 	}
 }
 

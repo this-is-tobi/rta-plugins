@@ -2,11 +2,13 @@ package main
 
 import (
 	"context"
+	"maps"
 	"net/http"
 	"net/url"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/this-is-tobi/rta/pkg/format"
@@ -27,26 +29,70 @@ type morning struct {
 	// rows is how many rows each list is asked for: a page's limit, and one for a
 	// tile, which needs the count that comes with any answer and the one row the
 	// line names.
-	rows    int
-	found   view.Verdict
-	lines   []view.Pair
-	numbers map[string]float64
-	lists   []view.Section
+	rows int
+	// What is wrong, in the order it was found, for the line that says the worst of
+	// it: what is broken, what to look at, and the lines that could not be read.
+	broken, amber, missed []string
+	lines                 []view.Pair
+	numbers               map[string]float64
+	lists                 []view.Section
+}
+
+func newMorning(s *session, rows int) *morning {
+	return &morning{s: s, rows: rows, numbers: map[string]float64{}}
+}
+
+// together runs reads at the same time, each on a morning of its own, and puts what
+// they found in m in the order they are given: the page is the same whichever was
+// answered first.
+func (m *morning) together(reads ...func(*morning)) {
+	parts := make([]*morning, len(reads))
+	var wg sync.WaitGroup
+	for i, read := range reads {
+		parts[i] = newMorning(m.s, m.rows)
+		wg.Go(func() { read(parts[i]) })
+	}
+	wg.Wait()
+	for _, p := range parts {
+		m.broken = append(m.broken, p.broken...)
+		m.amber = append(m.amber, p.amber...)
+		m.missed = append(m.missed, p.missed...)
+		m.lines = append(m.lines, p.lines...)
+		m.lists = append(m.lists, p.lists...)
+		maps.Copy(m.numbers, p.numbers)
+	}
 }
 
 func (m *morning) say(p view.Pair) { m.lines = append(m.lines, p) }
+
+func (m *morning) fail(why string) { m.broken = append(m.broken, why) }
+
+func (m *morning) warn(why string) { m.amber = append(m.amber, why) }
 
 // unread keeps the place of a line that could not be read, with why. It counts
 // against the page, and never where a person has nothing to repair: that is the
 // line's own to say.
 func (m *morning) unread(key string, verr *view.Error) {
-	m.found.Unread(key)
+	m.missed = append(m.missed, key)
 	m.say(view.Pair{Key: key, Value: view.CouldNotRead(verr.Message)})
+}
+
+// status is the line that says the worst of what was found.
+func (m *morning) status() view.Pair {
+	var found view.Verdict
+	for _, why := range m.broken {
+		found.Fail(why)
+	}
+	for _, why := range m.amber {
+		found.Warn(why)
+	}
+	found.Unread(m.missed...)
+	return found.Line()
 }
 
 // summary is the lines under the one that says the worst of them.
 func (m *morning) summary(more ...view.Pair) view.KeyValue {
-	return view.KeyValue{Pairs: slices.Concat([]view.Pair{m.found.Line()}, m.lines, more), Numbers: m.numbers}
+	return view.KeyValue{Pairs: slices.Concat([]view.Pair{m.status()}, m.lines, more), Numbers: m.numbers}
 }
 
 // age is how long ago t was, as a line says it: "3d". This machine's clock may
@@ -276,7 +322,7 @@ func (m *morning) readIncidents(ctx context.Context, path string) {
 	if all.n == 0 {
 		return
 	}
-	m.found.Warn(all.of("open incident"))
+	m.warn(all.of("open incident"))
 	line := view.Pair{Key: "incidents", Value: all.String() + " open", Status: view.GradeWarn}
 	if len(incidents) > 0 {
 		newest := incidents[0]
@@ -314,7 +360,11 @@ func keptToMembers(verr *view.Error) bool { return verr.Code == "gitlab.token.re
 func (m *morning) readOpen(ctx context.Context, path string, p projectRep) view.Pair {
 	line := view.Pair{Key: "open"}
 	var open []string
-	var mrs tally
+	var mrs, issues tally
+	var verr *view.Error
+	var counted sync.WaitGroup
+	counted.Go(func() { issues, verr = m.s.count(ctx, path+"/issues", url.Values{"state": {"opened"}}) })
+	defer counted.Wait()
 	if p.MergeRequests == nil || *p.MergeRequests {
 		said, read := len(m.lines), false
 		_, mrs, read = readList(ctx, m, list{id: "mrs", title: "Open merge requests", line: line.Key,
@@ -333,7 +383,7 @@ func (m *morning) readOpen(ctx context.Context, path string, p projectRep) view.
 			return m.lines[len(m.lines)-1]
 		}
 	}
-	issues, verr := m.s.count(ctx, path+"/issues", url.Values{"state": {"opened"}})
+	counted.Wait()
 	switch {
 	case verr == nil:
 		m.count("open_issues", issues)
@@ -488,7 +538,7 @@ func (m *morning) sayBranch(path, branch string, pipelines []pipelineRep, older 
 	red, judged := verdict(pipelines, older)
 	switch {
 	case red != nil:
-		m.found.Fail(branch + " is red")
+		m.fail(branch + " is red")
 		m.numbers["red_age_seconds"] = since(red.first.CreatedAt).Seconds()
 		line.Value, line.Status = red.String(), view.GradeFail
 		t.Add(view.Plain(listedProject(path)), view.Plain(strconv.FormatInt(red.latest.ID, 10)), pipelineCell(red.latest.Status),
