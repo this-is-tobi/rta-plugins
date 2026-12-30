@@ -91,6 +91,10 @@ func TestAServiceSaysWhereItIsReachedAndOnWhichPorts(t *testing.T) {
 		"still waiting for its load balancer": {
 			serviceFx(t, "shop", "s", obj{"type": "LoadBalancer", "clusterIP": "10.0.0.10"}),
 			map[string]string{"external": "pending"}},
+		// Nothing gave the load balancer an address, and it is reached at the ones the operator wrote.
+		"a load balancer reached at the addresses of the operator": {
+			serviceFx(t, "shop", "s", obj{"type": "LoadBalancer", "clusterIP": "10.0.0.10", "externalIPs": []string{"192.0.2.7"}}),
+			map[string]string{"external": "192.0.2.7"}},
 		"a name outside": {
 			serviceFx(t, "shop", "s", obj{"type": "ExternalName", "externalName": "db.example.com"}),
 			map[string]string{"type": "ExternalName", "address": "db.example.com", "external": "", "ports": "", "endpoints": ""}},
