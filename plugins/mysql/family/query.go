@@ -258,7 +258,7 @@ func activityView(ctx context.Context, db *sql.DB, req plugin.Request, withState
 	if engine.numbersStatements {
 		number = ", " + statementNumberSQL
 	}
-	which := "COMMAND <> 'Sleep'"
+	which := "COMMAND NOT IN ('Sleep', 'Daemon')"
 	args := make([]any, 0, len(named)+1)
 	for _, id := range named {
 		which += " OR ID = ?"
@@ -266,12 +266,16 @@ func activityView(ctx context.Context, db *sql.DB, req plugin.Request, withState
 	}
 	// INFORMATION_SCHEMA.PROCESSLIST rather than SHOW PROCESSLIST, because it
 	// can be filtered and ordered in SQL. Sleeping sessions are excluded: on
-	// any real server they are most of the list and none of the answer.
+	// any real server they are most of the list and none of the answer. So are
+	// the one that asks, which is always running this statement, and a daemon,
+	// which is no session: the event scheduler, on by default in MySQL, waits
+	// in that list for as long as the server is up. A server with nothing to do
+	// answered with two busy sessions.
 	rows, err := db.QueryContext(ctx, `
 		SELECT ID, COALESCE(USER,''), COALESCE(HOST,''), COALESCE(DB,''),
 		       COALESCE(COMMAND,''), TIME, COALESCE(STATE,''), `+info+number+`
 		  FROM INFORMATION_SCHEMA.PROCESSLIST
-		 WHERE `+which+`
+		 WHERE ID <> CONNECTION_ID() AND (`+which+`)
 		 ORDER BY TIME DESC
 		 LIMIT ?`, append(args, limit+1)...)
 	if err != nil {
@@ -399,9 +403,9 @@ func cutAtLimit(t view.Table, limit int, noun string, say bool, sf plugin.Surfac
 // **INFORMATION_SCHEMA.PROCESSLIST is silently narrowed to this
 // connection's own thread when the account lacks PROCESS**, which an
 // application credential handed to rta generally does. There is no error and
-// no marker: the listing simply comes back short, so a server with fifty
-// stuck sessions answered with one row and a Total that looked
-// authoritative, on the screen somebody opened because something is stuck.
+// no marker: the listing simply comes back short, and leaves that thread out,
+// so a server with fifty stuck sessions answered that none is active, on the
+// screen somebody opened because something is stuck.
 //
 // Threads_connected is a global status variable any account may read, and it
 // counts every connection the server holds. The gap between it and what the
