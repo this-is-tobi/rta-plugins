@@ -388,7 +388,7 @@ Each release's tag, title, who made it and when it was released — or will be, 
 
 ## gitlab.release.show
 
-The release's facts — its tag, title and kind, who made it and when it was released or will be, the commit its tag is on, its milestones, the last evidence GitLab collected of it, and its address — then its files, the first 50, and its notes, cut at 4000 characters. A file is a link, to wherever whoever made the release said, or an archive of the source; a credential, a query and a fragment in an address are left out, and the page says when one was.
+The release's facts — its tag, title and kind, who made it and when it was released or will be, the commit its tag is on, its milestones, the last evidence GitLab collected of it, and its address — then its files, the first 50, and its notes, cut at 4000 characters. A file is a link, to wherever whoever made the release said, or an archive of the source; a credential, a query and a fragment in an address are left out, and one is hidden whole where nobody can say where its credential ends. The page says when it was so.
 
 Without `tag` it is the newest release that is not upcoming, of the last 30. One read by its tag is not said to be the latest. One request either way.
 

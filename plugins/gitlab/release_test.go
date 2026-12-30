@@ -246,10 +246,44 @@ func TestAnAddressIsShownWithoutWhatItCarries(t *testing.T) {
 		"https://ann:%zz^{@files.example/b":           "https://files.example/b",
 		"tok3n:@files.example/b":                      "files.example/b",
 		"":                                            "",
+		// What a name carries behind its own @, and a tag that holds one.
+		"https://files.example/npm/pack@1.2.3/a.js":                    "https://files.example/npm/pack@1.2.3/a.js",
+		"https://gitlab.internal:8443/g/p/-/archive/p@1.2/p@1.2.zip":   "https://gitlab.internal:8443/g/p/-/archive/p@1.2/p@1.2.zip",
+		"https://gitlab.internal:8443/@scope/p@1.2.tgz?job_token=a@b":  "https://gitlab.internal:8443/@scope/p@1.2.tgz",
+		"https://ann:hunter2@files.example/@scope/b.tgz":               "https://files.example/@scope/b.tgz",
+		"https://gitlab.internal:84432/s3cret@files.example/b":         "https://<hidden>",
+		"https://gitlab.internal.example:8443/npm/pack@1.2.3/pack.tgz": "https://<hidden>",
+		// A password that holds what ends a host.
+		"https://bot:1234/s3cret@files.example/a.tgz": "https://<hidden>",
+		"https://bot:s3/cret@files.example/a":         "https://<hidden>",
+		"https://bot:12#s3cret@files.example/a":       "https://<hidden>",
+		"https://bot:12?s3cret@files.example/a":       "https://<hidden>",
+		"https://bot:12/@s3cret@files.example/a":      "https://<hidden>",
+		"https://ann.b:12/s3cret@files.example/a":     "https://<hidden>",
+		"https://s3/cret@files.example/a":             "https://<hidden>",
+		"https://ann:p@s.s/cret@files.example/a":      "https://<hidden>",
+		"bot:1234/s3cret\n@files.example/a":           "<hidden>",
 	} {
-		if got := plainAddress(raw); got != want {
+		if got := plainAddress(raw, "https://gitlab.internal:8443"); got != want {
 			t.Errorf("%q is shown as %q, want %q", raw, got, want)
 		}
+	}
+}
+
+// The archives of a tag that holds an `@` stand under the instance's own address, whose
+// port is no password, and a link beside them that may hold one says so.
+func TestAnAddressThatMayHoldACredentialIsHiddenWhole(t *testing.T) {
+	answers := map[string]string{}
+	g := releaseGitLab(t, answers)
+	archive := g.URL + "/g/sub/p/-/archive/p@1.2/p-p@1.2.zip"
+	answers[releasesPath+"/v2"] = `{"tag_name":"v2","assets":{"sources":[{"format":"zip","url":"` + archive + `"}],` +
+		`"links":[{"name":"tool","url":"https://bot:1234/hunter2@files.example/tool"}]}}`
+	_, files, _ := g.page(t, "v2")
+	if got, want := cells(t, files, "Address"), []string{"https://<hidden>", archive}; !slices.Equal(got, want) {
+		t.Errorf("the addresses are %q, want %q", got, want)
+	}
+	if len(files.Warnings) != 1 || files.Warnings[0].Code != "gitlab.release.address" || !strings.HasPrefix(files.Warnings[0].Message, "1 address ") {
+		t.Errorf("warnings = %+v", files.Warnings)
 	}
 }
 

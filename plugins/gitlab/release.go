@@ -71,7 +71,7 @@ func releaseShowCapability() plugin.Capability {
 			"commit its tag is on, its milestones, the last evidence GitLab collected of it, and its address — then its " +
 			"files, the first 50, and its notes, cut at 4000 characters. A file is a link, to wherever whoever made the " +
 			"release said, or an archive of the source; a credential, a query and a fragment in an address are left out, and " +
-			"the page says when one was.\n\n" +
+			"one is hidden whole where nobody can say where its credential ends. The page says when it was so.\n\n" +
 			"Without `tag` it is the newest release that is not upcoming, of the last 30. One read by its tag is not said to " +
 			"be the latest. One request either way.",
 		Agent: "One release of `project` by `tag`, the newest that is out without one: kind (release, latest, upcoming), " +
@@ -133,7 +133,7 @@ func runReleaseShow(ctx context.Context, req plugin.Request) (view.View, error) 
 		facts = append(facts, view.Pair{Key: "files", Value: files}, view.Pair{Key: "url", Value: r.Links.Self})
 		return view.Sections{Items: []view.Section{
 			{ID: "release", Title: "Release", View: view.KeyValue{Pairs: facts}},
-			{ID: "files", Title: "Files", View: r.files()},
+			{ID: "files", Title: "Files", View: r.files(strings.TrimSuffix(s.base, "/api/v4"))},
 			{ID: "notes", Title: "Notes",
 				View: view.Text{Body: cutDescription(r.Description, "release"), Markdown: true, Empty: "no notes"}},
 		}}, nil
@@ -194,8 +194,8 @@ func evidenceLine(evidences []evidenceRep) view.Pair {
 }
 
 // files is what the release holds: the links its author gave it, then the archives of
-// the source GitLab makes of the tag.
-func (r releaseDetailRep) files() view.Table {
+// the source GitLab makes of the tag. instance is where the GitLab it was read from is.
+func (r releaseDetailRep) files(instance string) view.Table {
 	t := view.Table{Columns: []view.Column{{Name: "Name", Role: view.RoleTitle}, col("Kind"), col("Address")}}
 	kept := 0
 	add := func(name, kind, address string) {
@@ -203,7 +203,7 @@ func (r releaseDetailRep) files() view.Table {
 		if len(t.Rows) == filesShown {
 			return
 		}
-		shown := plainAddress(address)
+		shown := plainAddress(address, instance)
 		if shown != strings.TrimSpace(address) {
 			kept++
 		}
@@ -229,9 +229,15 @@ func (r releaseDetailRep) files() view.Table {
 	return finish(t, "no files")
 }
 
-// userinfoRe is the `user:password@` of an address, after its scheme if it has one:
-// a word before a ":" that no "/" follows is a user's name, and goes with the rest.
-var userinfoRe = regexp.MustCompile(`^((?:[A-Za-z][A-Za-z0-9+.-]*:)?/+)?[^/?#]*@`)
+var (
+	// addressRe is an address in four: its scheme if it has one, the `user:password@`, the
+	// host and the rest. A word before a ":" that no "/" follows is a user's name.
+	addressRe = regexp.MustCompile(`(?s)^((?:[A-Za-z][A-Za-z0-9+.-]*:)?/+)?([^/?#]*@)?([^/?#]*)(.*)$`)
+	// hostRe is a host that is no user's name with the beginning of a password behind it.
+	hostRe = regexp.MustCompile(`^[\w-]+(\.[\w-]+)+$`)
+	// strayAtRe is an `@` that begins no segment of a path, as the scope of a package does.
+	strayAtRe = regexp.MustCompile(`[^/]@`)
+)
 
 // plainAddress is an address as it may be shown: without a user name or a password,
 // and without a query or a fragment.
@@ -241,12 +247,24 @@ var userinfoRe = regexp.MustCompile(`^((?:[A-Za-z][A-Za-z0-9+.-]*:)?/+)?[^/?#]*@
 // userinfo is taken out by pattern and not by parsing, because what does not parse is
 // what was written by hand, and up to the last `@` before the path, so a password
 // holding one goes whole.
-func plainAddress(raw string) string {
+//
+// A password may hold what ends the host as well, a "/" for one, and its `@` stands
+// in the path then. So does the `@` of a package's version, which is told by the host
+// before it: a name with a dot and no port, or the instance's own address. Behind
+// anything else, and behind a user that was taken out, nobody can say where the
+// credential ends, and the address is hidden.
+func plainAddress(raw, instance string) string {
 	s := strings.TrimSpace(raw)
-	if i := strings.IndexAny(s, "?#"); i >= 0 {
-		s = s[:i]
+	m := addressRe.FindStringSubmatch(s)
+	scheme, user, host, rest := m[1], m[2], m[3], m[4]
+	told := user == "" && hostRe.MatchString(host) || strings.HasPrefix(s, instance+"/")
+	if !told && strayAtRe.MatchString(rest) {
+		return scheme + "<hidden>"
 	}
-	return userinfoRe.ReplaceAllString(s, "$1")
+	if i := strings.IndexAny(rest, "?#"); i >= 0 {
+		rest = rest[:i]
+	}
+	return scheme + host + rest
 }
 
 // suggestTags completes a tag with the ones of the last releases, on a press of the
