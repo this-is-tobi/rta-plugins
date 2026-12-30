@@ -319,9 +319,12 @@ func TestAManifestInsideAnotherIsHiddenAsItWouldBe(t *testing.T) {
 			fields{"kind": "Secret", "data": fields{"p": pass}}}}},
 		"a Secret as YAML in a Workflow": {"argoproj.io", "Workflow", nil, fields{"kind": "Workflow", "spec": fields{"templates": list{
 			fields{"resource": fields{"action": "create", "manifest": yaml}}}}}},
-		"a Secret as YAML in a ConfigMap": {"", "ConfigMap", nil, fields{"kind": "ConfigMap", "data": fields{"s.yaml": "# all of it\n---\n" + yaml}}},
-		"a Secret as JSON in a ConfigMap": {"", "ConfigMap", nil, fields{"kind": "ConfigMap", "data": fields{"s.json": inJSON}}},
-		"a Secret as JSON, quoted twice":  {"", "ConfigMap", nil, fields{"kind": "ConfigMap", "data": fields{"s.json": quoted(t, inJSON)}}},
+		"a Secret as YAML in a ConfigMap":  {"", "ConfigMap", nil, fields{"kind": "ConfigMap", "data": fields{"s.yaml": "# all of it\n---\n" + yaml}}},
+		"a Secret as JSON in a ConfigMap":  {"", "ConfigMap", nil, fields{"kind": "ConfigMap", "data": fields{"s.json": inJSON}}},
+		"a Secret as JSON, quoted twice":   {"", "ConfigMap", nil, fields{"kind": "ConfigMap", "data": fields{"s.json": quoted(t, inJSON)}}},
+		"a Secret as YAML, with a tag":     {"", "ConfigMap", nil, fields{"kind": "ConfigMap", "data": fields{"s.yaml": strings.Replace(yaml, "Secret", "!!str Secret", 1)}}},
+		"a Secret as YAML, with an anchor": {"", "ConfigMap", nil, fields{"kind": "ConfigMap", "data": fields{"s.yaml": strings.Replace(yaml, "Secret", "&k !<tag:yaml.org,2002:str> 'Secret'", 1)}}},
+		"a Secret as YAML, in a block":     {"", "ConfigMap", nil, fields{"kind": "ConfigMap", "data": fields{"s.yaml": strings.Replace(yaml, "Secret", "!!str >-\n  Secret", 1)}}},
 		"a SecretList": {"example.com", "Bundle", nil, fields{"kind": "Bundle", "spec": fields{"objects": fields{"kind": "SecretList",
 			"items": list{fields{"data": fields{"p": pass}}}}}}},
 		"a Secret's misspelled key":  {"", "Secret", nil, fields{"kind": "Secret", "stringdata": fields{"p": pass}}},
@@ -339,6 +342,10 @@ func TestWhatOnlyNamesASecretIsShown(t *testing.T) {
 		{"valuesFrom": list{fields{"kind": "Secret", "name": "shop-values", "valuesKey": "prod.yaml"}}},
 		{"secretStoreRef": fields{"kind": "SecretStore", "name": "shop-values", "key": "prod.yaml"}},
 		{"script": "echo kind: SecretStore shop-values prod.yaml\n"},
+		{"script": "echo kind: !!str SecretStore shop-values prod.yaml\n"},
+		// The values of another tool's kind are what the grant is asked for, and no list of the kinds
+		// that hold one would be whole.
+		{"template": fields{"kind": "ClusterSecret", "data": fields{"shop-values": "prod.yaml"}}},
 	} {
 		text := shownOf(t, "example.com", "Thing", nil, fields{"kind": "Thing", "spec": shown})
 		if !strings.Contains(text, "shop-values") || !strings.Contains(text, "prod.yaml") {
