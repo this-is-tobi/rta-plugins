@@ -2,11 +2,13 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -20,7 +22,8 @@ import (
 // MergeStateStatus, PullRequestReviewDecision, StatusState); checks and review
 // are "" for the null both may be.
 func ghPull(number int, repo, title, checks, review, mergeable, state string) map[string]any {
-	pull := map[string]any{"number": number, "title": title, "isDraft": false, "updatedAt": "2026-12-18T09:00:00Z",
+	pull := map[string]any{"id": fmt.Sprintf("PR_%s_%d", repo, number), "number": number, "title": title, "isDraft": false,
+		"updatedAt": "2026-12-18T09:00:00Z",
 		"mergeable": mergeable, "mergeStateStatus": state, "reviewDecision": nil, "statusCheckRollup": nil,
 		"repository": map[string]any{"nameWithOwner": repo, "isArchived": false}}
 	if checks != "" {
@@ -30,6 +33,80 @@ func ghPull(number int, repo, title, checks, review, mergeable, state string) ma
 		pull["reviewDecision"] = review
 	}
 	return pull
+}
+
+// standingFields are what of a pull request the page asks for by its id.
+var standingFields = []string{"mergeable", "mergeStateStatus", "reviewDecision", "latestOpinionatedReviews",
+	"reviewRequests", "statusCheckRollup"}
+
+// answerTo is the share of whole that answers one query: which pull requests there are,
+// without a word of how they stand, or how the ones called ids do, in that order. An
+// error goes with the field it is about, under the path the field has in that answer.
+// A body that is no such answer is answered as it is.
+func answerTo(t *testing.T, whole string, ids []any) string {
+	t.Helper()
+	var body struct {
+		Data map[string]any `json:"data"`
+		// Errors are GitHub's own words, but for a path.
+		Errors []map[string]any `json:"errors"`
+	}
+	if json.Unmarshal([]byte(whole), &body) != nil {
+		return whole
+	}
+	viewer, _ := body.Data["viewer"].(map[string]any)
+	pulls, _ := viewer["pullRequests"].(map[string]any)
+	nodes, ok := pulls["nodes"].([]any)
+	if !ok {
+		return whole
+	}
+	about := func(e map[string]any) (at int, field string) {
+		path, _ := e["path"].([]any)
+		if len(path) < 5 || path[2] != any("nodes") {
+			return -1, ""
+		}
+		n, _ := path[3].(float64)
+		field, _ = path[4].(string)
+		return int(n), field
+	}
+	if ids == nil {
+		for _, n := range nodes {
+			if pull, shown := n.(map[string]any); shown {
+				for _, f := range standingFields {
+					delete(pull, f)
+				}
+			}
+		}
+		body.Errors = slices.DeleteFunc(body.Errors, func(e map[string]any) bool {
+			_, field := about(e)
+			return slices.Contains(standingFields, field)
+		})
+		return mustJSON(map[string]any{"data": body.Data, "errors": body.Errors})
+	}
+	stands, withheld := []any{}, []any{}
+	for _, id := range ids {
+		at := slices.IndexFunc(nodes, func(n any) bool {
+			pull, _ := n.(map[string]any)
+			return pull["id"] == id
+		})
+		if at < 0 {
+			t.Errorf("asked how %v stands, which is no pull request of ann's", id)
+			return whole
+		}
+		stand := map[string]any{}
+		for _, f := range standingFields {
+			if v, has := nodes[at].(map[string]any)[f]; has {
+				stand[f] = v
+			}
+		}
+		for _, e := range body.Errors {
+			if n, field := about(e); n == at && slices.Contains(standingFields, field) {
+				withheld = append(withheld, map[string]any{"type": e["type"], "message": e["message"],
+					"path": []any{"nodes", len(stands), field}})
+			}
+		}
+		stands = append(stands, stand)
+	}
+	return mustJSON(map[string]any{"data": map[string]any{"nodes": stands}, "errors": withheld})
 }
 
 func pullsBody(total int, pulls ...map[string]any) string {
@@ -321,20 +398,92 @@ func TestATokenTheQueryRefusesFailsThePage(t *testing.T) {
 	if verr, ok := err.(*view.Error); !ok || verr.Code != "github.auth.failed" {
 		t.Errorf("err = %v, want github.auth.failed", err)
 	}
-	if got := g.read(); !slices.Equal(got, []string{"/graphql"}) {
-		t.Errorf("asked %v after the token was refused", got)
+	if got := sorted(g.read()...); !slices.Equal(got, []string{"/graphql", "/repos/o/r"}) {
+		t.Errorf("asked %v: nothing more once the token was refused", got)
 	}
 }
 
-// Who the token is comes with the query, so the account costs no request of its
+// How your pull requests stand is asked by their ids, a few to a query so that GitHub
+// works on them at the same time, and every one of them once.
+func TestHowYourPullRequestsStandIsAskedInAFewQueries(t *testing.T) {
+	for n, want := range map[int]int{0: 0, 1: 1, 8: 8, 9: 5, 22: 8, 30: 8} {
+		g := newMorningGitHub(t)
+		var pulls []map[string]any
+		for i := range n {
+			state := "BLOCKED"
+			if i%3 == 0 {
+				state = "CLEAN"
+			}
+			pulls = append(pulls, ghPull(i+1, "o/r", "one of many", "SUCCESS", "APPROVED", "MERGEABLE", state))
+		}
+		g.graphql = pullsBody(n, pulls...)
+		yours := listOf(t, g.page(map[string]any{"limit": 30}), "yours")
+		if got := countOf(g.read(), "/graphql") - 1; got != want {
+			t.Errorf("%d pull requests in %d queries, want %d", n, got, want)
+		}
+		if len(yours.Rows) != n {
+			t.Fatalf("%d rows of %d", len(yours.Rows), n)
+		}
+		numbers, merge := cells(t, yours, "#"), cells(t, yours, "Merge")
+		for i, number := range numbers {
+			k, _ := strconv.Atoi(number)
+			if ready := (k-1)%3 == 0; ready != (merge[i] == "ready") {
+				t.Errorf("%d of %d: #%s is %q", i, n, number, merge[i])
+			}
+		}
+	}
+}
+
+// A server that has the first query and refuses the second, being older than one of
+// its fields, costs the page the list and nothing the first one answered. Nor is the
+// page made of the pull requests of the queries that were answered: the counts would
+// read as all of them.
+func TestHowTheyStandBeingRefusedCostsTheListAlone(t *testing.T) {
+	g := newMorningGitHub(t)
+	g.standing = `{"errors":[{"message":"Field 'mergeStateStatus' doesn't exist on type 'PullRequest'"}]}`
+	page := g.page(nil)
+	summary := sectionOf(t, page, "summary").View.(view.KeyValue)
+	if line := lineOf(t, summary, "my PRs"); line.Value != "could not be read" || line.Status != view.GradePlain {
+		t.Errorf("my PRs = %+v", line)
+	}
+	if account := factsOf(t, page, "summary")["account"]; account != "ann" || slices.Contains(g.read(), "/user") {
+		t.Errorf("account = %q, asked %v", account, g.read())
+	}
+	yours := listOf(t, page, "yours")
+	if len(yours.Rows) != 0 || len(yours.Warnings) != 1 || !yours.Warnings[0].Advisory ||
+		!strings.Contains(yours.Warnings[0].Message, "Field 'mergeStateStatus' doesn't exist") {
+		t.Errorf("yours = %+v", yours)
+	}
+	if status := statusOf(t, page); strings.Contains(status, "could not") {
+		t.Errorf("status = %q", status)
+	}
+
+	// Fewer answers than were asked for say which is which of none of them.
+	g = newMorningGitHub(t)
+	g.standing = `{"data":{"nodes":[]}}`
+	if yours := listOf(t, g.page(nil), "yours"); len(yours.Rows) != 0 || len(yours.Warnings) != 1 {
+		t.Errorf("yours = %+v", yours)
+	}
+
+	// One that is gone, or hidden, between the two is counted as one never shown.
+	g = newMorningGitHub(t)
+	g.standing = `{"data":{"nodes":[null]},"errors":[{"path":["nodes",0],"message":"Could not resolve to a node"}]}`
+	yours = listOf(t, g.page(nil), "yours")
+	if len(yours.Rows) != 0 || len(yours.Warnings) != 1 ||
+		!strings.HasPrefix(yours.Warnings[0].Message, "3 of your pull requests could not be read: Could not resolve") {
+		t.Errorf("yours = %+v", yours)
+	}
+}
+
+// Who the token is comes with the first query, so the account costs no request of its
 // own, and without a token there is nobody to ask about.
-func TestTheQueryIsOneRequestAndNoneWithoutAToken(t *testing.T) {
+func TestTheAccountCostsNoRequestAndNobodyIsAskedAboutWithoutAToken(t *testing.T) {
 	g := newMorningGitHub(t)
 	if account := factsOf(t, g.page(nil), "summary")["account"]; account != "ann" {
 		t.Errorf("account = %q", account)
 	}
-	if got := g.read(); slices.Contains(got, "/user") || countOf(got, "/graphql") != 1 {
-		t.Errorf("asked %v, want one query and no account by itself", got)
+	if got := g.read(); slices.Contains(got, "/user") {
+		t.Errorf("asked %v, want no account by itself", got)
 	}
 	g = newMorningGitHub(t)
 	g.token = ""

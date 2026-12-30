@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/this-is-tobi/rta/pkg/format"
@@ -15,14 +16,22 @@ import (
 // The pull requests you opened, and what each waits for. The REST API has the
 // mergeability, the review and the checks of a pull request on three addresses
 // of its own, which for thirty of them is ninety requests a refresh. GraphQL
-// answers all of it, and whose the token is, in one, which costs a point of the
-// five thousand an hour a user has there, apart from the REST budget. The latest
-// release of the repository in view comes with it for the same point.
+// answers all of it, and whose the token is, in a few queries of one point each, of
+// the five thousand an hour a user has there, apart from the REST budget. The latest
+// release of the repository in view comes with the first of them for the same point.
+//
+// Which pull requests there are is one query, and how each stands is asked in several
+// at the same time (readStanding): GitHub works that out one pull request after
+// another as it answers, for a hundred milliseconds and more each, and one query for
+// twenty-two of them took three seconds where eight took one.
 
 // mineRead is how many of your open pull requests are read, and so counted:
-// GitHub works out whether each one merges as it answers, so a query for more is
-// a slow one. A page of more rows than that reads as many as it shows.
+// GitHub works out whether each one merges as it answers, so more of them is a
+// slower page. A page of more rows than that reads as many as it shows.
 const mineRead = 30
+
+// standingQueries is in how many queries, at most, how they stand is asked.
+const standingQueries = 8
 
 // mineQuery asks who the token belongs to and what they have open, and what the
 // repository in view last released. Every name in it is in GitHub's reference and
@@ -38,16 +47,11 @@ const mineQuery = `query($first: Int!, $owner: String!, $name: String!, $named: 
     pullRequests(states: OPEN, first: $first, orderBy: {field: UPDATED_AT, direction: DESC}) {
       totalCount
       nodes {
+        id
         number
         title
         isDraft
         updatedAt
-        mergeable
-        mergeStateStatus
-        reviewDecision
-        latestOpinionatedReviews(first: 10) { nodes { state } }
-        reviewRequests(first: 1) { totalCount }
-        statusCheckRollup { state }
         repository { nameWithOwner isArchived }
       }
     }
@@ -59,13 +63,39 @@ const mineQuery = `query($first: Int!, $owner: String!, $name: String!, $named: 
 }
 fragment released on Release { tagName publishedAt isPrerelease isDraft }`
 
+// standingQuery asks how the pull requests mineQuery named stand, by the ids it gave.
+const standingQuery = `query($ids: [ID!]!) {
+  nodes(ids: $ids) {
+    ... on PullRequest {
+      mergeable
+      mergeStateStatus
+      reviewDecision
+      latestOpinionatedReviews(first: 10) { nodes { state } }
+      reviewRequests(first: 1) { totalCount }
+      statusCheckRollup { state }
+    }
+  }
+}`
+
+// pullRep is a pull request as mineQuery answers it, and how it stands.
 type pullRep struct {
-	Number           int       `json:"number"`
-	Title            string    `json:"title"`
-	IsDraft          bool      `json:"isDraft"`
-	UpdatedAt        time.Time `json:"updatedAt"`
-	Mergeable        string    `json:"mergeable"`
-	MergeStateStatus string    `json:"mergeStateStatus"`
+	ID         string    `json:"id"`
+	Number     int       `json:"number"`
+	Title      string    `json:"title"`
+	IsDraft    bool      `json:"isDraft"`
+	UpdatedAt  time.Time `json:"updatedAt"`
+	Repository struct {
+		NameWithOwner string `json:"nameWithOwner"`
+		IsArchived    bool   `json:"isArchived"`
+	} `json:"repository"`
+
+	standingRep
+}
+
+// standingRep is a pull request as standingQuery answers it.
+type standingRep struct {
+	Mergeable        string `json:"mergeable"`
+	MergeStateStatus string `json:"mergeStateStatus"`
 	// ReviewDecision may be null, and where no rule of the repository asks for a
 	// review it is: the reviews and the requests for one then say it themselves.
 	ReviewDecision string `json:"reviewDecision"`
@@ -82,10 +112,6 @@ type pullRep struct {
 	Checks struct {
 		State string `json:"state"`
 	} `json:"statusCheckRollup"`
-	Repository struct {
-		NameWithOwner string `json:"nameWithOwner"`
-		IsArchived    bool   `json:"isArchived"`
-	} `json:"repository"`
 
 	checksUnread bool
 }
@@ -115,21 +141,23 @@ type mine struct {
 	release    *releasedRep
 	unreleased *view.Error
 	prs        []pullRep
-	// total is how many are open in all, read how many of them this knows of, and
-	// checksUnread of how many of those it does not know the checks.
-	total, read, checksUnread int
-	// unread is why the list could not be read, and notes what is missing of one
-	// that was. Both are advisory: the lists beside it do not depend on it, and
-	// what a token or a server cannot answer is not a person's to repair.
+	// total is how many are open in all, read how many of them this knows of, hidden
+	// how many GitHub named and did not show, and checksUnread of how many of those
+	// read it does not know the checks.
+	total, read, hidden, checksUnread int
+	// whyHidden and whyUnchecked are GitHub's reasons for the last two.
+	whyHidden, whyUnchecked string
+	// unread is why the list could not be read. Advisory: the lists beside it do not
+	// depend on it, and what a token or a server cannot answer is not a person's to
+	// repair.
 	unread *view.Error
-	notes  []view.Error
 }
 
 // readMine asks for the first of your open pull requests, the last updated
-// first. A query GitHub refuses costs the page that list and nothing else: the
-// account is then read by itself, one request more, and the page is what it was
-// before there was a query. A token that is refused fails the page here, since
-// every request after would end the same.
+// first, and not how they stand (readStanding). A query GitHub refuses costs the
+// page that list and nothing else: the account is then read by itself, one request
+// more, and the page is what it was before there was a query. A token that is
+// refused fails the page here, since every request after would end the same.
 //
 // repo is the repository in view, as owner/name, and "" for none.
 func (s *session) readMine(ctx context.Context, first int, repo string) (mine, *view.Error) {
@@ -156,8 +184,7 @@ func (s *session) readMine(ctx context.Context, first int, repo string) (mine, *
 		if uerr := s.get(ctx, "user", nil, &me); uerr != nil {
 			return mine{}, uerr
 		}
-		verr.Message, verr.Advisory = "your own pull requests could not be read: "+verr.Message, true
-		return mine{login: me.Login, unread: verr}, nil
+		return mine{login: me.Login, unread: withoutYours(verr)}, nil
 	}
 
 	m := mine{login: answer.Viewer.Login, total: answer.Viewer.PullRequests.Total}
@@ -166,46 +193,116 @@ func (s *session) readMine(ctx context.Context, first int, repo string) (mine, *
 	ofRepo := func(e withheldRep) bool { return len(e.Path) > 0 && e.Path[0] == any("repository") }
 	m.release, m.unreleased = answer.Repository.latest(slices.DeleteFunc(slices.Clone(withheld), func(e withheldRep) bool { return !ofRepo(e) }))
 	withheld = slices.DeleteFunc(withheld, ofRepo)
-	nodes := answer.Viewer.PullRequests.Nodes
-	m.read = len(nodes)
-	why := ""
-	for _, e := range withheld {
-		if at := e.checksOf(); at >= 0 && at < len(nodes) && nodes[at] != nil {
-			nodes[at].checksUnread = true
-			why = e.Message
-		}
-	}
-	hidden := 0
-	for _, p := range nodes {
+	for _, p := range answer.Viewer.PullRequests.Nodes {
 		switch {
 		case p == nil:
-			hidden++
-			m.read--
-			continue
+			m.hidden++
+			m.whyHidden = reason(withheld)
 		case p.Repository.IsArchived:
 			m.total--
-			m.read--
-			continue
-		case p.checksUnread:
-			m.checksUnread++
+		default:
+			m.read++
+			m.prs = append(m.prs, *p)
 		}
-		m.prs = append(m.prs, *p)
-	}
-	if hidden > 0 {
-		note := view.Errorf("github.overview.hidden", "%d of your pull requests could not be read: %s", hidden, reason(withheld)).
-			WithHint("GitHub hides one from a token its organization did not authorize, for single sign-on most often")
-		note.Advisory = true
-		m.notes = append(m.notes, *note)
-	}
-	if m.checksUnread > 0 {
-		note := view.Errorf("github.overview.checks", "the checks of %s could not be read: %s",
-			format.CountOf(m.checksUnread, "pull request"), clean(why, 300)).
-			WithHint("a fine-grained token cannot be given access to checks on a private repository; " +
-				"a classic one with the `repo` scope reads them, and `github.run.list` the Actions runs behind them")
-		note.Advisory = true
-		m.notes = append(m.notes, *note)
 	}
 	return m, nil
+}
+
+// withoutYours is why your own pull requests are not on the page.
+func withoutYours(verr *view.Error) *view.Error {
+	verr.Message, verr.Advisory = "your own pull requests could not be read: "+verr.Message, true
+	return verr
+}
+
+// readStanding is m with how each of its pull requests stands, asked in up to
+// standingQueries queries at the same time. One of them refused costs the page the
+// list: counts of the others alone would read as all of it.
+func (s *session) readStanding(ctx context.Context, m mine) mine {
+	if m.unread != nil || len(m.prs) == 0 {
+		return m
+	}
+	size := (len(m.prs) + standingQueries - 1) / standingQueries
+	parts := slices.Collect(slices.Chunk(m.prs, size))
+	type answer struct {
+		stands   []*standingRep
+		withheld []withheldRep
+		verr     *view.Error
+	}
+	answers := make([]answer, len(parts))
+	var wg sync.WaitGroup
+	for i, part := range parts {
+		wg.Go(func() {
+			a := &answers[i]
+			a.stands, a.withheld, a.verr = s.standing(ctx, part)
+		})
+	}
+	wg.Wait()
+
+	m.prs, m.read = nil, 0
+	for i, a := range answers {
+		if a.verr != nil {
+			m.prs, m.unread = nil, withoutYours(a.verr)
+			return m
+		}
+		for at, stands := range a.stands {
+			if stands == nil {
+				m.hidden++
+				m.whyHidden = reason(a.withheld)
+				continue
+			}
+			p := parts[i][at]
+			p.standingRep = *stands
+			for _, e := range a.withheld {
+				if e.checksOf() == at {
+					p.checksUnread = true
+					m.whyUnchecked = e.Message
+				}
+			}
+			if p.checksUnread {
+				m.checksUnread++
+			}
+			m.read++
+			m.prs = append(m.prs, p)
+		}
+	}
+	return m
+}
+
+// standing asks how prs stand: one answer each, in their order, nil for one GitHub
+// hides.
+func (s *session) standing(ctx context.Context, prs []pullRep) ([]*standingRep, []withheldRep, *view.Error) {
+	ids := make([]string, len(prs))
+	for i, p := range prs {
+		ids[i] = p.ID
+	}
+	var answer struct {
+		Nodes []*standingRep `json:"nodes"`
+	}
+	withheld, verr := s.query(ctx, standingQuery, map[string]any{"ids": ids}, &answer)
+	if verr == nil && len(answer.Nodes) != len(prs) {
+		verr = s.unanswered("")
+	}
+	return answer.Nodes, withheld, verr
+}
+
+// notes are what is missing of a list that was read, each advisory as unread is.
+func (m mine) notes() []view.Error {
+	var notes []view.Error
+	add := func(note *view.Error) {
+		note.Advisory = true
+		notes = append(notes, *note)
+	}
+	if m.hidden > 0 {
+		add(view.Errorf("github.overview.hidden", "%d of your pull requests could not be read: %s", m.hidden, m.whyHidden).
+			WithHint("GitHub hides one from a token its organization did not authorize, for single sign-on most often"))
+	}
+	if m.checksUnread > 0 {
+		add(view.Errorf("github.overview.checks", "the checks of %s could not be read: %s",
+			format.CountOf(m.checksUnread, "pull request"), clean(m.whyUnchecked, 300)).
+			WithHint("a fine-grained token cannot be given access to checks on a private repository; " +
+				"a classic one with the `repo` scope reads them, and `github.run.list` the Actions runs behind them"))
+	}
+	return notes
 }
 
 // latest is the release GitHub calls the latest, or the newest pre-release of a
@@ -414,7 +511,7 @@ func (m mine) section(limit int) view.Section {
 	}
 	prs := slices.Clone(m.prs)
 	slices.SortStableFunc(prs, func(a, b pullRep) int { return cmp.Compare(a.needs(), b.needs()) })
-	t := view.Table{Columns: cols, Warnings: m.notes}
+	t := view.Table{Columns: cols, Warnings: m.notes()}
 	for _, p := range prs[:min(len(prs), limit)] {
 		t.Add(view.Plain(p.Repository.NameWithOwner), view.Count(p.Number), view.Plain(oneLine(p.Title)),
 			view.Plain(p.checks()), view.Plain(p.review()), view.Plain(p.merge()), view.Ago(p.UpdatedAt))

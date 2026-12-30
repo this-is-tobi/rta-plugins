@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -49,10 +50,10 @@ func overviewCapability() plugin.Capability {
 			"enter opens a row; R on a red workflow reruns its failed jobs. A fine-grained token cannot be " +
 			"given the checks of a private repository, and needs Contents for its releases: the column and the " +
 			"line say so.\n\n" +
-			"A refresh of the tile spends two requests of the hour's budget, one point of GraphQL's and four of the " +
-			"thirty searches a minute a token has; the page spends five searches. Without a token there are ten " +
-			"searches a minute: the tile spends two, the page three. A server that refuses the GraphQL query " +
-			"costs one request more, and leaves out only your own pull requests and the release.",
+			"A refresh of the tile spends two requests of the hour's budget, up to nine points of GraphQL's and four " +
+			"of the thirty searches a minute a token has; the page spends five searches. Without a token there are " +
+			"ten a minute: the tile spends two, the page three. A server that refuses the GraphQL query costs one " +
+			"request more, and leaves out only your own pull requests and the release.",
 		Agent: "Lines: `status` (fail: the default branch is red; warn: an open incident, a line that could not be " +
 			"read, the budget nearly spent), a line named for `repo`'s default branch (`ok`, or each red " +
 			"workflow and since when), `reviews` waiting on the token's user, `my PRs` in conflict, red or ready to " +
@@ -81,13 +82,17 @@ func overviewCapability() plugin.Capability {
 	)
 }
 
-// runOverview reads one request after another, in the order of the lines. A tile
-// is read again at every refresh for as long as a dashboard is open, so it asks
+// runOverview reads in two rounds, each of them all at once: whose the token is with
+// the pull requests they have open and the repository in view, then everything that
+// needs one of the two. In turn, ten requests took the sum of what GitHub takes over
+// each, which was seven seconds of a page nobody was reading yet.
+//
+// A tile is read again at every refresh for as long as a dashboard is open, so it asks
 // for no more than it shows: the repository and its runs from the hour's budget,
-// one query of GraphQL's, and four searches, for what waits on your review, the
-// incidents, what is assigned to you and the repository's open pull requests.
-// The page is one search more, the recent issues. What is left of the budget is
-// answered for nothing, and the account costs a request only where the query was
+// the queries about your pull requests, and four searches, for what waits on your
+// review, the incidents, what is assigned to you and the repository's open pull
+// requests. The page is one search more, the recent issues. What is left of the budget
+// is answered for nothing, and the account costs a request only where the query was
 // refused (readMine).
 func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 	return withSession(ctx, req, func(ctx context.Context, s *session) (view.View, error) {
@@ -114,64 +119,80 @@ func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 			return nil, nothingToRead(req)
 		}
 
-		m := &morning{s: s, rows: 1, numbers: map[string]float64{}}
-		if req.Bool("detail") {
+		detail := req.Bool("detail")
+		m := newMorning(s, 1)
+		if detail {
 			m.rows = req.Int("limit")
 		}
-		// A token refused here fails the whole page: every list after would be
-		// refused the same.
 		var yours mine
+		var repo repoRep
+		var denied, refused *view.Error
+		var first sync.WaitGroup
 		if s.token != "" {
-			read, verr := s.readMine(ctx, max(m.rows, mineRead), listedRepo(path))
-			if verr != nil {
-				return nil, verr
-			}
-			yours = read
+			first.Go(func() { yours, denied = s.readMine(ctx, max(m.rows, mineRead), listedRepo(path)) })
+		}
+		if path != "" {
+			first.Go(func() { refused = s.get(ctx, path, nil, &repo) })
+		}
+		first.Wait()
+		// A token refused here fails the whole page, before the lists are asked for:
+		// every one of them would be refused the same, and GitHub stops answering an
+		// account whose token is refused many times over.
+		if denied != nil {
+			return nil, denied
 		}
 		// A repository that cannot be read — a fine-grained token scoped to
 		// others, in a checkout of one it does not cover — costs the page
 		// what is about it, and not the lists about you: the page stands
 		// and says why.
-		var repo *repoRep
-		var refused *view.Error
-		if path != "" {
-			var r repoRep
-			if refused = s.get(ctx, path, nil, &r); refused != nil {
-				m.unread("repository", refused)
-			} else {
-				repo = &r
-				m.readBranch(ctx, path, r.DefaultBranch)
-				// A state somebody chose, and nothing to act on.
-				if r.Archived {
-					m.say(view.Pair{Key: "repository", Value: "archived", Status: view.GradePlain})
-				}
-			}
-		}
-		if s.token != "" {
-			m.readReviews(ctx)
-			m.sayMine(yours)
-		}
+		inView := path != "" && refused == nil
 		// Incidents filed in a tracker of their own are read from it whether or
 		// not a repository is in view: the tracker is named outright, and an
 		// on-call's incidents do not depend on the checkout they stand in.
-		if tracker == "" && repo != nil {
+		if tracker == "" && inView {
 			tracker = listedRepo(path)
 		}
-		if tracker != "" && label != "" {
-			m.readIncidents(ctx, tracker, label)
+
+		// In the order of the lines.
+		var reads []func(*morning)
+		var open view.Pair
+		switch {
+		case refused != nil:
+			reads = append(reads, func(m *morning) { m.unread("repository", refused) })
+		case inView:
+			reads = append(reads, func(m *morning) {
+				m.readBranch(ctx, path, repo.DefaultBranch)
+				// A state somebody chose, and nothing to act on.
+				if repo.Archived {
+					m.say(view.Pair{Key: "repository", Value: "archived", Status: view.GradePlain})
+				}
+			})
 		}
 		if s.token != "" {
-			m.readAssigned(ctx)
+			reads = append(reads, func(m *morning) { m.readReviews(ctx) },
+				func(m *morning) { m.sayMine(s.readStanding(ctx, yours)) })
 		}
-		var open view.Pair
-		if repo != nil {
-			open = m.readOpen(ctx, listedRepo(path), *repo)
-			if s.token != "" {
-				m.sayRelease(yours)
-			}
+		if tracker != "" && label != "" {
+			reads = append(reads, func(m *morning) { m.readIncidents(ctx, tracker, label) })
 		}
-		if !req.Bool("detail") {
-			m.readBudget(ctx)
+		if s.token != "" {
+			reads = append(reads, func(m *morning) { m.readAssigned(ctx) })
+		}
+		if inView {
+			reads = append(reads, func(m *morning) {
+				open = m.readOpen(ctx, listedRepo(path), repo)
+				if s.token != "" {
+					m.sayRelease(yours)
+				}
+			})
+		}
+		if inView && detail {
+			reads = append(reads, func(m *morning) { m.readRecent(ctx, listedRepo(path), label) })
+		}
+		reads = append(reads, func(m *morning) { m.readBudget(ctx) })
+		m.together(reads...)
+
+		if !detail {
 			if s.token == "" {
 				return m.summary(view.Pair{Key: "account", Value: "anonymous, sign in to see what waits on you",
 					Status: view.GradePlain}), nil
@@ -182,12 +203,10 @@ func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 		page := plugin.NewPage(ctx, req)
 		page.Warn(refused)
 		var facts view.View
-		if repo != nil {
+		if inView {
 			page.Warn(yours.unreleased)
-			m.readRecent(ctx, listedRepo(path), label)
-			facts = repositoryFacts(*repo, open)
+			facts = repositoryFacts(repo, open)
 		}
-		m.readBudget(ctx)
 		if s.token == "" {
 			note := view.Errorf("github.overview.anonymous",
 				"without a token, GitHub cannot say who you are: the pull requests waiting on your review, "+
@@ -241,7 +260,7 @@ func (m *morning) readBudget(ctx context.Context) {
 	if core.Remaining*10 >= core.Limit {
 		return
 	}
-	m.found.Warn("the request budget is nearly spent")
+	m.warn("the request budget is nearly spent")
 	m.count("requests_left", core.Remaining)
 	m.say(view.Pair{Key: "requests", Status: view.GradeWarn, Figure: "requests_left",
 		Value: strconv.Itoa(core.Remaining) + " of " + strconv.Itoa(core.Limit) + " left, back to full at " +

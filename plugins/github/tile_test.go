@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -382,7 +383,7 @@ func TestAnArchivedRepositoryIsSaidWithoutAColour(t *testing.T) {
 func TestTheTileAsksForNoMoreThanItShows(t *testing.T) {
 	g := newMorningGitHub(t)
 	g.tile(nil)
-	if got := g.searched(); !slices.Equal(got, []string{reviewQ, incidentsQ, assignedQ, openPRsQ}) {
+	if got := g.searched(); !slices.Equal(got, sorted(reviewQ, incidentsQ, assignedQ, openPRsQ)) {
 		t.Errorf("searched %q", got)
 	}
 	for _, q := range g.queries() {
@@ -390,23 +391,80 @@ func TestTheTileAsksForNoMoreThanItShows(t *testing.T) {
 			t.Errorf("%q asked for %s rows", q.Get("q"), q.Get("per_page"))
 		}
 	}
-	want := []string{"/graphql", "/repos/o/r", "/repos/o/r/actions/runs", "/search/issues", "/search/issues", "/search/issues",
-		"/search/issues", "/rate_limit"}
-	if got := g.read(); !slices.Equal(got, want) {
+	// Four queries: which pull requests ann has open, and how each of the three stands.
+	want := []string{"/graphql", "/graphql", "/graphql", "/graphql", "/rate_limit", "/repos/o/r", "/repos/o/r/actions/runs",
+		"/search/issues", "/search/issues", "/search/issues", "/search/issues"}
+	if got := sorted(g.read()...); !slices.Equal(got, want) {
 		t.Errorf("asked %v\nwant  %v", got, want)
 	}
 
 	g = newMorningGitHub(t)
 	g.token = ""
 	g.tile(nil)
-	want = []string{"/repos/o/r", "/repos/o/r/actions/runs", "/search/issues", "/search/issues", "/rate_limit"}
-	if got := g.read(); !slices.Equal(got, want) || !slices.Equal(g.searched(), []string{incidentsQ, openPRsQ}) {
+	want = []string{"/rate_limit", "/repos/o/r", "/repos/o/r/actions/runs", "/search/issues", "/search/issues"}
+	if got := sorted(g.read()...); !slices.Equal(got, want) || !slices.Equal(g.searched(), sorted(incidentsQ, openPRsQ)) {
 		t.Errorf("without a token: asked %v, searched %q", got, g.searched())
 	}
 
 	g = newMorningGitHub(t)
-	if kv := g.tile(map[string]any{"repo": ""}); has(kv, "open") || !slices.Equal(g.searched(), []string{reviewQ, assignedQ}) {
+	if kv := g.tile(map[string]any{"repo": ""}); has(kv, "open") || !slices.Equal(g.searched(), sorted(reviewQ, assignedQ)) {
 		t.Errorf("without a repository: %q, searched %q", lines(kv), g.searched())
+	}
+}
+
+// inRounds is what each request of a page waits for when the page is to be read in
+// rounds of these sizes: the last of its round. One request made after another, where
+// the two could have been made together, would wait for good.
+func inRounds(t *testing.T, sizes ...int) func() {
+	t.Helper()
+	var mu sync.Mutex
+	arrived, full := 0, make([]chan struct{}, len(sizes))
+	for i := range full {
+		full[i] = make(chan struct{})
+	}
+	return func() {
+		mu.Lock()
+		arrived++
+		round, upTo := 0, 0
+		for ; round < len(sizes); round++ {
+			if upTo += sizes[round]; arrived <= upTo {
+				break
+			}
+		}
+		if round == len(sizes) {
+			mu.Unlock()
+			t.Errorf("request %d of a page of %v", arrived, sizes)
+			return
+		}
+		if arrived == upTo {
+			close(full[round])
+		}
+		mu.Unlock()
+		select {
+		case <-full[round]:
+		case <-time.After(20 * time.Second):
+			t.Errorf("a request of round %d waited for one that was not made beside it", round+1)
+		}
+	}
+}
+
+// Nearly all a page takes is GitHub's time over each answer, so nothing waits for a
+// request it does not need the answer of: the token's account and the repository are
+// one round, and everything else is the next. The lines are the same, in the same
+// order, whichever is answered first.
+func TestAPageIsReadInTwoRounds(t *testing.T) {
+	want := newMorningGitHub(t)
+	g := newMorningGitHub(t)
+	// The runs, four searches, three pull requests of ann's and the budget.
+	g.arrive = inRounds(t, 2, 9)
+	if got := g.tile(nil); !slices.Equal(lines(got), lines(want.tile(nil))) {
+		t.Errorf("read in rounds: %q", lines(got))
+	}
+	g = newMorningGitHub(t)
+	// The recent issues are the page's own.
+	g.arrive = inRounds(t, 2, 10)
+	if got := sectionIDs(g.page(nil)); !slices.Equal(got, sectionIDs(want.page(nil))) {
+		t.Errorf("read in rounds: %q", got)
 	}
 }
 

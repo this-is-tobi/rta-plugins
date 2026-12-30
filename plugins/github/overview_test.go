@@ -41,11 +41,16 @@ type morningGitHub struct {
 	routes   map[string]string
 	searches map[string]string
 	refused  map[string]bool
-	// graphql is the body the query of ann's own pull requests is answered with,
-	// under graphqlStatus, and graphqlRemains what is left of its budget.
+	// graphql is all GitHub has to say of ann's own pull requests, as one answer to
+	// everything the page asks of them, under graphqlStatus, and graphqlRemains what is
+	// left of its budget. Each query is answered with its share of it (answerTo), and
+	// the ones about how they stand with standing instead, where a test gives it.
 	graphql        string
 	graphqlStatus  int
 	graphqlRemains string
+	standing       string
+	// arrive is called as each request does, before anything answers it.
+	arrive func()
 
 	mu    sync.Mutex
 	asked []url.Values
@@ -96,6 +101,9 @@ func (g *morningGitHub) serve() *httptest.Server {
 		if got := r.Header.Get("Authorization"); got != want {
 			g.t.Errorf("%s arrived with Authorization %q, want %q", r.URL.Path, got, want)
 		}
+		if g.arrive != nil {
+			g.arrive()
+		}
 		g.mu.Lock()
 		defer g.mu.Unlock()
 		g.paths = append(g.paths, r.URL.Path)
@@ -107,13 +115,20 @@ func (g *morningGitHub) serve() *httptest.Server {
 			if err := json.NewDecoder(r.Body).Decode(&sent); err != nil || r.Method != http.MethodPost {
 				g.t.Errorf("%s /graphql with a body that is no query: %v", r.Method, err)
 			}
-			g.query = sent.Variables
+			ids, stands := sent.Variables["ids"].([]any)
+			if !stands {
+				g.query = sent.Variables
+			}
 			if g.graphqlRemains != "" {
 				w.Header().Set("X-RateLimit-Remaining", g.graphqlRemains)
 				w.Header().Set("X-RateLimit-Resource", "graphql")
 			}
 			w.WriteHeader(g.graphqlStatus)
-			_, _ = w.Write([]byte(g.graphql))
+			body := answerTo(g.t, g.graphql, ids)
+			if stands && g.standing != "" {
+				body = g.standing
+			}
+			_, _ = w.Write([]byte(body))
 			return
 		case "/search/issues":
 			q := r.URL.Query().Get("q")
@@ -165,14 +180,16 @@ func (g *morningGitHub) page(inputs map[string]any) view.Sections {
 	return page
 }
 
-// searched is each search's q, in the order the page asked them.
+// searched is each search's q, sorted: the page asks them at the same time.
 func (g *morningGitHub) searched() []string {
 	qs := []string{}
 	for _, q := range g.queries() {
 		qs = append(qs, q.Get("q"))
 	}
-	return qs
+	return sorted(qs...)
 }
+
+func sorted(s ...string) []string { return slices.Sorted(slices.Values(s)) }
 
 // queries is each search's whole query, and runs the runs request's, read
 // under the lock the handler wrote them under.
@@ -182,7 +199,7 @@ func (g *morningGitHub) queries() []url.Values {
 	return slices.Clone(g.asked)
 }
 
-// read is the path of every request made, in order.
+// read is the path of every request made, as they arrived.
 func (g *morningGitHub) read() []string {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -421,7 +438,7 @@ func TestThePageWithoutATokenSpendsThreeSearches(t *testing.T) {
 	g := newMorningGitHub(t)
 	g.token = ""
 	g.page(nil)
-	if got := g.searched(); !slices.Equal(got, []string{incidentsQ, openPRsQ, issuesQ}) {
+	if got := g.searched(); !slices.Equal(got, sorted(incidentsQ, openPRsQ, issuesQ)) {
 		t.Errorf("searched %q", got)
 	}
 }
@@ -747,7 +764,7 @@ func TestWithoutARepositoryOnlyTheListsAboutYouAreShown(t *testing.T) {
 	if got := sectionIDs(page); !slices.Equal(got, []string{"summary", "review", "yours", "assigned"}) {
 		t.Errorf("sections = %v", got)
 	}
-	if got := g.searched(); !slices.Equal(got, []string{reviewQ, assignedQ}) {
+	if got := g.searched(); !slices.Equal(got, sorted(reviewQ, assignedQ)) {
 		t.Errorf("searched %q", got)
 	}
 	if status := statusOf(t, page); status != "ok" {
@@ -808,7 +825,7 @@ func TestARepositoryThatCouldNotBeReadLeavesTheListsAboutYou(t *testing.T) {
 	if len(page.Warnings) != 1 || page.Warnings[0].Advisory || page.Warnings[0].Code != "github.notfound" {
 		t.Errorf("warnings = %+v, want the repository's 404, not advisory", page.Warnings)
 	}
-	if got := g.searched(); !slices.Equal(got, []string{reviewQ, assignedQ}) {
+	if got := g.searched(); !slices.Equal(got, sorted(reviewQ, assignedQ)) {
 		t.Errorf("searched %q: nothing about a repository it could not read", got)
 	}
 	if status := statusOf(t, page); status != "warn — repository could not be read" {
