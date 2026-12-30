@@ -1,11 +1,11 @@
 // Command rta-plugin-kube is the read-first fast path onto a Kubernetes
 // cluster: which contexts this machine has, which namespaces, pods, workloads,
-// services and ingresses a cluster holds, one pod, workload, service or node in detail,
-// what a container of a pod printed, and one composed overview — plus a small
-// set of deliberate mutations: switching the current context, restarting a
-// workload's rollout, and minting (and revoking) a scoped ServiceAccount
-// identity for an agent to use instead of the operator's own ambient kubeconfig
-// (kube.serviceaccount.*, in serviceaccount.go).
+// services and ingresses a cluster holds, one pod, workload, service, claim or
+// node in detail, what a container of a pod printed, and one composed overview
+// — plus a small set of deliberate mutations: switching the current context,
+// restarting a workload's rollout, and minting (and revoking) a scoped
+// ServiceAccount identity for an agent to use instead of the operator's own
+// ambient kubeconfig (kube.serviceaccount.*, in serviceaccount.go).
 //
 // Build it and put it on your $PATH as `rta-plugin-kube`:
 //
@@ -391,8 +391,10 @@ func Plugin() plugin.Plugin {
 			Safety:     plugin.Read,
 			Idempotent: true,
 			Scope:      "namespace",
+			Actions:    onClaims("pvc"),
 			Run:        runPVCList,
 		}, nsFields()...),
+		pvcShowCapability(),
 		cap(plugin.Capability{
 			ID:       "kube.cert.list",
 			Title:    "TLS certificates",
@@ -520,6 +522,7 @@ func Plugin() plugin.Plugin {
 			// pod there: a tile at the host's thirty seconds is that on every
 			// node twice a minute, for volumes that fill by the hour.
 			Refresh: 5 * time.Minute,
+			Actions: onClaims("claim"),
 			Run:     runPVCUsage,
 		}, append(filterFields(), plugin.Field{Name: "node", Type: plugin.String,
 			Help: "one node instead of every node"})...),
