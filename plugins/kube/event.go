@@ -178,7 +178,7 @@ func eventsFor(sf plugin.Surface, events []eventItem, ask string) ([]eventItem, 
 	}
 	return events, []view.Error{{
 		Code:    "kube.events.output",
-		Message: format.CountOf(left, "event") + " shown in part: what a container was given or printed, the options of a mount and the query of an address can hold a password",
+		Message: format.CountOf(left, "event") + " shown in part: what a container was given or printed, a value that was refused, the options of a mount and the query of an address can hold a password",
 		Hint:    ask + ", which shows it to them",
 	}}
 }

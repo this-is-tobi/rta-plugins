@@ -139,7 +139,7 @@ Warnings only unless `normal`: on a cluster running any active operator the Norm
 
 An Event is a counter, not a log line — a recurring problem updates the existing event rather than appending one — so first-seen and count are reported alongside last-seen. Those two columns are the payload: an event first seen eleven days ago with thirteen thousand occurrences is a different signal from a one-off thirty seconds ago, and last-seen alone renders them the same. It also means the usual "events only go back an hour" is true only for problems that stopped: the TTL runs from last-seen, so anything still recurring is never collected and its first-seen can be weeks old.
 
-When a probe or a lifecycle hook runs a command, its event says what the command printed, and that of a container that could not be started quotes its command. Either can hold a password, so an agent is given the event without it, and told so.
+When a probe or a lifecycle hook runs a command, its event says what the command printed, that of a container that could not be started quotes its command, and that of a manifest the cluster refused quotes the value it refused. Any of them can hold a password, so an agent is given the event without it, and told so. What a webhook or a controller says in words of its own is shown as it is.
 
 `namespace` is a list, each read with a call of its own (at most 30) and merged into one table; naming none reads the context's own namespace. Under a profile that fences `namespace`, none reads all it allows, an agent has to name them, and `all-namespaces` is refused.
 

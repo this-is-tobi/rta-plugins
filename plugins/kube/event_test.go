@@ -187,3 +187,27 @@ func TestAnAgentIsNotGivenWhatAProbesCommandPrinted(t *testing.T) {
 		}
 	}
 }
+
+// The same goes for a value that the API server refused, in an event about any kind.
+func TestAnAgentIsNotGivenAValueThatWasRefused(t *testing.T) {
+	const refused = `Database "db" is invalid: spec.password: Invalid value: "hunter2": should be at least 12 chars long`
+	c := newScriptedCluster(t)
+	c.list(t, "events", warningFx(t, "apps", "db", "ReconcileError", refused, time.Minute))
+	for sf, want := range map[plugin.Surface]string{
+		plugin.SurfaceMCP: strings.Replace(refused, `"hunter2"`, hidden, 1),
+		plugin.SurfaceCLI: refused,
+		plugin.SurfaceTUI: refused,
+	} {
+		v, err := runEventList(context.Background(), saReq(sf, false, map[string]any{"namespace": []string{"apps"}}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		table := v.(view.Table)
+		if got := table.Rows[0][len(table.Columns)-1]; got != want {
+			t.Errorf("%s reads %q, want %q", sf, got, want)
+		}
+		if told := len(table.Warnings) == 1 && strings.Contains(table.Warnings[0].Message, "a value that was refused"); told != (sf == plugin.SurfaceMCP) {
+			t.Errorf("%s: warnings = %+v", sf, table.Warnings)
+		}
+	}
+}
