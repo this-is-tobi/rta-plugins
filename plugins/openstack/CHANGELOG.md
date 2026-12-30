@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.9.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/openstack/v0.8.8...plugins/openstack/v0.9.0) (2026-12-30)
+
+
+### Features
+
+* **openstack:** a page for one server, with what hangs on it and what was last done to it ([d634b51](https://github.com/this-is-tobi/rta-plugins/commit/d634b51d7455d2b0d1ebfd4420c34ba4fd039c1f))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.94.0 ([6bb30be](https://github.com/this-is-tobi/rta-plugins/commit/6bb30beeb07078ae66d7004189a58e77c4cd7624))
+
 ## [0.8.8](https://github.com/this-is-tobi/rta-plugins/compare/plugins/openstack/v0.8.7...plugins/openstack/v0.8.8) (2026-12-30)
 
 

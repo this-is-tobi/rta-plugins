@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.19.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/redis/v0.18.1...plugins/redis/v0.19.0) (2026-12-30)
+
+
+### Features
+
+* **redis:** a page for one key that says everything but what it holds ([094efa2](https://github.com/this-is-tobi/rta-plugins/commit/094efa251f1edc1dec80757c712507f1ca769c08))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.94.0 ([6bb30be](https://github.com/this-is-tobi/rta-plugins/commit/6bb30beeb07078ae66d7004189a58e77c4cd7624))
+
 ## [0.18.1](https://github.com/this-is-tobi/rta-plugins/compare/plugins/redis/v0.18.0...plugins/redis/v0.18.1) (2026-12-30)
 
 

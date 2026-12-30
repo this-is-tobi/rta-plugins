@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.24.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/kube/v0.23.0...plugins/kube/v0.24.0) (2026-12-30)
+
+
+### Features
+
+* **kube:** one service in detail, and whether it reaches pods that are ready ([7aedde7](https://github.com/this-is-tobi/rta-plugins/commit/7aedde7de5b8f72dafc846d14125e936a8c499a2))
+* **kube:** one volume claim in detail, who uses it, how full it is and why it is not bound ([d1d9af2](https://github.com/this-is-tobi/rta-plugins/commit/d1d9af2b17905f51fc8d535eb0f46780b5b85595))
+* **kube:** the list of ingresses has the HTTPRoutes of the Gateway API ([23494cf](https://github.com/this-is-tobi/rta-plugins/commit/23494cfed238bdf6b80f5de9574ae072b35e5003))
+
+
+### Bug Fixes
+
+* **kube:** a load balancer reached at external IPs is not called pending ([aaf2786](https://github.com/this-is-tobi/rta-plugins/commit/aaf2786cb30be58b319a14eacd24821ac691a165))
+* **kube:** the lists say what naming no namespace reads under a fence ([7a76428](https://github.com/this-is-tobi/rta-plugins/commit/7a76428d2b8a48714ea7ca8d663752d9a5158073))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.94.0 ([6bb30be](https://github.com/this-is-tobi/rta-plugins/commit/6bb30beeb07078ae66d7004189a58e77c4cd7624))
+
 ## [0.23.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/kube/v0.22.0...plugins/kube/v0.23.0) (2026-12-30)
 
 
