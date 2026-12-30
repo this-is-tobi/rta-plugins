@@ -34,7 +34,7 @@ func appDiffCapability() plugin.Capability {
 			"a text that is a Secret's manifest is hidden whole. A manifest longer than Kubernetes takes is named and not compared. " +
 			"Two requests.\n\n" +
 			"**Behind a grant naming the application, for what it discloses**: a manifest holds what somebody put in a ConfigMap, in an " +
-			"environment variable, or in the values of another tool's kind, a HelmRelease for one.",
+			"environment variable, or in the values of another tool's kind: a HelmRelease, or a ClusterSecret, which is not masked as a Secret is.",
 		Agent: "Unified diff, `-` live and `+` desired, of the resources a sync would change; `kind` and `name` narrow it. Secret values " +
 			"are hidden, and so are parameters and values in Argo CD's own kinds; a changed one is marked. As of the last comparison: argocd.app.refresh makes a new one. Needs a grant naming the " +
 			"application.",
@@ -537,8 +537,9 @@ func concealNotes(live, desired any) (any, any) {
 }
 
 // secretKind is the line of YAML or the pair of JSON by which a text is, or has in
-// it, a Secret.
-var secretKind = regexp.MustCompile(`(?m)(?:^|[\s{,"'\\-])kind[\\"']*\s*:\s*[\\"']*Secret(?:List)?(?:[\s,}"'\\#]|$)`)
+// it, a Secret. YAML may have a tag or an anchor before the word, or the word on a line of
+// its own behind the sign of a block.
+var secretKind = regexp.MustCompile(`(?m)(?:^|[\s{,"'\\-])kind[\\"']*\s*:\s*(?:[!&]\S*\s+|[|>][-+\d]*\s+)*[\\"']*Secret(?:List)?(?:[\s,}"'\\#]|$)`)
 
 // secretAsText reports whether a value is a text with a Secret in it: a manifest for
 // somebody else to apply.
