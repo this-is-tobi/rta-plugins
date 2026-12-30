@@ -85,6 +85,7 @@
 package main
 
 import (
+	"slices"
 	"strconv"
 	"time"
 
@@ -570,13 +571,14 @@ func Plugin() plugin.Plugin {
 			Idempotent: true,
 			Detailed:   true,
 			// The kind is left to the default of the page the row opens: they are all Deployments.
-			Actions: []plugin.Action{
+			Actions: slices.Concat([]plugin.Action{
 				{Key: "enter", Label: "show", Target: "kube.node.show", Source: plugin.ActionRow, Bare: true,
 					Seed: map[string]string{"name": "node"}, Section: "nodes"},
 				{Key: "enter", Label: "show", Target: "kube.workload.show", Source: plugin.ActionRow, Bare: true,
 					Seed: map[string]string{"name": "deployment", "namespace": "namespace"}, Section: "deployments"},
 				{Key: "enter", Label: "show", Target: "kube.workload.show", Source: plugin.ActionRow, Bare: true,
-					Seed: map[string]string{"name": "deployment", "namespace": "namespace"}, Section: "rollouts"}},
+					Seed: map[string]string{"name": "deployment", "namespace": "namespace"}, Section: "rollouts"},
+			}, onPods("pods"), onPods("restarts"), onPods("failed"), onPods("starting")),
 			Refresh: overviewRefresh,
 			Run:     runOverview,
 		}, overviewNSFields()...),
