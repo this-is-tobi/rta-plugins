@@ -3,6 +3,9 @@ package main
 import (
 	"strings"
 	"testing"
+
+	"github.com/this-is-tobi/rta/pkg/plugin"
+	"github.com/this-is-tobi/rta/pkg/view"
 )
 
 func TestAnAddressIsWrittenWithoutWhatItCarries(t *testing.T) {
@@ -157,7 +160,8 @@ func TestTheLongestValueIsTakenOutFirst(t *testing.T) {
 	}
 }
 
-// An older server writes the patch it could not apply, a Secret's as any other.
+// An older server writes the patch it could not apply, a Secret's as any other. A person is
+// not shown an object either, and is shown a value alone, which is no Secret's.
 func TestASentenceEndsWhereAnObjectBegins(t *testing.T) {
 	pass := made("not base64 ", "hunter2")
 	for text, want := range map[string]string{
@@ -171,8 +175,89 @@ func TestASentenceEndsWhereAnObjectBegins(t *testing.T) {
 		`spec.ports[0].port: Invalid value: 80800: must be between 1 and 65535`:       "spec.ports[0].port: Invalid value: 80800: must be between 1 and 65535",
 		`metadata.name: Invalid value: "Web": a lowercase RFC 1123 label is expected`: `metadata.name: Invalid value: "Web": a lowercase RFC 1123 label is expected`,
 	} {
+		if got := saidWhole(text); got != want {
+			t.Errorf("saidWhole(%q) = %q, want %q", text, got, want)
+		}
+		if got := said(text); strings.Contains(got, "hunter2") || strings.Contains(got, "80800") {
+			t.Errorf("said(%q) = %q", text, got)
+		}
+	}
+}
+
+// What the API server refuses of a manifest it quotes, and Argo CD repeats it to whoever may
+// read the application.
+func TestAValueOfAManifestThatWasRefusedIsNotSaid(t *testing.T) {
+	const db = `one or more objects failed to apply, reason: Database.db.example.com "db" is invalid: `
+	pass := made("hunt", "er2x9")
+	for text, want := range map[string]string{
+		db + `spec.password: Invalid value: "PASS": should be at least 12 chars long`: db + `spec.password: Invalid value: <hidden>: should be at least 12 chars long`,
+		db + `spec.mode: Unsupported value: "PASS": supported values: "a", "b"`:       db + `spec.mode: Unsupported value: <hidden>: supported values: "a", "b"`,
+		db + `spec.ports[0].port: Invalid value: 80800: must be between 1 and 65535`:  db + `spec.ports[0].port: Invalid value: <hidden>: must be between 1 and 65535`,
+		// Several errors of one apply, a value with a quote in it, and one with an error in it.
+		db + `[spec.keys[1]: Duplicate value: "a\"PASS", spec.pin: Duplicate value: 2222, spec.key: Required value]`: db + `[spec.keys[1]: Duplicate value: <hidden>, spec.pin: Duplicate value: <hidden>, spec.key: Required value]`,
+		db + `spec.a: Invalid value: "PASS\\": no, spec.b: Invalid value: "x spec.c: Invalid value: \"PASS\" y": no`: db + `spec.a: Invalid value: <hidden>: no, spec.b: Invalid value: <hidden>: no`,
+		`apply failed: "db is invalid: spec.a: Invalid value: \"a\\\"PASS\\\\\": too short"`:                         `apply failed: "db is invalid: spec.a: Invalid value: <hidden>: too short"`,
+		db + `spec.ip: Invalid value: "PASS": spec.ip in body must be of type ipv4: "PASS"`:                          db + `spec.ip: Invalid value: <hidden>: spec.ip in body must be of type ipv4: <hidden>`,
+		`Database "admin" is invalid: spec.user: Invalid value: "admin": is taken`:                                   `Database "admin" is invalid: spec.user: Invalid value: <hidden>: is taken`,
+		db + `spec.password: Invalid value: "PASS and the mess`:                                                      db + `spec.password: Invalid value: <hidden>`,
+		db + `spec.password: Invalid value: PASS is too short`:                                                       db + `spec.password: Invalid value: <hidden>`,
+		db + `spec.password: Duplicate value: 2222`:                                                                  db + `spec.password: Duplicate value: <hidden>`,
+		db + `spec.a: Invalid value: "` + strings.Repeat("PASS", longestSaid) + `": no`:                              db + `spec.a: Invalid value: <hidden>: no`,
+		`.spec.containers[name="a"].env[name="P"].value: expected string, got &value.valueUnstructured{Value:2}`:     `.spec.containers[name="a"].env[name="P"].value: expected string, got &<hidden>`,
+		`patch: Invalid value: "map[data:map[password:PASS] metadata:map[]]": illegal base64 data`:                   `patch: Invalid value: <hidden>: illegal base64 data`,
+		// A name is no secret, and an annotation is whatever somebody put in it.
+		`[metadata.name: Invalid value: "Web": a lowercase label is expected, metadata.labels: Invalid value: "a b": no]`: `[metadata.name: Invalid value: "Web": a lowercase label is expected, metadata.labels: Invalid value: "a b": no]`,
+		`metadata.annotations[example.com/login]: Invalid value: "PASS": no`:                                              `metadata.annotations[example.com/login]: Invalid value: <hidden>: no`,
+		// These say nothing of what is stored.
+		db + `spec: Invalid value: "object": one of a and b is needed`:                               db + `spec: Invalid value: "object": one of a and b is needed`,
+		db + `spec.a: Invalid value: "string": spec.a in body must be of type integer: "string"`:     db + `spec.a: Invalid value: "string": spec.a in body must be of type integer: "string"`,
+		db + `spec.a: Invalid value: "": may not be empty, spec.b: Invalid value: true: may not yet`: db + `spec.a: Invalid value: "": may not be empty, spec.b: Invalid value: true: may not yet`,
+	} {
+		text = strings.ReplaceAll(text, "PASS", pass)
 		if got := said(text); got != want {
-			t.Errorf("said(%q) = %q, want %q", text, got, want)
+			t.Errorf("said(%q) =\n%s\nwant\n%s", text, got, want)
+		}
+	}
+}
+
+// An agent reads an application with no grant, and is told how many of its messages lack a value
+// and which call has it. A person needs no grant for that call, and reads the message as it is.
+func TestAnAgentIsNotGivenAValueOfAManifestThatWasRefused(t *testing.T) {
+	pass := made("hunt", "er2x9")
+	refused := `Database.db.example.com "db" is invalid: spec.password: Invalid value: "` + pass + `": should be at least 12 chars long`
+	message := quoted(t, refused)
+	page := strings.NewReplacer(`"resources":[`, `"conditions":[{"type":"SyncError","message":`+message+`}],
+		"operationState":{"phase":"Failed","message":`+message+`},"resources":[`,
+		`"name":"web","status":"OutOfSync","health":{"status":"Healthy"}`,
+		`"name":"web","status":"OutOfSync","health":{"status":"Degraded","message":`+message+`}`).Replace(drifted)
+	srv := argo(t, map[string]string{"/v1/applications/shop": page, "/v1/applications/shop?refresh=normal": page})
+	for id, messages := range map[string]string{"argocd.app.show": "3 messages ", "argocd.resource.list": "1 message ", "argocd.app.refresh": "1 message "} {
+		for _, surface := range []plugin.Surface{plugin.SurfaceCLI, plugin.SurfaceTUI, plugin.SurfaceMCP} {
+			agent := surface == plugin.SurfaceMCP
+			v, verr := ask(t, id, plugin.Inputs{Caller: srv.inputs(map[string]any{"app": "shop"})}, surface)
+			text := told(t, v, verr)
+			if strings.Contains(text, pass) == agent || strings.Contains(text, "Invalid value: "+hidden+": should be") != agent {
+				t.Errorf("%s on %s: %s", id, surface, text)
+			}
+			var warnings []view.Error
+			switch v := v.(type) {
+			case view.Sections:
+				warnings = v.Warnings
+			case view.Table:
+				warnings = v.Warnings
+			case view.KeyValue:
+				warnings = v.Warnings
+			}
+			if !agent {
+				if len(warnings) != 0 {
+					t.Errorf("%s on %s: %+v", id, surface, warnings)
+				}
+				continue
+			}
+			if len(warnings) != 1 || warnings[0].Code != "argocd.message.partial" || !strings.HasPrefix(warnings[0].Message, messages) ||
+				!strings.Contains(warnings[0].Hint, "argocd_app_diff") {
+				t.Errorf("%s: an agent is told %+v", id, warnings)
+			}
 		}
 	}
 }

@@ -209,13 +209,18 @@ func mayBeCut(where, word, behind string) bool {
 const longestSaid = 8 << 10
 
 // said is a sentence of Argo CD's on one line, without what it repeats of a
-// credential, and of the values of the answers it is about.
+// credential, of the values of the answers it is about, and of a manifest. The last
+// goes first, being told by the quotes it is in.
+func said(text string, of ...*withheld) string { return saidWhole(withoutRefused(text), of...) }
+
+// saidWhole is said with the values of a manifest, but for an object, which may be a
+// Secret. It is for a person, who reads the manifests with argocd.app.diff.
 //
 // What an address carries and what repeats a value are both looked for in the
 // sentence as it came: without either, the other would be left with nothing to be
 // known by. The values go before an object is looked for, which one of them may
 // begin.
-func said(text string, of ...*withheld) string {
+func saidWhole(text string, of ...*withheld) string {
 	text = withoutCommand(text)
 	if plain(text) == "" {
 		return ""
@@ -266,6 +271,94 @@ func withoutObjects(text, behind string) string {
 		out += ": " + immutable
 	}
 	return out
+}
+
+var (
+	// refusing is how Kubernetes says that it did not take a value, up to that value: the
+	// field, then what is wrong with it
+	// (https://github.com/kubernetes/apimachinery/blob/master/pkg/util/validation/field/errors.go).
+	// An apply says it of a value of another type.
+	refusing = regexp.MustCompile(`(?i)(\S+: )?\b(?:(?:invalid|unsupported|duplicate) value: *|expected [a-z]+, got &)`)
+	// bareValue is a value written without quotes, as a number is, and what may follow one.
+	bareValue = regexp.MustCompile(`^([-+.\w]+)(?:[:,\]\n]|$)`)
+	// tellsNothing is a value that says nothing of what is stored: an empty one, a yes or a
+	// no, and the bare name of a type, which is all that a rule of a CRD says it refused.
+	tellsNothing = regexp.MustCompile(`^(?:\\*"(?:|object|array|string|integer|number|boolean|null)\\*"|true|false|null)$`)
+)
+
+// withoutRefused is text without the values of a manifest that Kubernetes says it
+// refused. Which field, and why, is what helps, and a field of a resource of
+// somebody's own is as often a password as not. What is refused under metadata is a
+// name or a label, but for an annotation, which may hold anything.
+//
+// The reason may quote the value a second time, so it goes from the rest of the text
+// too. What a chart, or a webhook, says in words of its own cannot be told from a
+// value it repeats, and is left as it is.
+func withoutRefused(text string) string {
+	leads := refusing.FindAllStringSubmatchIndex(text, -1)
+	if leads == nil {
+		return text
+	}
+	var out strings.Builder
+	var again []string
+	begin := leads[0][0]
+	done := begin
+	for _, at := range leads {
+		from := at[1]
+		// One that a value holds went with it.
+		if from <= done {
+			continue
+		}
+		value := refusedValue(text[from:])
+		if at[2] >= 0 && namesOnly(text[at[2]:at[3]]) || tellsNothing.MatchString(value) {
+			continue
+		}
+		out.WriteString(text[done:from] + hidden)
+		done = from + len(value)
+		if done == len(text) && strings.Contains(value, immutable) {
+			out.WriteString(": " + immutable)
+		}
+		if strings.HasSuffix(value, `"`) {
+			again = append(again, value, hidden)
+		}
+	}
+	out.WriteString(text[done:])
+	return text[:begin] + strings.NewReplacer(again...).Replace(out.String())
+}
+
+// namesOnly reports whether what a field at path is given is a name and no value.
+func namesOnly(path string) bool {
+	path = strings.TrimLeft(path, "[('\"`\\.")
+	return strings.HasPrefix(path, "metadata.") && !strings.HasPrefix(path, "metadata.annotations")
+}
+
+// refusedValue is the value text begins with, or all of text where nobody can say
+// where that ends: an object, or a value that is not written as Kubernetes writes one.
+func refusedValue(text string) string {
+	if bare := bareValue.FindStringSubmatch(text); bare != nil {
+		return bare[1]
+	}
+	escapes := len(text) - len(strings.TrimLeft(text, `\`))
+	if !strings.HasPrefix(text[escapes:], `"`) {
+		return text
+	}
+	run := 0
+	for i := escapes + 1; i < len(text); i++ {
+		switch text[i] {
+		case '\\':
+			run++
+		case '"':
+			// The whole sentence may have been quoted in turn, and each time it was a quote
+			// of the value's own has more escapes before it than the one that ends the value.
+			if run <= escapes || (run-escapes)/(escapes+1)%2 == 0 {
+				return text[:i+1]
+			}
+			run = 0
+		default:
+			run = 0
+		}
+	}
+	return text
 }
 
 // withoutCommand cuts the helm command out of a message. Argo CD quotes it whole
