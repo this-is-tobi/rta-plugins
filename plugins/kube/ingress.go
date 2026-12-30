@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/this-is-tobi/rta/pkg/plugin"
 	"github.com/this-is-tobi/rta/pkg/view"
@@ -15,25 +16,34 @@ import (
 //
 // `kubectl get ingress` is a row for each Ingress, with its hosts in one cell and what is
 // behind them nowhere, and the question an Ingress is looked up for is the other way round:
-// this URL, where does it go. So a row here is a path of a rule.
+// this URL, where does it go. So a row here is a path of a rule. The HTTPRoutes of the
+// Gateway API answer the same question and are in the same table (httproute.go).
 
 func ingressListCapability() plugin.Capability {
 	return cap(plugin.Capability{
 		ID:       "kube.ingress.list",
 		Title:    "Ingresses",
-		Summary:  "Which host and path leads to which Service, one row for each path of each Ingress",
-		Keywords: []string{"routes", "hosts", "url", "tls", "domain"},
+		Summary:  "Which host and path leads to which Service, one row for each path of each Ingress and HTTPRoute",
+		Keywords: []string{"routes", "hosts", "url", "tls", "domain", "gateway", "httproute"},
 		Examples: []plugin.Example{
 			{Title: "every host the cluster answers for", Inputs: map[string]any{"all-namespaces": true}},
-			{Title: "the Ingresses of one namespace", Inputs: map[string]any{"namespace": []string{"production"}}},
+			{Title: "the Ingresses and HTTPRoutes of one namespace", Inputs: map[string]any{"namespace": []string{"production"}}},
 		},
-		Description: "The host is `*` where the rule names none, and a backend that takes what no rule does is a row of its " +
-			"own, `default backend`. The path has its type beside it: Prefix, Exact, or what the controller makes of it. " +
-			"`tls` is whether an entry of the Ingress covers the host, by its name, a wildcard or an entry for every host; " +
-			"whether the certificate is good is kube.cert.list's to say, and whether the Service has anything behind it " +
-			"kube.service.list's. " + namespaceWords,
-		Agent: "One row for each host and path: the Service it leads to, the class, the address, and whether `tls` covers the " +
-			"host. " + agentNamespaceWords,
+		Description: "The Ingresses, and the HTTPRoutes of the Gateway API where the cluster serves it, which `kind` tells " +
+			"apart. No other route of that API is read.\n\nThe host is `*` where the rule names none, which for an HTTPRoute is " +
+			"whatever the listener takes, and a backend that takes what no rule does is a row of its own, `default backend`. " +
+			"The path has its type beside it: Prefix, Exact, or what the controller makes of it, and then the method, headers " +
+			"and query parameters an HTTPRoute asks for, by their names and never their values. Several backends of a rule " +
+			"have the weight of each, and a rule that redirects says where to.\n\n`class` is the class of an Ingress and the " +
+			"Gateways of an HTTPRoute. `status` is what those made of it: `not accepted`, `unresolved` where a backend cannot " +
+			"be found or may not be used, `waiting` where one has not answered, with the reason in `detail`. `tls` is whether " +
+			"an entry of the Ingress covers the host, by its name, a wildcard or an entry for every host; whether the " +
+			"certificate is good is kube.cert.list's to say, and whether the Service has anything behind it " +
+			"kube.service.list's. An HTTPRoute has neither `tls` nor an address, which are its Gateway's.\n\nTwo calls for each " +
+			"namespace. " + namespaceWords,
+		Agent: "One row for each host and path of the Ingresses and HTTPRoutes: the Service it leads to, the class or the " +
+			"Gateways, and an Ingress's address and whether its `tls` covers the host. `status` is whether the Gateways " +
+			"accepted an HTTPRoute, `detail` why not. " + agentNamespaceWords,
 		Safety:     plugin.Read,
 		Idempotent: true,
 		Scope:      "namespace",
@@ -114,6 +124,22 @@ func (i ingressItem) covers(host string) bool {
 	return false
 }
 
+// entry is an object that lets requests in, an Ingress or an HTTPRoute, as the table has it.
+// Nothing an Ingress holds says whether it is served, so it has no status.
+type entry struct {
+	kind           string
+	meta           meta
+	class, address string
+	status         view.Cell
+	detail         string
+	routes         []route
+}
+
+func (i ingressItem) entry() entry {
+	return entry{kind: "ingress", meta: i.Metadata.meta, class: oneLine(cmp.Or(i.Spec.Class, i.Metadata.Annotations.Class)),
+		address: strings.Join(i.Status.LoadBalancer.addresses(), ", "), routes: i.routes()}
+}
+
 // route is one way in: a path of a rule, or what is left when no rule takes a request.
 type route struct{ host, path, backend, tls string }
 
@@ -141,15 +167,41 @@ func (i ingressItem) routes() []route {
 	return out
 }
 
-func fetchIngresses(ctx context.Context, s selection) ([]ingressItem, *view.Error) {
-	var out list[ingressItem]
-	if verr := getJSON(ctx, s, "ingresses.networking.k8s.io", &out); verr != nil {
-		return nil, verr
+// scopeEntries is what one scope gave, and why it did not give the one or the other kind.
+type scopeEntries struct {
+	namespace             string
+	entries               []entry
+	noIngresses, noRoutes *view.Error
+}
+
+// readEntries reads the two kinds of a scope at once, each with a call of its own for the
+// reason readKinds has. The scope is an error when neither was read, and that of the
+// Ingresses, which every cluster serves.
+func readEntries(ctx context.Context, s selection) (scopeEntries, *view.Error) {
+	out := scopeEntries{namespace: s.Namespace}
+	var ingresses list[ingressItem]
+	var routes list[httpRouteItem]
+	var wg sync.WaitGroup
+	wg.Go(func() { out.noRoutes = getJSON(ctx, s, httpRouteResource, &routes) })
+	out.noIngresses = getJSON(ctx, s, "ingresses.networking.k8s.io", &ingresses)
+	wg.Wait()
+	if refusal := rejected(out.noIngresses, out.noRoutes); refusal != nil {
+		return scopeEntries{}, refusal
 	}
-	slices.SortFunc(out.Items, func(a, b ingressItem) int {
-		return cmp.Or(strings.Compare(a.Metadata.Namespace, b.Metadata.Namespace), strings.Compare(a.Metadata.Name, b.Metadata.Name))
-	})
-	return out.Items, nil
+	if out.noIngresses != nil && out.noRoutes != nil {
+		return scopeEntries{}, out.noIngresses
+	}
+	if out.noIngresses == nil {
+		for _, i := range ingresses.Items {
+			out.entries = append(out.entries, i.entry())
+		}
+	}
+	if out.noRoutes == nil {
+		for _, r := range routes.Items {
+			out.entries = append(out.entries, r.entry())
+		}
+	}
+	return out, nil
 }
 
 func runIngressList(ctx context.Context, req plugin.Request) (view.View, error) {
@@ -157,38 +209,89 @@ func runIngressList(ctx context.Context, req plugin.Request) (view.View, error) 
 	if verr != nil {
 		return nil, verr
 	}
-	items, unread, verr := readListing(ctx, l, fetchIngresses)
+	scopes, unread, verr := readListing(ctx, l, func(ctx context.Context, s selection) ([]scopeEntries, *view.Error) {
+		got, err := readEntries(ctx, s)
+		return []scopeEntries{got}, err
+	})
 	if verr != nil {
 		return nil, verr
 	}
-	t := withEmpty(ingressTable(items, l.wide()), "no Ingresses in "+l.scopeWords())
-	return withUnread(t, unread, 1), nil
+	var all []entry
+	var noIngresses, noRoutes []unreadNS
+	kinds := "Ingresses"
+	for _, s := range scopes {
+		all = append(all, s.entries...)
+		if s.noIngresses != nil {
+			noIngresses = append(noIngresses, unreadNS{s.namespace, s.noIngresses})
+		}
+		switch {
+		case s.noRoutes == nil:
+			kinds = "Ingresses or HTTPRoutes"
+		// A cluster without the Gateway API has no routes to miss, and most have none of it.
+		case s.noRoutes.Code != kindUnserved:
+			noRoutes = append(noRoutes, unreadNS{s.namespace, s.noRoutes})
+		}
+	}
+	t := withEmpty(ingressTable(all, l.wide()), "no "+kinds+" in "+l.scopeWords())
+	missing := func(what string, where []unreadNS, others string) {
+		if len(where) == 0 {
+			return
+		}
+		if len(l.names) > 1 {
+			what += " of " + whereWords(where)
+		}
+		// What was read says nothing of what was not, and the sentence speaks of both.
+		t.Empty = ""
+		t.Warnings = append(t.Warnings, view.Error{
+			Code:    "kube.ingress.unreadable",
+			Message: "the " + what + " could not be read: " + oneLine(where[0].err.Message),
+			Hint:    "the " + others + " are complete on this page",
+		})
+	}
+	missing("Ingresses", noIngresses, "HTTPRoutes")
+	missing("HTTPRoutes", noRoutes, "Ingresses")
+	return withUnread(t, unread, columnOfIngress), nil
 }
 
-func ingressTable(items []ingressItem, withNS bool) view.Table {
+// columnOfIngress is where the name of an Ingress or an HTTPRoute is, and the reason of a
+// namespace that could not be read.
+const columnOfIngress = 2
+
+func ingressTable(all []entry, withNS bool) view.Table {
+	// The Ingresses first, whose kind sorts after the other's.
+	slices.SortFunc(all, func(a, b entry) int {
+		return cmp.Or(strings.Compare(a.meta.Namespace, b.meta.Namespace), strings.Compare(b.kind, a.kind), strings.Compare(a.meta.Name, b.meta.Name))
+	})
+	// That a route is not served is never given up for the width; with no route there is nothing
+	// in the column, and a renderer leaves it off if it may.
+	status := view.Column{Name: "status", Kind: view.KindStatus}
+	if !slices.ContainsFunc(all, func(e entry) bool { return e.status.Text != "" }) {
+		status.Priority = 4
+	}
 	cols := []view.Column{}
 	if withNS {
 		cols = append(cols, view.Column{Name: "namespace"})
 	}
 	t := view.Table{Columns: append(cols,
+		view.Column{Name: "kind", Priority: 1},
 		view.Column{Name: "ingress", Role: view.RoleTitle},
 		view.Column{Name: "host"},
 		view.Column{Name: "path"},
 		view.Column{Name: "backend"},
+		status,
 		view.Column{Name: "class", Priority: 2},
 		view.Column{Name: "address", Priority: 3},
 		view.Column{Name: "tls", Priority: 1},
+		view.Column{Name: "detail", Priority: 1},
 	)}
-	for _, i := range items {
-		class := oneLine(cmp.Or(i.Spec.Class, i.Metadata.Annotations.Class))
-		address := strings.Join(i.Status.LoadBalancer.addresses(), ", ")
-		for _, r := range i.routes() {
+	for _, e := range all {
+		for _, r := range e.routes {
 			var row []view.Cell
 			if withNS {
-				row = append(row, view.Plain(i.Metadata.Namespace))
+				row = append(row, view.Plain(e.meta.Namespace))
 			}
-			t.Add(append(row, view.Plain(i.Metadata.Name), view.Plain(r.host), view.Plain(r.path), view.Plain(r.backend),
-				view.Plain(class), view.Plain(address), view.Plain(r.tls))...)
+			t.Add(append(row, view.Plain(e.kind), view.Plain(e.meta.Name), view.Plain(r.host), view.Plain(r.path), view.Plain(r.backend),
+				e.status, view.Plain(e.class), view.Plain(e.address), view.Plain(r.tls), view.Plain(e.detail))...)
 		}
 	}
 	t.Total = len(t.Rows)
