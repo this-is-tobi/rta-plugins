@@ -184,9 +184,12 @@ func projectListCapability() plugin.Capability {
 		Keywords: []string{"repositories", "repos", "groups"},
 		Examples: []plugin.Example{{Title: "a group's projects, subgroups included", Inputs: map[string]any{"group": "platform"}}},
 		Description: "The projects `group` holds, its subgroups' included, or — without `group` — those the " +
-			"token's user is a member of. Archived projects are listed and say so.",
+			"token's user is a member of. Archived projects are listed and say so beside their visibility. enter " +
+			"on one opens its overview.",
 		Agent: "Projects of `group` (a full group path, subgroups included), or the token user's memberships when omitted, most recently active first.",
 		Run:   runProjectList,
+		Actions: []plugin.Action{{Key: "enter", Label: "overview", Target: "gitlab.overview", Source: plugin.ActionRow,
+			Bare: true, Seed: map[string]string{"project": "Project"}}},
 	},
 		plugin.Field{Name: "group", Short: "g", Type: plugin.String, Config: "group", Default: "",
 			Help: "the group whose projects to list, by its full path — the token user's memberships when omitted"},
@@ -226,11 +229,12 @@ func runProjectList(ctx context.Context, req plugin.Request) (view.View, error) 
 		t := view.Table{Columns: []view.Column{col("Project"), {Name: "Visibility", Priority: 1},
 			{Name: "Default branch", Priority: 3}, {Name: "Open issues", Kind: view.KindNumber, Priority: 2}, timeCol("Last activity")}}
 		for _, p := range projects {
-			name := p.PathWithNamespace
+			// Beside the visibility and not the path, which enter hands on and an agent copies.
+			seen := p.Visibility
 			if p.Archived {
-				name += " (archived)"
+				seen += ", archived"
 			}
-			t.Add(view.Plain(name), view.Plain(p.Visibility), view.Plain(p.DefaultBranch),
+			t.Add(view.Plain(p.PathWithNamespace), view.Plain(seen), view.Plain(p.DefaultBranch),
 				view.Count(p.OpenIssues), stampCell(p.LastActivityAt))
 		}
 		if more {

@@ -466,6 +466,8 @@ func TestEveryListOpensItsRowsDetail(t *testing.T) {
 			{Key: "R", Label: "retry run", Target: "github.run.retry", Source: plugin.ActionRow, Confirm: true},
 			{Key: "X", Label: "cancel run", Target: "github.run.cancel", Source: plugin.ActionRow, Confirm: true}},
 		"github.release.list": {{Key: "enter", Label: "show", Target: "github.release.show", Source: plugin.ActionRow, Bare: true}},
+		"github.repo.list": {{Key: "enter", Label: "overview", Target: "github.overview", Source: plugin.ActionRow, Bare: true,
+			Seed: map[string]string{"repo": "Repository"}}},
 	}
 	for _, c := range Plugin().Capabilities {
 		w, listed := want[c.ID]
@@ -479,6 +481,24 @@ func TestEveryListOpensItsRowsDetail(t *testing.T) {
 	}
 	if len(want) > 0 {
 		t.Errorf("no such capabilities: %v", want)
+	}
+}
+
+// The first column is what enter hands on and what an agent copies, so it holds the name
+// and nothing beside it: "o/old (archived)" is a repository GitHub does not have.
+func TestAnArchivedRepositoryIsNamedAsItIs(t *testing.T) {
+	srv := fakeGitHub(t, map[string]string{
+		"/user/repos": `[{"full_name":"o/old","visibility":"public","archived":true},{"full_name":"o/r","visibility":"private"}]`,
+	})
+	v, err := run(t, "github.repo.list", map[string]any{"url": srv.URL, "token": fakeToken})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range [][2]string{{"o/old", "public, archived"}, {"o/r", "private"}} {
+		row := v.(view.Table).Rows[i]
+		if got := [2]string{row[0], row[1]}; got != want {
+			t.Errorf("row %d = %q, want %q", i, got, want)
+		}
 	}
 }
 
