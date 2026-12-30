@@ -399,7 +399,7 @@ func runIssueShow(ctx context.Context, req plugin.Request) (view.View, error) {
 		return view.Sections{Items: []view.Section{
 			{ID: "issue", Title: "Issue", View: view.KeyValue{Pairs: facts}},
 			{ID: "description", Title: "Description",
-				View: view.Text{Body: cutDescription(i.Body), Markdown: true, Empty: "no description"}},
+				View: view.Text{Body: cutDescription(i.Body, "issue"), Markdown: true, Empty: "no description"}},
 			{ID: "comments", Title: "Latest comments", View: s.latestComments(ctx, issuePath, i.Comments)},
 		}}, nil
 	})
@@ -430,9 +430,9 @@ func orElse(s, none string) string {
 	return s
 }
 
-// descriptionCut is where an issue's description stops on its page. The
-// page is a summary, and past this much — a pasted log, most often — the
-// rest is the issue's own page's to show.
+// descriptionCut is where an issue's description and a release's notes stop
+// on their page. The page is a summary, and past this much — a pasted log,
+// most often — the rest is GitHub's own page's to show.
 const descriptionCut = 4000
 
 // cutDescription is body up to descriptionCut characters, the code block it
@@ -440,8 +440,9 @@ const descriptionCut = 4000
 // description is a pasted log more often than not, and a block left open by
 // the cut drew the line saying so as more of the log; one left open by its
 // author, cut or not, swallows what follows it wherever the page's sections
-// are written out as one document, -o markdown among them.
-func cutDescription(body string) string {
+// are written out as one document, -o markdown among them. of is what the text
+// is about, whose own page has the rest of it.
+func cutDescription(body, of string) string {
 	n := utf8.RuneCountInString(body)
 	cut := n > descriptionCut
 	if cut {
@@ -459,7 +460,7 @@ func cutDescription(body string) string {
 	}
 	if cut {
 		body += "\n\n*cut at " + strconv.Itoa(descriptionCut) + " of " + strconv.Itoa(n) +
-			" characters; the issue's page has the rest*"
+			" characters; the " + of + "'s page has the rest*"
 	}
 	return body
 }
