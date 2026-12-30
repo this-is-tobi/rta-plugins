@@ -1,4 +1,12 @@
-# A new rta release becomes a pull request here within the hour.
+# What rta released in the week becomes one pull request here, when it changed
+# something the plugins compile.
+#
+# Both halves are about what a bump costs: it releases every plugin, and
+# everybody who has them upgrades every one. rta releases more often than that is
+# worth, and a release may touch nothing a plugin is built from. A fix in the SDK
+# that cannot wait is what `workflow_dispatch` is for, which skips the question
+# too: whoever starts it has answered it. canary.yml says every day whether the
+# plugins still build against rta's main, so waiting hides no breakage.
 #
 # Polling, on purpose. A push from rta's release workflow would need a token
 # in rta that can act on this repository, and this repository's whole reason
@@ -19,11 +27,8 @@ name: Bump rta
 
 on:
   schedule:
-  # Every two hours, off the hour. It ran every thirty minutes — forty-eight
-  # times a day, each a checkout and a release lookup — for a pin that moves
-  # a few times a week, and a dispatch is the zero-delay path when somebody
-  # is watching a release land.
-  - cron: "47 */2 * * *"
+  # Monday, off the hour.
+  - cron: "47 3 * * 1"
   workflow_dispatch:
     inputs:
       version:
@@ -116,7 +121,7 @@ jobs:
         elif [ "$EVENT" = schedule ] && [ -n "$(gh pr list --head "$branch" --state all --json number,isCrossRepository \
           --jq '.[] | select(.isCrossRepository | not) | .number')" ]; then
           # Somebody closed it, which is an answer: the schedule does not ask
-          # again every two hours. Running the workflow by hand does.
+          # again every week. Running the workflow by hand does.
           echo "a pull request for $version is closed already; run this workflow by hand to open another"; exit 0
         fi
         {
@@ -136,9 +141,20 @@ jobs:
 
     - name: Bump every module and the workflow pins
       if: steps.target.outputs.version != ''
+      id: bump
       env:
         VERSION: ${{ steps.target.outputs.version }}
-      run: make bump-rta RTA_VERSION="$VERSION"
+        EVENT: ${{ github.event_name }}
+      run: |
+        set -euo pipefail
+        before=$(make -s compiled)
+        make bump-rta RTA_VERSION="$VERSION"
+        after=$(make -s compiled)
+        if [ "$before" = "$after" ] && [ "$EVENT" = schedule ]; then
+          echo "::notice::rta $VERSION changes nothing the plugins compile, so there is nothing to release."
+          exit 0
+        fi
+        echo "wanted=true" >> "$GITHUB_OUTPUT"
 
     # A README is `rta plugin doc` rendered from the plugin's declaration,
     # and the rta doing the rendering decides what the page says: a release
@@ -149,15 +165,15 @@ jobs:
     # bumping to, installed the way ci.yml and cd.yml install it: from the
     # pin bump-rta just wrote.
     - name: Install the rta being bumped to
-      if: steps.target.outputs.version != ''
+      if: steps.bump.outputs.wanted == 'true'
       run: go install "github.com/this-is-tobi/rta/cmd/rta@$(cat .rta-version)"
 
     - name: Regenerate every README with it
-      if: steps.target.outputs.version != ''
+      if: steps.bump.outputs.wanted == 'true'
       run: make docs
 
     - name: Mint the App token
-      if: steps.target.outputs.version != ''
+      if: steps.bump.outputs.wanted == 'true'
       id: app-token
       uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
       with:
@@ -172,7 +188,7 @@ jobs:
         permission-pull-requests: write
 
     - name: Commit, push and open or rewrite the pull request
-      if: steps.target.outputs.version != ''
+      if: steps.bump.outputs.wanted == 'true'
       env:
         GH_TOKEN: ${{ steps.app-token.outputs.token }}
         VERSION: ${{ steps.target.outputs.version }}

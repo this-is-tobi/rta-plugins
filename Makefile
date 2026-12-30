@@ -196,7 +196,7 @@ TOOLS := $(CURDIR)/.tools
 GOLANGCI ?= $(TOOLS)/golangci-lint-$(GOLANGCI_VERSION)
 
 .PHONY: help setup tidy fmt fmt-check build install trust check compile lint linter cross \
-	name-check replace-check version-check docs-check docs docs-drift bump-rta bump-siblings index release release-plan index-release \
+	name-check replace-check version-check docs-check docs docs-drift bump-rta compiled bump-siblings index release release-plan index-release \
 	dev dev-off canary ci list clean \
 	$(CHECK_PLUGINS) $(COMPILE_PLUGINS) $(LINT_PLUGINS) $(BUILD_PLUGINS) $(INSTALL_PLUGINS) $(TIDY_PLUGINS) \
 	$(DOWNLOAD_PLUGINS) $(CROSS_TARGETS)
@@ -599,6 +599,23 @@ bump-rta: name-check ## Pin every module and .rta-version to rta RTA_VERSION (e.
 		(cd plugins/$$p && go get github.com/this-is-tobi/rta@$(RTA_VERSION) >/dev/null 2>&1 && go mod tidy) || exit 1; \
 	done
 	@printf '%s\n' "$(RTA_VERSION)" > .rta-version && echo "==> .rta-version ($(RTA_VERSION))"
+
+# One hash over what the plugins are built from: each file of rta they compile,
+# and the version of every other module. bump-rta.yml takes it before and after a
+# bump, and opens nothing when it did not move. `go list -deps` and not the
+# directory of the SDK: most of the packages a plugin compiles from rta are
+# internal ones. Both systems, since a file may be built for one of them only.
+compiled: ## Print a hash of what the plugins compile from rta and from other modules
+	@tmp=$$(mktemp) || exit 1; trap 'rm -f "$$tmp"' EXIT; \
+	for p in $(ALL_PLUGINS); do for os in darwin linux; do \
+		(cd plugins/$$p && GOOS=$$os go list -deps -f '{{with .Module}}{{if eq .Path "github.com/this-is-tobi/rta"}}{{range $$.GoFiles}}file {{$$.ImportPath}}/{{.}} {{$$.Dir}}/{{.}}{{"\n"}}{{end}}{{range $$.EmbedFiles}}file {{$$.ImportPath}}/{{.}} {{$$.Dir}}/{{.}}{{"\n"}}{{end}}{{else if not .Main}}module {{.Path}} {{.Version}}{{end}}{{end}}' ./...) >> "$$tmp" || exit 1; \
+	done; done; \
+	sort -u "$$tmp" | while read -r kind name rest; do \
+		case "$$kind" in \
+		file) echo "$$name $$(git hash-object "$$rest")" ;; \
+		module) echo "$$name $$rest" ;; \
+		esac; \
+	done | sort -u | git hash-object --stdin
 
 # A plugin may be built on another one here: mariadb serves the family package
 # of plugins/mysql, and pins a release of that plugin as it pins any module.
