@@ -302,7 +302,7 @@ func resourceListCapability() plugin.Capability {
 			{Title: "the resources of an application that ask for a look", Inputs: map[string]any{"app": "guestbook", "unhealthy": true}},
 		},
 		Description: "The resources git declares and the ones it no longer does, the worst first, as of the last comparison. One to be " +
-			"pruned says so: it is in the cluster and not in git, and a sync leaves it unless it is asked to prune. The wave is the order a sync " +
+			"pruned says so: it is in the cluster and not in git, and a sync asked for here leaves it. The wave is the order a sync " +
 			"applies them in. A kind Argo CD has no health of has none here. What a resource makes in turn, a Deployment's pods, is " +
 			"`kube.pod.list`'s to say.",
 		Agent: "Kind, namespace, name, sync, health with its message, and sync wave of each resource, worst first. `unhealthy` keeps " +
@@ -341,7 +341,7 @@ func (a appRep) notCompared(sf plugin.Surface) view.Error {
 	return view.Error{
 		Code:    "argocd.app.uncompared",
 		Message: "Argo CD could not compare the application with git: " + why,
-		Hint:    "it looks again every few minutes, and " + sf.CapabilityName("argocd.app.show") + " says when it last did",
+		Hint:    "once that is put right, " + sf.CapabilityName("argocd.app.refresh") + " has it look again",
 	}
 }
 

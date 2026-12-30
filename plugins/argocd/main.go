@@ -1,19 +1,23 @@
 // Command rta-plugin-argocd reads Argo CD the way an operator, or an agent
 // working beside one, needs to while debugging a deployment: which applications
-// are out of sync or unhealthy, why, and what a sync would change. The kube plugin
-// says what runs; this one says what should.
+// are out of sync or unhealthy, why, what a sync would change, and then the sync
+// itself. The kube plugin says what runs; this one says what should.
 //
 // # What it changes
 //
-// Nothing. argocd.app.diff is classed write, and behind a grant naming the
-// application, for what a manifest can disclose.
+// One application at a time, behind a grant naming it: argocd.app.sync deploys
+// what git says, argocd.app.refresh has Argo CD compare with git again.
+// argocd.app.diff is classed write too, for what a manifest can disclose.
+// Pruning, forcing, a rollback, a deletion, a revision of the caller's and the
+// edition of an application are not here: a grant naming the application says
+// nothing of what they would remove or replace.
 //
 // # What it acts as
 //
 // The token it is given, through Argo CD's own REST API, so that Argo CD's RBAC
-// holds: the token of an account that has the apiKey capability, or of a project
-// role. There is no username and no password here, since a login makes a session
-// with everything that person may do.
+// holds and its history names who synced: the token of an account that has the
+// apiKey capability, or of a project role. There is no username and no password
+// here, since a login makes a session with everything that person may do.
 //
 // Build it and put it on your $PATH as `rta-plugin-argocd`:
 //
@@ -54,7 +58,7 @@ var version = "dev"
 func Plugin() plugin.Plugin {
 	return plugin.Plugin{
 		Name:    "argocd",
-		Summary: "Argo CD: what is out of sync or unhealthy and why, clusters, repositories; diff behind a grant",
+		Summary: "Argo CD: what is out of sync or unhealthy and why, clusters, repositories; diff, refresh and sync behind a grant",
 		Version: version,
 		Capabilities: []plugin.Capability{
 			overviewCapability(),
@@ -64,6 +68,8 @@ func Plugin() plugin.Plugin {
 			clusterListCapability(),
 			repoListCapability(),
 			appDiffCapability(),
+			appRefreshCapability(),
+			appSyncCapability(),
 		},
 	}
 }
@@ -107,11 +113,14 @@ func onlyUnhealthy() []plugin.Toggle {
 }
 
 // appKeys are what a list of applications, and the page of one, do with an
-// application: its resources, and what a sync would change.
+// application: its resources, what a sync would change, and the two that change
+// something, which ask first in one line.
 func appKeys(source plugin.ActionSource) []plugin.Action {
 	return []plugin.Action{
 		{Key: "o", Label: "resources", Target: "argocd.resource.list", Source: source, Bare: true},
 		{Key: "d", Label: "diff", Target: "argocd.app.diff", Source: source, Bare: true},
+		{Key: "s", Label: "sync", Target: "argocd.app.sync", Source: source, Confirm: true},
+		{Key: "R", Label: "refresh", Target: "argocd.app.refresh", Source: source, Confirm: true},
 	}
 }
 

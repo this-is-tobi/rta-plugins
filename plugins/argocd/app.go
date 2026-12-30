@@ -61,8 +61,13 @@ type appRep struct {
 	} `json:"spec"`
 	// What was asked for and the controller has not begun: a moment later it is
 	// Status.OperationState.
-	Operation *struct{} `json:"operation"`
-	Status    struct {
+	Operation *struct {
+		Sync struct {
+			Revision  string   `json:"revision"`
+			Revisions []string `json:"revisions"`
+		} `json:"sync"`
+	} `json:"operation"`
+	Status struct {
 		Sync struct {
 			Status    string   `json:"status"`
 			Revision  string   `json:"revision"`
@@ -78,6 +83,8 @@ type appRep struct {
 		History        []deploymentRep `json:"history"`
 		Resources      []resourceRep   `json:"resources"`
 		ReconciledAt   time.Time       `json:"reconciledAt"`
+		// The namespace Argo CD runs in.
+		ControllerNamespace string `json:"controllerNamespace"`
 	} `json:"status"`
 
 	held []*withheld
@@ -146,6 +153,8 @@ type resourceRep struct {
 	Hook            bool       `json:"hook"`
 	RequiresPruning bool       `json:"requiresPruning"`
 }
+
+func (r resourceRep) title() string { return titled(r.Namespace, r.Kind, r.Name) }
 
 func (r resourceRep) health() healthRep {
 	if r.Health == nil {

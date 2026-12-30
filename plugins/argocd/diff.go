@@ -36,7 +36,7 @@ func appDiffCapability() plugin.Capability {
 			"**Behind a grant naming the application, for what it discloses**: a manifest holds what somebody put in a ConfigMap, in an " +
 			"environment variable, or in the values of another tool's kind, a HelmRelease for one.",
 		Agent: "Unified diff, `-` live and `+` desired, of the resources a sync would change; `kind` and `name` narrow it. Secret values " +
-			"are hidden, and so are parameters and values in Argo CD's own kinds; a changed one is marked. As of the last comparison. Needs a grant naming the " +
+			"are hidden, and so are parameters and values in Argo CD's own kinds; a changed one is marked. As of the last comparison: argocd.app.refresh makes a new one. Needs a grant naming the " +
 			"application.",
 		// Write for what it discloses, and scoped so a grant names the one application
 		// whose manifests it opens.

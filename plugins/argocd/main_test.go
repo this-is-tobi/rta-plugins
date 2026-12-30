@@ -3,8 +3,10 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -18,8 +20,12 @@ import (
 func TestConformance(t *testing.T) {
 	sdktest.Check(t, Plugin(), sdktest.WithInputs(conformanceInputs), sdktest.WithSource("."),
 		sdktest.Skip(sdktest.RuleRedaction, "argocd.app.diff",
-			"a text, in which the values of a Secret are replaced before it is written; what is left is why it is behind a grant"))
+			"a text, in which the values of a Secret are replaced before it is written; what is left is why it is behind a grant"),
+		sdktest.Skip(sdktest.RuleDryRunOffline, "argocd.app.refresh", readsFirst),
+		sdktest.Skip(sdktest.RuleDryRunOffline, "argocd.app.sync", readsFirst))
 }
+
+const readsFirst = "it reads the application to say what the call would do; TestADryRunChangesNothing holds it to sending nothing else"
 
 func conformanceInputs(dir string) map[string]map[string]any {
 	conn := func(m map[string]any) map[string]any {
@@ -35,6 +41,8 @@ func conformanceInputs(dir string) map[string]map[string]any {
 		"argocd.cluster.list":  conn(map[string]any{}),
 		"argocd.repo.list":     conn(map[string]any{}),
 		"argocd.app.diff":      conn(map[string]any{"app": "shop"}),
+		"argocd.app.refresh":   conn(map[string]any{"app": "shop"}),
+		"argocd.app.sync":      conn(map[string]any{"app": "shop"}),
 	}
 }
 
@@ -42,11 +50,12 @@ func conformanceInputs(dir string) map[string]map[string]any {
 var fakeToken = strings.Join([]string{"made", "up", "token"}, "-")
 
 // fakeArgo answers what these tests read as Argo CD v3.6 does, and keeps what it
-// was asked.
+// was asked: a dry run is held to that and not to what the plugin says it did.
 type fakeArgo struct {
 	*httptest.Server
-	mu    sync.Mutex
-	asked []string
+	mu     sync.Mutex
+	asked  []string
+	bodies []string
 }
 
 // argo is a server with these answers, by the path under /api and the query, the
@@ -70,8 +79,12 @@ func argo(t *testing.T, answers map[string]string) *fakeArgo {
 		if r.Method != http.MethodGet {
 			key = r.Method + " " + key
 		}
+		body, _ := io.ReadAll(r.Body)
 		f.mu.Lock()
 		f.asked = append(f.asked, key)
+		if len(body) > 0 {
+			f.bodies = append(f.bodies, string(body))
+		}
 		f.mu.Unlock()
 		if key == "/v1/applications" && !strings.Contains(fields, "items.metadata.name") {
 			t.Errorf("the list was asked for every field there is: %q", fields)
@@ -91,6 +104,15 @@ func argo(t *testing.T, answers map[string]string) *fakeArgo {
 	}))
 	t.Cleanup(f.Close)
 	return f
+}
+
+// changes is what it was asked that changes something: a refresh is a GET.
+func (f *fakeArgo) changes() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.DeleteFunc(slices.Clone(f.asked), func(s string) bool {
+		return strings.HasPrefix(s, "/") && !strings.Contains(s, "refresh=")
+	})
 }
 
 const refusedPlainly = `403 {"error":"permission denied","code":7,"message":"permission denied"}`
@@ -233,10 +255,10 @@ func declared(t *testing.T, id string) plugin.Capability {
 	return c
 }
 
-// What opens a manifest is held to a grant naming
+// What changes something, and what opens a manifest, is held to a grant naming
 // the one application.
-func TestWhatDisclosesNeedsAGrantNamingTheApplication(t *testing.T) {
-	gated := map[string]bool{"argocd.app.diff": true}
+func TestWhatChangesOrDisclosesNeedsAGrantNamingTheApplication(t *testing.T) {
+	gated := map[string]bool{"argocd.app.diff": true, "argocd.app.refresh": true, "argocd.app.sync": true}
 	for _, c := range Plugin().Capabilities {
 		if gated[c.ID] != (c.Safety == plugin.Write && c.NeedsGrant && c.Scope == "app") {
 			t.Errorf("%s is %s, with a grant %v on %q", c.ID, c.Safety, c.NeedsGrant, c.Scope)
@@ -244,5 +266,19 @@ func TestWhatDisclosesNeedsAGrantNamingTheApplication(t *testing.T) {
 		if !c.NoPreview {
 			t.Errorf("%s runs unasked on a dashboard", c.ID)
 		}
+	}
+}
+
+// Nothing a caller gives a sync says more than which application: a prune, a
+// force or a revision would be one.
+func TestASyncTakesNothingButTheApplication(t *testing.T) {
+	var own []string
+	for _, f := range declared(t, "argocd.app.sync").Inputs {
+		if !f.Local {
+			own = append(own, f.Name)
+		}
+	}
+	if !slices.Equal(own, []string{"app"}) {
+		t.Errorf("a caller can give a sync %v", own)
 	}
 }

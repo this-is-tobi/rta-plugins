@@ -22,7 +22,7 @@ import (
 // is left here is Argo CD's own: what its answers mean.
 //
 // There is no default: an Argo CD is somebody's, and there is no address one is
-// likely to have.
+// likely to have. A sync is a POST, and the redirect of one is followed nowhere.
 var service = plugin.Service{
 	Namespace: "argocd",
 	Product:   "Argo CD",
@@ -30,8 +30,10 @@ var service = plugin.Service{
 	Switch:    plugin.TLSByScheme,
 	URLForm:   "the server's address, https://<host>, followed by the path it is served under when it has one",
 	CA:        plugin.CAForProxy,
+	Redirects: plugin.RedirectReads,
 	RedirectCause: "an Argo CD server that does TLS itself answers a call in the clear by sending it to https:// on the " +
 		"same port, and a proxy in front of one that signs people in sends every call to its login page",
+	ResponseTimeout: refreshTimeout,
 }
 
 // connFields are where the server is and what it is read with. All Local: the
@@ -40,10 +42,17 @@ var service = plugin.Service{
 // token goes.
 func connFields() []plugin.Field {
 	return append(service.Fields(), plugin.Field{Name: "token", Type: plugin.Secret, Local: true, EnvFallback: true,
-		Help: "the token of an account with the apiKey capability, or of a project role; what it may read is Argo CD's RBAC to say"})
+		Help: "the token of an account with the apiKey capability, or of a project role; what it may read and sync is Argo CD's RBAC to say"})
 }
 
-const requestTimeout = 30 * time.Second
+const (
+	requestTimeout = 30 * time.Second
+	refreshTimeout = time.Minute
+)
+
+// refreshWait is how long a refresh may take to answer: Argo CD holds the request
+// until its controller compared the application with git.
+var refreshWait = refreshTimeout
 
 // maxResponseBytes bounds one answer. A thousand applications, of the fields the
 // list asks for, are under a megabyte, and the manifests of a large one a few; a
@@ -145,9 +154,13 @@ func (s *session) withoutToken(payload []byte) []byte {
 	return bytes.ReplaceAll(payload, []byte(s.token), []byte(hidden))
 }
 
-// deniedPlainly is all Argo CD says of an application the token may not read, and
-// what it begins with when it says which permission is missing.
-const deniedPlainly = "permission denied"
+// Argo CD's words for a refusal it has no code of its own for: a 403, or a 400,
+// is what each of them comes with.
+const (
+	deniedPlainly = "permission denied"
+	blockedWindow = "blocked by sync window"
+	underWay      = "another operation is already in progress"
+)
 
 func (s *session) classifyStatus(resp *http.Response, body []byte) *view.Error {
 	// A TLS port's answer to a call in the clear, and a proxy's to one it did not
@@ -158,6 +171,12 @@ func (s *session) classifyStatus(resp *http.Response, body []byte) *view.Error {
 	message := apiMessage(body)
 	detail := cmp.Or(format.Clip(said(message, s.held...), 300), "no detail given")
 	sf := s.req.Surface()
+	switch {
+	case strings.Contains(message, blockedWindow):
+		return windowRefusal(sf)
+	case strings.Contains(message, underWay):
+		return runningRefusal(sf)
+	}
 	switch resp.StatusCode {
 	case http.StatusUnauthorized:
 		sources := plugin.CredentialSources(s.req, "argocd.overview", "token")
@@ -176,6 +195,12 @@ func (s *session) classifyStatus(resp *http.Response, body []byte) *view.Error {
 				WithHint(sf.CapabilityName("argocd.app.list") + " lists the ones the token may read; " +
 					"one outside Argo CD's own namespace is named namespace/name").
 				WithInput("app")
+		}
+		// Not the token's doing: the cluster Argo CD runs in refused Argo CD, which
+		// needs a role of its own there for an application outside its namespace.
+		if !strings.HasPrefix(message, deniedPlainly) {
+			return view.Errorf("argocd.request.failed", "Argo CD could not do it: %s", detail).
+				WithHint("the cluster refused Argo CD itself, whose service account its administrator grants that to")
 		}
 		return view.Errorf("argocd.denied", "Argo CD refused it: %s", detail).
 			WithHint("the token's account or project role needs that permission in Argo CD's RBAC, argocd-rbac-cm or the project's roles")
