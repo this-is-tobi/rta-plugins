@@ -328,13 +328,17 @@ type releaseRep struct {
 
 func releaseListCapability() plugin.Capability {
 	return cap(plugin.Capability{
-		ID:          "gitlab.release.list",
-		Title:       "Releases",
-		Summary:     "A project's releases, newest first",
-		Keywords:    []string{"tags", "versions", "changelog"},
-		Description: "Each release's tag, title, who made it and when it was released — or will be, for an upcoming one.",
-		Agent:       "Releases of `project`, newest first: tag, title, author, released (upcoming marked).",
-		Run:         runReleaseList,
+		ID:       "gitlab.release.list",
+		Title:    "Releases",
+		Summary:  "A project's releases, newest first",
+		Keywords: []string{"tags", "versions", "changelog"},
+		Description: "Each release's tag, title, who made it and when it was released — or will be, for an upcoming one. " +
+			"`gitlab.release.show` adds a release's notes, its files and its commit, and in the TUI enter on a release opens it.",
+		Agent: "Releases of `project`, newest first: tag, title, author, released (upcoming marked). " +
+			"Notes and files are in gitlab.release.show.",
+		Run:     runReleaseList,
+		Actions: []plugin.Action{{Key: "enter", Label: "show", Target: "gitlab.release.show", Source: plugin.ActionRow, Bare: true}},
+		Copy:    "Tag",
 	},
 		projectField(),
 		limitField("release.list.limit", 20, "how many releases to list"),
@@ -353,13 +357,14 @@ func runReleaseList(ctx context.Context, req plugin.Request) (view.View, error) 
 		if verr != nil {
 			return nil, verr
 		}
-		t := view.Table{Columns: []view.Column{col("Tag"), col("Title"), {Name: "Author", Priority: 1}, timeCol("Released")}}
+		t := view.Table{Columns: []view.Column{col("Tag"), col("Title"), {Name: "Author", Priority: 1}, timeCol("Released"), projectCol()}}
 		for _, r := range rels {
 			title := oneLine(r.Name)
 			if r.Upcoming {
 				title = "(upcoming) " + title
 			}
-			t.Add(view.Plain(r.TagName), view.Plain(title), view.Plain(r.Author.Username), stampCell(r.ReleasedAt))
+			t.Add(view.Plain(r.TagName), view.Plain(title), view.Plain(r.Author.Username), stampCell(r.ReleasedAt),
+				view.Plain(listedProject(path)))
 		}
 		if more {
 			t = partial(t, total, limit, "release", req.Surface())

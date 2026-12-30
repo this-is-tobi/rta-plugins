@@ -124,8 +124,8 @@ func projectPath(p, input string) (string, *view.Error) {
 	return "projects/" + encodePath(p), nil
 }
 
-// isFullPath reports whether p can be the full path of a group or a project. An
-// empty or a dot segment names none, and encodePath leaves ".." as it is, which
+// isFullPath reports whether p can be the full path of a group or a project, or a
+// tag's name. An empty or a dot segment is in none, and encodePath leaves ".." as it is, which
 // an address reads as a step out of the place p is put in.
 func isFullPath(p string) bool {
 	for part := range strings.SplitSeq(p, "/") {

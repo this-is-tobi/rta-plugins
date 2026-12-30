@@ -44,6 +44,7 @@ func conformanceInputs(dir string) map[string]map[string]any {
 		"gitlab.pipeline.show":   conn(map[string]any{"project": "g/p", "id": 1}),
 		"gitlab.log.get":         conn(map[string]any{"project": "g/p", "id": 1}),
 		"gitlab.release.list":    conn(map[string]any{"project": "g/p"}),
+		"gitlab.release.show":    conn(map[string]any{"project": "g/p", "tag": "v1"}),
 		"gitlab.pipeline.retry":  conn(map[string]any{"project": "g/p", "id": 1}),
 		"gitlab.pipeline.cancel": conn(map[string]any{"project": "g/p", "id": 1}),
 		"gitlab.job.retry":       conn(map[string]any{"project": "g/p", "id": 1}),
@@ -641,6 +642,7 @@ func TestEveryListOpensItsRowsDetail(t *testing.T) {
 			{Key: "enter", Label: "show", Target: "gitlab.pipeline.show", Source: plugin.ActionRow, Bare: true},
 			{Key: "R", Label: "retry pipeline", Target: "gitlab.pipeline.retry", Source: plugin.ActionRow, Confirm: true},
 			{Key: "X", Label: "cancel pipeline", Target: "gitlab.pipeline.cancel", Source: plugin.ActionRow, Confirm: true}},
+		"gitlab.release.list": {{Key: "enter", Label: "show", Target: "gitlab.release.show", Source: plugin.ActionRow, Bare: true}},
 	}
 	for _, c := range Plugin().Capabilities {
 		w, listed := want[c.ID]
@@ -668,8 +670,9 @@ func TestEveryListNamesItsRowsProject(t *testing.T) {
 		"/projects/g%2Fsub%2Fp/issues?state=opened":         `[{"iid":1,"title":"t","state":"opened","author":{"username":"ann"}}]`,
 		"/projects/g%2Fsub%2Fp/merge_requests?state=opened": `[{"iid":2,"title":"t","state":"opened","author":{"username":"ann"}}]`,
 		"/projects/g%2Fsub%2Fp/pipelines":                   `[{"id":3,"ref":"main","status":"success"}]`,
+		"/projects/g%2Fsub%2Fp/releases":                    `[{"tag_name":"v1"}]`,
 	})
-	for _, id := range []string{"gitlab.issue.list", "gitlab.mr.list", "gitlab.pipeline.list"} {
+	for _, id := range []string{"gitlab.issue.list", "gitlab.mr.list", "gitlab.pipeline.list", "gitlab.release.list"} {
 		v, err := run(t, id, map[string]any{"url": srv.URL, "token": fakeToken, "project": "g/sub/p"})
 		if err != nil {
 			t.Fatalf("%s: %v", id, err)
@@ -724,6 +727,8 @@ func TestNobodysWordingColoursAPage(t *testing.T) {
 		"/projects/g%2Fp/merge_requests/2": `{"iid":2,"title":"failing","state":"opened","author":{"username":"failing"},` +
 			`"source_branch":"failing","target_branch":"main","detailed_merge_status":"ci_must_pass","head_pipeline":{"id":9,"status":"failed"}}`,
 		"/projects/g%2Fp/pipelines/9/jobs": `[{"name":"unit","stage":"failing"}]`,
+		"/projects/g%2Fp/releases": `[{"tag_name":"failing","name":"failing","author":{"username":"failing"},` +
+			`"milestones":[{"title":"failing"}]}]`,
 	})
 	morning := newMorningGitLab(t)
 	morning.routes[graphqlKey] = reply{body: strings.Replace(youBody(0, nil, 0), `"ann"`, `"failing"`, 1)}
@@ -736,6 +741,7 @@ func TestNobodysWordingColoursAPage(t *testing.T) {
 	}{
 		{"gitlab.issue.show", srv.URL, map[string]any{"number": 1}, []string{"title", "author", "assignees", "labels", "milestone"}},
 		{"gitlab.mr.show", srv.URL, map[string]any{"number": 2}, []string{"title", "author", "branches", "failed"}},
+		{"gitlab.release.show", srv.URL, nil, []string{"tag", "title", "author", "milestones"}},
 		{"gitlab.overview", morning.serve().URL + "/api/v4", map[string]any{"detail": true}, []string{"account", "project", "default branch"}},
 	} {
 		inputs := map[string]any{"url": tc.url, "token": fakeToken, "project": "g/p"}
@@ -998,7 +1004,7 @@ func TestTheDescriptionClosesTheBlockItLeavesOpen(t *testing.T) {
 			"```\nx\n```\n" + strings.Repeat("a", 3990) + cutLine(5010)},
 		{"a cut in multi-byte text", strings.Repeat("日", 4100), strings.Repeat("日", 4000) + cutLine(4100)},
 	} {
-		if got := cutDescription(tc.body); got != tc.want {
+		if got := cutDescription(tc.body, "issue"); got != tc.want {
 			t.Errorf("%s: got …%q, want …%q", tc.name, got[max(0, len(got)-90):], tc.want[max(0, len(tc.want)-90):])
 		}
 	}
