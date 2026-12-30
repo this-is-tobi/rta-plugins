@@ -100,8 +100,8 @@ func TestWhatItSaysNamesWhatItsSurfaceGives(t *testing.T) {
 			// Where the secret comes from, never a verb for the reader: an
 			// agent has no host environment to set and no secret to pass.
 			name: "no client secret",
-			cli:  "the secret is read from $RTA_KEYCLOAK_CLIENT_SECRET or --client-secret, or mapped",
-			mcp:  "the secret is read from $RTA_KEYCLOAK_CLIENT_SECRET or the operator's `client-secret` setting, or mapped",
+			cli:  "the secret is read from $RTA_KEYCLOAK_CLIENT_SECRET or --client-secret, or a reference in the `secrets:` of a profile",
+			mcp:  "the secret is read from $RTA_KEYCLOAK_CLIENT_SECRET or the operator's `client-secret` setting, or a reference in the `secrets:` of a profile",
 			say: func(sf plugin.Surface) string {
 				_, verr := connect(context.Background(), req(t, "keycloak.overview", map[string]any{}).WithSurface(sf))
 				return verr.Message + "\n" + verr.Hint
