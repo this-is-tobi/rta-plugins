@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -78,16 +79,16 @@ func (r containerRow) name() string {
 // healthcheck gives. "(Paused)" and "(137)" are in the same place and are not
 // one, which is why the word is checked and not merely taken.
 func health(r containerRow) string {
-	verdict := r.HealthStatus
-	if verdict == "" {
-		verdict = healthInStatus(r.Status)
-	}
-	switch strings.ToLower(verdict) {
-	case "", "none":
+	return declaredHealth(cmp.Or(r.HealthStatus, healthInStatus(r.Status)))
+}
+
+// declaredHealth is the verdict docker gives, and "" for a container that declares no
+// healthcheck.
+func declaredHealth(verdict string) string {
+	if strings.EqualFold(verdict, "none") {
 		return ""
-	default:
-		return verdict
 	}
+	return verdict
 }
 
 func healthInStatus(status string) string {
@@ -141,10 +142,33 @@ const (
 	kindStopped
 )
 
-func kindOf(r containerRow) kind {
+// standing is what the kind of a container is told from, whichever call answered it: `ps`
+// writes the exit and its age into a sentence, and `inspect` gives a code and a time.
+type standing struct {
+	state, health string
+	// code is what it exited with, where coded says that docker gave one.
+	code  int
+	coded bool
+	// old is whether its exit, or its creation for one never started, is no longer news.
+	old bool
+}
+
+func (r containerRow) standing() standing {
+	s := standing{state: r.State, health: health(r)}
 	switch strings.ToLower(r.State) {
+	case "created":
+		s.old = !lately(strings.TrimSuffix(r.RunningFor, " ago"))
+	case "exited":
+		s.code, s.coded = exitCode(r)
+		s.old = !exitedLately(r)
+	}
+	return s
+}
+
+func (s standing) kind() kind {
+	switch strings.ToLower(s.state) {
 	case "running":
-		if strings.EqualFold(health(r), "unhealthy") {
+		if strings.EqualFold(s.health, "unhealthy") {
 			return kindUnhealthy
 		}
 		return kindFine
@@ -153,17 +177,16 @@ func kindOf(r containerRow) kind {
 	case "dead":
 		return kindDead
 	case "created":
-		if !lately(strings.TrimSuffix(r.RunningFor, " ago")) {
+		if s.old {
 			return kindNeverStarted
 		}
 	case "exited":
-		code, ok := exitCode(r)
 		switch {
-		case !ok:
+		case !s.coded:
 			return kindStopped
-		case code == 0:
+		case s.code == 0:
 			return kindExitedCleanly
-		case !exitedLately(r):
+		case s.old:
 			return kindCrashedEarlier
 		}
 		return kindCrashed
@@ -183,16 +206,16 @@ func (k kind) rank() int {
 	return 2
 }
 
-// kindWith is kindOf with what only `inspect` says of a container that is up.
-func kindWith(r containerRow, s runState, now time.Time) kind {
-	k := kindOf(r)
-	if k != kindFine || !strings.EqualFold(r.State, "running") {
+// kindWith is kind with what only `inspect` says of a container that is up.
+func (s standing) kindWith(run runState, now time.Time) kind {
+	k := s.kind()
+	if k != kindFine {
 		return k
 	}
 	switch {
-	case s.restartedLately(now):
+	case run.restartedLately(now):
 		return kindRestartedLately
-	case s.oom:
+	case run.oom:
 		return kindOOM
 	}
 	return k
@@ -310,20 +333,20 @@ func lately(age string) bool {
 // answer, so the age is all there is to judge it by.
 func exitedLately(r containerRow) bool { return lately(exitAge(r)) }
 
-// stateCell is a container's state, graded as the overview grades the container
+// cell is a container's state, graded as the overview grades the container
 // where rta has no grade for the daemon's word.
-func stateCell(r containerRow) view.Cell {
-	switch kindOf(r) {
+func (s standing) cell() view.Cell {
+	switch s.kind() {
 	case kindFine:
-		return view.Status(r.State, runningGrade(health(r)))
+		return view.Status(s.state, runningGrade(s.health))
 	case kindExitedCleanly:
-		return view.Status(r.State, view.GradeInfo)
+		return view.Status(s.state, view.GradeInfo)
 	case kindCrashedEarlier, kindNeverStarted:
-		return view.Status(r.State, view.GradePlain)
+		return view.Status(s.state, view.GradePlain)
 	case kindCrashed, kindStopped:
-		return view.Status(r.State, view.GradeWarn)
+		return view.Status(s.state, view.GradeWarn)
 	}
-	return view.Plain(r.State)
+	return view.Plain(s.state)
 }
 
 // runningGrade is how a running container stands, by what its healthcheck says.
@@ -365,7 +388,7 @@ func containerTable(rows []containerRow) view.Table {
 		Rows: make([][]string, 0, len(rows)), Total: len(rows),
 	}
 	for _, r := range rows {
-		t.Add(view.Plain(r.name()), view.Plain(short(r.ID)), view.Plain(r.Image), stateCell(r), view.Status(health(r), healthGrade(health(r))),
+		t.Add(view.Plain(r.name()), view.Plain(short(r.ID)), view.Plain(r.Image), r.standing().cell(), view.Status(health(r), healthGrade(health(r))),
 			view.Plain(r.Status), view.Plain(r.Ports))
 	}
 	return t

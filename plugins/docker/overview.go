@@ -124,7 +124,9 @@ type overviewPage struct {
 	now       time.Time
 }
 
-func (p overviewPage) kindOf(r containerRow) kind { return kindWith(r, p.states[r.ID], p.now) }
+func (p overviewPage) kindOf(r containerRow) kind {
+	return r.standing().kindWith(p.states[r.ID], p.now)
+}
 
 // problem is a container the page names.
 type problem struct {
