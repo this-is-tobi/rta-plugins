@@ -9,7 +9,7 @@ The first-party plugins for [rta](https://github.com/this-is-tobi/rta), and the 
 | [`mariadb`](./plugins/mariadb/) | MariaDB, adding Galera cluster state to the replication view, and a `dump`/`restore` pair spelled the way that client spells it | 12 |
 | [`etcd`](./plugins/etcd/) | etcd v3: cluster health, members, leases, the keyspace, and a snapshot of the whole backend | 7 |
 | [`qdrant`](./plugins/qdrant/) | Qdrant: collections, their configuration and index health | 7 |
-| [`redis`](./plugins/redis/) | Redis: health, memory, persistence, replication, the keyspace and the slow log — over RESP spoken in-package, no client library | 9 |
+| [`redis`](./plugins/redis/) | Redis: health, memory, persistence, replication, the keyspace and the slow log — over RESP spoken in-package, no client library | 10 |
 | [`s3`](./plugins/s3/) | S3-compatible object storage | 14 |
 | [`terraform`](./plugins/terraform/) | Terraform and OpenTofu: outputs, state, workspaces and drift, read from a working directory through the binary you already run — never an apply | 6 |
 | [`vault`](./plugins/vault/) | HashiCorp Vault | 20 |

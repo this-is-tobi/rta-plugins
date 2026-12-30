@@ -102,6 +102,7 @@ func Plugin() plugin.Plugin {
 			clusterCapability(),
 			keyListCapability(),
 			keyTreeCapability(),
+			keyShowCapability(),
 			keyGetCapability(),
 			configGetCapability(),
 			slowlogCapability(),
