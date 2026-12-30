@@ -113,7 +113,7 @@ func TestTheConnectionIsTheOperatorsOnEveryCapability(t *testing.T) {
 }
 
 // Go sends an Authorization header on to a subdomain. The far side never sees a
-// request here.
+// request here, and a sync is sent nowhere it was not asked of.
 func TestARedirectKeepsTheTokenHome(t *testing.T) {
 	far := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 		t.Errorf("the other host was reached, with Authorization %q", r.Header.Get("Authorization"))
@@ -123,9 +123,28 @@ func TestARedirectKeepsTheTokenHome(t *testing.T) {
 		http.Redirect(w, r, strings.Replace(far.URL, "127.0.0.1", "localhost", 1)+r.URL.Path, http.StatusFound)
 	}))
 	t.Cleanup(near.Close)
-	for _, id := range []string{"argocd.app.show", "argocd.app.diff"} {
+	for _, id := range []string{"argocd.app.show", "argocd.app.refresh", "argocd.app.sync"} {
 		_, verr := outcome(t, id, map[string]any{"url": near.URL, "token": fakeToken, "app": "shop"}, false)
 		wantCode(t, verr, "argocd.redirect.refused")
+	}
+}
+
+func TestTheRedirectOfASyncIsFollowedNowhere(t *testing.T) {
+	var posts []string
+	srv := argo(t, driftedAnswers())
+	front := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			posts = append(posts, r.URL.Path)
+			http.Redirect(w, r, "/elsewhere"+r.URL.Path, http.StatusTemporaryRedirect)
+			return
+		}
+		srv.Config.Handler.ServeHTTP(w, r)
+	}))
+	t.Cleanup(front.Close)
+	_, verr := outcome(t, "argocd.app.sync", map[string]any{"url": front.URL, "token": fakeToken, "app": "shop"}, false)
+	wantCode(t, verr, "argocd.redirect.refused")
+	if len(posts) != 1 {
+		t.Errorf("it was sent to %q", posts)
 	}
 }
 
@@ -172,7 +191,7 @@ func TestWhatArgoCDRefusesARequestForIsSaid(t *testing.T) {
 // Argo CD answers the same for an application that is not there and for one the
 // token may not read. The refusal says both, and never one of them.
 func TestADeniedApplicationMayNotBeThere(t *testing.T) {
-	for _, id := range []string{"argocd.app.show", "argocd.resource.list", "argocd.app.diff"} {
+	for _, id := range []string{"argocd.app.show", "argocd.resource.list", "argocd.app.diff", "argocd.app.refresh", "argocd.app.sync"} {
 		_, verr := argo(t, nil).run(t, id, map[string]any{"app": "nobody"})
 		wantCode(t, verr, "argocd.app.denied")
 		if verr != nil && (verr.Input != "app" || !strings.Contains(verr.Message, "no such application, or the token may not read it")) {
@@ -216,7 +235,7 @@ func TestANameThatNamesNoApplicationIsNotAsked(t *testing.T) {
 	for _, name := range []string{"..", "../shop", "shop/..", "a/b/c", "/shop", "shop/", "-shop", "team-a/-shop", "-team/shop", "Shop", "shop?x=1",
 		"shop%2f..", "shop#a", "shop ", " shop", "shop\n", "sh op", ".shop", "shop.", "a..b", "team.a/shop", strings.Repeat("a", 254),
 		strings.Repeat("a", 64) + "/shop"} {
-		for _, id := range []string{"argocd.app.show", "argocd.resource.list", "argocd.app.diff"} {
+		for _, id := range []string{"argocd.app.show", "argocd.app.sync", "argocd.app.refresh", "argocd.app.diff"} {
 			for _, dry := range []bool{false, true} {
 				_, verr := outcome(t, id, srv.inputs(map[string]any{"app": name}), dry)
 				if verr == nil || verr.Code != "argocd.app.invalid" || verr.Input != "app" {
@@ -276,19 +295,21 @@ func TestARefusalIsWordedForItsSurface(t *testing.T) {
 	srv := argo(t, driftedAnswers())
 	long := listAnswers(slices.Repeat([]string{listed("a", "argocd", "Synced", "Healthy", "")}, 3)...)
 	many := argo(t, long)
-	for surface, want := range map[plugin.Surface][3]string{
-		plugin.SurfaceCLI: {"`rta argocd app list`", "`rta argocd resource list`", "--limit"},
-		plugin.SurfaceMCP: {"argocd_app_list", "argocd_resource_list", `"limit"`},
-		plugin.SurfaceTUI: {"argocd.app.list", "argocd.resource.list", "limit box"},
+	for surface, want := range map[plugin.Surface][4]string{
+		plugin.SurfaceCLI: {"`rta argocd app list`", "`rta argocd resource list`", "--limit", "`rta argocd app refresh`"},
+		plugin.SurfaceMCP: {"argocd_app_list", "argocd_resource_list", `"limit"`, "argocd_app_refresh"},
+		plugin.SurfaceTUI: {"argocd.app.list", "argocd.resource.list", "limit box", "argocd.app.refresh"},
 	} {
 		given := func(more map[string]any) plugin.Inputs { return plugin.Inputs{Caller: srv.inputs(more)} }
 		_, denied := ask(t, "argocd.app.show", given(map[string]any{"app": "nobody"}), surface)
 		_, absent := ask(t, "argocd.app.diff", given(map[string]any{"app": "shop", "kind": "Pod"}), surface)
+		_, unseen := ask(t, "argocd.app.sync", plugin.Inputs{Caller: argo(t, map[string]string{"/v1/applications/shop": strings.Replace(drifted,
+			`"status":"OutOfSync","revision"`, `"status":"Synced","revision"`, 1)}).inputs(map[string]any{"app": "shop"})}, surface)
 		v, verr := ask(t, "argocd.app.list", plugin.Inputs{Caller: many.inputs(map[string]any{"limit": 2})}, surface)
 		if verr != nil {
 			t.Fatal(told(t, nil, verr))
 		}
-		for i, hint := range []string{denied.Hint, absent.Hint, v.(view.Table).Warnings[0].Hint} {
+		for i, hint := range []string{denied.Hint, absent.Hint, v.(view.Table).Warnings[0].Hint, unseen.Hint} {
 			if !strings.Contains(hint, want[i]) {
 				t.Errorf("on %s the hint is %q, want %q in it", surface, hint, want[i])
 			}
@@ -297,6 +318,33 @@ func TestARefusalIsWordedForItsSurface(t *testing.T) {
 			}
 		}
 	}
+}
+
+// A controller that does not take the application up leaves the request waiting,
+// and the comparison is asked for all the same.
+func TestARefreshThatIsNotDoneSaysItWasAsked(t *testing.T) {
+	_, verr := unanswered(t, 50*time.Millisecond)
+	wantCode(t, verr, "argocd.refresh.unfinished")
+}
+
+func unanswered(t *testing.T, wait time.Duration) (view.View, *view.Error) {
+	t.Helper()
+	done := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !r.URL.Query().Has("refresh") {
+			_, _ = w.Write([]byte(drifted))
+			return
+		}
+		select {
+		case <-done:
+		case <-r.Context().Done():
+		}
+	}))
+	t.Cleanup(srv.Close)
+	t.Cleanup(func() { close(done) })
+	defer func(d time.Duration) { refreshWait = d }(refreshWait)
+	refreshWait = wait
+	return outcome(t, "argocd.app.refresh", map[string]any{"url": srv.URL, "token": fakeToken, "app": "shop"}, false)
 }
 
 // An application by another name is somebody else's, whichever of them answered.
@@ -386,6 +434,33 @@ func TestAConnectionRepeatsNoCredentialOfIts(t *testing.T) {
 		if text := told(t, v, verr); verr != nil || strings.Contains(text, pass) {
 			t.Errorf("%s: %s", id, text)
 		}
+	}
+}
+
+// Half a value is one still, so a refusal is cut to its length last.
+func TestARefusalIsCutBehindItsValues(t *testing.T) {
+	pass := made("correcthorse", "batterystaple")
+	answers := driftedAnswers()
+	answers["/v1/applications/shop"] = strings.Replace(drifted, `"path":"web"`, `"path":"web","helm":{"values":"p: `+pass+`"}`, 1)
+	for _, before := range []int{0, 260, 279, 290} {
+		answers["POST /v1/applications/shop/sync"] = `400 ` + quoted(t, fields{"message": strings.Repeat("x", before) + " " + pass + " is refused"})
+		_, verr := argo(t, answers).run(t, "argocd.app.sync", fields{"app": "shop"})
+		if text := told(t, nil, verr); verr == nil || strings.Contains(text, pass[:8]) {
+			t.Errorf("behind %d letters: %s", before, text)
+		}
+	}
+}
+
+// What an application is refused for is told by Argo CD's own words, whichever
+// values the application has.
+func TestAValueInTheWordsOfARefusalDoesNotHideWhatItIs(t *testing.T) {
+	answers := driftedAnswers()
+	answers["/v1/applications/shop"] = strings.Replace(drifted, `"path":"web"`, `"path":"web","helm":{"values":"a: blocked\nb: denied\n"}`, 1)
+	for answer, code := range map[string]string{`403 {"message":"cannot sync: blocked by sync window"}`: "argocd.sync.window",
+		`403 {"message":"permission denied: applications, sync, default/shop"}`: "argocd.denied"} {
+		answers["POST /v1/applications/shop/sync"] = answer
+		_, verr := argo(t, answers).run(t, "argocd.app.sync", fields{"app": "shop"})
+		wantCode(t, verr, code)
 	}
 }
 

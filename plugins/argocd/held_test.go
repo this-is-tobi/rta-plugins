@@ -45,7 +45,10 @@ func parametersOf(values ...string) fields {
 func answersOf(t *testing.T, app fields) map[string]string {
 	t.Helper()
 	one := quoted(t, app)
-	return map[string]string{"/v1/applications/shop": one, "/v1/applications/shop/managed-resources": `{}`}
+	begun := strings.Replace(one, `"status":{`, `"operation":{"sync":{}},"status":{`, 1)
+	return map[string]string{"/v1/applications/shop": one, "/v1/applications/shop?refresh=normal": one,
+		"/v1/applications/shop/syncwindows": `{"canSync":true}`, "/v1/applications/shop/managed-resources": `{}`,
+		"/v1/account/can-i/applications/sync/default/shop": `{"value":"yes"}`, "POST /v1/applications/shop/sync": begun}
 }
 
 // everyWord is all that is said of an application by the capabilities that take
