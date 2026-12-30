@@ -426,8 +426,10 @@ func Plugin() plugin.Plugin {
 			Safety:     plugin.Read,
 			Idempotent: true,
 			Scope:      "namespace",
-			Refresh:    time.Hour,
-			Run:        runCertList,
+			// Not Keep: a call that names no context reads kubectl's current one, and
+			// the answer about one cluster would open a dashboard started on another.
+			Refresh: time.Hour,
+			Run:     runCertList,
 		}, nsFields()...),
 		cap(plugin.Capability{
 			ID:       "kube.metrics.pod",

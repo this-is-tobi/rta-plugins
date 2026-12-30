@@ -62,7 +62,9 @@ func auditCapability() plugin.Capability {
 		// every enabled user without an OTP up to --limit, and a realm's
 		// posture is settled by an administrator's change, not by the minute.
 		// Declared so that a tile of it, named in a config on purpose, is not
-		// two hundred requests every thirty seconds.
+		// two hundred requests every thirty seconds. And not Keep, which would put
+		// the answer on this machine's disk to open a dashboard with: it says
+		// where a realm is weak and names the accounts that administer it.
 		Refresh: time.Hour,
 		Description: "Reads the realm and grades what it finds: whether a second factor is required " +
 			"or merely offered and how many users have one; brute-force detection; the password " +
