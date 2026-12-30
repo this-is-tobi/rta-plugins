@@ -150,6 +150,17 @@ func (r httpRule) backend(namespace, host string) string {
 	return strings.Join(words, ", ")
 }
 
+// services is the Services among the backends of the rule of a route of namespace.
+func (r httpRule) services(namespace string) []string {
+	var out []string
+	for _, b := range r.BackendRefs {
+		if cmp.Or(b.Kind, "Service") == "Service" {
+			out = append(out, cmp.Or(b.Namespace, namespace)+"/"+b.Name)
+		}
+	}
+	return out
+}
+
 func (r httpRouteItem) routes() []route {
 	hosts := r.Spec.Hostnames
 	if len(hosts) == 0 {
@@ -166,7 +177,8 @@ func (r httpRouteItem) routes() []route {
 				matches = []httpMatch{{}}
 			}
 			for _, m := range matches {
-				out = append(out, route{host: host, path: m.String(), backend: rule.backend(r.Metadata.Namespace, host)})
+				out = append(out, route{host: host, path: m.String(), backend: rule.backend(r.Metadata.Namespace, host),
+					services: rule.services(r.Metadata.Namespace)})
 			}
 		}
 	}

@@ -106,6 +106,14 @@ func (b *ingressBackend) String() string {
 	return plugin.ListedName(b.Resource.Kind + "/" + b.Resource.Name)
 }
 
+// services is the Service of the backend, an Ingress of namespace leading to its own alone.
+func (b *ingressBackend) services(namespace string) []string {
+	if b == nil || b.Service == nil {
+		return nil
+	}
+	return []string{namespace + "/" + b.Service.Name}
+}
+
 // covers is whether an entry of tls is for host, "" being every host. A wildcard is for one
 // label and no more, and an entry that names no host is for the wildcard host of the
 // controller, by the API's word, which is any of them.
@@ -141,7 +149,11 @@ func (i ingressItem) entry() entry {
 }
 
 // route is one way in: a path of a rule, or what is left when no rule takes a request.
-type route struct{ host, path, backend, tls string }
+// services is the Services of its backend, each with its namespace.
+type route struct {
+	host, path, backend, tls string
+	services                 []string
+}
 
 func (i ingressItem) routes() []route {
 	var out []route
@@ -149,16 +161,18 @@ func (i ingressItem) routes() []route {
 		to := route{host: cmp.Or(r.Host, "*"), tls: yesNo(i.covers(r.Host))}
 		if len(r.HTTP.Paths) == 0 {
 			// The API sends all of such a host to the default backend.
-			to.backend = i.Spec.DefaultBackend.String()
+			to.backend, to.services = i.Spec.DefaultBackend.String(), i.Spec.DefaultBackend.services(i.Metadata.Namespace)
 			out = append(out, to)
 		}
 		for _, p := range r.HTTP.Paths {
 			to.path, to.backend = strings.TrimSpace(oneLine(p.Path)+" "+p.PathType), p.Backend.String()
+			to.services = p.Backend.services(i.Metadata.Namespace)
 			out = append(out, to)
 		}
 	}
 	if i.Spec.DefaultBackend != nil {
-		out = append(out, route{"*", "default backend", i.Spec.DefaultBackend.String(), yesNo(i.covers(""))})
+		out = append(out, route{"*", "default backend", i.Spec.DefaultBackend.String(), yesNo(i.covers("")),
+			i.Spec.DefaultBackend.services(i.Metadata.Namespace)})
 	}
 	if len(out) == 0 {
 		// It leads nowhere, which is what there is to see of it.

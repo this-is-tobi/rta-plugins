@@ -49,7 +49,8 @@ func conformanceInputs(string) map[string]map[string]any {
 		"kube.serviceaccount.revoke": {
 			"name": "rta-conformance-does-not-exist", "namespace": "rta-conformance-does-not-exist",
 		},
-		"kube.pod.show": {"pod": "rta-conformance-does-not-exist"},
+		"kube.pod.show":     {"pod": "rta-conformance-does-not-exist"},
+		"kube.service.show": {"name": "rta-conformance-does-not-exist"},
 	}
 }
 

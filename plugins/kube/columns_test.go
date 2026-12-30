@@ -61,6 +61,8 @@ func TestAnObjectIsNamedByItsNameAndNotByWhereItIs(t *testing.T) {
 				want.spare = "Namespace"
 			case "kube.pod.list", "kube.workload.list":
 				want.spare = "namespace, " + want.spare
+			case "kube.service.list":
+				want.spare = "address, external, namespace, type"
 			case "kube.event.list":
 				want.title = "last seen"
 			}
