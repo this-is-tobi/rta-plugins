@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.20.11](https://github.com/this-is-tobi/rta-plugins/compare/plugins/s3/v0.20.10...plugins/s3/v0.20.11) (2026-12-30)
+
+
+### Bug Fixes
+
+* **s3:** never offer to remove the object a copy is of, and name the bucket that is missing ([03276b2](https://github.com/this-is-tobi/rta-plugins/commit/03276b25f6d143004e0b3a1f62073e3433064749))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.93.0 ([485f41e](https://github.com/this-is-tobi/rta-plugins/commit/485f41e88e6f8d488fbadd6a4e79744a8838cde6))
+
 ## [0.20.10](https://github.com/this-is-tobi/rta-plugins/compare/plugins/s3/v0.20.9...plugins/s3/v0.20.10) (2026-12-29)
 
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.23.1](https://github.com/this-is-tobi/rta-plugins/compare/plugins/mysql/v0.23.0...plugins/mysql/v0.23.1) (2026-12-30)
+
+
+### Dependencies
+
+* every plugin builds against rta v0.93.0 ([485f41e](https://github.com/this-is-tobi/rta-plugins/commit/485f41e88e6f8d488fbadd6a4e79744a8838cde6))
+
 ## [0.23.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/mysql/v0.22.2...plugins/mysql/v0.23.0) (2026-12-29)
 
 

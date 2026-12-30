@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.6.10](https://github.com/this-is-tobi/rta-plugins/compare/plugins/terraform/v0.6.9...plugins/terraform/v0.6.10) (2026-12-30)
+
+
+### Bug Fixes
+
+* **kube,cnpg,docker,terraform:** a program left running does not hold the answer ([ce207e6](https://github.com/this-is-tobi/rta-plugins/commit/ce207e63c6fa031beedae50835440b8334b26c87))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.93.0 ([485f41e](https://github.com/this-is-tobi/rta-plugins/commit/485f41e88e6f8d488fbadd6a4e79744a8838cde6))
+
 ## [0.6.9](https://github.com/this-is-tobi/rta-plugins/compare/plugins/terraform/v0.6.8...plugins/terraform/v0.6.9) (2026-12-29)
 
 
