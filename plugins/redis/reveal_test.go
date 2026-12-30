@@ -59,8 +59,9 @@ func TestAStoredValueIsGradedByNothingAndDrawnInItsLanguage(t *testing.T) {
 	}
 }
 
-// One key reveals what is under the cursor, in the listing and in the tree, and
-// asks in the footer first: the call shows a session or a token on a screen
+// Enter opens the page of what is under the cursor, in the listing and in the tree,
+// and asks nothing, since it shows nothing the key holds. The other key reveals that
+// and asks in the footer first: the call shows a session or a token on a screen
 // somebody may be sharing, and changes nothing that would have to be undone.
 func TestTheKeyOnAListedKeyRevealsIt(t *testing.T) {
 	declared := map[string]plugin.Capability{}
@@ -71,7 +72,10 @@ func TestTheKeyOnAListedKeyRevealsIt(t *testing.T) {
 		"redis.key.list": plugin.ActionRow,
 		"redis.key.tree": plugin.ActionNode,
 	} {
-		want := []plugin.Action{{Key: "v", Label: "reveal", Target: "redis.key.get", Source: source, Confirm: true}}
+		want := []plugin.Action{
+			{Key: "enter", Label: "show", Target: "redis.key.show", Source: source, Bare: true},
+			{Key: "v", Label: "reveal", Target: "redis.key.get", Source: source, Confirm: true},
+		}
 		if got := declared[id].Actions; !reflect.DeepEqual(got, want) {
 			t.Errorf("%s: actions = %+v, want %+v", id, got, want)
 		}

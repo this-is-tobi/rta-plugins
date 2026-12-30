@@ -264,6 +264,10 @@ func unreadReason(err error, command string) string {
 			return "the ACL user may not run " + command
 		case "LOADING":
 			return "the server is still loading its dataset"
+		case "ERR":
+			if said := strings.ToLower(srv.msg); strings.Contains(said, "unknown command") || strings.Contains(said, "unknown subcommand") {
+				return "the server does not have " + command
+			}
 		}
 		head, rest := format.Head(srv.msg, 48)
 		if rest > 0 {

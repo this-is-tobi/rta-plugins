@@ -142,7 +142,8 @@ func TestTheDisclosingCapabilitiesAreWrites(t *testing.T) {
 	want := map[string]plugin.Safety{
 		"redis.overview": plugin.Read, "redis.client.list": plugin.Read, "redis.cluster": plugin.Read,
 		"redis.key.list": plugin.Read, "redis.key.tree": plugin.Read, "redis.memory": plugin.Read,
-		"redis.key.get": plugin.Write, "redis.config.get": plugin.Write, "redis.slowlog": plugin.Write,
+		"redis.key.show": plugin.Read,
+		"redis.key.get":  plugin.Write, "redis.config.get": plugin.Write, "redis.slowlog": plugin.Write,
 	}
 	for _, c := range Plugin().Capabilities {
 		w, ok := want[c.ID]
@@ -161,6 +162,9 @@ func TestTheDisclosingCapabilitiesAreWrites(t *testing.T) {
 		}
 	}
 }
+
+// hangsUp, scripted for a command, is a server that goes away when it is asked.
+const hangsUp = "hangs up"
 
 // fakeServer speaks enough RESP2 to answer scripted commands. Commands are
 // matched on their joined arguments; anything unscripted gets an -ERR.
@@ -205,6 +209,9 @@ func (s *fakeServer) handle(conn stdnet.Conn) {
 		cmd := strings.Join(args, " ")
 		s.seen = append(s.seen, cmd)
 		if ans, ok := s.answers[cmd]; ok {
+			if ans == hangsUp {
+				return
+			}
 			_, _ = conn.Write([]byte(ans))
 			continue
 		}

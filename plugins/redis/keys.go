@@ -17,6 +17,7 @@ import (
 // The keyspace, and the line drawn through it.
 //
 // redis.key.list and redis.key.tree return key names, types and TTLs.
+// redis.key.show adds what the server says about one key: its size, its idle time.
 // redis.key.get returns what a key holds, and it is the only capability here
 // that does — so it is a write, and it needs a grant naming the key.
 //
@@ -67,7 +68,7 @@ func keyListCapability() plugin.Capability {
 			"Never a value: this is the read tier, and redis.key.get is where contents live. " +
 			"Bounded, and it says when it stopped — a listing that quietly ended at a " +
 			"thousand reads exactly like a keyspace with a thousand keys in it.",
-		Actions: revealKey(plugin.ActionRow),
+		Actions: keysOnAKey(plugin.ActionRow),
 		Run: func(ctx context.Context, req plugin.Request) (view.View, error) {
 			return withClient(ctx, req, func(ctx context.Context, c *client) (view.View, error) {
 				return keyListView(ctx, c, req)
@@ -78,12 +79,16 @@ func keyListCapability() plugin.Capability {
 			Help: "how many keys to return"})
 }
 
-// revealKey is the key that shows what the key under the cursor holds, on the
-// two capabilities that show names only. It says what it is about to do in the
-// footer and does it on enter: a value is a session or a token as often as not,
-// and one put on a shared screen by a finger that slipped is not taken back.
-func revealKey(from plugin.ActionSource) []plugin.Action {
-	return []plugin.Action{{Key: "v", Label: "reveal", Target: "redis.key.get", Source: from, Confirm: true}}
+// keysOnAKey are the keys on a key under the cursor, on the two capabilities that show
+// names only. Enter opens its page, which discloses nothing. v shows what it holds, and
+// says what it is about to do in the footer and does it on enter: a value is a session or
+// a token as often as not, and one put on a shared screen by a finger that slipped is not
+// taken back.
+func keysOnAKey(from plugin.ActionSource) []plugin.Action {
+	return []plugin.Action{
+		{Key: "enter", Label: "show", Target: "redis.key.show", Source: from, Bare: true},
+		{Key: "v", Label: "reveal", Target: "redis.key.get", Source: from, Confirm: true},
+	}
 }
 
 // walkEnd is what ended a walk of the keyspace.
@@ -233,7 +238,7 @@ func keyTreeCapability() plugin.Capability {
 			"user:42:session is a hierarchy that only the separator makes visible. This " +
 			"walks a pattern once and draws it, with a count at every level.\n\n" +
 			"Names and counts only, never a value. Same read tier as redis.key.list.",
-		Actions: revealKey(plugin.ActionNode),
+		Actions: keysOnAKey(plugin.ActionNode),
 		Run: func(ctx context.Context, req plugin.Request) (view.View, error) {
 			return withClient(ctx, req, func(ctx context.Context, c *client) (view.View, error) {
 				return keyTreeView(ctx, c, req)
@@ -417,8 +422,8 @@ func keyGetCapability() plugin.Capability {
 			"with the consumer groups that read it — bounded, and it says when it stopped.\n\n" +
 			"**What it holds comes back as stored, on every surface** — the field values of a hash or a " +
 			"stream and a collection's members included, none of it masked, and an agent holding a grant for " +
-			"the key has it in its context from then on. The read tier — redis.key.list and " +
-			"redis.key.tree — shows names, types and TTLs instead, which is usually the question " +
+			"the key has it in its context from then on. The read tier — redis.key.list, redis.key.tree " +
+			"and redis.key.show — shows names, types, sizes and TTLs instead, which is usually the question " +
 			"and costs none of this.\n\n" +
 			"A value that is not text, a compressed page or a serialised object, is written in " +
 			"double quotes with every byte that is no character of a text spelled out, as in " +
@@ -433,22 +438,23 @@ func keyGetCapability() plugin.Capability {
 		Run: func(ctx context.Context, req plugin.Request) (view.View, error) {
 			return withClient(ctx, req, func(ctx context.Context, c *client) (view.View, error) {
 				v, err := keyGetView(ctx, c, req)
-				return v, keyDrawing(ctx, c, req).Answer(err, req)
+				return v, keyDrawing(ctx, c, req, "redis.key.get").Answer(err, req)
 			})
 		},
 	}, plugin.Field{Name: "key", Type: plugin.String, Positional: true, Required: true,
 		Help: "the exact key to read"})
 }
 
-// keyDrawing answers redis.key.get's refusal that the server holds no key by
-// the name it was given, when the name is a list's drawing of a key the server
-// does hold, with the call on that key (plugin.Drawing).
+// keyDrawing answers the refusal of capability id, redis.key.get or redis.key.show, that
+// the server holds no key by the name it was given, when the name is a list's drawing of
+// a key the server does hold, with the call on that key (plugin.Drawing).
 //
 // The look is EXISTS on the key the drawing decodes to, which the call never
 // named. It tells the caller nothing new: redis.key.list shows every key's
-// name at the read tier, with no grant, and the call it hands over needs the
-// grant naming that key the call on the drawing needed for its own.
-func keyDrawing(ctx context.Context, c *client, req plugin.Request) plugin.Drawing {
+// name at the read tier, with no grant, and the call it hands over to
+// redis.key.get needs the grant naming that key the call on the drawing needed
+// for its own.
+func keyDrawing(ctx context.Context, c *client, req plugin.Request, id string) plugin.Drawing {
 	return plugin.Drawing{
 		Code: "redis.key.notfound", Input: "key", What: "key",
 		Exists: func(name string) bool {
@@ -456,7 +462,7 @@ func keyDrawing(ctx context.Context, c *client, req plugin.Request) plugin.Drawi
 			return err == nil && r.num > 0
 		},
 		Retry: func(name string) string {
-			return c.sf.Call("redis.key.get",
+			return c.sf.Call(id,
 				append([]plugin.Arg{{Name: "key", Value: name, Positional: true}}, reachArgs(req)...)...)
 		},
 	}
@@ -480,10 +486,7 @@ func keyGetView(ctx context.Context, c *client, req plugin.Request) (view.View, 
 	var value string
 	switch typ.text() {
 	case "none":
-		return nil, view.Errorf("redis.key.notfound", "no key %s on %s", quotedName(key), c.reached).
-			WithHint("`" + c.sf.Call("redis.key.list", append([]plugin.Arg{
-				{Name: "pattern", Value: plugin.Placeholder("pattern"), Positional: true}}, reachArgs(req)...)...) +
-				"` shows what exists").WithInput("key")
+		return nil, noKey(c, req, key)
 	case "string":
 		r, err := c.do(ctx, "GET", key)
 		if err != nil {
@@ -536,6 +539,14 @@ func keyGetView(ctx context.Context, c *client, req plugin.Request) (view.View, 
 	}
 	pairs = append(pairs, valueLine("value", value))
 	return view.KeyValue{Pairs: pairs}, nil
+}
+
+// noKey is the refusal of a key the server does not hold.
+func noKey(c *client, req plugin.Request, key string) *view.Error {
+	return view.Errorf("redis.key.notfound", "no key %s on %s", quotedName(key), c.reached).
+		WithHint("`" + c.sf.Call("redis.key.list", append([]plugin.Arg{
+			{Name: "pattern", Value: plugin.Placeholder("pattern"), Positional: true}}, reachArgs(req)...)...) +
+			"` shows what exists").WithInput("key")
 }
 
 // valueLine is the line of a stored value, a key's own or a field's: the text
