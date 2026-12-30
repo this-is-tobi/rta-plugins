@@ -32,14 +32,17 @@ import (
 // node are few, and a node that is gone has every one of its pods not ready for the same reason.
 const nodePodsShown = 10
 
-func nodeShowCapability() plugin.Capability {
+// onPods is the keys on the pods that a section of a page lists, which are those of the list
+// of pods.
+func onPods(section string) []plugin.Action {
 	pod := map[string]string{"pod": "pod", "namespace": "namespace"}
-	onPods := func(section string) []plugin.Action {
-		return []plugin.Action{
-			{Key: "enter", Label: "show", Target: "kube.pod.show", Source: plugin.ActionRow, Bare: true, Seed: pod, Section: section},
-			{Key: "L", Label: "log", Target: "kube.log.get", Source: plugin.ActionRow, Bare: true, Seed: pod, Section: section},
-		}
+	return []plugin.Action{
+		{Key: "enter", Label: "show", Target: "kube.pod.show", Source: plugin.ActionRow, Bare: true, Seed: pod, Section: section},
+		{Key: "L", Label: "log", Target: "kube.log.get", Source: plugin.ActionRow, Bare: true, Seed: pod, Section: section},
 	}
+}
+
+func nodeShowCapability() plugin.Capability {
 	return cap(plugin.Capability{
 		ID:       "kube.node.show",
 		Title:    "Node",

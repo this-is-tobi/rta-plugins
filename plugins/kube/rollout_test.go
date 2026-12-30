@@ -80,12 +80,12 @@ func TestARestartIsAskedForAndSaysWhereToWatchIt(t *testing.T) {
 		pods, how, see string
 	}{
 		{"deployment", webServing, "2/3 ready", "a few at a time (RollingUpdate, maxUnavailable 25%, maxSurge 1)",
-			"`rta kube workload list --namespace shop --context homelab` shows how many of its pods are updated"},
+			"`rta kube workload show web --kind deployment --namespace shop --context homelab` shows how many of its pods are updated"},
 		{"statefulset", dbServing, "3/3 ready", "one at a time, from the last (RollingUpdate)",
-			"`rta kube workload list --namespace shop --context homelab` shows"},
+			"`rta kube workload show web --kind statefulset --namespace shop --context homelab` shows"},
 		{"daemonset", `{"spec":{"updateStrategy":{"type":"RollingUpdate","rollingUpdate":{"maxUnavailable":1,"maxSurge":0}}},` +
 			`"status":{"desiredNumberScheduled":5,"numberReady":4}}`, "4/5 ready", "a few at a time (RollingUpdate, maxUnavailable 1, maxSurge 0)",
-			"`rta kube workload list --namespace shop --context homelab` shows"},
+			"`rta kube workload show web --kind daemonset --namespace shop --context homelab` shows"},
 	} {
 		k := newVerbKubectl(t).says(t, "get", tc.found).says(t, "rollout", "restarted\n")
 		v, err := restart(t, plugin.SurfaceCLI, false, with(webDeployment, "kind", tc.kind, "context", "homelab"))
@@ -284,7 +284,7 @@ func TestARestartWithNoAnswerIsLookedAtBeforeItIsMadeAgain(t *testing.T) {
 		if err == nil {
 			t.Fatalf("%s: it was restarted", name)
 		}
-		if verr := asViewError(t, err); !strings.Contains(verr.Hint, "it may have been taken: look before asking again — `kube_workload_list {\"namespace\":[\"shop\"]}`") {
+		if verr := asViewError(t, err); !strings.Contains(verr.Hint, "it may have been taken: look before asking again — `kube_workload_show {\"kind\":\"deployment\",\"name\":\"web\",\"namespace\":\"shop\"}`") {
 			t.Errorf("%s: %s: %s\n  %s", name, verr.Code, verr.Message, verr.Hint)
 		}
 	}

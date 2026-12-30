@@ -240,7 +240,9 @@ func (c restartCall) how(desired int) string {
 
 // progress is the call that shows how far the rollout is.
 func (c restartCall) progress() string {
-	return callIn(c.selection, "kube.workload.list") + " shows how many of its pods are updated"
+	args := append([]plugin.Arg{{Name: "name", Value: c.name, Positional: true}, {Name: "kind", Value: c.kind},
+		{Name: "namespace", Value: c.Namespace}}, c.reach...)
+	return "`" + c.sf.Call("kube.workload.show", args...) + "` shows how many of its pods are updated"
 }
 
 // unread is the failure of reading the workload, for whoever can act on it.

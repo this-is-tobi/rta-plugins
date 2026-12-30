@@ -763,3 +763,27 @@ func TestAWorkloadShowGrantCoversEveryReadOfThePage(t *testing.T) {
 		}
 	}
 }
+
+// Every section of the overview that lists pods opens the page of one, as a list of them
+// does: that is where the reason of the row is told in full.
+func TestAPodIsShownFromEachSectionOfTheOverviewThatListsThem(t *testing.T) {
+	actions := capabilityNamed(t, "kube.overview").Actions
+	pod := map[string]string{"pod": "pod", "namespace": "namespace"}
+	for _, section := range []string{"pods", "restarts", "failed", "starting"} {
+		for _, want := range []plugin.Action{
+			{Key: "enter", Label: "show", Target: "kube.pod.show", Source: plugin.ActionRow, Bare: true, Seed: pod, Section: section},
+			{Key: "L", Label: "log", Target: "kube.log.get", Source: plugin.ActionRow, Bare: true, Seed: pod, Section: section},
+		} {
+			if !slices.ContainsFunc(actions, func(a plugin.Action) bool { return reflect.DeepEqual(a, want) }) {
+				t.Errorf("the overview has no key %s on its section %s", want.Key, section)
+			}
+		}
+	}
+	for name, table := range map[string]view.Table{"why": podTrouble(nil, view.GradeFail, time.Now()), "restarts": podTable(nil, true)} {
+		for _, column := range []string{"pod", "namespace"} {
+			if columnNamed(table.Columns, column) < 0 {
+				t.Errorf("a row of the table of %s has no %s", name, column)
+			}
+		}
+	}
+}
