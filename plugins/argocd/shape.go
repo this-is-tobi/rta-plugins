@@ -14,7 +14,8 @@ import (
 // one forgotten here, is then hidden rather than shown. What people put a password
 // in is left out by intention: a parameter's value, the Helm values in both their
 // writings, a patch, a plugin's or a jsonnet's variable, a label or an annotation
-// for every resource, and the manifests and the info of an operation.
+// for every resource, the manifests and the info of an operation, and whatever a
+// generator makes an application from.
 type shape map[string]shape
 
 const anyKey = "*"
@@ -169,4 +170,66 @@ var (
 
 	answeredRepository = keys("repo name type project insecure insecureIgnoreHostKey enableLfs enableOCI inheritedCreds "+
 		"forceHttpBasicAuth insecureOCIForceHttp useAzureWorkloadIdentity depth", shape{"connectionState": connection})
+)
+
+// shapes are the kinds that are Argo CD's own.
+var shapes = map[string]shape{
+	"Application": application,
+	"AppProject": keys("apiVersion kind", shape{"metadata": metadata, "spec": keys("description permitOnlyProjectScopedClusters sourceNamespaces "+
+		"sourceRepos", shape{
+		"clusterResourceBlacklist":   resource,
+		"clusterResourceWhitelist":   resource,
+		"namespaceResourceBlacklist": resource,
+		"namespaceResourceWhitelist": resource,
+		"destinations":               destinedFor,
+		"destinationServiceAccounts": keys("defaultServiceAccount namespace server", nil),
+		"orphanedResources":          keys("warn", shape{"ignore": resource}),
+		"roles":                      keys("name description groups policies", nil),
+		"signatureKeys":              keys("keyID", nil),
+		"syncWindows": keys("kind schedule duration timeZone applications namespaces clusters manualSync andOperator syncOverrun "+
+			"description", nil),
+	})}),
+	"ApplicationSet": keys("apiVersion kind", shape{"metadata": metadata, "spec": keys("goTemplate goTemplateOptions applyNestedSelectors",
+		shape{
+			"generators":                   generator,
+			"template":                     generated,
+			"ignoreApplicationDifferences": ignored,
+			"preservedFields":              keys("annotations labels", nil),
+			"strategy": keys("type deletionOrder", shape{"rollingSync": {
+				"steps": keys("maxUpdate", shape{"matchExpressions": keys("key operator values", nil)})}}),
+			"syncPolicy": keys("applicationsSync preserveResourcesOnDeletion", nil),
+		})}),
+}
+
+var (
+	// generated is what a generator makes an application of.
+	generated = shape{"metadata": metadata, "spec": applicationSpec}
+
+	selector = shape{"matchLabels": labels, "matchExpressions": keys("key operator values", nil)}
+
+	// generator is one of an ApplicationSet's, of which some have others inside. The
+	// elements of a list and the values each may add are not in it: they are what the
+	// parameters of an application are made of. Nor is what asks a forge.
+	generator = func() shape {
+		var (
+			files = keys("path exclude", nil)
+			git   = keys("repoURL revision requeueAfterSeconds pathParamPrefix", shape{
+				"directories": files, "files": files, "template": generated})
+			out = shape{
+				"list":     {"template": generated},
+				"clusters": keys("flatList", shape{"selector": selector, "template": generated}),
+				"git":      git,
+				"oci":      git,
+				"clusterDecisionResource": keys("configMapRef name requeueAfterSeconds", shape{
+					"labelSelector": selector, "template": generated}),
+				"plugin":      keys("requeueAfterSeconds", shape{"configMapRef": keys("name", nil), "template": generated}),
+				"scmProvider": keys("cloneProtocol requeueAfterSeconds", shape{"template": generated}),
+				"pullRequest": keys("requeueAfterSeconds", shape{"template": generated}),
+				"selector":    selector,
+			}
+		)
+		out["matrix"] = shape{"generators": out, "template": generated}
+		out["merge"] = keys("mergeKeys", shape{"generators": out, "template": generated})
+		return out
+	}()
 )

@@ -1,11 +1,12 @@
 // Command rta-plugin-argocd reads Argo CD the way an operator, or an agent
 // working beside one, needs to while debugging a deployment: which applications
-// are out of sync or unhealthy, and why. The kube plugin says what runs; this one
-// says what should.
+// are out of sync or unhealthy, why, and what a sync would change. The kube plugin
+// says what runs; this one says what should.
 //
 // # What it changes
 //
-// Nothing.
+// Nothing. argocd.app.diff is classed write, and behind a grant naming the
+// application, for what a manifest can disclose.
 //
 // # What it acts as
 //
@@ -53,7 +54,7 @@ var version = "dev"
 func Plugin() plugin.Plugin {
 	return plugin.Plugin{
 		Name:    "argocd",
-		Summary: "Argo CD: what is out of sync or unhealthy and why, clusters, repositories",
+		Summary: "Argo CD: what is out of sync or unhealthy and why, clusters, repositories; diff behind a grant",
 		Version: version,
 		Capabilities: []plugin.Capability{
 			overviewCapability(),
@@ -62,6 +63,7 @@ func Plugin() plugin.Plugin {
 			resourceListCapability(),
 			clusterListCapability(),
 			repoListCapability(),
+			appDiffCapability(),
 		},
 	}
 }
@@ -105,10 +107,11 @@ func onlyUnhealthy() []plugin.Toggle {
 }
 
 // appKeys are what a list of applications, and the page of one, do with an
-// application: its resources.
+// application: its resources, and what a sync would change.
 func appKeys(source plugin.ActionSource) []plugin.Action {
 	return []plugin.Action{
 		{Key: "o", Label: "resources", Target: "argocd.resource.list", Source: source, Bare: true},
+		{Key: "d", Label: "diff", Target: "argocd.app.diff", Source: source, Bare: true},
 	}
 }
 

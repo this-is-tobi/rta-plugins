@@ -45,7 +45,7 @@ func parametersOf(values ...string) fields {
 func answersOf(t *testing.T, app fields) map[string]string {
 	t.Helper()
 	one := quoted(t, app)
-	return map[string]string{"/v1/applications/shop": one}
+	return map[string]string{"/v1/applications/shop": one, "/v1/applications/shop/managed-resources": `{}`}
 }
 
 // everyWord is all that is said of an application by the capabilities that take

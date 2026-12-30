@@ -16,7 +16,9 @@ import (
 )
 
 func TestConformance(t *testing.T) {
-	sdktest.Check(t, Plugin(), sdktest.WithInputs(conformanceInputs), sdktest.WithSource("."))
+	sdktest.Check(t, Plugin(), sdktest.WithInputs(conformanceInputs), sdktest.WithSource("."),
+		sdktest.Skip(sdktest.RuleRedaction, "argocd.app.diff",
+			"a text, in which the values of a Secret are replaced before it is written; what is left is why it is behind a grant"))
 }
 
 func conformanceInputs(dir string) map[string]map[string]any {
@@ -32,6 +34,7 @@ func conformanceInputs(dir string) map[string]map[string]any {
 		"argocd.resource.list": conn(map[string]any{"app": "shop"}),
 		"argocd.cluster.list":  conn(map[string]any{}),
 		"argocd.repo.list":     conn(map[string]any{}),
+		"argocd.app.diff":      conn(map[string]any{"app": "shop"}),
 	}
 }
 
@@ -228,4 +231,18 @@ func declared(t *testing.T, id string) plugin.Capability {
 		t.Fatalf("no capability %s", id)
 	}
 	return c
+}
+
+// What opens a manifest is held to a grant naming
+// the one application.
+func TestWhatDisclosesNeedsAGrantNamingTheApplication(t *testing.T) {
+	gated := map[string]bool{"argocd.app.diff": true}
+	for _, c := range Plugin().Capabilities {
+		if gated[c.ID] != (c.Safety == plugin.Write && c.NeedsGrant && c.Scope == "app") {
+			t.Errorf("%s is %s, with a grant %v on %q", c.ID, c.Safety, c.NeedsGrant, c.Scope)
+		}
+		if !c.NoPreview {
+			t.Errorf("%s runs unasked on a dashboard", c.ID)
+		}
+	}
 }
