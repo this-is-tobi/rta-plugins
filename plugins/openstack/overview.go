@@ -45,8 +45,8 @@ func overviewCapability() plugin.Capability {
 	})
 }
 
-// erroredKeys are what is done to a server in ERROR: it is stopped, or power-cycled. Not
-// started, which only a stopped one is.
+// erroredKeys are the page of a server in ERROR and what is done to one: it is stopped, or
+// power-cycled. Not started, which only a stopped one is.
 //
 // The restart opens its form and does not ask in a line: the soft reboot that a line would
 // ask about is refused by a server that is not running, so there is a box to tick first.
@@ -57,7 +57,7 @@ func erroredKeys() []plugin.Action {
 	for i := range keys {
 		keys[i].Section = "servers"
 	}
-	return keys
+	return append([]plugin.Action{showServer("servers")}, keys...)
 }
 
 func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {

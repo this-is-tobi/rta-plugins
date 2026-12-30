@@ -35,6 +35,7 @@ func conformanceInputs(dir string) map[string]map[string]any {
 		"openstack.volume.list":     conn(),
 		"openstack.secgroup.list":   conn(),
 		"openstack.floatingip.list": conn(),
+		"openstack.server.show":     with(conn(), "server", "web-1"),
 		"openstack.server.start":    with(conn(), "server", "web-1"),
 		"openstack.server.stop":     with(conn(), "server", "web-1"),
 		"openstack.server.restart":  with(conn(), "server", "web-1"),
@@ -64,6 +65,8 @@ type fakeCloud struct {
 	project string
 	codes   map[string]int
 	sent    []string
+	// imageless is a cloud whose catalog has no image service.
+	imageless bool
 	// paged answers a path by what it was asked, for a list that comes in pages.
 	paged map[string]func(url.Values) string
 }
@@ -78,9 +81,14 @@ func newFakeCloud(t *testing.T, routes map[string]string) *fakeCloud {
 			w.Header().Set("X-Subject-Token", fakeToken)
 			w.WriteHeader(http.StatusCreated)
 			base := "http://" + r.Host
+			images := `{"type":"image","endpoints":[{"interface":"public","region_id":"RegionOne","url":"` + base + `/image"}]},`
+			if f.imageless {
+				images = ""
+			}
 			_, _ = w.Write([]byte(`{"token":{"project":{"id":"p1","name":"` + f.project + `"},"catalog":[
 				{"type":"compute","endpoints":[{"interface":"public","region_id":"RegionOne","url":"` + base + `/compute/v2.1"}]},
 				{"type":"network","endpoints":[{"interface":"public","region_id":"RegionOne","url":"` + base + `/network"}]},
+				` + images + `
 				{"type":"volumev3","endpoints":[{"interface":"public","region_id":"RegionOne","url":"` + base + `/volume/v3/p1"}]}]}}`))
 			return
 		}

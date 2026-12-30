@@ -107,7 +107,7 @@ func TestAServerIsActedOnFromItsRowInTheProjectAndRegionTheRowSays(t *testing.T)
 			t.Errorf("%s on a row of %s sent %q, want %q", tc.key, tc.list, f.sent, want)
 		}
 	}
-	if got := slices.Sorted(maps.Keys(actionsOf(t, "openstack.overview"))); !slices.Equal(got, []string{"R", "X"}) {
+	if got := slices.Sorted(maps.Keys(actionsOf(t, "openstack.overview"))); !slices.Equal(got, []string{"R", "X", "enter"}) {
 		t.Errorf("a server in ERROR has the keys %v, and start is refused by one that is not stopped", got)
 	}
 }

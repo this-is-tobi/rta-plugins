@@ -150,6 +150,11 @@ func serverRestartCapability() plugin.Capability {
 			Help: "power-cycle rather than ask the guest — for one that does not answer"}}, placeFields()...)...)
 }
 
+func unnamedServer(req plugin.Request) *view.Error {
+	return view.Errorf("openstack.server.missing", "no server named").
+		WithHint(listsThem(req, serverList)).WithInput("server")
+}
+
 // serverAction is the Run of one server action. A dry run checks the inputs
 // and goes no further: authenticating to look the server up is already a
 // request to the cloud.
@@ -157,8 +162,7 @@ func serverAction(action, verb, doing string) func(context.Context, plugin.Reque
 	return func(ctx context.Context, req plugin.Request) (view.View, error) {
 		ref := strings.TrimSpace(req.String("server"))
 		if ref == "" {
-			return nil, view.Errorf("openstack.server.missing", "no server named").
-				WithHint(listsThem(req, serverList)).WithInput("server")
+			return nil, unnamedServer(req)
 		}
 		hard := action == "reboot" && req.Bool("hard")
 		if req.DryRun {
