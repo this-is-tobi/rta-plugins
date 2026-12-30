@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.1.2](https://github.com/this-is-tobi/rta-plugins/compare/plugins/argocd/v0.1.1...plugins/argocd/v0.1.2) (2026-12-30)
+
+
+### Bug Fixes
+
+* **argocd:** a Secret written as YAML with a tag or an anchor is hidden in a diff ([a96cee0](https://github.com/this-is-tobi/rta-plugins/commit/a96cee015f0871302e7fec859ed7daf00e041307))
+* **argocd:** an agent is not given the value of a manifest that was refused ([68008ef](https://github.com/this-is-tobi/rta-plugins/commit/68008efd1ff6de0a64eeed0eac0c2b29aabf1e78))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.95.0 ([389ed1e](https://github.com/this-is-tobi/rta-plugins/commit/389ed1e9d3e3817fcdb78fe607e224e5582a7c3a))
+
 ## [0.1.1](https://github.com/this-is-tobi/rta-plugins/compare/plugins/argocd/v0.1.0...plugins/argocd/v0.1.1) (2026-12-30)
 
 

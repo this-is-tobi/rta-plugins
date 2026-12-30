@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.20.13](https://github.com/this-is-tobi/rta-plugins/compare/plugins/s3/v0.20.12...plugins/s3/v0.20.13) (2026-12-30)
+
+
+### Dependencies
+
+* every plugin builds against rta v0.95.0 ([389ed1e](https://github.com/this-is-tobi/rta-plugins/commit/389ed1e9d3e3817fcdb78fe607e224e5582a7c3a))
+
 ## [0.20.12](https://github.com/this-is-tobi/rta-plugins/compare/plugins/s3/v0.20.11...plugins/s3/v0.20.12) (2026-12-30)
 
 

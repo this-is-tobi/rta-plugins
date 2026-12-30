@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.16.2](https://github.com/this-is-tobi/rta-plugins/compare/plugins/docker/v0.16.1...plugins/docker/v0.16.2) (2026-12-30)
+
+
+### Dependencies
+
+* every plugin builds against rta v0.95.0 ([389ed1e](https://github.com/this-is-tobi/rta-plugins/commit/389ed1e9d3e3817fcdb78fe607e224e5582a7c3a))
+
 ## [0.16.1](https://github.com/this-is-tobi/rta-plugins/compare/plugins/docker/v0.16.0...plugins/docker/v0.16.1) (2026-12-30)
 
 
