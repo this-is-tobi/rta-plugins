@@ -340,7 +340,7 @@ Each job of the pipeline (its latest try), in stage order, with its status, how 
 
 ## gitlab.project.list
 
-The projects `group` holds, its subgroups' included, or — without `group` — those the token's user is a member of. Archived projects are listed and say so.
+The projects `group` holds, its subgroups' included, or — without `group` — those the token's user is a member of. Archived projects are listed and say so beside their visibility. enter on one opens its overview.
 
 | Field                 | Value                                                                                                                                                                                                                                                                                                                                                                      |
 |-----------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
@@ -359,6 +359,7 @@ The projects `group` holds, its subgroups' included, or — without `group` — 
 | input:tls-server-name | string, group tls, local (never offered to MCP callers), from config plugins.gitlab.tls-server-name — name the server's certificate is checked for, in place of the host the call reaches — an https:// URL only                                                                                                                                                           |
 | input:token           | secret, group credentials, local (never offered to MCP callers), from $RTA_GITLAB_TOKEN, or glab's login once \`rta login gitlab\` has turned it on — a token with the read_api scope, or api to retry and cancel; without one, public projects only                                                                                                                       |
 | set a key             | rta config set plugins.gitlab.group                                                                                                                                                                                                                                                                                                                                        |
+| action:enter          | overview → gitlab.overview, from the row, without a form, project read from "Project"                                                                                                                                                                                                                                                                                      |
 | dashboard             | not on the automatic dashboard — it declines to run unasked; \`rta dashboard add gitlab.project.list\`, or + on it in the TUI, puts it there, re-run every 30s                                                                                                                                                                                                             |
 
 ## gitlab.release.list

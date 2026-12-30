@@ -643,6 +643,8 @@ func TestEveryListOpensItsRowsDetail(t *testing.T) {
 			{Key: "R", Label: "retry pipeline", Target: "gitlab.pipeline.retry", Source: plugin.ActionRow, Confirm: true},
 			{Key: "X", Label: "cancel pipeline", Target: "gitlab.pipeline.cancel", Source: plugin.ActionRow, Confirm: true}},
 		"gitlab.release.list": {{Key: "enter", Label: "show", Target: "gitlab.release.show", Source: plugin.ActionRow, Bare: true}},
+		"gitlab.project.list": {{Key: "enter", Label: "overview", Target: "gitlab.overview", Source: plugin.ActionRow, Bare: true,
+			Seed: map[string]string{"project": "Project"}}},
 	}
 	for _, c := range Plugin().Capabilities {
 		w, listed := want[c.ID]
@@ -656,6 +658,24 @@ func TestEveryListOpensItsRowsDetail(t *testing.T) {
 	}
 	if len(want) > 0 {
 		t.Errorf("no such capabilities: %v", want)
+	}
+}
+
+// The first column is what enter hands on and what an agent copies, so it holds the path
+// and nothing beside it: "g/old (archived)" is a project the instance does not have.
+func TestAnArchivedProjectIsNamedAsItIs(t *testing.T) {
+	srv := fakeGitLab(t, map[string]string{
+		"/projects": `[{"path_with_namespace":"g/old","visibility":"public","archived":true},{"path_with_namespace":"g/p","visibility":"private"}]`,
+	})
+	v, err := run(t, "gitlab.project.list", map[string]any{"url": srv.URL, "token": fakeToken})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range [][2]string{{"g/old", "public, archived"}, {"g/p", "private"}} {
+		row := v.(view.Table).Rows[i]
+		if got := [2]string{row[0], row[1]}; got != want {
+			t.Errorf("row %d = %q, want %q", i, got, want)
+		}
 	}
 }
 

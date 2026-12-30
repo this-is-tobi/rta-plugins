@@ -144,9 +144,11 @@ func repoListCapability() plugin.Capability {
 		Examples: []plugin.Example{{Title: "an organization's repositories", Inputs: map[string]any{"owner": "kubernetes"}}},
 		Description: "The repositories `owner` holds — an organization's, including the private ones the token " +
 			"can read, or a user's — or, without `owner`, the token's own. Archived repositories are listed " +
-			"and say so.",
+			"and say so beside their visibility. enter on one opens its overview.",
 		Agent: "Repositories of `owner` (an org or a user), or of the token's user when omitted, newest push first.",
 		Run:   runRepoList,
+		Actions: []plugin.Action{{Key: "enter", Label: "overview", Target: "github.overview", Source: plugin.ActionRow,
+			Bare: true, Seed: map[string]string{"repo": "Repository"}}},
 	},
 		plugin.Field{Name: "owner", Type: plugin.String, Config: "owner", Default: "",
 			Help: "the organization or user whose repositories to list — the token's own when omitted"},
@@ -194,11 +196,12 @@ func runRepoList(ctx context.Context, req plugin.Request) (view.View, error) {
 			{Name: "Default branch", Priority: 3}, {Name: "Language", Priority: 4},
 			{Name: "Open issues + PRs", Kind: view.KindNumber, Priority: 2}, timeCol("Pushed")}}
 		for _, r := range repos {
-			name := r.FullName
+			// Beside the visibility and not the name, which enter hands on and an agent copies.
+			seen := visibility(r)
 			if r.Archived {
-				name += " (archived)"
+				seen += ", archived"
 			}
-			t.Add(view.Plain(name), view.Plain(visibility(r)), view.Plain(r.DefaultBranch), view.Plain(r.Language),
+			t.Add(view.Plain(r.FullName), view.Plain(seen), view.Plain(r.DefaultBranch), view.Plain(r.Language),
 				view.Count(r.OpenIssues), stampCell(r.PushedAt))
 		}
 		if more {
