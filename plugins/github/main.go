@@ -20,7 +20,9 @@
 // token scoped to the repositories it should read, with read-only Metadata,
 // Issues and Pull requests, and Actions read-only too unless runs are to be
 // retried or cancelled, which needs it read and write. That is enough for the
-// overview, your own pull requests included. Their checks are the one thing of a
+// overview, your own pull requests included, but for one line: the releases of a
+// private repository need read-only Contents, which is its code as well, and so do
+// the two capabilities that read them. Their checks are the one thing of a
 // private repository no fine-grained token can be allowed to read, and the
 // overview says so in their place. No token at all reads public repositories, at
 // the sixty requests an hour GitHub allows an address without one.

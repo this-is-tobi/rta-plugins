@@ -355,13 +355,13 @@ func TestALineThatCouldNotBeReadIsNeverOK(t *testing.T) {
 }
 
 // A server that refuses the query keeps a tile that is what it was without it,
-// and the line of your pull requests says so in no colour: an older GitHub
-// Enterprise Server refuses it at every refresh, and nobody can repair that.
+// and the lines of your pull requests and of the release say so in no colour: an
+// older GitHub Enterprise Server refuses it at every refresh, and nobody can repair that.
 func TestATileWhoseQueryIsRefusedStaysGreen(t *testing.T) {
 	g := healthyMorning(t)
 	g.graphql = `{"errors":[{"message":"Field 'mergeStateStatus' doesn't exist on type 'PullRequest'"}]}`
 	wantLines(t, "a refused query", g.tile(nil), "status: ok [ok]", "main: ok [ok]", "reviews: none",
-		"my PRs: could not be read [plain]")
+		"my PRs: could not be read [plain]", "release: could not be read [plain]")
 }
 
 // An archived repository is a state somebody chose: said, and nothing to act on.

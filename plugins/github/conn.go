@@ -343,8 +343,8 @@ func (s *session) classifyStatus(resp *http.Response, body []byte) *view.Error {
 			WithHint("the run's state does not allow it: " + sf.CapabilityName("github.run.show") + " says how far it is")
 	case code == http.StatusForbidden:
 		return view.Errorf("github.denied", "the token may not read this: %s", detail).
-			WithHint("a fine-grained token needs read access to Metadata, Issues, Pull requests and Actions " +
-				"on this repository; an organization may also require it to be approved")
+			WithHint("a fine-grained token needs read access to " + permissionFor(resp.Request.URL.Path) +
+				" on this repository; an organization may also require it to be approved")
 	case code == http.StatusGone:
 		return view.Errorf("github.gone", "%s says it is gone: %s", s.reached(), detail).
 			WithHint("GitHub answers 410 for an issue that was deleted, and for any issue of a repository " +
@@ -358,6 +358,28 @@ func (s *session) classifyStatus(resp *http.Response, body []byte) *view.Error {
 	}
 	return view.Errorf("github.request.failed", "%s returned %d: %s", s.reached(), resp.StatusCode, detail).
 		WithHint(sf.SettingsHint("github.overview"))
+}
+
+// permissionFor is what a fine-grained token needs to read the address path, by
+// GitHub's own table (docs.github.com, "Permissions required for fine-grained
+// personal access tokens"), and all that anything here reads where the path does not
+// say. The kind is what follows owner/name, so a repository called releases is no
+// release.
+func permissionFor(path string) string {
+	_, in, _ := strings.Cut(path, "/repos/")
+	if parts := strings.SplitN(in, "/", 4); len(parts) > 2 {
+		switch parts[2] {
+		case "releases", "commits":
+			return "Contents"
+		case "actions":
+			return "Actions"
+		case "issues":
+			return "Issues"
+		case "pulls":
+			return "Pull requests"
+		}
+	}
+	return "Metadata, Issues, Pull requests and Actions, and to Contents for the releases,"
 }
 
 // spent is a request refused because a budget is used up, from the headers
