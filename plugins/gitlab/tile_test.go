@@ -388,9 +388,9 @@ func TestATileWithoutATokenSaysWhatOneAdds(t *testing.T) {
 	g := healthyMorning(t)
 	g.token = ""
 	wantLines(t, "anonymous", g.tile(map[string]any{"token": ""}), "status: ok [ok]", "main: ok [ok]",
-		"account: anonymous, a token shows what waits on you [plain]")
+		"account: anonymous, sign in to see what waits on you [plain]")
 
 	g.routes[openMRsKey] = reply{body: listBody(glMR(7, "g/p", "fix the probe", false)), total: "1"}
 	wantLines(t, "anonymous, one open", g.tile(map[string]any{"token": ""}), "status: ok [ok]", "main: ok [ok]",
-		"open: 1 merge request, 0 issues", "account: anonymous, a token shows what waits on you [plain]")
+		"open: 1 merge request, 0 issues", "account: anonymous, sign in to see what waits on you [plain]")
 }

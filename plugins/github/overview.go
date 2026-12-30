@@ -173,7 +173,7 @@ func runOverview(ctx context.Context, req plugin.Request) (view.View, error) {
 		if !req.Bool("detail") {
 			m.readBudget(ctx)
 			if s.token == "" {
-				return m.summary(view.Pair{Key: "account", Value: "anonymous, a token shows what waits on you",
+				return m.summary(view.Pair{Key: "account", Value: "anonymous, sign in to see what waits on you",
 					Status: view.GradePlain}), nil
 			}
 			return m.summary(), nil
