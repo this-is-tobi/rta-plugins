@@ -74,6 +74,7 @@ func Plugin() plugin.Plugin {
 			pipelineShowCapability(),
 			logGetCapability(),
 			releaseListCapability(),
+			releaseShowCapability(),
 			pipelineRetryCapability(),
 			pipelineCancelCapability(),
 			jobRetryCapability(),
