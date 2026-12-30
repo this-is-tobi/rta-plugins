@@ -416,12 +416,12 @@ func TestATileWithoutATokenSaysWhatOneAdds(t *testing.T) {
 	g := healthyMorning(t)
 	g.token = ""
 	wantLines(t, "anonymous", g.tile(map[string]any{"token": ""}), "status: ok [ok]", "main: ok [ok]",
-		"account: anonymous, a token shows what waits on you [plain]")
+		"account: anonymous, sign in to see what waits on you [plain]")
 
 	g.searches[openPRsQ] = searchBody(1, ghIssue(7, "o/r", "fix the probe"))
 	g.routes["/repos/o/r"] = `{"full_name":"o/r","default_branch":"main","open_issues_count":1}`
 	wantLines(t, "anonymous, one open", g.tile(map[string]any{"token": ""}), "status: ok [ok]", "main: ok [ok]",
-		"open: 1 pull request, 0 issues", "account: anonymous, a token shows what waits on you [plain]")
+		"open: 1 pull request, 0 issues", "account: anonymous, sign in to see what waits on you [plain]")
 }
 
 // A name, a title and a branch are other people's text, and one that begins with
