@@ -101,7 +101,7 @@ func TestOnlyTheListsOfObjectsTheOverviewAndTheFilteredReadsTakeAListOfNamespace
 		case plugin.StringSlice:
 			got = append(got, c.ID)
 		case plugin.String:
-			if !slices.Contains([]string{"kube.log.get", "kube.pod.show", "kube.workload.show", "kube.rollout.restart", "kube.serviceaccount.provision", "kube.serviceaccount.revoke"}, c.ID) {
+			if !slices.Contains([]string{"kube.log.get", "kube.pod.show", "kube.workload.show", "kube.service.show", "kube.rollout.restart", "kube.serviceaccount.provision", "kube.serviceaccount.revoke"}, c.ID) {
 				t.Errorf("%s takes the namespace as one text, and is not one of those that act on one object", c.ID)
 			}
 		}
