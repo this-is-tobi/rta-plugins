@@ -17,6 +17,7 @@ var (
 	computeTypes = []string{"compute"}
 	networkTypes = []string{"network"}
 	volumeTypes  = []string{"block-storage", "volumev3", "volume"}
+	imageTypes   = []string{"image"}
 )
 
 // stamp is a time as OpenStack writes them: Nova with a zone, Cinder and
@@ -92,6 +93,9 @@ type serverRep struct {
 	Flavor struct {
 		OriginalName string `json:"original_name"`
 		ID           string `json:"id"`
+		VCPUs        int    `json:"vcpus"`
+		RAM          int    `json:"ram"`  // in MiB
+		Disk         int    `json:"disk"` // in GiB
 	} `json:"flavor"`
 	Addresses map[string][]struct {
 		Addr string `json:"addr"`
@@ -120,6 +124,7 @@ func serverListCapability() plugin.Capability {
 			"Newest first. `status` filters as Nova does: ACTIVE, ERROR, SHUTOFF, BUILD…",
 		Agent: "Servers of the project, newest first: name, status, flavor, addresses per network (floating marked), zone, Nova's fault for one in ERROR, project and region; `status` filters (ACTIVE, ERROR, SHUTOFF…).",
 		Actions: []plugin.Action{
+			showServer(""),
 			rowKey("R", "restart", "openstack.server.restart", "server", "Name"),
 			rowKey("X", "stop", "openstack.server.stop", "server", "Name"),
 			rowKey("s", "start", "openstack.server.start", "server", "Name"),

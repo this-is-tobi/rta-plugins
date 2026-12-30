@@ -72,6 +72,7 @@ func Plugin() plugin.Plugin {
 		Capabilities: []plugin.Capability{
 			overviewCapability(),
 			serverListCapability(),
+			serverShowCapability(),
 			networkListCapability(),
 			volumeListCapability(),
 			secgroupListCapability(),
