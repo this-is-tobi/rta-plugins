@@ -260,9 +260,13 @@ func releaseListCapability() plugin.Capability {
 		Summary:  "A repository's releases, newest first",
 		Keywords: []string{"tags", "versions", "changelog"},
 		Description: "Each release's tag, title, whether it is the latest, a draft or a pre-release, who published it and " +
-			"when. GitHub's list does not say which is the latest, so a list with rows is two requests.",
-		Agent: "Releases of `repo`, newest first: tag, title, latest/draft/pre-release, author, published.",
-		Run:   runReleaseList,
+			"when. GitHub's list does not say which is the latest, so a list with rows is two requests. " +
+			"`github.release.show` adds a release's notes, its files and its commit, and in the TUI enter on a release opens it.",
+		Agent: "Releases of `repo`, newest first: tag, title, latest/draft/pre-release, author, published. " +
+			"Notes and files are in github.release.show.",
+		Run:     runReleaseList,
+		Actions: []plugin.Action{{Key: "enter", Label: "show", Target: "github.release.show", Source: plugin.ActionRow, Bare: true}},
+		Copy:    "Tag",
 	},
 		repoField(),
 		limitField("release.list.limit", 20, "how many releases to list"),
@@ -285,19 +289,11 @@ func runReleaseList(ctx context.Context, req plugin.Request) (view.View, error) 
 		if len(rels) > 0 {
 			latest = s.latestRelease(ctx, path)
 		}
-		t := view.Table{Columns: []view.Column{col("Tag"), col("Title"), col("Kind"), {Name: "Author", Priority: 1}, timeCol("Published")}}
+		t := view.Table{Columns: []view.Column{col("Tag"), col("Title"), col("Kind"), {Name: "Author", Priority: 1},
+			timeCol("Published"), repoCol()}}
 		for _, r := range rels {
-			kind := "release"
-			switch {
-			case r.Draft:
-				kind = "draft"
-			case r.Prerelease:
-				kind = "pre-release"
-			case latest != 0 && r.ID == latest:
-				kind = "latest"
-			}
-			t.Add(view.Plain(r.TagName), view.Plain(oneLine(r.Name)), view.Plain(kind), view.Plain(r.Author.Login),
-				stampCell(r.PublishedAt))
+			t.Add(view.Plain(r.TagName), view.Plain(oneLine(r.Name)), view.Plain(releaseKind(r, latest != 0 && r.ID == latest)),
+				view.Plain(r.Author.Login), stampCell(r.PublishedAt), view.Plain(listedRepo(path)))
 		}
 		if more {
 			t = partial(t, limit, "release", req.Surface())

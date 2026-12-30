@@ -65,7 +65,7 @@ func TestEveryListSaysWhichColumnNamesARow(t *testing.T) {
 		{"github.run.list", map[string]any{"repo": "o/r", "branch": "main"},
 			hints{title: "Workflow", ids: "ID", spare: "Repo, Branch, Event, Started, ID"}},
 		{"github.run.show", map[string]any{"repo": "o/r", "id": 3}, hints{title: "Job", spare: "Repo, Duration"}},
-		{"github.release.list", map[string]any{"repo": "o/r"}, hints{title: "Tag", spare: "Author"}},
+		{"github.release.list", map[string]any{"repo": "o/r"}, hints{title: "Tag", spare: "Repo, Author"}},
 		{"github.issue.show", map[string]any{"repo": "o/r", "number": 1}, hints{title: "Author", whole: "Comment"}},
 	} {
 		in := map[string]any{"url": srv.URL, "token": fakeToken}

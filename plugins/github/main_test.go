@@ -45,6 +45,7 @@ func conformanceInputs(dir string) map[string]map[string]any {
 		"github.run.show":     conn(map[string]any{"repo": "o/r", "id": 1}),
 		"github.log.get":      conn(map[string]any{"repo": "o/r", "id": 1}),
 		"github.release.list": conn(map[string]any{"repo": "o/r"}),
+		"github.release.show": conn(map[string]any{"repo": "o/r", "tag": "v1"}),
 		"github.run.retry":    conn(map[string]any{"repo": "o/r", "id": 1}),
 		"github.run.cancel":   conn(map[string]any{"repo": "o/r", "id": 1}),
 	}
@@ -464,6 +465,7 @@ func TestEveryListOpensItsRowsDetail(t *testing.T) {
 			{Key: "enter", Label: "show", Target: "github.run.show", Source: plugin.ActionRow, Bare: true},
 			{Key: "R", Label: "retry run", Target: "github.run.retry", Source: plugin.ActionRow, Confirm: true},
 			{Key: "X", Label: "cancel run", Target: "github.run.cancel", Source: plugin.ActionRow, Confirm: true}},
+		"github.release.list": {{Key: "enter", Label: "show", Target: "github.release.show", Source: plugin.ActionRow, Bare: true}},
 	}
 	for _, c := range Plugin().Capabilities {
 		w, listed := want[c.ID]
@@ -492,8 +494,9 @@ func TestEveryListNamesItsRowsRepository(t *testing.T) {
 		"/repos/o/r/pulls": `[{"number":2,"title":"t","state":"open","user":{"login":"ann"},"head":{"ref":"f"},"base":{"ref":"main"}}]`,
 		"/repos/o/r/actions/runs": `{"total_count":1,"workflow_runs":[{"id":3,"name":"ci","status":"completed",` +
 			`"conclusion":"success"}]}`,
+		"/repos/o/r/releases": `[{"tag_name":"v1"}]`,
 	})
-	for _, id := range []string{"github.issue.list", "github.pr.list", "github.run.list"} {
+	for _, id := range []string{"github.issue.list", "github.pr.list", "github.run.list", "github.release.list"} {
 		v, err := run(t, id, map[string]any{"url": srv.URL, "token": fakeToken, "repo": "o/r"})
 		if err != nil {
 			t.Fatalf("%s: %v", id, err)
@@ -526,6 +529,7 @@ func TestNobodysWordingColoursAPage(t *testing.T) {
 			`"user":{"login":"failing"},"head":{"ref":"failing","sha":"abc"},"base":{"ref":"main"}}`,
 		"/repos/o/r/pulls/2/reviews":        `[]`,
 		"/repos/o/r/commits/abc/check-runs": `{"check_runs":[{"name":"failing","status":"completed","conclusion":"failure"}]}`,
+		"/repos/o/r/releases/latest":        `{"tag_name":"failing","name":"failing","author":{"login":"failing"}}`,
 	})
 	morning := newMorningGitHub(t)
 	morning.routes["/repos/o/r"] = `{"full_name":"failing/r","default_branch":"failing","visibility":"public"}`
@@ -536,6 +540,7 @@ func TestNobodysWordingColoursAPage(t *testing.T) {
 	}{
 		{"github.issue.show", srv.URL, map[string]any{"number": 1}, []string{"title", "author", "assignees", "labels", "milestone"}},
 		{"github.pr.show", srv.URL, map[string]any{"number": 2}, []string{"title", "author", "branches", "failed"}},
+		{"github.release.show", srv.URL, nil, []string{"tag", "title", "author"}},
 		{"github.overview", morning.serve().URL, map[string]any{"detail": true}, []string{"repository", "default branch"}},
 	} {
 		inputs := map[string]any{"url": tc.url, "token": fakeToken, "repo": "o/r"}
@@ -795,7 +800,7 @@ func TestTheDescriptionClosesTheBlockItLeavesOpen(t *testing.T) {
 			"```\nx\n```\n" + strings.Repeat("a", 3990) + cutLine(5010)},
 		{"a cut in multi-byte text", strings.Repeat("日", 4100), strings.Repeat("日", 4000) + cutLine(4100)},
 	} {
-		if got := cutDescription(tc.body); got != tc.want {
+		if got := cutDescription(tc.body, "issue"); got != tc.want {
 			t.Errorf("%s: got …%q, want …%q", tc.name, got[max(0, len(got)-90):], tc.want[max(0, len(tc.want)-90):])
 		}
 	}

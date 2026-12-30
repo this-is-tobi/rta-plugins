@@ -77,6 +77,7 @@ func Plugin() plugin.Plugin {
 			runShowCapability(),
 			logGetCapability(),
 			releaseListCapability(),
+			releaseShowCapability(),
 			runRetryCapability(),
 			runCancelCapability(),
 		},
