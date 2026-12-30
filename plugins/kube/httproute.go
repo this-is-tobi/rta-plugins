@@ -111,7 +111,9 @@ type httpRedirect struct {
 	} `json:"path"`
 }
 
-// of is where a request for host is sent, which is host again where the redirect names none.
+// of is where a request for host is sent, which is host again where the redirect names none. A
+// query is cut off the path itself, since what goes before it is an address for withoutQuery only
+// where the redirect names a scheme.
 func (r httpRedirect) of(host string) string {
 	to := cmp.Or(r.Hostname, host)
 	if r.Scheme != "" {
@@ -120,7 +122,11 @@ func (r httpRedirect) of(host string) string {
 	if r.Port != 0 {
 		to += ":" + strconv.Itoa(r.Port)
 	}
-	return oneLine("redirect to " + to + cmp.Or(r.Path.Full, r.Path.Prefix))
+	path := cmp.Or(r.Path.Full, r.Path.Prefix)
+	if i := strings.IndexAny(path, "?#"); i >= 0 {
+		path = path[:i]
+	}
+	return oneLine("redirect to " + to + path)
 }
 
 // backend is where the rule of a route of namespace leads a request for host.

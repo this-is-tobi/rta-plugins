@@ -107,6 +107,15 @@ func TestAnHTTPRouteIsARowForEachHostAndMatchItLeadsSomewhere(t *testing.T) {
 				"shop.example.com | / Prefix | redirect to https://shop.example.com | public",
 				"shop.example.com | / Prefix | redirect to https://www.example.com:8443/new | public",
 				"shop.example.com | / Prefix | redirect to shop.example.com/v2 | public"}},
+		"a redirect with a query": {
+			obj{"parentRefs": inside, "hostnames": []string{"shop.example.com"}, "rules": []obj{
+				{"matches": all, "filters": []obj{{"type": "RequestRedirect", "requestRedirect": obj{"scheme": "https", "hostname": "sso.example.com",
+					"path": obj{"type": "ReplaceFullPath", "replaceFullPath": "/login?token=hunter2"}}}}},
+				{"matches": all, "filters": []obj{{"type": "RequestRedirect", "requestRedirect": obj{
+					"path": obj{"type": "ReplacePrefixMatch", "replacePrefixMatch": "/v2#hunter2"}}}}}}},
+			[]string{
+				"shop.example.com | / Prefix | redirect to https://sso.example.com/login | public",
+				"shop.example.com | / Prefix | redirect to shop.example.com/v2 | public"}},
 		"text that would move the display": {
 			obj{"parentRefs": inside, "rules": []obj{{"matches": []obj{onPath("RegularExpression", "/a\x1b[2J.*")},
 				"filters": []obj{{"type": "RequestRedirect", "requestRedirect": obj{"path": obj{"replaceFullPath": "/b\x1b[2J"}}}}}}},
