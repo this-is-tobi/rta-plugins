@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.24.1](https://github.com/this-is-tobi/rta-plugins/compare/plugins/kube/v0.24.0...plugins/kube/v0.24.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* **kube:** an agent is not given the value of a manifest that was refused ([85a994c](https://github.com/this-is-tobi/rta-plugins/commit/85a994c18ad2a68a9a2c49109c954caaf7427914))
+* **kube:** the target of a redirect is shown without its query ([3e07683](https://github.com/this-is-tobi/rta-plugins/commit/3e076835a37908f6b1d4915fa12b6952f085ee71))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.95.0 ([389ed1e](https://github.com/this-is-tobi/rta-plugins/commit/389ed1e9d3e3817fcdb78fe607e224e5582a7c3a))
+
 ## [0.24.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/kube/v0.23.0...plugins/kube/v0.24.0) (2026-12-30)
 
 

@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.11.1](https://github.com/this-is-tobi/rta-plugins/compare/plugins/gitlab/v0.11.0...plugins/gitlab/v0.11.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* **gitlab:** an address of a release that may hold a credential is hidden whole ([65471ee](https://github.com/this-is-tobi/rta-plugins/commit/65471ee71ce27d91d8bffa58bf34cc5fcbc288b5))
+
+
+### Performance Improvements
+
+* **gitlab:** the overview asks for everything at the same time ([b4edf5c](https://github.com/this-is-tobi/rta-plugins/commit/b4edf5c6f24dae1c1e46d759f74aa8eb58f2a366))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.95.0 ([389ed1e](https://github.com/this-is-tobi/rta-plugins/commit/389ed1e9d3e3817fcdb78fe607e224e5582a7c3a))
+
 ## [0.11.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/gitlab/v0.10.0...plugins/gitlab/v0.11.0) (2026-12-30)
 
 

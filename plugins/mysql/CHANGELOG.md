@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.23.3](https://github.com/this-is-tobi/rta-plugins/compare/plugins/mysql/v0.23.2...plugins/mysql/v0.23.3) (2026-12-30)
+
+
+### Bug Fixes
+
+* **mysql:** the activity leaves out rta's own connection and the event scheduler ([d86c4b2](https://github.com/this-is-tobi/rta-plugins/commit/d86c4b23b8ec6460a91df10385e94028d38f9b66))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.95.0 ([389ed1e](https://github.com/this-is-tobi/rta-plugins/commit/389ed1e9d3e3817fcdb78fe607e224e5582a7c3a))
+
 ## [0.23.2](https://github.com/this-is-tobi/rta-plugins/compare/plugins/mysql/v0.23.1...plugins/mysql/v0.23.2) (2026-12-30)
 
 

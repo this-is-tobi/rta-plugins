@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.11.1](https://github.com/this-is-tobi/rta-plugins/compare/plugins/github/v0.11.0...plugins/github/v0.11.1) (2026-12-30)
+
+
+### Performance Improvements
+
+* **github:** the overview asks for everything at the same time ([a1552e8](https://github.com/this-is-tobi/rta-plugins/commit/a1552e80e10dbcbba556acff5bae008997954fad))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.95.0 ([389ed1e](https://github.com/this-is-tobi/rta-plugins/commit/389ed1e9d3e3817fcdb78fe607e224e5582a7c3a))
+
 ## [0.11.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/github/v0.10.0...plugins/github/v0.11.0) (2026-12-30)
 
 
