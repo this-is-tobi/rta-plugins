@@ -7,29 +7,29 @@
 #
 # Regenerate with `rta plugin manifest` rather than editing.
 name: argocd
-version: 0.1.1
+version: 0.1.2
 summary: "Argo CD: what is out of sync or unhealthy and why, clusters, repositories; diff, refresh and sync behind a grant"
 homepage: https://github.com/this-is-tobi/rta-plugins/tree/main/plugins/argocd
 platforms:
 - os: darwin
   arch: amd64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fargocd%2Fv0.1.1/rta-plugin-argocd_0.1.1_darwin_amd64.tar.gz
-  sha256: 6f8f2b1af46abfe3217a072fe09511f024ad5ad72d5ae7dddeb529a6bee594a3
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fargocd%2Fv0.1.2/rta-plugin-argocd_0.1.2_darwin_amd64.tar.gz
+  sha256: 6c4f384c73904b33ba1925c8d3707fc6fd3a41b8501bb313c1774982140fd048
   bin: rta-plugin-argocd
 - os: darwin
   arch: arm64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fargocd%2Fv0.1.1/rta-plugin-argocd_0.1.1_darwin_arm64.tar.gz
-  sha256: dd11d7060e1da48bbf7a12bdb2534b3ce3cb04d770975669279138420e534844
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fargocd%2Fv0.1.2/rta-plugin-argocd_0.1.2_darwin_arm64.tar.gz
+  sha256: 7918e573445b99996e70b2d654f3de2aba3afb0164838f7f097940921bda6d73
   bin: rta-plugin-argocd
 - os: linux
   arch: amd64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fargocd%2Fv0.1.1/rta-plugin-argocd_0.1.1_linux_amd64.tar.gz
-  sha256: 2a97116afc5983c4c9c3608f82b3ea61fdbfd9c2c57e5f0b9dc99128067497df
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fargocd%2Fv0.1.2/rta-plugin-argocd_0.1.2_linux_amd64.tar.gz
+  sha256: f45f1fe8831e937a063cced477dba5a258abb17fe10cd9b000164f0476901b2c
   bin: rta-plugin-argocd
 - os: linux
   arch: arm64
-  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fargocd%2Fv0.1.1/rta-plugin-argocd_0.1.1_linux_arm64.tar.gz
-  sha256: 38d9770c658e8fbb52ec7f4dc84bf573c3626c7841b8cc6d963054b12a3bf36f
+  url: https://github.com/this-is-tobi/rta-plugins/releases/download/plugins%2Fargocd%2Fv0.1.2/rta-plugin-argocd_0.1.2_linux_arm64.tar.gz
+  sha256: 9d58b74158652aa4a41999d163f5739ef9aae7d8fe3e01d3c2b4cdff75747abc
   bin: rta-plugin-argocd
 capabilities:
 - id: argocd.overview
