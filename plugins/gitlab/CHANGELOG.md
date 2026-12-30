@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.10.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/gitlab/v0.9.7...plugins/gitlab/v0.10.0) (2026-12-30)
+
+
+### Features
+
+* **github,gitlab:** enter on a repository opens its overview ([d18656e](https://github.com/this-is-tobi/rta-plugins/commit/d18656ef24465a417d85ac8105f6e68906f91dcf))
+* **gitlab:** a release has a page, and enter in the list opens it ([cb8fd97](https://github.com/this-is-tobi/rta-plugins/commit/cb8fd97f60dae4625e57e8e5e7630eeb4c6e3e31))
+* **gitlab:** the overview lists the project's open merge requests ([15d65d7](https://github.com/this-is-tobi/rta-plugins/commit/15d65d785c438f1b3a77f9a844e872ae7d230438))
+
+
+### Bug Fixes
+
+* **gitlab:** a fork's pipeline is read in the fork's project ([d4ed2d3](https://github.com/this-is-tobi/rta-plugins/commit/d4ed2d35ad9f27080840f437a0232f460eda902c))
+* **gitlab:** a merged or closed merge request says when and by whom ([9fac235](https://github.com/this-is-tobi/rta-plugins/commit/9fac2356701069ce8e18b22fe127619f8bb3e35a))
+* **gitlab:** the token of a web login is taken as any other is ([50101b4](https://github.com/this-is-tobi/rta-plugins/commit/50101b49ecd17b9f19e7ec293397e07cbd1768e8))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.93.0 ([485f41e](https://github.com/this-is-tobi/rta-plugins/commit/485f41e88e6f8d488fbadd6a4e79744a8838cde6))
+
 ## [0.9.7](https://github.com/this-is-tobi/rta-plugins/compare/plugins/gitlab/v0.9.6...plugins/gitlab/v0.9.7) (2026-12-29)
 
 

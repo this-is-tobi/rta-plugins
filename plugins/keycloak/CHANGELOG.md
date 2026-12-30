@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.17.10](https://github.com/this-is-tobi/rta-plugins/compare/plugins/keycloak/v0.17.9...plugins/keycloak/v0.17.10) (2026-12-30)
+
+
+### Dependencies
+
+* every plugin builds against rta v0.93.0 ([485f41e](https://github.com/this-is-tobi/rta-plugins/commit/485f41e88e6f8d488fbadd6a4e79744a8838cde6))
+
 ## [0.17.9](https://github.com/this-is-tobi/rta-plugins/compare/plugins/keycloak/v0.17.8...plugins/keycloak/v0.17.9) (2026-12-29)
 
 

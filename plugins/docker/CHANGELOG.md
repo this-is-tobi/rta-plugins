@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.16.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/docker/v0.15.5...plugins/docker/v0.16.0) (2026-12-30)
+
+
+### Features
+
+* **docker:** one container has a page that says how it is and why ([40215ed](https://github.com/this-is-tobi/rta-plugins/commit/40215edc2848b62d2f6f61919df7481d01d7cae6))
+* **docker:** the log of a container is read, behind a grant on it ([d7d0809](https://github.com/this-is-tobi/rta-plugins/commit/d7d0809a3b05b1ff17ff5b06e430514a0fb164ba))
+* **docker:** the volumes, the biggest first, with the containers that use them ([ccda0e4](https://github.com/this-is-tobi/rta-plugins/commit/ccda0e44a5dc63fc063179a698f56a4fb711a77c))
+
+
+### Bug Fixes
+
+* **docker:** a container that docker keeps starting again fails in the list too ([943ac23](https://github.com/this-is-tobi/rta-plugins/commit/943ac238e79950275b66b2bfdbf2d1eeb1143eb4))
+* **kube,cnpg,docker,terraform:** a program left running does not hold the answer ([ce207e6](https://github.com/this-is-tobi/rta-plugins/commit/ce207e63c6fa031beedae50835440b8334b26c87))
+
+
+### Code Refactoring
+
+* **docker:** a container is judged by its facts and not by its row of ps ([0a5d93d](https://github.com/this-is-tobi/rta-plugins/commit/0a5d93d1b33e64cce0db67371ab38a49d16873d5))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.93.0 ([485f41e](https://github.com/this-is-tobi/rta-plugins/commit/485f41e88e6f8d488fbadd6a4e79744a8838cde6))
+
 ## [0.15.5](https://github.com/this-is-tobi/rta-plugins/compare/plugins/docker/v0.15.4...plugins/docker/v0.15.5) (2026-12-29)
 
 

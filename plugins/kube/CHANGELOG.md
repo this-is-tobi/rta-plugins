@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.23.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/kube/v0.22.0...plugins/kube/v0.23.0) (2026-12-30)
+
+
+### Features
+
+* **kube:** enter on a pod of the overview opens it ([81fca3f](https://github.com/this-is-tobi/rta-plugins/commit/81fca3f0db4afd7560907a2c87bc0b1aa58689f9))
+* **kube:** one node in detail, and what it has left to give ([70a19d9](https://github.com/this-is-tobi/rta-plugins/commit/70a19d9a965eeea78909868cb5dc398f282458bf))
+* **kube:** one workload in detail, and why it is not well ([b4f9126](https://github.com/this-is-tobi/rta-plugins/commit/b4f91263f71ea9a502fb86f7a2cb2f04ba08c68a))
+
+
+### Bug Fixes
+
+* **kube,cnpg,docker,terraform:** a program left running does not hold the answer ([ce207e6](https://github.com/this-is-tobi/rta-plugins/commit/ce207e63c6fa031beedae50835440b8334b26c87))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.93.0 ([485f41e](https://github.com/this-is-tobi/rta-plugins/commit/485f41e88e6f8d488fbadd6a4e79744a8838cde6))
+
 ## [0.22.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/kube/v0.21.0...plugins/kube/v0.22.0) (2026-12-29)
 
 

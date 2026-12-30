@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.8](https://github.com/this-is-tobi/rta-plugins/compare/plugins/openstack/v0.8.7...plugins/openstack/v0.8.8) (2026-12-30)
+
+
+### Dependencies
+
+* every plugin builds against rta v0.93.0 ([485f41e](https://github.com/this-is-tobi/rta-plugins/commit/485f41e88e6f8d488fbadd6a4e79744a8838cde6))
+
 ## [0.8.7](https://github.com/this-is-tobi/rta-plugins/compare/plugins/openstack/v0.8.6...plugins/openstack/v0.8.7) (2026-12-29)
 
 

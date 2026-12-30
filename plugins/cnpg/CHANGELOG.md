@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.23.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/cnpg/v0.22.4...plugins/cnpg/v0.23.0) (2026-12-30)
+
+
+### Features
+
+* **cnpg:** the clusters have an overview for the dashboard ([b397bae](https://github.com/this-is-tobi/rta-plugins/commit/b397baee6c437f341b13503b30c40009bc03613c))
+
+
+### Bug Fixes
+
+* **cnpg:** backups taken through the barman-cloud plugin are judged by its record ([a45da59](https://github.com/this-is-tobi/rta-plugins/commit/a45da59645939ebfb1ab846481eb2a4ab3b03952))
+* **cnpg:** the name of an ObjectStore is never read by kubectl as a flag ([db7959d](https://github.com/this-is-tobi/rta-plugins/commit/db7959d9f9afb27592db968d04fc3443210fcb67))
+* **kube,cnpg,docker,terraform:** a program left running does not hold the answer ([ce207e6](https://github.com/this-is-tobi/rta-plugins/commit/ce207e63c6fa031beedae50835440b8334b26c87))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.93.0 ([485f41e](https://github.com/this-is-tobi/rta-plugins/commit/485f41e88e6f8d488fbadd6a4e79744a8838cde6))
+
 ## [0.22.4](https://github.com/this-is-tobi/rta-plugins/compare/plugins/cnpg/v0.22.3...plugins/cnpg/v0.22.4) (2026-12-29)
 
 

@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.10.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/github/v0.9.7...plugins/github/v0.10.0) (2026-12-30)
+
+
+### Features
+
+* **github,gitlab:** enter on a repository opens its overview ([d18656e](https://github.com/this-is-tobi/rta-plugins/commit/d18656ef24465a417d85ac8105f6e68906f91dcf))
+* **github:** a release has a page, and enter in the list opens it ([9bf454f](https://github.com/this-is-tobi/rta-plugins/commit/9bf454fba5891de442cefe222a65aac54338bd98))
+* **github:** the overview lists the repository's open pull requests ([02bd6f1](https://github.com/this-is-tobi/rta-plugins/commit/02bd6f17c4179ef315ce65281b70b702dc2a63fa))
+
+
+### Bug Fixes
+
+* **github:** a done pull request says how it ended, and the latest release is marked ([9023064](https://github.com/this-is-tobi/rta-plugins/commit/9023064c81211c456bfdf82bd4d2c48cb436b3c4))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.93.0 ([485f41e](https://github.com/this-is-tobi/rta-plugins/commit/485f41e88e6f8d488fbadd6a4e79744a8838cde6))
+
 ## [0.9.7](https://github.com/this-is-tobi/rta-plugins/compare/plugins/github/v0.9.6...plugins/github/v0.9.7) (2026-12-29)
 
 
