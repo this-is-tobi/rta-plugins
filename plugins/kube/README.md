@@ -15,7 +15,7 @@ Runs `kubectl`, looked up on $PATH: `rta doctor` says whether it is found.
 | kube.context.list             | read        | Every context in this machine's kubeconfig, and which one is current                                               |
 | kube.context.set              | write       | Switch this machine's current kubeconfig context                                                                   |
 | kube.event.list               | read        | What the cluster is complaining about, oldest-running problems still visible                                       |
-| kube.ingress.list             | read        | Which host and path leads to which Service, one row for each path of each Ingress                                  |
+| kube.ingress.list             | read        | Which host and path leads to which Service, one row for each path of each Ingress and HTTPRoute                    |
 | kube.log.get                  | write       | The last lines of one container's log, or of its run before the last restart                                       |
 | kube.metrics.node             | read        | Node CPU/memory usage against what the node can actually allocate                                                  |
 | kube.metrics.pod              | read        | Pod CPU/memory usage against each pod's own limit, worst pressure first                                            |
@@ -158,19 +158,25 @@ When a probe or a lifecycle hook runs a command, its event says what the command
 
 ## kube.ingress.list
 
-The host is `*` where the rule names none, and a backend that takes what no rule does is a row of its own, `default backend`. The path has its type beside it: Prefix, Exact, or what the controller makes of it. `tls` is whether an entry of the Ingress covers the host, by its name, a wildcard or an entry for every host; whether the certificate is good is kube.cert.list's to say, and whether the Service has anything behind it kube.service.list's. `namespace` is a list, each one read with a call of its own (at most 30) and merged into one table; naming none reads the context's own namespace. Under a profile that fences `namespace` a call must name its namespaces, and `all-namespaces` is refused.
+The Ingresses, and the HTTPRoutes of the Gateway API where the cluster serves it, which `kind` tells apart. No other route of that API is read.
+
+The host is `*` where the rule names none, which for an HTTPRoute is whatever the listener takes, and a backend that takes what no rule does is a row of its own, `default backend`. The path has its type beside it: Prefix, Exact, or what the controller makes of it, and then the method, headers and query parameters an HTTPRoute asks for, by their names and never their values. Several backends of a rule have the weight of each, and a rule that redirects says where to.
+
+`class` is the class of an Ingress and the Gateways of an HTTPRoute. `status` is what those made of it: `not accepted`, `unresolved` where a backend cannot be found or may not be used, `waiting` where one has not answered, with the reason in `detail`. `tls` is whether an entry of the Ingress covers the host, by its name, a wildcard or an entry for every host; whether the certificate is good is kube.cert.list's to say, and whether the Service has anything behind it kube.service.list's. An HTTPRoute has neither `tls` nor an address, which are its Gateway's.
+
+Two calls for each namespace. `namespace` is a list, each one read with a call of its own (at most 30) and merged into one table; naming none reads the context's own namespace. Under a profile that fences `namespace` a call must name its namespaces, and `all-namespaces` is refused.
 
 | Field                | Value                                                                                                                                                                                                             |
 |----------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | id                   | kube.ingress.list                                                                                                                                                                                                 |
-| summary              | Which host and path leads to which Service, one row for each path of each Ingress                                                                                                                                 |
+| summary              | Which host and path leads to which Service, one row for each path of each Ingress and HTTPRoute                                                                                                                   |
 | safety               | read                                                                                                                                                                                                              |
 | idempotent           | true                                                                                                                                                                                                              |
 | cli                  | rta kube ingress list \[--namespace \<value>...\] \[--all-namespaces\] \[--context \<string>\]                                                                                                                    |
 | mcp-tool             | kube_ingress_list                                                                                                                                                                                                 |
 | profiles             | --profile \<name> runs this against a configured connection; over MCP that always needs \`rta grant allow kube --profile \<name>\`; \`only:\` in a profile's entry fences an input to the values it reaches       |
 | example              | rta kube ingress list --all-namespaces   # every host the cluster answers for                                                                                                                                     |
-| example              | rta kube ingress list --namespace production   # the Ingresses of one namespace                                                                                                                                   |
+| example              | rta kube ingress list --namespace production   # the Ingresses and HTTPRoutes of one namespace                                                                                                                    |
 | input:namespace      | stringSlice, completes, from config plugins.kube.namespace, the scope — a call names it, and a profile's \`set:\` never fills it — namespaces to read, one call each, at most 30 — the context's own when omitted |
 | input:all-namespaces | bool, widens --namespace (refused while a profile fences it) — every namespace instead of the ones named                                                                                                          |
 | input:context        | string, group network, completes, local (never offered to MCP callers), from config plugins.kube.context — kubeconfig context to use — the current one when omitted                                               |

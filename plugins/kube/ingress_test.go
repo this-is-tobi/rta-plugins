@@ -143,12 +143,13 @@ func TestTheClassOfAnOldIngressIsItsAnnotation(t *testing.T) {
 }
 
 func TestAnEmptyListOfIngressesSaysWhereItLooked(t *testing.T) {
-	newScriptedCluster(t)
-	if got := emptyOf(t, runIngressList, map[string]any{"namespace": "demo"}); got != "no Ingresses in namespace demo" {
+	c := newScriptedCluster(t)
+	if got := emptyOf(t, runIngressList, map[string]any{"namespace": "demo"}); got != "no Ingresses or HTTPRoutes in namespace demo" {
 		t.Errorf("empty = %q", got)
 	}
+	c.write(t, "list-"+routeResource+".fail", `error: the server doesn't have a resource type "httproutes"`)
 	if got := emptyOf(t, runIngressList, map[string]any{"all-namespaces": true}); got != "no Ingresses in any namespace" {
-		t.Errorf("empty = %q", got)
+		t.Errorf("empty = %q, on a cluster that serves no HTTPRoute", got)
 	}
 }
 
@@ -163,8 +164,11 @@ func TestAtEightyColumnsAnIngressKeepsWhereItLeadsAndFromWhere(t *testing.T) {
 }
 
 func TestAnIngressGrantCoversTheRead(t *testing.T) {
-	rules := provisionable["kube.ingress.list"]
-	if len(rules) != 1 || rules[0].Resources[0]+"."+rules[0].APIGroups[0] != ingressResource {
-		t.Errorf("granted %+v, want what is read: %s", rules, ingressResource)
+	var granted []string
+	for _, rule := range provisionable["kube.ingress.list"] {
+		granted = append(granted, rule.Resources[0]+"."+rule.APIGroups[0]+" "+strings.Join(rule.Verbs, " "))
+	}
+	if want := []string{ingressResource + " get list", routeResource + " get list"}; !slices.Equal(granted, want) {
+		t.Errorf("granted %q, want what is read: %q", granted, want)
 	}
 }
