@@ -123,7 +123,7 @@ func TestARedirectKeepsTheTokenHome(t *testing.T) {
 		http.Redirect(w, r, strings.Replace(far.URL, "127.0.0.1", "localhost", 1)+r.URL.Path, http.StatusFound)
 	}))
 	t.Cleanup(near.Close)
-	for _, id := range []string{"argocd.app.show", "argocd.resource.list"} {
+	for _, id := range []string{"argocd.app.show", "argocd.app.diff"} {
 		_, verr := outcome(t, id, map[string]any{"url": near.URL, "token": fakeToken, "app": "shop"}, false)
 		wantCode(t, verr, "argocd.redirect.refused")
 	}
@@ -172,7 +172,7 @@ func TestWhatArgoCDRefusesARequestForIsSaid(t *testing.T) {
 // Argo CD answers the same for an application that is not there and for one the
 // token may not read. The refusal says both, and never one of them.
 func TestADeniedApplicationMayNotBeThere(t *testing.T) {
-	for _, id := range []string{"argocd.app.show", "argocd.resource.list"} {
+	for _, id := range []string{"argocd.app.show", "argocd.resource.list", "argocd.app.diff"} {
 		_, verr := argo(t, nil).run(t, id, map[string]any{"app": "nobody"})
 		wantCode(t, verr, "argocd.app.denied")
 		if verr != nil && (verr.Input != "app" || !strings.Contains(verr.Message, "no such application, or the token may not read it")) {
@@ -216,7 +216,7 @@ func TestANameThatNamesNoApplicationIsNotAsked(t *testing.T) {
 	for _, name := range []string{"..", "../shop", "shop/..", "a/b/c", "/shop", "shop/", "-shop", "team-a/-shop", "-team/shop", "Shop", "shop?x=1",
 		"shop%2f..", "shop#a", "shop ", " shop", "shop\n", "sh op", ".shop", "shop.", "a..b", "team.a/shop", strings.Repeat("a", 254),
 		strings.Repeat("a", 64) + "/shop"} {
-		for _, id := range []string{"argocd.app.show", "argocd.resource.list"} {
+		for _, id := range []string{"argocd.app.show", "argocd.resource.list", "argocd.app.diff"} {
 			for _, dry := range []bool{false, true} {
 				_, verr := outcome(t, id, srv.inputs(map[string]any{"app": name}), dry)
 				if verr == nil || verr.Code != "argocd.app.invalid" || verr.Input != "app" {
@@ -273,21 +273,22 @@ func TestAServerBehindAForwardIsCheckedForItsOwnName(t *testing.T) {
 // A hint names an input and a capability as its reader does: a flag and a command
 // at a terminal, an argument and a tool to an agent, which has neither.
 func TestARefusalIsWordedForItsSurface(t *testing.T) {
-	srv := argo(t, nil)
+	srv := argo(t, driftedAnswers())
 	long := listAnswers(slices.Repeat([]string{listed("a", "argocd", "Synced", "Healthy", "")}, 3)...)
 	many := argo(t, long)
-	for surface, want := range map[plugin.Surface][2]string{
-		plugin.SurfaceCLI: {"`rta argocd app list`", "--limit"},
-		plugin.SurfaceMCP: {"argocd_app_list", `"limit"`},
-		plugin.SurfaceTUI: {"argocd.app.list", "limit box"},
+	for surface, want := range map[plugin.Surface][3]string{
+		plugin.SurfaceCLI: {"`rta argocd app list`", "`rta argocd resource list`", "--limit"},
+		plugin.SurfaceMCP: {"argocd_app_list", "argocd_resource_list", `"limit"`},
+		plugin.SurfaceTUI: {"argocd.app.list", "argocd.resource.list", "limit box"},
 	} {
 		given := func(more map[string]any) plugin.Inputs { return plugin.Inputs{Caller: srv.inputs(more)} }
 		_, denied := ask(t, "argocd.app.show", given(map[string]any{"app": "nobody"}), surface)
+		_, absent := ask(t, "argocd.app.diff", given(map[string]any{"app": "shop", "kind": "Pod"}), surface)
 		v, verr := ask(t, "argocd.app.list", plugin.Inputs{Caller: many.inputs(map[string]any{"limit": 2})}, surface)
 		if verr != nil {
 			t.Fatal(told(t, nil, verr))
 		}
-		for i, hint := range []string{denied.Hint, v.(view.Table).Warnings[0].Hint} {
+		for i, hint := range []string{denied.Hint, absent.Hint, v.(view.Table).Warnings[0].Hint} {
 			if !strings.Contains(hint, want[i]) {
 				t.Errorf("on %s the hint is %q, want %q in it", surface, hint, want[i])
 			}

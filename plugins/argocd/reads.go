@@ -307,6 +307,8 @@ func resourceListCapability() plugin.Capability {
 			"`kube.pod.list`'s to say.",
 		Agent: "Kind, namespace, name, sync, health with its message, and sync wave of each resource, worst first. `unhealthy` keeps " +
 			"those out of sync or not healthy.",
+		Actions: []plugin.Action{{Key: "d", Label: "diff", Target: "argocd.app.diff", Source: plugin.ActionRow, Bare: true,
+			Seed: map[string]string{"app": plugin.FromPage, "kind": "Kind", "name": "Name"}}},
 		Toggles: onlyUnhealthy(),
 		Run: func(ctx context.Context, req plugin.Request) (view.View, error) {
 			return withApp(ctx, req, func(_ context.Context, _ *session, _ appRef, a appRep) (view.View, error) {
