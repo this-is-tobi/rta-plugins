@@ -30,7 +30,7 @@ func serviceListCapability() plugin.Capability {
 			{Title: "the Services of one namespace", Inputs: map[string]any{"namespace": []string{"production"}}},
 		},
 		Description: "The address is the cluster IP, None for a headless Service and the name an ExternalName stands for; the " +
-			"external one is what a load balancer was given, `pending` until it was, and the external IPs. A port reads " +
+			"external one is what a load balancer was given and the external IPs, or `pending` while there is neither. A port reads " +
 			"`443→8443/TCP`: the Service's, then the pods' where it is another, and a node port in brackets.\n\nThe endpoints are those ready over " +
 			"all of them, a pod counted once where it has an IPv4 and an IPv6 address, and one that is terminating not at " +
 			"all. None ready behind a selector is a fault, and what `unhealthy` keeps. A Service with no selector, and an " +
@@ -112,11 +112,11 @@ func (s serviceItem) address() string {
 }
 
 func (s serviceItem) external() string {
-	at := s.Status.LoadBalancer.addresses()
+	at := append(s.Status.LoadBalancer.addresses(), s.Spec.ExternalIPs...)
 	if len(at) == 0 && s.Spec.Type == "LoadBalancer" {
-		at = []string{"pending"}
+		return "pending"
 	}
-	return strings.Join(append(at, s.Spec.ExternalIPs...), ", ")
+	return strings.Join(at, ", ")
 }
 
 func (p servicePort) String() string {
