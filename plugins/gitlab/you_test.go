@@ -170,8 +170,8 @@ func TestATokenTheQueryRefusesFailsThePage(t *testing.T) {
 	if verr, ok := err.(*view.Error); !ok || verr.Code != "gitlab.auth.failed" {
 		t.Errorf("err = %v, want gitlab.auth.failed", err)
 	}
-	if got := g.requested(); !slices.Equal(got, []string{graphqlKey}) {
-		t.Errorf("asked %v after the token was refused", got)
+	if got := g.requested(); !slices.Equal(got, sorted(graphqlKey, "/projects/g%2Fp")) {
+		t.Errorf("asked %v: nothing more once the token was refused", got)
 	}
 	// Beside a base that is not /api/v4 there is no query, and the account is what
 	// says it.
@@ -190,8 +190,8 @@ func TestTheQueryIsOneRequestAndNoneWithoutAToken(t *testing.T) {
 	if account := factsOf(t, g.page(nil), "summary")["account"]; account != "ann" {
 		t.Errorf("account = %q", account)
 	}
-	if got := g.requested(); slices.Contains(got, "/user") || got[0] != graphqlKey {
-		t.Errorf("asked %v, want the query first and no account by itself", got)
+	if got := g.requested(); slices.Contains(got, "/user") || !slices.Contains(got, graphqlKey) {
+		t.Errorf("asked %v, want the query and no account by itself", got)
 	}
 	if query := g.query(graphqlKey).Get("query"); strings.Contains(query, "mutation") {
 		t.Errorf("query = %q", query)

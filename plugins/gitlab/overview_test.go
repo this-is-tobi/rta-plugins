@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/this-is-tobi/rta/pkg/plugin"
@@ -75,6 +76,9 @@ type morningGitLab struct {
 	routes  map[string]reply
 	refused map[string]int
 
+	// arrive is called as each request does, before anything answers it.
+	arrive func()
+
 	mu      sync.Mutex
 	asked   []string
 	queries map[string]url.Values
@@ -117,6 +121,9 @@ func (g *morningGitLab) serve() *httptest.Server {
 		if r.Method != http.MethodGet || r.ContentLength != 0 {
 			g.t.Errorf("%s %s with %d bytes: the page only reads, by GET, and sends nothing", r.Method,
 				r.URL.EscapedPath(), r.ContentLength)
+		}
+		if g.arrive != nil {
+			g.arrive()
 		}
 		key := listingKey(r)
 		g.mu.Lock()
@@ -166,13 +173,15 @@ func (g *morningGitLab) page(inputs map[string]any) view.Sections {
 	return page
 }
 
-// requested is each request's key, in the order the page made them, read
-// under the lock the handler wrote them under; query is one's whole query.
+// requested is each request's key, sorted, since the page makes them at the same time,
+// and read under the lock the handler wrote them under; query is one's whole query.
 func (g *morningGitLab) requested() []string {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	return slices.Clone(g.asked)
+	return sorted(g.asked...)
 }
+
+func sorted(s ...string) []string { return slices.Sorted(slices.Values(s)) }
 
 func (g *morningGitLab) query(key string) url.Values {
 	g.mu.Lock()
@@ -962,7 +971,7 @@ func TestAProjectThatCouldNotBeReadLeavesTheListsAboutYou(t *testing.T) {
 	if len(page.Warnings) != 1 || page.Warnings[0].Advisory || page.Warnings[0].Code != "gitlab.notfound" {
 		t.Errorf("warnings = %+v, want the project's 404, not advisory", page.Warnings)
 	}
-	if got := g.requested(); !slices.Equal(got, []string{graphqlKey, "/projects/g%2Fp", assignedKey, "/version"}) {
+	if got := g.requested(); !slices.Equal(got, sorted(graphqlKey, "/projects/g%2Fp", assignedKey, "/version")) {
 		t.Errorf("requested %q: nothing about a project it could not read", got)
 	}
 	if status := statusOf(t, page); status != "warn — project could not be read" {
@@ -1019,9 +1028,9 @@ func TestAListPastTenThousandSaysSoWithoutGrading(t *testing.T) {
 // read without a token and without a project, so a tile that names one has something to
 // show.
 func TestWithNeitherATokenNorAProjectThereIsNothingToRead(t *testing.T) {
-	asked := 0
+	var asked atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		asked++
+		asked.Add(1)
 		_, _ = w.Write([]byte(`[]`))
 	}))
 	t.Cleanup(srv.Close)
@@ -1038,10 +1047,10 @@ func TestWithNeitherATokenNorAProjectThereIsNothingToRead(t *testing.T) {
 			t.Errorf("detail %v: hint = %q, want both ways to fill it in", detail, verr.Hint)
 		}
 	}
-	if asked != 0 {
-		t.Errorf("GitLab was asked %d times", asked)
+	if n := asked.Load(); n != 0 {
+		t.Errorf("GitLab was asked %d times", n)
 	}
-	if _, err := run(t, "gitlab.overview", map[string]any{"url": srv.URL, "incident-project": "g/incidents"}); err != nil || asked == 0 {
-		t.Errorf("a tracker alone: err = %v after %d requests, want its incidents", err, asked)
+	if _, err := run(t, "gitlab.overview", map[string]any{"url": srv.URL, "incident-project": "g/incidents"}); err != nil || asked.Load() == 0 {
+		t.Errorf("a tracker alone: err = %v after %d requests, want its incidents", err, asked.Load())
 	}
 }
