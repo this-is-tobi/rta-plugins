@@ -334,7 +334,8 @@ func lately(age string) bool {
 func exitedLately(r containerRow) bool { return lately(exitAge(r)) }
 
 // cell is a container's state, graded as the overview grades the container
-// where rta has no grade for the daemon's word.
+// where rta has no grade for the daemon's word, or another: one that docker keeps
+// starting again does not run.
 func (s standing) cell() view.Cell {
 	switch s.kind() {
 	case kindFine:
@@ -345,6 +346,8 @@ func (s standing) cell() view.Cell {
 		return view.Status(s.state, view.GradePlain)
 	case kindCrashed, kindStopped:
 		return view.Status(s.state, view.GradeWarn)
+	case kindRestarting:
+		return view.Status(s.state, view.GradeFail)
 	}
 	return view.Plain(s.state)
 }
