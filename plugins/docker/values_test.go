@@ -54,7 +54,7 @@ func TestTheListGradesEveryStateTheDaemonNames(t *testing.T) {
 		{containerRow{State: "running", HealthStatus: "healthy"}, view.GradeOK, view.GradeOK},
 		{containerRow{State: "running", HealthStatus: "starting"}, view.GradeRunning, view.GradeRunning},
 		{containerRow{State: "running", HealthStatus: "unhealthy"}, view.GradeRunning, view.GradeFail},
-		{containerRow{State: "restarting"}, view.GradeWarn, view.GradePlain},
+		{containerRow{State: "restarting"}, view.GradeFail, view.GradePlain},
 		{containerRow{State: "dead"}, view.GradeFail, view.GradePlain},
 		{containerRow{State: "paused"}, view.GradeWarn, view.GradePlain},
 		{containerRow{State: "exited", Status: "Exited (0) 2 hours ago"}, view.GradeInfo, view.GradePlain},
