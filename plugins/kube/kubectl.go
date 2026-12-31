@@ -320,13 +320,10 @@ func run(ctx context.Context, sf plugin.Surface, args ...string) ([]byte, *view.
 	return runStdin(ctx, sf, nil, args...)
 }
 
-// runStdin is run with one difference: stdin is a byte slice this package
-// built itself (a manifest for `create -f -`), never the plugin host's own
-// stdin. That distinction is the reason run doesn't just set cmd.Stdin to
-// the caller's os.Stdin-equivalent unconditionally — inheriting it would
-// hand a kubectl subprocess the plugin host's own gRPC channel; a manifest
-// this package assembled and immediately hands to a subprocess it also
-// waits on has none of that risk.
+// runStdin is run with one difference: kubectl is given a stdin, a byte slice
+// this package built itself (a manifest for `create -f -`). Every other call
+// gives it none, as this process has none to pass on: rta starts a plugin with
+// the null device there.
 func runStdin(ctx context.Context, sf plugin.Surface, stdin []byte, args ...string) ([]byte, *view.Error) {
 	var out bytes.Buffer
 	if verr := runInto(ctx, sf, stdin, &out, args...); verr != nil {

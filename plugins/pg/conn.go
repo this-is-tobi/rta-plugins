@@ -605,10 +605,10 @@ const maxRows = 10000
 //
 // What it protects is this process's memory and the size of an answer anybody
 // can use, and it leaves room under the one limit that is not this plugin's.
-// The transport sets none of its own — go-plugin lifts gRPC's message size to
-// the largest there is, on both sides — but over MCP the host refuses an answer
-// of more than 8 MiB (plugin.DefaultResultLimit) while it is still being
-// received, as core.result.toolarge and a hint that names no column. What it
+// The transport sets none of its own, short of the 2 GiB that a message can say
+// it is, but over MCP the host refuses an answer of more than 8 MiB
+// (plugin.DefaultResultLimit) while it is still being received, as
+// core.result.toolarge and a hint that names no column. What it
 // counts is the answer on the wire: the text of every cell and two bytes more
 // for each, a tag and a length. A mebibyte of text weighs at most about three
 // there, in cells of one byte, so a result this lets through is always one the

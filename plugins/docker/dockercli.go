@@ -289,8 +289,7 @@ func runWarned(ctx context.Context, c connection, args ...string) ([]byte, strin
 func invoke(ctx context.Context, c connection, stdout, stderr io.Writer, args ...string) error {
 	cmd := exec.CommandContext(ctx, dockerBin, c.args(args...)...)
 	cmd.Stdout, cmd.Stderr = stdout, stderr
-	// No stdin: nothing here prompts, and a subprocess that inherited this
-	// process's stdin would be reading the plugin host's gRPC channel.
+	// No stdin: nothing here prompts, and there is nobody at a plugin's to answer.
 	cmd.Stdin = nil
 	cmd.WaitDelay = waitDelay
 	// It ended well, and what it left running is not waited for.
