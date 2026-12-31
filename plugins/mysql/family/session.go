@@ -602,9 +602,7 @@ func (a sessionAct) onSession(ctx context.Context, req plugin.Request) (view.Vie
 	if verr != nil {
 		return nil, verr
 	}
-	hello := &serverHello{}
-	cfg.DialFunc = hello.dial
-	db, verr := open(ctx, req, cfg)
+	db, hello, verr := openGreeted(ctx, req, cfg)
 	if verr != nil {
 		return nil, verr
 	}

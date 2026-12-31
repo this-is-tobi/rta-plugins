@@ -53,6 +53,9 @@ func queryCapability() plugin.Capability {
 			"file on the server, for an account with the FILE privilege. The rest is the account's: a SELECT can " +
 			"call any function it was given, and with that privilege one that reads a file there, so connect as " +
 			"one that only reads.\n\n" +
+			"A call that is stopped has the server stop its statement too, which would run to its end there otherwise. The " +
+			"comment before it in the server's process list, `/* rta … */`, is how it is found. Through a `kube:` or " +
+			"`ssh:` forward it runs on: the forward ends with the call.\n\n" +
 			"**Classified write for what it discloses, not what it changes.** It returns rows, and " +
 			"there is no table it may read by default because there is no table known to be safe. " +
 			"So it needs a grant a person issued, which is the " +
@@ -76,10 +79,11 @@ func queryCapability() plugin.Capability {
 		// Text, as pg.query's is: a statement worth running is one of several
 		// lines as often as not, and a form's one-line box is no place to read
 		// one back. Piped, since it is kept in a file or written by a program as
-		// often as it is typed. The text goes to the server as it came, the line
-		// break `echo` ends with included: the server drops that, its comments
-		// and a semicolon at its end, and refuses a second statement, since the
-		// driver never says it can take the answers of several.
+		// often as it is typed. The text goes to the server as it came, behind a
+		// comment of rta's (callMark), the line break `echo` ends with included:
+		// the server drops that, its comments and a semicolon at its end, and
+		// refuses a second statement, since the driver never says it can take the
+		// answers of several.
 		plugin.Field{Name: "sql", Type: plugin.Text, Positional: true, Piped: true,
 			Help: "the statement to run, one a call"},
 		// The rows a caller's own statement may return, which is one concept
@@ -97,9 +101,21 @@ func runQuery(ctx context.Context, req plugin.Request) (view.View, error) {
 	if verr := checkStatement(req); verr != nil {
 		return nil, verr
 	}
-	return withDB(ctx, req, func(ctx context.Context, db *sql.DB) (view.View, error) {
-		return queryView(ctx, db, req)
-	})
+	cfg, verr := driverConfig(req)
+	if verr != nil {
+		return nil, verr
+	}
+	db, hello, verr := openGreeted(ctx, req, cfg)
+	if verr != nil {
+		return nil, verr
+	}
+	defer func() { _ = db.Close() }()
+	mark := callMark()
+	v, err := queryView(ctx, db, req, mark)
+	if err != nil && ctx.Err() != nil {
+		stopRunning(ctx, req, cfg, hello, mark)
+	}
+	return v, err
 }
 
 // queryView is split from runQuery so the read-only transaction can be
@@ -107,7 +123,10 @@ func runQuery(ctx context.Context, req plugin.Request) (view.View, error) {
 // enforcement here is the server's, not rta's, which makes "was the option
 // actually set" the only thing worth testing — and untestable while the
 // connection was opened inside the same function.
-func queryView(ctx context.Context, db *sql.DB, req plugin.Request) (view.View, error) {
+//
+// mark is what stopRunning knows the statement by, and goes before it: behind it, a statement
+// that ends in a comment would take it in.
+func queryView(ctx context.Context, db *sql.DB, req plugin.Request, mark string) (view.View, error) {
 	limit := req.Int("limit")
 
 	// READ ONLY at the transaction level, which is what makes this safe
@@ -125,7 +144,7 @@ func queryView(ctx context.Context, db *sql.DB, req plugin.Request) (view.View, 
 	// the one path rather than a branch that has to be got right twice.
 	defer func() { _ = tx.Rollback() }()
 
-	rows, err := tx.QueryContext(ctx, req.String("sql"))
+	rows, err := tx.QueryContext(ctx, mark+req.String("sql"))
 	if err != nil {
 		return nil, statementFailure(err, req)
 	}

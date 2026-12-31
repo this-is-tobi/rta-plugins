@@ -152,7 +152,7 @@ func TestARefusalOfOneInputNamesIt(t *testing.T) {
 			db := fakeDB(t, []string{"n"}, rows)
 			fakeAnswer.err = fail
 			t.Cleanup(func() { fakeAnswer.err = nil })
-			_, err := queryView(ctx, db, req(t, id, map[string]any{"sql": "select n from orders", "limit": 2}))
+			_, err := queryView(ctx, db, req(t, id, map[string]any{"sql": "select n from orders", "limit": 2}), "")
 			return err
 		}
 	}

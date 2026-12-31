@@ -68,7 +68,7 @@ func (cell wireCell) serve(c io.ReadWriter) {
 		if payload, seq, err = readPacket(c); err != nil {
 			return
 		}
-		if !strings.HasPrefix(string(payload[1:]), "SELECT c") {
+		if !strings.HasSuffix(string(payload[1:]), "SELECT c FROM t") {
 			send(ok)
 			continue
 		}

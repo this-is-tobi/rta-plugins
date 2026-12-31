@@ -41,11 +41,12 @@ func fieldNamed(c plugin.Capability, name string) (plugin.Field, bool) {
 func TestAStatementOfSeveralLinesIsSentAsItCame(t *testing.T) {
 	db := fakeDB(t, []string{"n"}, [][]driver.Value{{int64(1)}})
 	sql := "-- the report of the week\nselect n -- a count\n  from orders\n where shop = 'a;b';\n-- done\n"
-	if _, err := queryView(context.Background(), db, req(t, "mysql.query", map[string]any{"sql": sql})); err != nil {
+	const mark = "/* the call's */ "
+	if _, err := queryView(context.Background(), db, req(t, "mysql.query", map[string]any{"sql": sql}), mark); err != nil {
 		t.Fatal(err)
 	}
-	if lastStatement != sql {
-		t.Errorf("sent %q, want %q", lastStatement, sql)
+	if lastStatement != mark+sql {
+		t.Errorf("sent %q, want %q", lastStatement, mark+sql)
 	}
 }
 
