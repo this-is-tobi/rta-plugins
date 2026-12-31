@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.18.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/qdrant/v0.17.8...plugins/qdrant/v0.18.0) (2026-12-31)
+
+
+### ⚠ BREAKING CHANGES
+
+* a plugin needs rta v0.98.0 or later. An older one says so when it is asked to install or upgrade one, and keeps the build it has.
+
+### Bug Fixes
+
+* a refused password is looked for where the call reads it ([94e3ba2](https://github.com/this-is-tobi/rta-plugins/commit/94e3ba2356ed2e6bb6b538f1cdb179d17208f374))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.98.0 ([7b39adb](https://github.com/this-is-tobi/rta-plugins/commit/7b39adb512d70fe844f935440ef5a52899c81f04))
+
 ## [0.17.8](https://github.com/this-is-tobi/rta-plugins/compare/plugins/qdrant/v0.17.7...plugins/qdrant/v0.17.8) (2026-12-30)
 
 

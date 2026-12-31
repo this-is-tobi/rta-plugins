@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.2.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/argocd/v0.1.2...plugins/argocd/v0.2.0) (2026-12-31)
+
+
+### ⚠ BREAKING CHANGES
+
+* a plugin needs rta v0.98.0 or later. An older one says so when it is asked to install or upgrade one, and keeps the build it has.
+
+### Dependencies
+
+* every plugin builds against rta v0.98.0 ([7b39adb](https://github.com/this-is-tobi/rta-plugins/commit/7b39adb512d70fe844f935440ef5a52899c81f04))
+
 ## [0.1.2](https://github.com/this-is-tobi/rta-plugins/compare/plugins/argocd/v0.1.1...plugins/argocd/v0.1.2) (2026-12-30)
 
 
