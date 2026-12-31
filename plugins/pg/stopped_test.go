@@ -6,6 +6,9 @@ import (
 	"errors"
 	"maps"
 	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -362,6 +365,49 @@ func TestAResultOverItsBoundIsNotReadToItsEnd(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("the rest of the result was read before it was refused")
+	}
+}
+
+// A client that is killed leaves the server at the statement it had sent.
+func TestAStoppedCallInterruptsTheClientItRuns(t *testing.T) {
+	dir := t.TempDir()
+	client, up, asked := filepath.Join(dir, "client"), filepath.Join(dir, "up"), filepath.Join(dir, "asked")
+	script := "#!/bin/sh\ntrap 'echo cancel > \"$2\"; exit 3' INT\necho up > \"$1\"\nwhile :; do sleep 0.02; done\n"
+	if err := os.WriteFile(client, []byte(script), 0o700); err != nil { //nolint:gosec // it is run
+		t.Fatal(err)
+	}
+	req := reqFor(t, "pg.restore", map[string]any{"file": "dump"})
+	for name, run := range map[string]func(context.Context) bool{
+		"a dump": func(ctx context.Context) bool { return runDumpTool(ctx, client, []string{up, asked}, req, nil) != nil },
+		"a restore": func(ctx context.Context) bool {
+			return runRestoreTool(ctx, client, []string{up, asked}, req, formatPlain, "dump", source{}) != nil
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, _ = os.Remove(up), os.Remove(asked)
+			ctx, stop := context.WithCancel(t.Context())
+			defer stop()
+			failed := make(chan bool, 1)
+			go func() { failed <- run(ctx) }()
+			for began := time.Now(); ; time.Sleep(10 * time.Millisecond) {
+				if _, err := os.Stat(up); err == nil {
+					break
+				}
+				if time.Since(began) > 20*time.Second {
+					t.Fatal("the client never started")
+				}
+			}
+			stop()
+			if !<-failed {
+				t.Error("a call that was stopped came back with an answer")
+			}
+			if _, err := os.Stat(asked); err != nil {
+				t.Error("the client had no time to ask the server to cancel")
+			}
+		})
+	}
+	if cmd := asAtCtrlC(exec.Command(client)); cmd.WaitDelay != connectTimeout {
+		t.Errorf("a client that takes no notice is waited for for %v, want %v", cmd.WaitDelay, connectTimeout)
 	}
 }
 

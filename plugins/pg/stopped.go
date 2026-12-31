@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"os"
+	"os/exec"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -73,4 +75,14 @@ func resultOf(ctx context.Context, q querier, bound int, sql string, args ...any
 		giveUp()
 	}
 	return t, err
+}
+
+// asAtCtrlC has cmd, one of PostgreSQL's own clients, end the way it does for a person at a
+// terminal: each of them asks the server to cancel what it runs, and then goes. Killed, which is
+// what becomes of a command otherwise, it says nothing, and an index that a restore had begun to
+// build was built to its end with the locks that takes, for a client that had gone.
+func asAtCtrlC(cmd *exec.Cmd) *exec.Cmd {
+	cmd.Cancel = func() error { return cmd.Process.Signal(os.Interrupt) }
+	cmd.WaitDelay = connectTimeout
+	return cmd
 }
