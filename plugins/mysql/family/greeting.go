@@ -3,9 +3,15 @@ package family
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/binary"
 	"net"
 	"sync"
+
+	"github.com/go-sql-driver/mysql"
+
+	"github.com/this-is-tobi/rta/pkg/plugin"
+	"github.com/this-is-tobi/rta/pkg/view"
 )
 
 // serverHello is the number whoever answered a connection gave it, in the first packet it sent.
@@ -20,16 +26,32 @@ import (
 //
 // The driver reads the packet and keeps no number, so it is read on the way through.
 type serverHello struct {
-	mu    sync.Mutex
-	head  []byte
-	id    uint32
-	known bool
-	done  bool
+	// at is the address to dial in place of the one the driver asks for, "" for that one.
+	at string
+
+	mu sync.Mutex
+	// reached is the address the connection ended at, of the ones its name stands for.
+	reached string
+	head    []byte
+	id      uint32
+	known   bool
+	done    bool
+}
+
+// openGreeted is open with the number the connection is greeted with.
+func openGreeted(ctx context.Context, req plugin.Request, cfg *mysql.Config) (*sql.DB, *serverHello, *view.Error) {
+	hello := &serverHello{}
+	cfg.DialFunc = hello.dial
+	db, verr := open(ctx, req, cfg)
+	return db, hello, verr
 }
 
 // dial connects as the driver does by itself, and reads the greeting as it arrives. A
 // connection made again is greeted again, and the last is the one in use: a call holds one.
 func (g *serverHello) dial(ctx context.Context, network, address string) (net.Conn, error) {
+	if g.at != "" {
+		address = g.at
+	}
 	conn, err := (&net.Dialer{}).DialContext(ctx, network, address)
 	if err != nil {
 		return nil, err
@@ -37,7 +59,16 @@ func (g *serverHello) dial(ctx context.Context, network, address string) (net.Co
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.head, g.id, g.known, g.done = nil, 0, false, false
+	g.reached = conn.RemoteAddr().String()
 	return greetedConn{conn, g}, nil
+}
+
+// again is for another connection to where this one ended, and not to where the name leads
+// next.
+func (g *serverHello) again() *serverHello {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return &serverHello{at: g.reached}
 }
 
 // connectionID is the number, and whether there was one.

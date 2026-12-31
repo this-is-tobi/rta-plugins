@@ -182,6 +182,8 @@ A statement may run over several lines, with its comments. A semicolon and a lin
 
 So is one that holds the word OUTFILE or DUMPFILE, in a string too: a SELECT ... INTO OUTFILE writes a file on the server, for an account with the FILE privilege. The rest is the account's: a SELECT can call any function it was given, and with that privilege one that reads a file there, so connect as one that only reads.
 
+A call that is stopped has the server stop its statement too, which would run to its end there otherwise. The comment before it in the server's process list, `/* rta … */`, is how it is found. Through a `kube:` or `ssh:` forward it runs on: the forward ends with the call.
+
 **Classified write for what it discloses, not what it changes.** It returns rows, and there is no table it may read by default because there is no table known to be safe. So it needs a grant a person issued, which is the operator saying that this agent may read this database's contents; the read tier below it describes the database and hands back nothing stored in it. Where the connection is a named profile, every call in this namespace needs one, the read tier included.
 
 Over `limit` rows it is refused rather than shortened: a truncated result set is a different answer wearing the right shape.

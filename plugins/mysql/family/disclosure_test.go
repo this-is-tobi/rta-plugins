@@ -163,7 +163,7 @@ func TestQueryRunsInsideAReadOnlyTransaction(t *testing.T) {
 	// Now the real path, which is what is actually being pinned.
 	lastTxOptions = driver.TxOptions{}
 	fakeAnswer.columns, fakeAnswer.rows = []string{"n"}, [][]driver.Value{{int64(1)}}
-	if _, err := queryView(context.Background(), db, req(t, "mysql.query", map[string]any{"sql": "select 1"})); err != nil {
+	if _, err := queryView(context.Background(), db, req(t, "mysql.query", map[string]any{"sql": "select 1"}), ""); err != nil {
 		t.Fatal(err)
 	}
 	if !lastTxOptions.ReadOnly {

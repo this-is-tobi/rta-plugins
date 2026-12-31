@@ -191,7 +191,7 @@ func TestAResultsHeadersShowAnOddColumnNameQuotedAndAnOrdinaryOneAsItIs(t *testi
 	db := fakeDB(t, []string{oddName, ordinaryName, "count(*)", ""}, [][]driver.Value{
 		{[]byte(oddName), []byte("x"), int64(1), nil},
 	})
-	v, err := queryView(t.Context(), db, req(t, "mysql.query", map[string]any{"sql": "select 1"}))
+	v, err := queryView(t.Context(), db, req(t, "mysql.query", map[string]any{"sql": "select 1"}), "")
 	if err != nil {
 		t.Fatal(err)
 	}

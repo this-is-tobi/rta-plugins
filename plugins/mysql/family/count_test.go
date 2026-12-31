@@ -45,7 +45,7 @@ func TestOneTableLeftOutOfTheSchemaIsCountedInTheSingular(t *testing.T) {
 func TestALimitOfOneRowIsRefusedInTheSingular(t *testing.T) {
 	db := fakeDB(t, []string{"n"}, [][]driver.Value{{int64(1)}, {int64(2)}})
 
-	_, err := queryView(context.Background(), db, req(t, "mysql.query", map[string]any{"sql": "select n", "limit": 1}))
+	_, err := queryView(context.Background(), db, req(t, "mysql.query", map[string]any{"sql": "select n", "limit": 1}), "")
 	var verr *view.Error
 	if !errors.As(err, &verr) {
 		t.Fatalf("err = %v, want the row-bound refusal", err)

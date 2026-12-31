@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"maps"
 	"os"
 	"slices"
 	"strconv"
@@ -70,6 +71,56 @@ func TestLiveSessionsAreStopped(t *testing.T) {
 		}
 		if _, verr := run("end", false, which); verr == nil || verr.Code != engine.NS+".session.missing" {
 			t.Errorf("a session that is gone: %v, want session.missing", verr)
+		}
+	})
+}
+
+// What only the server says of a query that was stopped: that it lists the statement as this
+// looks for it, whatever it cannot list of the rest, and has given it up once told. BENCHMARK
+// never looks for its client, as SLEEP does on MySQL every few seconds.
+func TestLiveAStoppedQueryIsStopped(t *testing.T) {
+	forEachEngine(t, func(t *testing.T) {
+		victim, _, _ := liveSessions(t)
+		watch, _, _ := victim()
+		running := func() (n int) {
+			t.Helper()
+			if err := watch.QueryRowContext(t.Context(), "SELECT COUNT(*) FROM INFORMATION_SCHEMA.PROCESSLIST "+
+				"WHERE COMMAND <> 'Sleep' AND INFO LIKE '%a query that is stopped%' AND ID <> CONNECTION_ID()").Scan(&n); err != nil {
+				t.Fatal(err)
+			}
+			return n
+		}
+		until := func(want int, within time.Duration) bool {
+			t.Helper()
+			for end := time.Now().Add(within); running() != want; time.Sleep(20 * time.Millisecond) {
+				if time.Now().After(end) {
+					return false
+				}
+			}
+			return true
+		}
+		run := capabilityByID(t, engine.NS+".query").Run
+		for name, behind := range map[string]string{
+			"a statement":                           " ; \n",
+			"one with a character of four bytes":    " /* \U0001F600 */",
+			"one longer than what the server keeps": " /* " + strings.Repeat("x", 70_000) + " */",
+		} {
+			query := req(t, engine.NS+".query", liveValues(t, map[string]any{
+				"sql": "\n/* it's */ SELECT BENCHMARK(1000000000, SHA2('a query that is stopped', 512))" + behind}))
+			ctx, stop := context.WithCancel(t.Context())
+			defer stop()
+			back := make(chan error, 1)
+			go func() { _, err := run(ctx, query); back <- err }()
+			if !until(1, 10*time.Second) {
+				t.Fatalf("%s: the query never ran", name)
+			}
+			stop()
+			if err := <-back; err == nil {
+				t.Errorf("%s: a call that was stopped came back with an answer", name)
+			}
+			if !until(0, time.Second) {
+				t.Errorf("%s: the query still runs, with nobody to read it", name)
+			}
 		}
 	})
 }
@@ -170,6 +221,19 @@ func TestLiveACancelStopsTheStatementItNamesAlone(t *testing.T) {
 	}
 }
 
+// liveValues reach the engine's server, for a test that is skipped where there is none.
+func liveValues(t *testing.T, more map[string]any) map[string]any {
+	t.Helper()
+	env := func(name string) string { return os.Getenv("RTA_TEST_" + strings.ToUpper(engine.NS) + "_" + name) }
+	port, err := strconv.Atoi(env("PORT"))
+	if err != nil {
+		t.Skipf("no %s server: RTA_TEST_%s_PORT names none", engine.Product, strings.ToUpper(engine.NS))
+	}
+	values := map[string]any{"host": "127.0.0.1", "port": port, "user": "root", "password": env("PASSWORD")}
+	maps.Copy(values, more)
+	return values
+}
+
 // liveSessions opens sessions on that server and cancels and ends them: victim is one of the
 // test's, with its id and what the Host column has for it, and numberOf what the list has for
 // the number of its statement.
@@ -177,18 +241,7 @@ func liveSessions(t *testing.T) (victim func() (conn *sql.Conn, id int, client s
 	run func(verb string, dry bool, values map[string]any) (view.KeyValue, *view.Error), numberOf func(id int) string) {
 	t.Helper()
 	ctx := context.Background()
-	env := func(name string) string { return os.Getenv("RTA_TEST_" + strings.ToUpper(engine.NS) + "_" + name) }
-	port, err := strconv.Atoi(env("PORT"))
-	if err != nil {
-		t.Skipf("no %s server: RTA_TEST_%s_PORT names none", engine.Product, strings.ToUpper(engine.NS))
-	}
-	with := func(more map[string]any) map[string]any {
-		values := map[string]any{"host": "127.0.0.1", "port": port, "user": "root", "password": env("PASSWORD")}
-		for k, v := range more {
-			values[k] = v
-		}
-		return values
-	}
+	with := func(more map[string]any) map[string]any { t.Helper(); return liveValues(t, more) }
 	victim = func() (conn *sql.Conn, id int, client string) {
 		t.Helper()
 		db, verr := connect(ctx, req(t, engine.NS+".status", with(nil)))
