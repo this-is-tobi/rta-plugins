@@ -507,7 +507,7 @@ func dumpArgs(req plugin.Request) []string {
 // makes --jobs possible.
 func runDumpTool(ctx context.Context, tool string, args []string,
 	req plugin.Request, f *os.File) *view.Error {
-	cmd := exec.CommandContext(ctx, tool, args...)
+	cmd := asAtCtrlC(exec.CommandContext(ctx, tool, args...))
 	if f != nil {
 		cmd.Stdout = f
 	}

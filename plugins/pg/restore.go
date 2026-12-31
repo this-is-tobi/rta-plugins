@@ -400,7 +400,7 @@ func checkTarget(ctx context.Context, req plugin.Request, format dumpFormat) (so
 // rta reads this text.
 func runRestoreTool(ctx context.Context, tool string, args []string,
 	req plugin.Request, format dumpFormat, path string, target source) *view.Error {
-	cmd := exec.CommandContext(ctx, tool, args...)
+	cmd := asAtCtrlC(exec.CommandContext(ctx, tool, args...))
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
 	cmd.Env = childEnv(req)
