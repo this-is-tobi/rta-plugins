@@ -90,7 +90,7 @@ func withConn(ctx context.Context, req plugin.Request,
 	if verr != nil {
 		return nil, verr
 	}
-	defer func() { _ = conn.Close(ctx) }()
+	defer hangUp(ctx, conn)
 	return fn(ctx, conn)
 }
 
