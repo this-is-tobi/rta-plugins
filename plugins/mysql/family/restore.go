@@ -65,7 +65,9 @@ func restoreCapability() plugin.Capability {
 			"implicitly, so a failed restore cannot roll back and the receipt says so. `" + engine.restoreTools[0] + " --force` " +
 			"— the client's flag that counts errors quietly and calls the survivor a restore — is never " +
 			"passed. LOAD DATA LOCAL is disabled, so a dump file cannot direct the client to " +
-			"read this machine's own files into the server.",
+			"read this machine's own files into the server.\n\n" +
+			"Stopped, it sends nothing more of the file, and the statement the server was at runs to its " +
+			"end: `" + engine.NS + ".activity` lists it and `" + engine.NS + ".session.cancel` stops it.",
 		Run: runRestore,
 	},
 		plugin.Field{Name: "file", Type: plugin.Path, Local: true, Positional: true,
@@ -297,6 +299,10 @@ func runRestoreTool(ctx context.Context, tool string, args []string,
 	}
 	defer func() { _ = f.Close() }()
 
+	// Killed where the call is stopped, and not interrupted: at Ctrl-C both clients have the
+	// server give up the statement that runs, and go on with the file behind it. They send that
+	// to wherever the address leads by then, too, where the number of the session may be
+	// somebody else's (stopRunning).
 	cmd := exec.CommandContext(ctx, tool, args...)
 	cmd.Stdin = f
 	var stderr strings.Builder
