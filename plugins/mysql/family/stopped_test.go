@@ -3,6 +3,7 @@ package family
 import (
 	"context"
 	"encoding/binary"
+	"errors"
 	"io"
 	stdnet "net"
 	"regexp"
@@ -16,6 +17,7 @@ import (
 	"github.com/go-sql-driver/mysql"
 
 	"github.com/this-is-tobi/rta/pkg/plugin"
+	"github.com/this-is-tobi/rta/pkg/view"
 )
 
 // stubborn is a server whose statement runs until it is told to stop, whatever becomes of the
@@ -28,6 +30,8 @@ type stubborn struct {
 	lists string
 	// refuses has it answer the statement with an error of its own.
 	refuses bool
+	// pours has it answer the statement with rows, for as long as there is somebody to take them.
+	pours bool
 
 	began chan struct{}
 	over  chan struct{}
@@ -107,6 +111,16 @@ func (s *stubborn) session(c io.ReadWriter) {
 			if s.refuses {
 				send(refusedOverTheWire(&mysql.MySQLError{Number: 1064, Message: "You have an error in your SQL syntax"}))
 				continue
+			}
+			if s.pours {
+				send([]byte{1})
+				send(stringColumn)
+				send(eof)
+				for err == nil {
+					seq++
+					err = writePacket(c, seq, []byte("\x08one more"))
+				}
+				return
 			}
 			s.mu.Lock()
 			s.statement = text
@@ -257,6 +271,25 @@ func TestASecondConnectionGoesWhereTheFirstOneEnded(t *testing.T) {
 		}
 		_ = conn.Close()
 	}
+}
+
+// A result over its bound was refused once all of it had arrived, which this one never has.
+func TestAResultOverItsBoundIsNotReadToItsEnd(t *testing.T) {
+	forEachEngine(t, func(t *testing.T) {
+		run, query := capabilityByID(t, engine.NS+".query").Run, req(t, engine.NS+".query", map[string]any{
+			"host": "127.0.0.1", "port": (&stubborn{pours: true}).serve(t), "tls": "disable", "sql": endless, "limit": 10})
+		back := make(chan error, 1)
+		go func() { _, err := run(t.Context(), query); back <- err }()
+		select {
+		case err := <-back:
+			var verr *view.Error
+			if !errors.As(err, &verr) || verr.Code != engine.NS+".query.toomany" {
+				t.Errorf("err = %v, want the refusal of its rows", err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("the rest of the result was read before it was refused")
+		}
+	})
 }
 
 // Nothing is left running behind an error of the server's own, and nobody is asked about it.

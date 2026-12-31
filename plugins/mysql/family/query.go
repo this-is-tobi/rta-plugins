@@ -144,13 +144,7 @@ func queryView(ctx context.Context, db *sql.DB, req plugin.Request, mark string)
 	// the one path rather than a branch that has to be got right twice.
 	defer func() { _ = tx.Rollback() }()
 
-	rows, err := tx.QueryContext(ctx, mark+req.String("sql"))
-	if err != nil {
-		return nil, statementFailure(err, req)
-	}
-	defer func() { _ = rows.Close() }()
-
-	t, err := rowsToTable(rows, limit)
+	t, err := resultOf(ctx, tx, mark+req.String("sql"), limit)
 	switch {
 	case errors.Is(err, ErrTooManyRows):
 		return nil, view.Errorf(engine.NS+".query.toomany",

@@ -1,6 +1,7 @@
 package family
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -46,6 +47,27 @@ var (
 // statement returns are one concept.
 const maxBytes = 1 << 20
 
+// resultOf runs query in tx, and has what it returns as a table of at most limit rows.
+//
+// **A result that is refused is given up, and not read to its end.** Closed as it is, the driver
+// receives the rest of it first, so a query of a table of millions of rows was told that it has
+// more than ten once all of them had arrived. With its context over the driver closes the
+// connection in place of that, and the server finds out with the next rows it sends.
+func resultOf(ctx context.Context, tx *sql.Tx, query string, limit int) (view.Table, error) {
+	ctx, giveUp := context.WithCancel(ctx)
+	defer giveUp()
+	rows, err := tx.QueryContext(ctx, query)
+	if err != nil {
+		return view.Table{}, err
+	}
+	defer func() { _ = rows.Close() }()
+	t, err := rowsToTable(rows, limit)
+	if err != nil {
+		giveUp()
+	}
+	return t, err
+}
+
 // rowsToTable renders a result set, bounded in both directions.
 //
 // The scan target is []any of *any, which is how database/sql hands back a
@@ -70,9 +92,6 @@ func rowsToTable(rows *sql.Rows, limit int) (view.Table, error) {
 	size := 0
 	for rows.Next() {
 		if len(t.Rows) == limit {
-			// Drained before returning: leaving a result set open holds the
-			// connection, and this one is about to be handed an error rather
-			// than closed by a happy path.
 			return view.Table{}, ErrTooManyRows
 		}
 		scan := make([]any, len(names))
