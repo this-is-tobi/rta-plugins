@@ -404,7 +404,7 @@ func classifyDump(err error, stderr string, req plugin.Request) *view.Error {
 			WithHint(engine.processHint)
 	case strings.Contains(stderr, "Access denied"):
 		return view.Errorf(engine.NS+".auth.failed", "%s", msg("Access denied")).
-			WithHint("set $" + plugin.LocalEnvVar(engine.NS+".dump", "password") + ", or check " + req.Surface().SettingName("user"))
+			WithHint(passwordFrom(req))
 	case strings.Contains(stderr, "Unknown database"):
 		return view.Errorf(engine.NS+".database.notfound", "%s", msg("Unknown database")).
 			WithHint(nextCall(req, engine.NS+".database.list") + " shows what is there").WithInput("database")

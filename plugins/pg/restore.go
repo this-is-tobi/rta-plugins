@@ -588,9 +588,8 @@ func classifyRestore(err error, stderr string, req plugin.Request, format dumpFo
 	case strings.Contains(stderr, "no password supplied"),
 		strings.Contains(stderr, "password authentication failed"):
 		return view.Errorf("pg.auth.failed", "%s", msg("password")).
-			WithHint("set $" + plugin.LocalEnvVar("pg.restore", "password") +
-				" — the child runs as `psql --no-password` or `pg_restore --no-password`, so it " +
-				"fails here instead of waiting at a prompt nothing can answer")
+			WithHint(passwordFrom(req) + " — the child runs as `psql --no-password` or " +
+				"`pg_restore --no-password`, so it fails here instead of waiting at a prompt nothing can answer")
 	case strings.Contains(stderr, "timeout expired"):
 		return view.Errorf("pg.timeout", "%s", msg("timeout expired")).WithHint(childTimeoutHint)
 	case strings.Contains(stderr, "permission denied"):

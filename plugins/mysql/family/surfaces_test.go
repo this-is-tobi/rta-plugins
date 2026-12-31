@@ -32,8 +32,8 @@ func TestWhatItSaysNamesWhatItsSurfaceGives(t *testing.T) {
 			// Where the password comes from, never a verb for the reader: an
 			// agent has no host environment to set and no password to pass.
 			name: "credentials the server rejected",
-			cli:  "the password is read from $RTA_MYSQL_PASSWORD or --password — check it, and --user",
-			other: "the password is read from $RTA_MYSQL_PASSWORD or the operator's `password` setting — check " +
+			cli:  "the password is read from $RTA_MYSQL_PASSWORD or --password, or a reference in the `secrets:` of a profile — check it, and --user",
+			other: "the password is read from $RTA_MYSQL_PASSWORD or the operator's `password` setting, or a reference in the `secrets:` of a profile — check " +
 				"it, and the operator's `user` setting",
 			surface: plugin.SurfaceMCP,
 			say: func(sf plugin.Surface) string {
@@ -141,4 +141,29 @@ func TestWhatItSaysNamesWhatItsSurfaceGives(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A call through a profile reads the password under the profile's name, and not the plugin's.
+func TestARefusedPasswordIsLookedForWhereTheCallReadsIt(t *testing.T) {
+	forEachEngine(t, func(t *testing.T) {
+		exit := errors.New("exit status 1")
+		const refused = "ERROR 1045 (28000): Access denied for user 'app'@'%' (using password: YES)"
+		for name, say := range map[string]func(req plugin.Request) *view.Error{
+			"a call": func(req plugin.Request) *view.Error {
+				return classify(&mysql.MySQLError{Number: 1045, Message: refused}, req)
+			},
+			"a dump":    func(req plugin.Request) *view.Error { return classifyDump(exit, refused, req) },
+			"a restore": func(req plugin.Request) *view.Error { return classifyRestore(exit, refused, req) },
+		} {
+			for profile, want := range map[string]string{
+				"":     "$RTA_" + strings.ToUpper(engine.NS) + "_PASSWORD or --password",
+				"prod": "$RTA_PROFILE_PROD_PASSWORD or --password",
+			} {
+				verr := say(req(t, engine.NS+".overview", nil).WithSurface(plugin.SurfaceCLI).WithProfile(profile, plugin.TunnelNone))
+				if verr.Code != engine.NS+".auth.failed" || !strings.Contains(verr.Hint, "read from "+want) {
+					t.Errorf("%s with profile %q: %s, %q; want it read from %s", name, profile, verr.Code, verr.Hint, want)
+				}
+			}
+		}
+	})
 }

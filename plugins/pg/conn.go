@@ -256,6 +256,12 @@ func connect(ctx context.Context, req plugin.Request) (*pgx.Conn, *view.Error) {
 	return conn, nil
 }
 
+// passwordFrom is where the call reads its password, which with a profile is not where it does
+// without one.
+func passwordFrom(req plugin.Request) string {
+	return "the password is read from " + plugin.CredentialSources(req, "pg.status", "password")
+}
+
 // classify turns a driver error into something an operator can act on.
 //
 // This is the capability the design brief singles out — "Error with hints for
@@ -354,8 +360,7 @@ func classifyServer(pgErr *pgconn.PgError, req plugin.Request) *view.Error {
 		// agent too, which has no host environment to set and no password
 		// argument, since the bridge drops a Local input given.
 		return view.Errorf("pg.auth.failed", "%s rejected the credentials for %q", where, req.String("user")).
-			WithHint("the password is read from $" + plugin.LocalEnvVar("pg.status", "password") +
-				" or " + sf.SettingName("password") + " — check it, and " + sf.SettingName("user") +
+			WithHint(passwordFrom(req) + " — check it, and " + sf.SettingName("user") +
 				": rta only ever uses the password it is given, never ~/.pgpass")
 	case "3D000": // invalid_catalog_name
 		// The connection's own database is refused at startup, as a FATAL.

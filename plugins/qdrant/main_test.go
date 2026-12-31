@@ -749,12 +749,16 @@ func TestAForbiddenTokenIsNotToldToSetItsKeyAgain(t *testing.T) {
 func TestARejectedKeyNamesWhereItIsReadFromForEverySurface(t *testing.T) {
 	for _, tc := range []struct {
 		surface plugin.Surface
+		profile string
 		want    string
 	}{
-		{plugin.SurfaceCLI, "the API key is read from $RTA_QDRANT_API_KEY or --api-key"},
-		{plugin.SurfaceMCP, "the API key is read from $RTA_QDRANT_API_KEY or the operator's `api-key` setting"},
+		{plugin.SurfaceCLI, "", "the API key is read from $RTA_QDRANT_API_KEY or --api-key"},
+		{plugin.SurfaceMCP, "", "the API key is read from $RTA_QDRANT_API_KEY or the operator's `api-key` setting"},
+		// Through a profile it is read under the profile's name, and not the plugin's.
+		{plugin.SurfaceCLI, "prod", "the API key is read from $RTA_PROFILE_PROD_API_KEY or --api-key"},
 	} {
-		r := req(t, "qdrant.overview", map[string]any{"url": "http://qdrant.internal:6333"}).WithSurface(tc.surface)
+		r := req(t, "qdrant.overview", map[string]any{"url": "http://qdrant.internal:6333"}).WithSurface(tc.surface).
+			WithProfile(tc.profile, plugin.TunnelNone)
 		got := classifyStatus(http.StatusUnauthorized, []byte(`Invalid API key or JWT`), r)
 		if !strings.Contains(got.Hint, tc.want) {
 			t.Errorf("%s: hint = %q, want %q in it", tc.surface, got.Hint, tc.want)

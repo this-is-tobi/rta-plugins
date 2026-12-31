@@ -176,3 +176,18 @@ func TestTheListingAMissingKeyOffersReachesTheServerTheLookupReached(t *testing.
 		})
 	}
 }
+
+// A call through a profile reads the password under the profile's name, and not the plugin's.
+func TestAMissingPasswordIsAskedForWhereTheCallReadsIt(t *testing.T) {
+	for name, asked := range map[string]map[string]any{"none": nil, "a user alone": {"username": "app"}} {
+		msg := "NOAUTH Authentication required."
+		if asked != nil {
+			msg = "WRONGPASS invalid username-password pair"
+		}
+		verr := classify(&serverError{msg: msg}, "10.0.0.1:6379",
+			req(t, "redis.overview", asked).WithSurface(plugin.SurfaceCLI).WithProfile("prod", plugin.TunnelNone))
+		if verr.Code != "redis.auth.required" || !strings.Contains(verr.Hint, "belongs in $RTA_PROFILE_PROD_PASSWORD or --password") {
+			t.Errorf("%s: %s, %q", name, verr.Code, verr.Hint)
+		}
+	}
+}

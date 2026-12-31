@@ -676,9 +676,8 @@ func classifyDump(err error, stderr string, req plugin.Request) *view.Error {
 	case strings.Contains(stderr, "no password supplied"),
 		strings.Contains(stderr, "password authentication failed"):
 		return view.Errorf("pg.auth.failed", "%s", msg("password")).
-			WithHint("set $" + plugin.LocalEnvVar("pg.dump", "password") +
-				" — it runs as `pg_dump --no-password`, so it fails here instead of " +
-				"waiting at a prompt nothing can answer")
+			WithHint(passwordFrom(req) + " — it runs as `pg_dump --no-password`, so it fails here " +
+				"instead of waiting at a prompt nothing can answer")
 	case strings.Contains(stderr, "timeout expired"):
 		return view.Errorf("pg.timeout", "%s", msg("timeout expired")).WithHint(childTimeoutHint)
 	case strings.Contains(stderr, "permission denied"):
