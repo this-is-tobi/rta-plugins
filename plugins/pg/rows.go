@@ -261,13 +261,7 @@ func readRows(ctx context.Context, q querier, req plugin.Request, rel relation) 
 	// from one that overflows.
 	sql += " limit $1"
 
-	rows, err := q.Query(ctx, sql, asPsql, limit+1)
-	if err != nil {
-		return nil, classify(err, req)
-	}
-	defer rows.Close()
-
-	t, err := rowsToTable(rows, limit)
+	t, err := resultOf(ctx, q, limit, sql, asPsql, limit+1)
 	switch {
 	case errors.Is(err, ErrTooManyRows):
 		// limit is the one box: naming fewer columns, which the hint also

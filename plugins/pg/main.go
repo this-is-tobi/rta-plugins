@@ -578,12 +578,7 @@ func Plugin() plugin.Plugin {
 					return withConn(ctx, req, func(ctx context.Context, conn *pgx.Conn) (view.View, error) {
 						var out view.View
 						err := readOnly(ctx, conn, func(tx pgx.Tx) error {
-							rows, err := tx.Query(ctx, req.String("sql"), asPsql)
-							if err != nil {
-								return err
-							}
-							defer rows.Close()
-							t, err := rowsToTable(rows, req.Int("limit"))
+							t, err := resultOf(ctx, tx, req.Int("limit"), req.String("sql"), asPsql)
 							if errors.Is(err, ErrTooManyRows) {
 								return view.Errorf("pg.query.toomany",
 									"the query returned more than %s", format.CountOf(req.Int("limit"), "row")).

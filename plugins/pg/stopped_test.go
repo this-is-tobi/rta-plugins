@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"maps"
 	"net"
 	"strings"
@@ -298,6 +299,69 @@ func TestHowLongAServerThatSaysNothingIsWaitedFor(t *testing.T) {
 				<-conn.PgConn().CleanupDone()
 			})
 		})
+	}
+}
+
+// A result over its bound was refused once all of it had been received.
+func TestAResultOverItsBoundIsNotReadToItsEnd(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = l.Close() }()
+	go func() {
+		for {
+			conn, err := l.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer func() { _ = conn.Close() }()
+				backend := pgproto3.NewBackend(conn, conn)
+				if asked, err := backend.ReceiveStartupMessage(); err != nil || asked == nil {
+					return
+				}
+				backend.Send(&pgproto3.AuthenticationOk{})
+				backend.Send(&pgproto3.BackendKeyData{ProcessID: 4242, SecretKey: []byte{1, 2, 3, 4}})
+				// What the driver asks for before it sends a statement as it is.
+				backend.Send(&pgproto3.ParameterStatus{Name: "standard_conforming_strings", Value: "on"})
+				backend.Send(&pgproto3.ParameterStatus{Name: "client_encoding", Value: "UTF8"})
+				backend.Send(&pgproto3.ReadyForQuery{TxStatus: 'I'})
+				if backend.Flush() != nil {
+					return
+				}
+				if _, err := backend.Receive(); err != nil {
+					return
+				}
+				backend.Send(&pgproto3.RowDescription{Fields: []pgproto3.FieldDescription{{Name: []byte("n"), DataTypeOID: 25}}})
+				for backend.Flush() == nil {
+					backend.Send(&pgproto3.DataRow{Values: [][]byte{[]byte("one more")}})
+				}
+			}()
+		}
+	}()
+	cfg, err := pgx.ParseConfig("host=127.0.0.1 user=u dbname=d sslmode=disable passfile=''")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Port = uint16(l.Addr().(*net.TCPAddr).Port) //nolint:gosec // a port
+	conn, err := open(t.Context(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer hangUp(t.Context(), conn)
+	refused := make(chan error, 1)
+	go func() {
+		_, err := resultOf(t.Context(), conn, 10, "select 'one more' from endless", pgx.QueryExecModeSimpleProtocol)
+		refused <- err
+	}()
+	select {
+	case err := <-refused:
+		if !errors.Is(err, ErrTooManyRows) {
+			t.Errorf("err = %v, want ErrTooManyRows", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the rest of the result was read before it was refused")
 	}
 }
 

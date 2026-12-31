@@ -6,6 +6,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgconn/ctxwatch"
+
+	"github.com/this-is-tobi/rta/pkg/view"
 )
 
 // ending is what becomes of a statement whose context is over, on the connection of one call.
@@ -24,8 +26,9 @@ import (
 // key to cancel with, has as long as for a connection, and less in a plugin that rta closes
 // (pkg/sdk).
 //
-// **What the call gives up by itself, it goes on from.** A read with a time limit of its own ends
-// as the driver has it, for there is somebody waiting for what the call has to say.
+// **What the call gives up by itself, it goes on from.** A read with a time limit of its own and
+// a result over its bound end as the driver has it, for there is somebody waiting for what the
+// call has to say.
 type ending struct {
 	call context.Context
 	conn *pgconn.PgConn
@@ -51,3 +54,23 @@ func open(ctx context.Context, cfg *pgx.ConnConfig) (*pgx.Conn, error) {
 // hangUp closes conn, whether or not its call was stopped: with a context that is over, the
 // driver would ask the server to cancel once more, where nothing runs any longer.
 func hangUp(ctx context.Context, conn *pgx.Conn) { _ = conn.Close(context.WithoutCancel(ctx)) }
+
+// resultOf runs sql, and has what it returns as a table of at most bound rows (rowsToTable).
+//
+// A result that is refused is given up, and not read to its end: closed as it is, the rest of
+// it would still be received, and a query of a table of twenty million rows took four seconds
+// to be told that it has more than ten.
+func resultOf(ctx context.Context, q querier, bound int, sql string, args ...any) (view.Table, error) {
+	ctx, giveUp := context.WithCancel(ctx)
+	defer giveUp()
+	rows, err := q.Query(ctx, sql, args...)
+	if err != nil {
+		return view.Table{}, err
+	}
+	defer rows.Close()
+	t, err := rowsToTable(rows, bound)
+	if err != nil {
+		giveUp()
+	}
+	return t, err
+}
