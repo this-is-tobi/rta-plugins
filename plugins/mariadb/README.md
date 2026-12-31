@@ -184,6 +184,8 @@ A statement may run over several lines, with its comments. A semicolon and a lin
 
 So is one that holds the word OUTFILE or DUMPFILE, in a string too: a SELECT ... INTO OUTFILE writes a file on the server, for an account with the FILE privilege. The rest is the account's: a SELECT can call any function it was given, and with that privilege one that reads a file there, so connect as one that only reads.
 
+A call that is stopped has the server stop its statement too, which would run to its end there otherwise. The comment before it in the server's process list, `/* rta … */`, is how it is found. Through a `kube:` or `ssh:` forward it runs on: the forward ends with the call.
+
 **Classified write for what it discloses, not what it changes.** It returns rows, and there is no table it may read by default because there is no table known to be safe. So it needs a grant a person issued, which is the operator saying that this agent may read this database's contents; the read tier below it describes the database and hands back nothing stored in it. Where the connection is a named profile, every call in this namespace needs one, the read tier included.
 
 Over `limit` rows it is refused rather than shortened: a truncated result set is a different answer wearing the right shape.
@@ -260,6 +262,8 @@ The other half of mariadb.dump — the file back into a database. **Refuses MCP 
 **A database already holding tables is refused.** Whether a dump drops objects first was decided when mariadb-dump wrote it, so there is no `clean` to offer — restore into a fresh database, which stays one CREATE DATABASE away. rta does not create it: a typo'd name becoming a new database is worse than the refusal. A read-only server — a replica, usually — is refused before anything runs; restore on the primary, which is the only path that keeps the two the same database.
 
 Stops at the first error, which is the strongest guarantee MariaDB allows: DDL commits implicitly, so a failed restore cannot roll back and the receipt says so. `mariadb --force` — the client's flag that counts errors quietly and calls the survivor a restore — is never passed. LOAD DATA LOCAL is disabled, so a dump file cannot direct the client to read this machine's own files into the server.
+
+Stopped, it sends nothing more of the file, and the statement the server was at runs to its end: `mariadb.activity` lists it and `mariadb.session.cancel` stops it.
 
 | Field                 | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 |-----------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
