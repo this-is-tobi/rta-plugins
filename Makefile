@@ -89,8 +89,9 @@ stamp = v="$(VERSION)"; \
 
 # Release flags on the ordinary build: -s -w drop what nobody reads from a
 # CLI binary, -trimpath keeps the build machine's layout out of the artifact.
-# The tag leaves out grpc's pages on its own requests, which a plugin never
-# serves and which bring html/template and an HTTP server's debug pages along.
+# The tag is for etcd, whose client speaks gRPC: it leaves out grpc's pages on its
+# own requests, which a plugin never serves and which bring html/template and an
+# HTTP server's debug pages along, a quarter of that plugin.
 BUILD_TAGS := grpcnotrace
 GOBUILD = go build -trimpath -tags $(BUILD_TAGS) -ldflags "-s -w -X main.version=$$v"
 

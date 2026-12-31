@@ -222,7 +222,7 @@ What the ACL user may not run, or a managed server does not have, is left out an
 | input:db              | int, group target, default 0, a value of at least 0, local (never offered to MCP callers), from config plugins.redis.db — logical database to SELECT                                                                                                                                                           |
 | set a key             | rta config set plugins.redis.address 127.0.0.1:6379                                                                                                                                                                                                                                                            |
 | action:v              | reveal → redis.key.get, from this record, once a line saying what it does is confirmed                                                                                                                                                                                                                         |
-| dashboard             | not on the automatic dashboard — it declines to run unasked; \`rta dashboard add redis.key.show --with key=…\` puts it there, re-run every 30s                                                                                                                                                                 |
+| dashboard             | not on the automatic dashboard — it declines to run unasked; \`rta dashboard add redis.key.show --with key=…\` puts it there, re-run every 30s; \`rta dashboard add redis.key.show --ask\`, or + on it in the TUI, puts one there that never runs by itself and asks for key on enter                          |
 
 ## redis.key.tree
 

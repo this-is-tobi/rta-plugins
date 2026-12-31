@@ -39,6 +39,8 @@ rta plugin install pg
 
 Install is where claims meet evidence: rta fetches the release archive, hashes it, launches it in the same sandbox any load uses, and refuses if what it declares is not what the index said. Installing is the trust decision. [Using plugins](https://github.com/this-is-tobi/rta/blob/main/docs/40-plugins/10-plugins.md) is the whole model — trust, credential grants, confinement, upgrades.
 
+The plugins here need rta 0.98.0 or later. An older rta says so when it is asked to install or upgrade one, and keeps the build it has.
+
 ## The layout
 
 Each folder its purpose. `plugins/<name>/` is a plugin's module. `index/<name>.yaml` is the manifest the release pipeline generated from that plugin's released binaries, and `index/` is what rta reads when this repository is attached — never edited by hand.
