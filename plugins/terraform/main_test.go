@@ -252,6 +252,48 @@ func TestAMissingBinaryIsNamed(t *testing.T) {
 	}
 }
 
+// A plan that is killed leaves the providers it started, and one interrupt has it wait for them.
+// A read starts none and hears no interrupt, so it has no time to lose with one.
+func TestAPlanThatIsStoppedIsInterruptedUntilItEnds(t *testing.T) {
+	fakeTerraform(t)
+	dir := t.TempDir()
+	up, heard := filepath.Join(dir, "up"), filepath.Join(dir, "heard")
+	script := "n=0\ntrap 'n=$((n+1)); echo $n > \"" + heard + "\"; [ $1 != plan ] || [ $n -lt 2 ] || exit 1' INT\n" +
+		"echo up > \"" + up + "\"\nwhile :; do sleep 0.02; done\n"
+	if err := writeTerraform(filepath.Join(dir, "terraform"), script); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	for command, want := range map[string]string{"plan": "2\n", "state": ""} {
+		_, _ = os.Remove(up), os.Remove(heard)
+		ctx, stop := context.WithCancel(t.Context())
+		back := make(chan *view.Error, 1)
+		go func() {
+			_, verr := tf(ctx, plugin.NewRequest(map[string]any{"binary": "terraform"}, false, false), time.Minute, command)
+			back <- verr
+		}()
+		for began := time.Now(); ; time.Sleep(10 * time.Millisecond) {
+			if _, err := os.Stat(up); err == nil {
+				break
+			}
+			if time.Since(began) > 20*time.Second {
+				t.Fatal("terraform never started")
+			}
+		}
+		stopped := time.Now()
+		stop()
+		if verr := <-back; verr == nil {
+			t.Errorf("%s: a call that was stopped came back with an answer", command)
+		}
+		if took := time.Since(stopped); took >= waitDelay {
+			t.Errorf("%s: it took %s to end", command, took)
+		}
+		if got, _ := os.ReadFile(heard); string(got) != want {
+			t.Errorf("%s: it ended at interrupt %q, want %q", command, got, want)
+		}
+	}
+}
+
 // What terraform starts, a provider, can outlive it and keep the pipe it was given. The
 // answer is terraform's, which has ended, and is not waited for past that.
 func TestAHelperLeftRunningDoesNotHoldTheAnswer(t *testing.T) {

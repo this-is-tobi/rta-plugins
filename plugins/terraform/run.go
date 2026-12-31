@@ -54,12 +54,37 @@ func tf(ctx context.Context, req plugin.Request, timeout time.Duration, args ...
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
 	cmd.WaitDelay = waitDelay
+	if args[0] == "plan" {
+		endWithProviders(cmd)
+	}
 	out, err := cmd.Output()
 	// It ended well, and what it left running is not waited for.
 	if err == nil || errors.Is(err, exec.ErrWaitDelay) {
 		return out, nil
 	}
 	return out, classify(ctx, req, bin, err, stderr.String())
+}
+
+// endWithProviders has cmd, a plan, end as it does for somebody who presses Ctrl-C until it has:
+// at the first interrupt it waits for what a provider is at, which can be minutes, and at the
+// second it goes, and they go with it.
+//
+// Killed, which is what becomes of a command otherwise, it leaves them, and one alone can be
+// hundreds of megabytes. rta ends whatever a plugin has started once the plugin itself ends, and
+// in the TUI or an MCP server that is hours away: each plan that was stopped, or ran out of its
+// time, left its providers there until then.
+//
+// Not for the reads: they start none, and take no notice of an interrupt.
+func endWithProviders(cmd *exec.Cmd) {
+	cmd.Cancel = func() error {
+		go func() {
+			// With a moment between them, for two at once are one to it.
+			for cmd.Process.Signal(os.Interrupt) == nil {
+				time.Sleep(100 * time.Millisecond)
+			}
+		}()
+		return nil
+	}
 }
 
 // workdir is the binary and directory a run would use, checked without
