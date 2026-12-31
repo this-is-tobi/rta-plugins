@@ -72,7 +72,7 @@ func TestTheVectorsOfAPointAreSummedUpWhateverTheirKind(t *testing.T) {
 // opposite, and sent whoever had a wrong key to take it away.
 func TestARefusedKeyIsNotSaidToBeOneTooMany(t *testing.T) {
 	verr := classifyStatus(http.StatusUnauthorized, []byte("Invalid API key or JWT"), req(t, "qdrant.overview", nil))
-	if want := "the API key is read from $RTA_QDRANT_API_KEY or --api-key"; verr.Code != "qdrant.auth.failed" || verr.Hint != want {
+	if want := "the API key is read from $RTA_QDRANT_API_KEY or --api-key, or a reference in the `secrets:` of a profile"; verr.Code != "qdrant.auth.failed" || verr.Hint != want {
 		t.Errorf("%s: %q, want %q", verr.Code, verr.Hint, want)
 	}
 }

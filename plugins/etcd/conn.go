@@ -488,8 +488,8 @@ func classify(err error, req plugin.Request) *view.Error {
 			// no password argument either, since the bridge drops a Local
 			// input given.
 			return view.Errorf("etcd.auth.failed", "%s rejected the credentials", req.Reached(where)).
-				WithHint("the password is read from $" + plugin.LocalEnvVar("etcd.overview", "password") +
-					" or " + sf.SettingName("password") + " — check it, and " + sf.SettingName("username") +
+				WithHint("the password is read from " + plugin.CredentialSources(req, "etcd.overview", "password") +
+					" — check it, and " + sf.SettingName("username") +
 					": a cluster with auth disabled refuses a username too")
 		case codes.PermissionDenied:
 			return view.Errorf("etcd.denied", "%s: %s", req.Reached(where), msg).

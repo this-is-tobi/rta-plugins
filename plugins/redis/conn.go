@@ -395,13 +395,13 @@ func classify(err error, addr string, req plugin.Request) *view.Error {
 			// such argument, since the bridge drops a Local input given, and
 			// would read this refusal again.
 			return view.Errorf("redis.auth.required", "%s requires a password", reached).
-				WithHint(passwordBelongs(sf))
+				WithHint(passwordBelongs(req))
 		case "WRONGPASS":
 			if req.String("username") != "" && req.String("password") == "" {
 				// Nothing was refused that was given, as with a NOAUTH, and the server
 				// tells a user it does not have from one who has a password in no way.
 				return view.Errorf("redis.auth.required", "%s does not let the user it was given in without a password", reached).
-					WithHint(passwordBelongs(sf) + "; or " + sf.SettingName("username") + " is no user of that server")
+					WithHint(passwordBelongs(req) + "; or " + sf.SettingName("username") + " is no user of that server")
 			}
 			return credentialsRejected(reached, sf)
 		case "NOPERM":
@@ -492,8 +492,8 @@ func relayed(msg string, req plugin.Request) string {
 }
 
 // passwordBelongs is where a password that is missing is set.
-func passwordBelongs(sf plugin.Surface) string {
-	return "the password belongs in $" + plugin.LocalEnvVar("redis.overview", "password") + " or " + sf.SettingName("password")
+func passwordBelongs(req plugin.Request) string {
+	return "the password belongs in " + plugin.CredentialSources(req, "redis.overview", "password")
 }
 
 // credentialsRejected is the server turning the account down: redis.auth.failed,

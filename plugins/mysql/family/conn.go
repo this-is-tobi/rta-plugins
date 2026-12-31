@@ -181,6 +181,13 @@ func open(ctx context.Context, req plugin.Request, cfg *mysql.Config) (*sql.DB, 
 	return db, nil
 }
 
+// passwordFrom is where the call reads its password, which with a profile is not where it does
+// without one, and what is checked beside it.
+func passwordFrom(req plugin.Request) string {
+	return "the password is read from " + plugin.CredentialSources(req, engine.NS+".overview", "password") +
+		" — check it, and " + req.Surface().SettingName("user")
+}
+
 // classify turns a driver error into something an operator can act on.
 //
 // Every branch here is a sentence somebody has stared at without knowing what
@@ -210,8 +217,7 @@ func classify(err error, req plugin.Request) *view.Error {
 			// has no host environment to set and no password argument, since
 			// the bridge drops a Local input given.
 			return view.Errorf(engine.NS+".auth.failed", "%s rejected user %q", req.Reached(where), req.String("user")).
-				WithHint("the password is read from $" + plugin.LocalEnvVar(engine.NS+".overview", "password") + " or " +
-					req.Surface().SettingName("password") + " — check it, and " + req.Surface().SettingName("user"))
+				WithHint(passwordFrom(req))
 		case 1044: // ER_DBACCESS_DENIED_ERROR
 			return view.Errorf(engine.NS+".database.denied", "%q may not use database %q",
 				req.String("user"), req.String("database")).

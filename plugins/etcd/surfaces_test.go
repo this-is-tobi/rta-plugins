@@ -100,8 +100,8 @@ func TestARefusalNamesWhatItsSurfaceGives(t *testing.T) {
 			// Where the password comes from, never a verb for the reader: an
 			// agent has no host environment to set and no password to pass.
 			name:    "credentials the cluster rejects",
-			cli:     "the password is read from $RTA_ETCD_PASSWORD or --password — check it, and --username:",
-			other:   "the password is read from $RTA_ETCD_PASSWORD or the operator's `password` setting — check it, and the operator's `username` setting:",
+			cli:     "the password is read from $RTA_ETCD_PASSWORD or --password, or a reference in the `secrets:` of a profile — check it, and --username:",
+			other:   "the password is read from $RTA_ETCD_PASSWORD or the operator's `password` setting, or a reference in the `secrets:` of a profile — check it, and the operator's `username` setting:",
 			surface: plugin.SurfaceMCP,
 			refuse: func(sf plugin.Surface) *view.Error {
 				return classify(status.Error(codes.Unauthenticated, "authentication failed"), req(t, "etcd.overview", nil).WithSurface(sf))
@@ -162,5 +162,14 @@ func TestADNSRefusalNamesTheHostOfEveryEndpointForm(t *testing.T) {
 		if want := "`rta net dns etcd-0.internal`"; !strings.Contains(got.Hint, want) {
 			t.Errorf("%s: hint %q, want %q in it", endpoint, got.Hint, want)
 		}
+	}
+}
+
+// A call through a profile reads the password under the profile's name, and not the plugin's.
+func TestARefusedPasswordIsLookedForWhereTheCallReadsIt(t *testing.T) {
+	verr := classify(status.Error(codes.Unauthenticated, "authentication failed"),
+		req(t, "etcd.overview", nil).WithSurface(plugin.SurfaceCLI).WithProfile("prod", plugin.TunnelNone))
+	if !strings.Contains(verr.Hint, "read from $RTA_PROFILE_PROD_PASSWORD or --password") {
+		t.Errorf("the hint is %q", verr.Hint)
 	}
 }
