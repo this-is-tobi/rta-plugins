@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.24.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/mysql/v0.23.3...plugins/mysql/v0.24.0) (2026-12-31)
+
+
+### ⚠ BREAKING CHANGES
+
+* a plugin needs rta v0.98.0 or later. An older one says so when it is asked to install or upgrade one, and keeps the build it has.
+
+### Bug Fixes
+
+* a refused password is looked for where the call reads it ([94e3ba2](https://github.com/this-is-tobi/rta-plugins/commit/94e3ba2356ed2e6bb6b538f1cdb179d17208f374))
+* **mysql:** a query that is stopped is stopped on the server ([3297b1f](https://github.com/this-is-tobi/rta-plugins/commit/3297b1f18549bc810ec24aacec3b7956870e5ecf))
+* **mysql:** a result over its bound is refused without the rest of it ([c0f37de](https://github.com/this-is-tobi/rta-plugins/commit/c0f37ded8300796f89eea74b862b0ea7b7630c3e))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.98.0 ([7b39adb](https://github.com/this-is-tobi/rta-plugins/commit/7b39adb512d70fe844f935440ef5a52899c81f04))
+
 ## [0.23.3](https://github.com/this-is-tobi/rta-plugins/compare/plugins/mysql/v0.23.2...plugins/mysql/v0.23.3) (2026-12-30)
 
 

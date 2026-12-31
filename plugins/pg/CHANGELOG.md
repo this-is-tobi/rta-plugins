@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.28.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/pg/v0.27.3...plugins/pg/v0.28.0) (2026-12-31)
+
+
+### ⚠ BREAKING CHANGES
+
+* a plugin needs rta v0.98.0 or later. An older one says so when it is asked to install or upgrade one, and keeps the build it has.
+
+### Bug Fixes
+
+* a refused password is looked for where the call reads it ([94e3ba2](https://github.com/this-is-tobi/rta-plugins/commit/94e3ba2356ed2e6bb6b538f1cdb179d17208f374))
+* **pg:** a call that is stopped stops its statement on the server ([8f92849](https://github.com/this-is-tobi/rta-plugins/commit/8f928490ed75c46ac9d7816cc064615d80e094df))
+* **pg:** a dump or a restore that is stopped is stopped on the server ([776f6cf](https://github.com/this-is-tobi/rta-plugins/commit/776f6cf674c8866c5576c7045f93936d25e88113))
+* **pg:** a result over its bound is refused without the rest of it ([7a9226e](https://github.com/this-is-tobi/rta-plugins/commit/7a9226efd0fa8464cedd7b3074b247321557be80))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.98.0 ([7b39adb](https://github.com/this-is-tobi/rta-plugins/commit/7b39adb512d70fe844f935440ef5a52899c81f04))
+
 ## [0.27.3](https://github.com/this-is-tobi/rta-plugins/compare/plugins/pg/v0.27.2...plugins/pg/v0.27.3) (2026-12-30)
 
 

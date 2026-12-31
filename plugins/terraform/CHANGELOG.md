@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.7.0](https://github.com/this-is-tobi/rta-plugins/compare/plugins/terraform/v0.6.12...plugins/terraform/v0.7.0) (2026-12-31)
+
+
+### ⚠ BREAKING CHANGES
+
+* a plugin needs rta v0.98.0 or later. An older one says so when it is asked to install or upgrade one, and keeps the build it has.
+
+### Bug Fixes
+
+* **terraform:** a plan that is stopped takes its providers with it ([8f1ca1e](https://github.com/this-is-tobi/rta-plugins/commit/8f1ca1e37848c4b9a7f09e13d322c15b28b4cbf8))
+
+
+### Dependencies
+
+* every plugin builds against rta v0.98.0 ([7b39adb](https://github.com/this-is-tobi/rta-plugins/commit/7b39adb512d70fe844f935440ef5a52899c81f04))
+
 ## [0.6.12](https://github.com/this-is-tobi/rta-plugins/compare/plugins/terraform/v0.6.11...plugins/terraform/v0.6.12) (2026-12-30)
 
 
