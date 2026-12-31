@@ -249,7 +249,7 @@ func connect(ctx context.Context, req plugin.Request) (*pgx.Conn, *view.Error) {
 	if verr != nil {
 		return nil, verr
 	}
-	conn, err := pgx.ConnectConfig(ctx, cfg)
+	conn, err := open(ctx, cfg)
 	if err != nil {
 		return nil, classify(err, req)
 	}
@@ -581,7 +581,13 @@ func readOnly(ctx context.Context, conn *pgx.Conn, fn func(pgx.Tx) error) error 
 	if err != nil {
 		return err
 	}
-	defer func() { _ = tx.Rollback(ctx) }()
+	// A call that was stopped has nothing to send it with: the transaction ends with the
+	// connection (hangUp).
+	defer func() {
+		if ctx.Err() == nil {
+			_ = tx.Rollback(ctx)
+		}
+	}()
 	return fn(tx)
 }
 

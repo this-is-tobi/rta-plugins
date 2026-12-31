@@ -268,7 +268,7 @@ func describeSource(ctx context.Context, req plugin.Request) (source, *view.Erro
 	if verr != nil {
 		return source{}, verr
 	}
-	defer func() { _ = conn.Close(ctx) }()
+	defer hangUp(ctx, conn)
 
 	var s source
 	role, err := roleOf(ctx, conn)

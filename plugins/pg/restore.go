@@ -346,7 +346,7 @@ func checkTarget(ctx context.Context, req plugin.Request, format dumpFormat) (so
 		}
 		return source{}, verr
 	}
-	defer func() { _ = conn.Close(ctx) }()
+	defer hangUp(ctx, conn)
 
 	var s source
 	role, err := roleOf(ctx, conn)
