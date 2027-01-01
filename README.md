@@ -66,10 +66,12 @@ Verify a downloaded archive: the checksum proves it is intact, and the attestati
 ```bash
 os=$(uname -s | tr A-Z a-z); arch=$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')
 shasum -a 256 -c checksums.txt --ignore-missing     # sha256sum on Linux
-gh attestation verify rta-plugin-pg_*_"${os}"_"${arch}".tar.gz --owner this-is-tobi
+gh attestation verify rta-plugin-pg_*_"${os}"_"${arch}".tar.gz \
+  --repo this-is-tobi/rta-plugins --source-ref refs/heads/main \
+  --signer-workflow this-is-tobi/github-workflows/.github/workflows/attest-go.yml
 ```
 
-`checksums.txt` carries a keyless cosign signature of its own, `checksums.txt.cosign.bundle`, verified as rta's own release is: [Verify a download](https://github.com/this-is-tobi/rta/blob/main/docs/95-reference/30-verify-a-download.md). `rta plugin install` checks every archive against the sha256 its index states before anything runs.
+`checksums.txt` carries a keyless cosign signature of its own, `checksums.txt.cosign.bundle`, verified as rta's own release is, with `this-is-tobi/rta-plugins` as the repository that called the workflow: [Verify a download](https://github.com/this-is-tobi/rta/blob/main/docs/95-reference/30-verify-a-download.md). `rta plugin install` checks every archive against the sha256 its index states before anything runs.
 
 ## Writing your own
 
